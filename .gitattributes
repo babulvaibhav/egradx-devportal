@@ -1,0 +1,3 @@
+# Windows scripts keep CRLF on every checkout (the Initializr writes them so; scripts/generate-examples.mjs checks them).
+*.cmd text eol=crlf
+*.bat text eol=crlf

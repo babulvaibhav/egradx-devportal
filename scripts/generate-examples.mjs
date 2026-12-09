@@ -67,7 +67,9 @@ for (const example of EXAMPLES) {
   for (const [relative, content] of wanted) {
     const target = path.join(dir, relative);
     const current = existsSync(target) ? readFileSync(target, 'utf8') : undefined;
-    if (current === content) continue;
+    // Line endings aside: a checkout may turn them either way (core.autocrlf on Windows, LF on Linux for .cmd before
+    // .gitattributes), and they aren't what the check is about.
+    if (current !== undefined && current.replace(/\r\n/g, '\n') === content.replace(/\r\n/g, '\n')) continue;
     if (check) differences.push(`${example.folder}/${relative} differs from the templates`);
     else {
       mkdirSync(path.dirname(target), { recursive: true });
