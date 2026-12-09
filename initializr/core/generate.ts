@@ -1,10 +1,17 @@
 import Handlebars from 'handlebars';
 import { packageNameOf, resolve } from './selection.ts';
-import type { GeneratedFile, Manifest, Selection, TemplateFile } from './types.ts';
+import type { GeneratedFile, Manifest, SdkAddOn, SdkFacts, Selection, TemplateFile } from './types.ts';
+
+/** The manifest with the generated SDK facts (initializr/sdk.json) merged in: what every caller of `generate` passes. */
+export function withSdk(manifest: Manifest, sdk: SdkFacts): Manifest {
+  return { ...manifest, sdk };
+}
 
 /** What every template sees. */
 export interface TemplateContext {
   sdkVersion: string;
+  /** Versions read from the SDK's build: {{sdk.platform.springBoot}}, {{sdk.platform.node}}. */
+  sdk: { platform: SdkFacts['platform']; /** This language's add-ons the project's choices did not add. */ addOns: SdkAddOn[] };
   language: Selection['language'];
   project: {
     group: string;
@@ -19,6 +26,8 @@ export interface TemplateContext {
     module: string;
     /** The prefix of its audit actions, event types and message keys, letters and digits only: demo, myapp */
     area: string;
+    /** The product its licences name (licensing): the artifact, at most 32 characters: demo, my-app */
+    product: string;
     /** DemoApplication */
     className: string;
     /** Demo */
@@ -38,6 +47,8 @@ handlebars.registerHelper('ne', (a: unknown, b: unknown) => a !== b);
 handlebars.registerHelper('and', (...args: unknown[]) => args.slice(0, -1).every(Boolean));
 handlebars.registerHelper('or', (...args: unknown[]) => args.slice(0, -1).some(Boolean));
 handlebars.registerHelper('not', (a: unknown) => !a);
+/** "24.7" → "24": a version floor as the major version an image tag or CI setup takes. */
+handlebars.registerHelper('major', (version: unknown) => String(version).split('.')[0]);
 
 function pascal(words: string): string {
   return words
@@ -61,8 +72,13 @@ export function contextOf(manifest: Manifest, chosen: Selection): TemplateContex
     const [capability, id] = key.split('.') as [string, string];
     (option[capability] ??= {})[id] = value;
   }
+  if (!manifest.sdk) throw new Error('The manifest has no SDK facts: pass withSdk(manifest, initializr/sdk.json)');
   return {
     sdkVersion: manifest.sdkVersion,
+    sdk: {
+      platform: manifest.sdk.platform,
+      addOns: (manifest.sdk.addOns[selection.language] ?? []).filter((a) => a.capability !== 'always' && !(a.capability && cap[a.capability])),
+    },
     language: selection.language,
     project: {
       group: selection.group,
@@ -73,6 +89,8 @@ export function contextOf(manifest: Manifest, chosen: Selection): TemplateContex
       packagePath: packageName.replace(/\./g, '/'),
       module: moduleName,
       area: selection.artifact.replace(/[^a-z0-9]/g, '') || 'app',
+      // Licences name a product as ^[a-z][a-z0-9-]{1,31}$ (contracts/licensing): the artifact fits, cut to 32 characters.
+      product: selection.artifact.length < 2 ? `${selection.artifact || 'app'}-app` : selection.artifact.slice(0, 32),
       className: `${pascal(selection.artifact) || 'Demo'}Application`,
       title: pascal(selection.artifact) || 'Demo',
     },
@@ -91,7 +109,8 @@ export function applies(file: TemplateFile, context: TemplateContext): boolean {
     let holds: boolean;
     switch (kind) {
       case 'cap':
-        holds = context.cap[value] === true;
+        // cap:a|b holds when either is chosen.
+        holds = value.split('|').some((id) => context.cap[id] === true);
         break;
       case 'option': {
         const [path, expected] = value.split('=') as [string, string];

@@ -8,3 +8,7 @@ keys/
 .vscode/
 *.iml
 .DS_Store
+{{#if cap.files}}
+# Uploaded files (egradx-file-storage), when kept on local disk.
+files/
+{{/if}}

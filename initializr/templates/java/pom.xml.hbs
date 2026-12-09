@@ -13,12 +13,12 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.4.9</version>
+        <version>{{sdk.platform.springBoot}}</version>
         <relativePath/>
     </parent>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>{{sdk.platform.java}}</java.version>
     </properties>
 
     <!-- The SDK's packages are on GitHub Packages: ~/.m2/settings.xml needs a server with this id and a token
@@ -50,7 +50,7 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <!-- Your own tables, with Spring Data JPA. -->
         <dependency>
@@ -86,6 +86,11 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
+        <!-- Spring Boot 4 keeps its OpenTelemetry tracing set-up (and the management.opentelemetry.* keys) in its own module. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
@@ -93,6 +98,70 @@
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.files}}
+        <!-- File storage: uploads and downloads under /egradx/files, on local disk (or S3 by configuration). -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-file-storage</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.redis}}
+        <!-- Several instances acting as one through Redis (spring.data.redis); fails open when Redis is down. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-redis</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.grpc}}
+        <!-- gRPC beside REST: Spring gRPC's server on its own port, with the SDK's caller check and error answers. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-grpc-service</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.probes}}
+        <!-- The probe hub: the admin API under /egradx/probe and the probe gateway on the gRPC server. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-probe-service</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.licensing}}
+        <!-- Licensing: the route gate, the Licence endpoints under /egradx/license, activation with a code from the EGRADX
+             licensing portal, check-ins and the offline files. egradx.license.* in application.yml. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-licensing</artifactId>
+        </dependency>
+{{/if}}
+{{#if cap.assistant}}
+        <!-- The in-app assistant: the operations marked @EgradxAssistantTool become its tools; egradx.assistant.* in
+             application.yml. It reads their shapes from the OpenAPI document springdoc serves. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-assistant</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+            <version>3.2.1</version>
+        </dependency>
+        <!-- Claude, for the organizations that choose it: the official Anthropic Java SDK. No model or key is set here. -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.3.0</version>
+{{#if cap.tracing}}
+            <!-- One OkHttp on the classpath: OpenTelemetry's exporter already brings OkHttp 5, which keeps OkHttp 4's API. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>com.squareup.okhttp3</groupId>
+                    <artifactId>okhttp</artifactId>
+                </exclusion>
+            </exclusions>
+{{/if}}
         </dependency>
 {{/if}}
 {{#if extra.tests}}

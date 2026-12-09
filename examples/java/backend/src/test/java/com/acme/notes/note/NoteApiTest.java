@@ -22,8 +22,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import com.acme.notes.common.config.Setup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 
@@ -64,7 +65,7 @@ class NoteApiTest {
     int port;
 
     private final HttpClient http = HttpClient.newHttpClient();
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = JsonMapper.builder().configureForJackson2().build();
     private String token;
 
     @BeforeEach
@@ -89,7 +90,7 @@ class NoteApiTest {
 
         // The notice in the bell of everyone in the organization.
         JsonNode inbox = call("GET", "/egradx/notifications?size=50", token, null).body();
-        assertThat(inbox.get("items").findValuesAsText("body")).contains(title);
+        assertThat(inbox.get("items").findValuesAsString("body")).contains(title);
 
         // The email to its author, sent after the commit by the SDK's dispatcher.
         assertThat(mail.waitForIncomingEmail(15_000, 1)).isTrue();

@@ -5,5 +5,5 @@ import { Notes } from '@/modules/notes/Notes';
 
 export default function NotesPage() {
   const router = useRouter();
-  return <Notes onSignedOut={() => router.replace('/login')} />;
+  return <Notes onSignedOut={() => router.replace('/login')}{{#if (or cap.licensing cap.assistant)}} onNavigate={(href) => router.push(href)}{{/if}} />;
 }

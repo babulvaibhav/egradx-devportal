@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Providers } from './providers';
+{{#if (or cap.licensing cap.assistant)}}
+import '../egradx-ui.css'; // Tailwind for the copy-in screens, with styles.css in a layer below
+{{else}}
 import '../styles.css';
+{{/if}}
 
 export const metadata: Metadata = { title: '{{project.name}}' };
 

@@ -8,6 +8,29 @@ export const config = {
 {{#if cap.email}}
   smtp: { host: process.env.SMTP_HOST ?? 'localhost', port: Number(process.env.SMTP_PORT ?? 1025) },
 {{/if}}
+{{#if cap.files}}
+  filesRoot: process.env.EGRADX_FILES_ROOT ?? './files', // uploaded files
+{{/if}}
+{{#if cap.redis}}
+  // The Redis the instances share. Down or missing, each instance carries on alone.
+  redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+{{/if}}
+{{#if cap.licensing}}
+  // Licensing. Here it runs on a development licence (every feature, no limits; everyone sees "Development licence: not
+  // for real use."), so it works without a licensing portal. A real deployment sets EGRADX_LICENSE_DEVELOPMENT=false and
+  // EGRADX_LICENSE_PORTAL_URL, and its platform administrator activates it on the Licence page (README.md).
+  license: {
+    development: (process.env.EGRADX_LICENSE_DEVELOPMENT ?? 'true') === 'true', // trust the TEST keys: never in production
+    developmentLicense: (process.env.EGRADX_LICENSE_DEVELOPMENT_LICENSE ?? 'true') === 'true',
+    file: process.env.EGRADX_LICENSE_FILE || null, // or install a licence file at start
+    portalUrl: process.env.EGRADX_LICENSE_PORTAL_URL || null, // the EGRADX licensing portal
+  },
+{{/if}}
+{{#if cap.assistant}}
+  // The in-app assistant. No default model: an organization's administrator chooses a provider and a model, and brings
+  // the organization's own key, under Administration → Assistant.
+  assistantProviders: (process.env.EGRADX_ASSISTANT_PROVIDERS ?? 'anthropic').split(',').map((p) => p.trim()).filter(Boolean),
+{{/if}}
 };
 
 function required(name: string): string {

@@ -3,7 +3,7 @@
 name = "{{project.artifact}}"
 version = "0.0.1"
 description = "{{project.description}}"
-requires-python = ">=3.12"
+requires-python = ">={{sdk.platform.python}}"
 dependencies = [
     "egradx-sdk=={{sdkVersion}}",
 {{#if cap.events}}
@@ -12,6 +12,24 @@ dependencies = [
 {{else}}
     "egradx-events[{{option.events.transport}}]=={{sdkVersion}}",
 {{/if}}
+{{/if}}
+{{#if cap.files}}
+    "egradx-file-storage=={{sdkVersion}}",
+{{/if}}
+{{#if cap.redis}}
+    "egradx-redis=={{sdkVersion}}",
+{{/if}}
+{{#if cap.grpc}}
+    "egradx-grpc=={{sdkVersion}}",
+{{/if}}
+{{#if cap.probes}}
+    "egradx-probe-service[files]=={{sdkVersion}}",
+{{/if}}
+{{#if cap.licensing}}
+    "egradx-licensing[fastapi]=={{sdkVersion}}",
+{{/if}}
+{{#if cap.assistant}}
+    "egradx-assistant[fastapi,anthropic]=={{sdkVersion}}",  # anthropic: Claude, for organizations that choose it
 {{/if}}
 {{#if cap.tracing}}
     "opentelemetry-sdk>=1.27",

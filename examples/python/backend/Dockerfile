@@ -7,8 +7,8 @@ COPY egradx-wheels egradx-wheels
 RUN uv sync --no-dev --no-install-project
 COPY . .
 RUN uv sync --no-dev
-# The signing keys live here: mount one volume shared by every instance, and start one instance first.
-VOLUME /app/keys
+# A local keystore, made on first start. The signing keys themselves live in the database, sealed with
+# EGRADX_KEY_PASSPHRASE: every instance needs the same passphrase, and none needs this folder from another.
 ENV EGRADX_KEYSTORE_PATH=/app/keys
 # Listen on every interface: 127.0.0.1, the default outside a container, is unreachable from outside it.
 ENV HOST=0.0.0.0

@@ -1,17 +1,21 @@
 # syntax=docker/dockerfile:1
 # Build: docker build --secret id=maven-settings,src=$HOME/.m2/settings.xml -t {{project.artifact}} .   (Maven reads GitHub Packages with the token in it)
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:{{sdk.platform.java}}-jdk AS build
 WORKDIR /app
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
 COPY src src
 RUN --mount=type=secret,id=maven-settings,target=/root/.m2/settings.xml ./mvnw -B -q package -DskipTests
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:{{sdk.platform.java}}-jre
 WORKDIR /app
 COPY --from=build /app/target/{{project.artifact}}-0.0.1-SNAPSHOT.jar app.jar
-# The signing keys live here: mount one volume shared by every instance, and start one instance first.
-VOLUME /app/keys
+# A local keystore, made on first start. The signing keys themselves live in the database, sealed with
+# EGRADX_KEY_PASSPHRASE: every instance needs the same passphrase, and none needs this folder from another.
 ENV EGRADX_KEYSTORE_PATH=/app/keys
+{{#if cap.licensing}}
+# An image is a real deployment: no development licence. Set EGRADX_LICENSE_PORTAL_URL, then activate it on the Licence page.
+ENV EGRADX_LICENSE_DEVELOPMENT=false EGRADX_LICENSE_DEVELOPMENT_LICENSE=false
+{{/if}}
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -4,7 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { EgradxProvider } from '@babulvaibhav/egradx-react';
 import { App } from './app/App';
 import { egradx } from './lib/egradx';
+{{#if (or cap.licensing cap.assistant)}}
+import './egradx-ui.css'; // Tailwind for the copy-in screens, with styles.css in a layer below
+{{else}}
 import './styles.css';
+{{/if}}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

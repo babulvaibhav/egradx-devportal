@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build: docker build --secret id=github-token,env=GITHUB_TOKEN -t {{project.artifact}} .
-FROM node:24-slim
+FROM node:{{major sdk.platform.node}}-slim
 WORKDIR /app
 COPY package.json .npmrc tsconfig.json ./
 RUN --mount=type=secret,id=github-token,env=GITHUB_TOKEN npm install --no-audit --no-fund
@@ -11,8 +11,12 @@ COPY migrations migrations
 {{#if cap.email}}
 COPY notification-templates notification-templates
 {{/if}}
-# The signing keys live here: mount one volume shared by every instance, and start one instance first.
-VOLUME /app/keys
+# A local keystore, made on first start. The signing keys themselves live in the database, sealed with
+# EGRADX_KEY_PASSPHRASE: every instance needs the same passphrase, and none needs this folder from another.
 ENV EGRADX_KEYSTORE_PATH=/app/keys
+{{#if cap.licensing}}
+# An image is a real deployment: no development licence. Set EGRADX_LICENSE_PORTAL_URL, then activate it on the Licence page.
+ENV EGRADX_LICENSE_DEVELOPMENT=false EGRADX_LICENSE_DEVELOPMENT_LICENSE=false
+{{/if}}
 EXPOSE 8080
 CMD ["npm", "start"]

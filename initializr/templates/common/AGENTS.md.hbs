@@ -1,8 +1,8 @@
 # {{project.name}}: instructions for coding assistants
 
-This application is built on the EGRADX SDK {{sdkVersion}} ({{#if (eq language "java")}}Java, Spring Boot{{/if}}{{#if (eq language "node")}}Node, Express, Prisma{{/if}}{{#if (eq language "python")}}Python, FastAPI, SQLAlchemy{{/if}}). **Read `egradx-sdk-docs/AGENTS.md`
+This application is built on the EGRADX SDK {{sdkVersion}} ({{#if (eq language "java")}}Java {{sdk.platform.java}}, Spring Boot {{sdk.platform.springBoot}}, Jackson 3{{/if}}{{#if (eq language "node")}}Node, Express, Prisma{{/if}}{{#if (eq language "python")}}Python, FastAPI, SQLAlchemy{{/if}}). **Read `egradx-sdk-docs/AGENTS.md`
 before writing code**, and the pages under `egradx-sdk-docs/docs/` for the capability you touch. The SDK already does
-sign-in, permissions, the audit trail, notifications{{#if cap.events}}, events{{/if}} and request ids: this code holds the
+sign-in, permissions, the audit trail, notifications{{#if cap.events}}, events{{/if}}{{#if cap.files}}, file storage{{/if}}{{#if cap.redis}}, coordination between instances{{/if}}{{#if cap.grpc}}, gRPC{{/if}}{{#if cap.probes}}, probes{{/if}}{{#if cap.licensing}}, licensing{{/if}}{{#if cap.assistant}}, the in-app assistant{{/if}} and request ids: this code holds the
 application's business logic only.
 
 ## This project
@@ -15,4 +15,12 @@ application's business logic only.
   record answers 404, never 403.
 - A change worth auditing records an audit event in the same transaction, with `before` and `after`.
 - Errors are the SDK's exceptions with a code of this application (`NOTE_NOT_FOUND`), never hand-built responses.
+{{#if cap.licensing}}
+- Every new route maps to a licensed feature in `Licensing` (`common/`), or is an essential; an unmapped route is
+  refused, and in development the application doesn't start.
+{{/if}}
+{{#if cap.assistant}}
+- An endpoint the assistant may call is marked {{#if (eq language "java")}}`@EgradxAssistantTool`{{/if}}{{#if (eq language "node")}}`assistantTool({...})` with its `input` JSON Schema{{/if}}{{#if (eq language "python")}}`@assistant_tool(...)`{{/if}}, as `list_notes` is. Never add a model,
+  a key or a price to the configuration: each organization brings its own under Administration → Assistant.
+{{/if}}
 - The sample feature, *notes*, shows each of these; follow it for new features.

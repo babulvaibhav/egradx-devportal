@@ -19,12 +19,16 @@ import {
   type GeneratedFile,
   type Manifest,
   type Selection,
+  type SdkFacts,
+  withSdk,
 } from '@/initializr/core';
 import manifestJson from '@/initializr/manifest.json';
+import sdkJson from '@/initializr/sdk.json';
 import { aiContextZip } from '@/lib/shared';
 import { cn } from '@/lib/cn';
 
-const manifest = manifestJson as unknown as Manifest;
+// The SDK's versions and packages come from initializr/sdk.json, generated from the repository on every build.
+const manifest = withSdk(manifestJson as unknown as Manifest, sdkJson as unknown as SdkFacts);
 
 /** Templates are fetched once, when first needed: the page itself stays small. */
 let templatesPromise: Promise<Record<string, string>> | null = null;
@@ -274,7 +278,8 @@ export function Initializr() {
           <Section title="Capabilities">
             <p className="mb-3 text-sm text-fd-muted-foreground">
               Every project has the SDK's core. Add what else it needs; the generated project wires each one and uses it in
-              its sample feature.
+              its sample feature. With a frontend, the SDK's screens for what you choose (the Licence page, the
+              assistant's panel) are copied in, yours to change.
             </p>
             <div className="mb-4 flex flex-wrap gap-2">
               {always.map((capability) => (

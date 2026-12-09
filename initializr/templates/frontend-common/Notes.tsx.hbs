@@ -4,10 +4,21 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EgradxApiError } from '@babulvaibhav/egradx-client';
 import { Can, useAuth } from '@babulvaibhav/egradx-react';
 import { Bell } from '../../components/Bell';
+{{#if cap.assistant}}
+import { AssistantPanel } from '@/components/egradx/assistant/assistant-panel';
+{{/if}}
 import { createNote, listNotes, type Note } from './notes-api';
 
+{{#if (or cap.licensing cap.assistant)}}
+/**
+ * The notes of the signed-in person's organization, and a form to add one for those who may. `onNavigate` opens another
+ * page of this application.
+ */
+export function Notes({ onSignedOut, onNavigate }: { onSignedOut: () => void; onNavigate: (href: string) => void }) {
+{{else}}
 /** The notes of the signed-in person's organization, and a form to add one for those who may. */
 export function Notes({ onSignedOut }: { onSignedOut: () => void }) {
+{{/if}}
   const { session, logout } = useAuth();
   const [notes, setNotes] = useState<Note[]>([]);
   const [title, setTitle] = useState('');
@@ -42,6 +53,24 @@ export function Notes({ onSignedOut }: { onSignedOut: () => void }) {
         <div className="actions">
           {/* A new note anywhere in the organization arrives here live, and the list follows. */}
           <Bell onNotification={reload} />
+{{#if cap.assistant}}
+          {/* The assistant's button and panel: shown only when it is on and the person may use it. */}
+          <span className="egradx-ui">
+            <AssistantPanel onNavigate={onNavigate} />
+          </span>
+          <Can authority={['egradx.assistant.manage', 'egradx.assistant.keys.manage']}>
+            <button className="secondary" onClick={() => onNavigate('/assistant')}>
+              Assistant settings
+            </button>
+          </Can>
+{{/if}}
+{{#if cap.licensing}}
+          <Can authority={['egradx.license.read', 'egradx.license.manage']}>
+            <button className="secondary" onClick={() => onNavigate('/licence')}>
+              Licence
+            </button>
+          </Can>
+{{/if}}
           <button className="secondary" onClick={() => void logout().then(onSignedOut)}>
             Sign out
           </button>

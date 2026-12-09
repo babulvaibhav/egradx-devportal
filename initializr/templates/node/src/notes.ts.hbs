@@ -12,6 +12,9 @@ import {
   type Egradx,
 } from '@babulvaibhav/egradx-sdk';
 import { requireAuthority } from '@babulvaibhav/egradx-sdk/express';
+{{#if cap.assistant}}
+import { assistantTool } from '@babulvaibhav/egradx-assistant/express';
+{{/if}}
 {{#if cap.events}}
 import type { Events } from '@babulvaibhav/egradx-events';
 {{/if}}
@@ -71,9 +74,20 @@ export function noteRoutes(prisma: PrismaClient, egradx: Egradx{{#if cap.events}
   // Every route states the permission it needs; the caller's permissions are resolved on each request.
   router.use('/api/notes', json());
 
+{{#if cap.assistant}}
+  // A tool of the in-app assistant: it runs as the person asking, with this guard. Express has no OpenAPI document, so
+  // the tool's input is given here as a JSON Schema (no parameters: properties named in the path are path parameters,
+  // `body` is the request body, the rest are query parameters).
+  router.get('/api/notes', requireAuthority('note.read'),
+    assistantTool({ name: 'list_notes', summary: "List the organization's notes", input: { type: 'object', properties: {} } }),
+    async (_request, response) => {
+      response.json(await prisma.note.findMany({ where: { organizationId: caller().organizationId }, orderBy: { title: 'asc' } }));
+    });
+{{else}}
   router.get('/api/notes', requireAuthority('note.read'), async (_request, response) => {
     response.json(await prisma.note.findMany({ where: { organizationId: caller().organizationId }, orderBy: { title: 'asc' } }));
   });
+{{/if}}
 
   router.post('/api/notes', requireAuthority('note.write'), async (request, response) => {
     const { userId, organizationId } = caller();

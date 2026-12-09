@@ -10,8 +10,8 @@ RUN --mount=type=secret,id=maven-settings,target=/root/.m2/settings.xml ./mvnw -
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/notes-0.0.1-SNAPSHOT.jar app.jar
-# The signing keys live here: mount one volume shared by every instance, and start one instance first.
-VOLUME /app/keys
+# A local keystore, made on first start. The signing keys themselves live in the database, sealed with
+# EGRADX_KEY_PASSPHRASE: every instance needs the same passphrase, and none needs this folder from another.
 ENV EGRADX_KEYSTORE_PATH=/app/keys
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

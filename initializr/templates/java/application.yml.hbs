@@ -23,6 +23,21 @@ spring:
     host: ${RABBITMQ_HOST:localhost}
 {{/if}}
 {{/if}}
+{{#if cap.redis}}
+  # The Redis the instances share (egradx-redis). Down or missing, each instance carries on alone.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+{{/if}}
+{{#if cap.grpc}}
+  # gRPC on its own port beside the web server. Spring Boot 4's names: address (not host), keepalive.*,
+  # inbound.message.max-size. Plain text here: TLS ends at the proxy in front, as for REST.
+  grpc:
+    server:
+      address: ${EGRADX_GRPC_HOST:}   # one address to listen on (IP or host name); empty means every address
+      port: ${EGRADX_GRPC_PORT:9090}
+{{/if}}
 
 egradx:
   security:
@@ -47,6 +62,11 @@ egradx:
       bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 {{/if}}
 {{/if}}
+{{#if cap.files}}
+  files:
+    local:
+      root: ${EGRADX_FILES_ROOT:./files}   # uploaded files; egradx.files.backend: s3 keeps them in a bucket
+{{/if}}
 {{#if cap.log-shipping}}
   observability:
     logging:
@@ -54,7 +74,38 @@ egradx:
         enabled: true          # every log line also leaves as an egradx.log.record.v1 event
         minimum-level: INFO
 {{/if}}
+{{#if cap.licensing}}
+  # Licensing: without a licence only sign-in and the Licence page work. Here the application runs on a development
+  # licence (every feature, no limits; everyone sees "Development licence: not for real use."), so it works without a
+  # licensing portal. A real deployment sets EGRADX_LICENSE_DEVELOPMENT=false and EGRADX_LICENSE_PORTAL_URL, and its
+  # platform administrator activates it on the Licence page (README.md, "Licensing").
+  license:
+    product: {{project.product}}                                       # the product its licences name
+    development: ${EGRADX_LICENSE_DEVELOPMENT:true}                   # trust the published TEST keys: never in production
+    development-license: ${EGRADX_LICENSE_DEVELOPMENT_LICENSE:true}   # sign itself a development licence
+    file: ${EGRADX_LICENSE_FILE:}                                     # or install a licence file at start
+    portal:
+      url: ${EGRADX_LICENSE_PORTAL_URL:}                              # the EGRADX licensing portal
+{{/if}}
+{{#if cap.assistant}}
+  # The in-app assistant. There is no default model: until a provider and a model are chosen (by an organization's
+  # administrator under Administration → Assistant, with the organization's own key) it says it isn't set up.
+  assistant:
+    app:
+      name: {{project.title}}
+      # links:                  # your page for a record type, for the links in answers and cards
+      #   note: /notes/{id}
+    providers:
+      enabled: ${EGRADX_ASSISTANT_PROVIDERS:anthropic}   # what organizations may choose from; each brings its own key
+{{/if}}
 # docs:end
+{{#if cap.assistant}}
+
+# The OpenAPI document the assistant reads its tools' shapes from (by loopback, as the signed-in person).
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+{{/if}}
 {{#if cap.tracing}}
 
 # docs:region telemetry
@@ -66,12 +117,18 @@ management:
   health:
     mail:
       enabled: false           # an SMTP outage delays email; it must not mark the application DOWN
+{{#if cap.redis}}
+    redis:
+      enabled: false           # egradx-redis fails open: Redis down must not mark the application DOWN
+{{/if}}
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  opentelemetry:
     tracing:
-      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 # docs:end
 {{/if}}
 

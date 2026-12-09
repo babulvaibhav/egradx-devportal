@@ -62,11 +62,26 @@ The tests run the application over HTTP against the `notes_test` database (docke
 ./mvnw test
 ```
 
+## More of the SDK
+
+Packages of their own that this project doesn't use yet, each added beside `egradx-sdk` at version 1.0.0 (the BOM sets it). Add one rather than writing what it does:
+
+| Package | What it does | The developer portal's page |
+|---|---|---|
+| `com.egradx:egradx-grpc-service` | Serving gRPC from an EGRADX application, the same way REST is served. | `/docs/guides/grpc` |
+| `com.egradx:egradx-webflux-security` |  | `/docs/guides/java-only` |
+| `com.egradx:egradx-webservice` |  | `/docs/guides/java-only` |
+| `com.egradx:egradx-redis` | Makes several instances of an application on egradx-sdk act as one, through Redis. | `/docs/operate/multiple-instances` |
+| `com.egradx:egradx-file-storage` | File storage for applications on egradx-sdk. | `/docs/guides/files` |
+| `com.egradx:egradx-probe-service` | The application side of EGRADX probes. | `/docs/guides/probes` |
+| `com.egradx:egradx-licensing` | EGRADX licensing for a deployment. | `/docs/guides/licensing` |
+| `com.egradx:egradx-assistant` | The in-app assistant. | `/docs/guides/assistant` |
+
 ## Docker image
 
 ```sh
 docker build --secret id=maven-settings,src=$HOME/.m2/settings.xml -t notes .
 ```
 
-Every instance must share one `keys` volume, and the first start must finish before a second instance starts: it is
-the one that creates the keys.
+Every instance must have the same `EGRADX_KEY_PASSPHRASE`: the signing keys live in the database, sealed with it, and
+rotate on their own. Instances can start together, and none needs another's `keys` folder.

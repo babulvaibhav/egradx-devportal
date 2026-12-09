@@ -51,6 +51,15 @@ beforeAll(async () => {
 {{#if cap.email}}
     smtp: { host: '127.0.0.1', port: smtpPort },
 {{/if}}
+{{#if cap.files}}
+    filesRoot: mkdtempSync(path.join(tmpdir(), '{{project.module}}-test-files-')),
+{{/if}}
+{{#if cap.licensing}}
+    license: { development: true, developmentLicense: true, file: null, portalUrl: null }, // a development licence
+{{/if}}
+{{#if cap.assistant}}
+    assistantProviders: ['anthropic'],
+{{/if}}
     log: { info: () => {}, warn: () => {}, error: console.error },
   });
   server = application.app.listen(0);
@@ -105,6 +114,41 @@ it("answers refusals in the SDK's envelope", async () => {
   const untitled = await call('POST', '/api/notes', token, { title: ' ' });
   expect([untitled.status, untitled.body.error.code]).toEqual([400, 'NOTE_TITLE_REQUIRED']);
 });
+{{#if (or cap.files cap.probes)}}
+
+it("answers on the SDK's add-ons' endpoints", async () => {
+{{#if cap.files}}
+  // File storage's endpoints, under /egradx/files.
+  const file = await call('GET', `/egradx/files/${crypto.randomUUID()}`, token);
+  expect([file.status, file.body.error.code]).toEqual([404, 'NOT_FOUND']);
+{{/if}}
+{{#if cap.probes}}
+  // The probe hub's admin API: the organization's clusters (none yet).
+  const clusters = await call('GET', '/egradx/probe/clusters', token);
+  expect(clusters.status).toBe(200);
+  expect(Array.isArray(clusters.body)).toBe(true);
+{{/if}}
+});
+{{/if}}
+{{#if (or cap.licensing cap.assistant)}}
+
+it("answers on the product add-ons' endpoints", async () => {
+{{#if cap.licensing}}
+  // The licence every signed-in person sees: a development licence here, so everything works.
+  const license = await call('GET', '/egradx/license', token);
+  expect([license.status, license.body.active]).toEqual([200, true]);
+{{/if}}
+{{#if cap.assistant}}
+  // The assistant answers, but isn't set up: there is no default model.
+  const profile = await call('GET', '/egradx/assistant/profile', token);
+  expect(profile.status).toBe(200);
+  // The marked route is a tool the demo administrator may use.
+  const tools = await call('GET', '/egradx/assistant/tools', token);
+  expect(tools.status).toBe(200);
+  expect(tools.body.map((tool: { name: string }) => tool.name)).toContain('list_notes');
+{{/if}}
+});
+{{/if}}
 // docs:end
 
 async function call(method: string, url: string, bearer?: string, body?: unknown) {

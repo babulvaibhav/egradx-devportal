@@ -9,7 +9,7 @@ export type FrontendId = 'none' | 'vite' | 'next';
 export interface Language {
   id: LanguageId;
   name: string;
-  /** "Java 21 · Spring Boot 3.4 · Maven" */
+  /** "Java 21 · Spring Boot 4.2 · Maven" */
   detail: string;
 }
 
@@ -54,7 +54,8 @@ export interface Extra {
 
 /**
  * A file of a template set. `when` lists conditions that must all hold:
- *   cap:<id>  !cap:<id>  option:<capability>.<option>=<value>  frontend:<id>  frontend:any  extra:<id>  !extra:<id>
+ *   cap:<id>  cap:<id>|<id> (either)  !cap:<id>  option:<capability>.<option>=<value>  frontend:<id>  frontend:any
+ *   extra:<id>  !extra:<id>
  * `to` is rendered like the file's content, so it may use {{project.packagePath}}. A `raw` file is copied as it is.
  * A language's files go under backend/ and a frontend's under frontend/, unless `root` keeps one at the project's root.
  */
@@ -67,6 +68,28 @@ export interface TemplateFile {
   root?: boolean;
 }
 
+/** A package a project can add later (initializr/sdk.json, generated from the repository). */
+export interface SdkAddOn {
+  name: string;
+  /** com.egradx:egradx-redis, @babulvaibhav/egradx-redis, egradx-redis */
+  coordinate: string;
+  description: string;
+  /** The portal page about it. */
+  docs?: string;
+  /** The Initializr capability that already adds it ("always": every project has it). */
+  capability?: string;
+}
+
+/**
+ * What the templates know of the SDK: initializr/sdk.json, written by scripts/sdk-catalog.mjs from the SDK's own build
+ * files on every build, so versions and package lists are never typed into a template.
+ */
+export interface SdkFacts {
+  sdkVersion: string;
+  platform: { java: string; springBoot: string; node: string; python: string };
+  addOns: Record<LanguageId, SdkAddOn[]>;
+}
+
 export interface Manifest {
   sdkVersion: string;
   languages: Language[];
@@ -75,6 +98,8 @@ export interface Manifest {
   extras: Extra[];
   /** Template sets: one per language, one per frontend, and `common` for every project. */
   files: Record<string, TemplateFile[]>;
+  /** initializr/sdk.json, merged in by `withSdk`. */
+  sdk?: SdkFacts;
 }
 
 export interface Selection {

@@ -9,7 +9,8 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true{{#if (or cap.licensing cap.assistant)}},
+    "paths": { "@/*": ["./src/*"] }{{/if}}
   },
   "include": ["src"]
 }

@@ -13,8 +13,9 @@ import com.egradx.notification.EgradxMessageContent;
 import com.egradx.notification.spi.EgradxDeliveryRequest;
 import com.egradx.notification.spi.EgradxDeliveryResult;
 import com.egradx.notification.spi.EgradxNotificationChannel;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 // docs:region custom-channel
 /**
@@ -25,7 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class ChatChannel implements EgradxNotificationChannel {
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = JsonMapper.builder().configureForJackson2().build();
 
     @Override
     public EgradxChannel channel() {
@@ -58,7 +59,7 @@ public class ChatChannel implements EgradxNotificationChannel {
             return status == 429 || status >= 500
                 ? EgradxDeliveryResult.retryable("The chat service answered " + status)     // tried again later
                 : EgradxDeliveryResult.permanent("The chat service refused it: " + status); // dead at once
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return EgradxDeliveryResult.permanent("The message could not be written: " + e.getMessage());
         } catch (IOException e) {
             return EgradxDeliveryResult.retryable("The chat service could not be reached: " + e.getMessage());

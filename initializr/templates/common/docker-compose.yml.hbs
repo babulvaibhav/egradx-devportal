@@ -53,6 +53,14 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
 {{/if}}
 {{/if}}
+{{#if cap.redis}}
+
+  # Shared by the application's instances (egradx-redis).
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+{{/if}}
 {{#if cap.tracing}}
 
   # Traces: http://localhost:16686
@@ -64,11 +72,11 @@ services:
       - "16686:16686"
       - "4318:4318"
 
-  # Metrics: http://localhost:9090
+  # Metrics: http://localhost:{{#if cap.grpc}}9091 (9090 is the application's gRPC port){{else}}9090{{/if}}
   prometheus:
     image: prom/prometheus:v2.55.1
     ports:
-      - "9090:9090"
+      - "{{#if cap.grpc}}9091{{else}}9090{{/if}}:9090"
     volumes:
       - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     extra_hosts:

@@ -17,3 +17,10 @@ that){{/if}}. Sign in as ada@example.com / demo-password.
 ```sh
 npm run build                          # what CI runs: type-check and build
 ```
+{{#if (or cap.licensing cap.assistant)}}
+
+The SDK's screens{{#if cap.licensing}} (the Licence page, and its banner){{/if}}{{#if cap.assistant}} (the assistant's panel and its settings){{/if}} are copied in, under
+`src/components/egradx/`: they are yours to change. They use shadcn components (`src/components/ui/`) and Tailwind;
+`src/egradx-ui.css` holds their styles and keeps `styles.css` below them. A newer copy comes from the SDK's registry
+(the portal's `/docs/guides/web#copy-in-screens`).
+{{/if}}

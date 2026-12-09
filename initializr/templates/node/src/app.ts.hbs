@@ -2,15 +2,48 @@ import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createEgradx, migrate, migrateEgradx, type EgradxLog } from '@babulvaibhav/egradx-sdk';
+{{#if cap.licensing}}
+import { auditLicenseCatalog, authLicenseCatalog, notificationLicenseCatalog } from '@babulvaibhav/egradx-sdk';
+{{/if}}
 import { egradxErrors, egradxMiddleware, egradxRoutes } from '@babulvaibhav/egradx-sdk/express';
 {{#if cap.events}}
 import { createEvents, migrateEvents, type Events } from '@babulvaibhav/egradx-events';
+{{/if}}
+{{#if cap.files}}
+import { createFileStorage } from '@babulvaibhav/egradx-file-storage';
+{{/if}}
+{{#if cap.redis}}
+import { createRedisCoordination } from '@babulvaibhav/egradx-redis';
+{{/if}}
+{{#if cap.grpc}}
+import { createGrpcServer, grpcSettings, type EgradxGrpcServer } from '@babulvaibhav/egradx-grpc';
+{{/if}}
+{{#if cap.probes}}
+import { ProbeGatewayService, createProbeService, migrateProbes, probeFileAccessPolicy } from '@babulvaibhav/egradx-probe-service';
+import { probeRoutes } from '@babulvaibhav/egradx-probe-service/express';
+{{/if}}
+{{#if cap.licensing}}
+import { createLicensing, licenseAuthorityContributor, migrateLicensing } from '@babulvaibhav/egradx-licensing';
+import { checkRoutes, licenseGate, licenseRoutes } from '@babulvaibhav/egradx-licensing/express';
+{{#if cap.files}}
+import { filesLicenseCatalog } from '@babulvaibhav/egradx-file-storage';
+{{/if}}
+{{#if cap.probes}}
+import { PROBE_LICENSE_FEATURE, probeLicenseCatalog } from '@babulvaibhav/egradx-probe-service';
+{{/if}}
+{{/if}}
+{{#if cap.assistant}}
+import { createAssistant, migrateAssistant{{#if cap.licensing}}, assistantLicenseCatalog{{/if}} } from '@babulvaibhav/egradx-assistant';
+import { assistantCallMarker, assistantRoutes } from '@babulvaibhav/egradx-assistant/express';
 {{/if}}
 {{#if cap.email}}
 import { notificationTypes, templateDirectory } from './note/notifications.js';
 {{/if}}
 {{#if cap.events}}
 import { noteStats } from './note/stats-handler.js';
+{{/if}}
+{{#if cap.licensing}}
+import { applicationLicenseCatalog } from './common/licensing.js';
 {{/if}}
 {{#if cap.log-shipping}}
 import { createLogging } from './common/logging.js';
@@ -28,11 +61,27 @@ export interface AppConfig {
 {{#if cap.email}}
   smtp: { host: string; port: number };
 {{/if}}
+{{#if cap.files}}
+  filesRoot: string;
+{{/if}}
+{{#if cap.redis}}
+  redisUrl?: string;
+{{/if}}
+{{#if cap.licensing}}
+  license: { development: boolean; developmentLicense: boolean; file: string | null; portalUrl: string | null };
+{{/if}}
+{{#if cap.assistant}}
+  assistantProviders: string[];
+{{/if}}
   log?: EgradxLog;
 }
 
 export interface Application {
   app: Express;
+{{#if cap.grpc}}
+  /** The gRPC server, beside Express (EGRADX_GRPC_PORT, 9090 by default): main.ts starts it. */
+  grpc: EgradxGrpcServer;
+{{/if}}
   close(): Promise<void>;
 }
 
@@ -52,6 +101,15 @@ export async function startApplication(config: AppConfig): Promise<Application> 
 {{#if cap.events}}
   await migrateEvents(config.databaseUrl);
 {{/if}}
+{{#if cap.probes}}
+  await migrateProbes(config.databaseUrl); // into egradx_probe_schema_history, as Java
+{{/if}}
+{{#if cap.licensing}}
+  await migrateLicensing(config.databaseUrl); // into egradx_license_schema_history, as Java
+{{/if}}
+{{#if cap.assistant}}
+  await migrateAssistant(config.databaseUrl); // into egradx_assistant_schema_history, as Java
+{{/if}}
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.databaseUrl }) });
 {{#if cap.events}}
@@ -60,6 +118,14 @@ export async function startApplication(config: AppConfig): Promise<Application> 
 {{/if}}
 {{#if cap.log-shipping}}
   const logging = createLogging(events, '{{project.artifact}}');
+{{/if}}
+{{#if cap.files}}
+  // Uploaded files, on local disk (backend: 's3' keeps them in a bucket).{{#if cap.probes}} Files probe scripts upload are readable with egradx.probe.view.{{/if}}
+  const fileStorage = createFileStorage({ local: { root: config.filesRoot }{{#if cap.probes}}, policies: [probeFileAccessPolicy(prisma)]{{/if}} });
+{{/if}}
+{{#if cap.redis}}
+  // Several instances acting as one: sign-in attempts, role caches and live notices{{#if cap.probes}}, probe work and live status{{/if}}. Fails open.
+  const redis = config.redisUrl ? createRedisCoordination({ url: config.redisUrl }) : undefined;
 {{/if}}
   const egradx = createEgradx({
     prisma,
@@ -80,23 +146,117 @@ export async function startApplication(config: AppConfig): Promise<Application> 
       },
     },
 {{/if}}
+{{#if cap.files}}
+    files: fileStorage,
+{{/if}}
+{{#if cap.redis}}
+    redis,
+{{/if}}
   });
+{{#if cap.probes}}
+  // The probe hub, made before egradx.start(): it adds the probe permissions and teaches sign-in a probe's token.
+  // The key passphrase also seals the hub's private keys.
+  const probes = createProbeService({ prisma, auth: egradx.auth, passphrase: config.keyPassphrase,
+    files: fileStorage.files.service, packStore: fileStorage.files.store });
+{{#if cap.redis}}
+  redis?.connect({ probes: { work: probes.work, live: probes.live } });
+{{/if}}
+{{/if}}
+{{#if cap.assistant}}
+  // The in-app assistant, made before egradx.start(): it adds its permissions (an organization's Admin gets them). The
+  // key passphrase seals organizations' own keys and signs its calls. There is no default model: an organization's
+  // administrator chooses a provider and a model, and brings the organization's key, under Administration → Assistant.
+  const assistant = createAssistant({
+    prisma, auth: egradx.auth, passphrase: config.keyPassphrase,{{#if cap.redis}} evictions: redis?.caches,{{/if}}
+    app: { name: '{{project.title}}' },
+    providers: { enabled: config.assistantProviders },
+  });
+{{/if}}
+{{#if cap.licensing}}
+  // The licence, made before egradx.start(): it adds the licence permissions (the platform administrator's). Each module
+  // declares its features and limits; the application declares its own (common/licensing.ts).
+  const license = createLicensing({
+    prisma, product: '{{project.product}}', passphrase: config.keyPassphrase,
+    development: config.license.development, developmentLicense: config.license.developmentLicense,
+    file: config.license.file, portal: { url: config.license.portalUrl },
+    catalogs: [authLicenseCatalog(prisma), auditLicenseCatalog(), notificationLicenseCatalog(){{#if cap.files}}, filesLicenseCatalog(prisma){{/if}}{{#if cap.probes}}, probeLicenseCatalog(prisma){{/if}}{{#if cap.assistant}}, assistantLicenseCatalog(){{/if}},
+      applicationLicenseCatalog()],
+  });
+  egradx.auth.contribute(licenseAuthorityContributor);
+{{#if cap.probes}}
+  probes.work.setLicensed(() => license.has(PROBE_LICENSE_FEATURE)); // without egradx.probe the hub sends no new work
+{{/if}}
+{{#if cap.redis}}
+  redis?.connect({ license }); // other instances see a licence change at once
+{{/if}}
+{{/if}}
   await egradx.start(); // seeds the platform organization and its administrator; starts the background work
+{{#if cap.licensing}}
+  await license.start(); // reads its tables (signing the development licence the first time), starts the portal link
+{{/if}}
 {{#if cap.events}}
   await events.start();
 {{/if}}
+{{#if cap.probes}}
+  await probes.start(); // the hub's keys (made the first time), and the sweep
+{{/if}}
   await seed(egradx, config.demoPassword);
+{{#if cap.assistant}}
+  assistant.start(); // expires unconfirmed actions, removes old conversations
+{{/if}}
 
   const app = express();
   app.use(egradxMiddleware(egradx)); // request id, then the caller from the bearer token
+{{#if cap.assistant}}
+  app.use(assistantCallMarker(assistant)); // "via assistant" in the audit trail, only with a verified call marker
+{{/if}}
+{{#if cap.licensing}}
+  app.use(licenseGate(license, { router: app })); // after sign-in, so 401 comes first; every route needs its feature
+  app.use(licenseRoutes(license));   // /egradx/license/**: the Licence page's API
+{{/if}}
   app.use(noteRoutes(prisma, egradx{{#if cap.events}}, events{{/if}})); // your own routes
-  app.use(egradxRoutes(egradx));     // the SDK's endpoints: /egradx/auth, /egradx/audit, /egradx/notifications
+  app.use(egradxRoutes(egradx));     // the SDK's endpoints: /egradx/auth, /egradx/audit, /egradx/notifications{{#if cap.files}}, /egradx/files{{/if}}
+{{#if cap.probes}}
+  app.use(probeRoutes(probes));      // /egradx/probe/**: clusters, probes, scripts, work, results, packs
+{{/if}}
+{{#if cap.assistant}}
+  app.use(assistantRoutes(assistant)); // /egradx/assistant/**: the panel and Administration → Assistant
+{{/if}}
   app.use(...egradxErrors());        // every error, yours too, as the SDK's envelope
+{{#if cap.assistant}}
+  assistant.readFrom(app.router);    // the tools: the routes marked with assistantTool(...)
+{{/if}}
+{{#if cap.licensing}}
+  checkRoutes(license, app);         // every route maps to a feature or is an essential (in development, or it won't start)
+{{/if}}
   // docs:end
+{{#if cap.grpc}}
+
+  // gRPC with the same sign-in, request ids and error answers as REST. Add your services from your .proto files.
+  const grpc = createGrpcServer({ ...grpcSettings(), authenticate: egradx.auth.authenticateCaller });
+{{#if cap.probes}}
+  grpc.addService(ProbeGatewayService, probes.gateway);
+{{/if}}
+{{/if}}
 
   return {
     app,
+{{#if cap.grpc}}
+    grpc,
+{{/if}}
     async close() {
+{{#if cap.licensing}}
+      await license.stop();
+{{/if}}
+{{#if cap.assistant}}
+      assistant.close();
+{{/if}}
+{{#if cap.probes}}
+      await probes.close(); // ends the probes' streams first, so the gRPC server needn't wait for them
+{{/if}}
+{{#if cap.grpc}}
+      await grpc.stop();
+{{/if}}
 {{#if cap.log-shipping}}
       await logging.close();
 {{/if}}

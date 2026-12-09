@@ -1,0 +1,32 @@
+package {{project.packageName}}.common.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.egradx.core.license.EgradxLicenseCatalog;
+
+// docs:region license-catalog
+/**
+ * What this application declares to licensing: its own API belongs to one feature, {@code {{project.product}}.core}, which a
+ * licence must list. The SDK's modules declare their own (users, organizations, audit, notifications{{#if cap.files}}, files{{/if}}{{#if cap.probes}}, probes{{/if}}{{#if cap.assistant}}, the assistant{{/if}}).
+ * Every route maps to a feature or is an essential: a route that maps to none is refused, and in development the
+ * application doesn't start. A new feature folder adds its paths here, or a feature of its own; a limit is
+ * {@code .limit(name, label, counter)} with {@code .limitOn(name, 1, "POST", path)} (the portal's licensing guide).
+ */
+@Configuration
+public class Licensing {
+
+    @Bean
+    EgradxLicenseCatalog applicationLicenseCatalog() {
+        return EgradxLicenseCatalog.builder("{{project.product}}")
+            .feature("{{project.product}}.core", "{{project.title}}", "/api/notes/**")
+{{#if cap.assistant}}
+            // The OpenAPI document the assistant reads its tools from: open in every state, it holds no business data.
+            .essential("GET", "/v3/api-docs")
+            .essential("GET", "/v3/api-docs/**")
+            .essential("GET", "/v3/api-docs.yaml")
+{{/if}}
+            .build();
+    }
+}
+// docs:end

@@ -19,6 +19,9 @@ from egradx.sdk import (
     egradx_transaction,
 )
 from egradx.sdk.fastapi import require_authority, signed_in_user
+{{#if cap.assistant}}
+from egradx.assistant.fastapi import assistant_tool
+{{/if}}
 {{#if cap.events}}
 from egradx.events import EgradxEvents
 {{/if}}
@@ -60,6 +63,10 @@ def note_routes(sdk: EgradxSdk{{#if cap.events}}, events: EgradxEvents{{/if}}) -
     router = APIRouter()
     # Every route states the permission it needs; the caller's permissions are resolved on each request.
 
+{{#if cap.assistant}}
+    # A tool of the in-app assistant: it runs as the person asking, with this guard; its shape comes from FastAPI's OpenAPI.
+    @assistant_tool(name="list_notes", summary="List the organization's notes")
+{{/if}}
     @router.get("/api/notes", dependencies=[require_authority("note.read")])
     async def list_notes() -> list[dict]:
         async with egradx_transaction(sdk.engine) as connection:

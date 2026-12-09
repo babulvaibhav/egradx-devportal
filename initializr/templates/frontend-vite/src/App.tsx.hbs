@@ -1,0 +1,66 @@
+import type { ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@babulvaibhav/egradx-react';
+import { LoginForm } from '../modules/auth/LoginForm';
+import { Notes } from '../modules/notes/Notes';
+{{#if cap.licensing}}
+import { LicenseFrame } from '../components/LicenseFrame';
+import { LicencePage } from '../modules/license/LicencePage';
+{{/if}}
+{{#if cap.assistant}}
+import { AssistantSettingsPage } from '../modules/assistant/AssistantSettingsPage';
+{{/if}}
+
+export function App() {
+  const navigate = useNavigate();
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginForm onSignedIn={() => navigate('/', { replace: true })} />} />
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <Notes onSignedOut={() => navigate('/login', { replace: true })}{{#if (or cap.licensing cap.assistant)}} onNavigate={(href) => navigate(href)}{{/if}} />
+          </RequireAuth>
+        }
+      />
+{{#if cap.licensing}}
+      <Route
+        path="/licence"
+        element={
+          <RequireAuth>
+            <LicencePage onBack={() => navigate('/')} />
+          </RequireAuth>
+        }
+      />
+{{/if}}
+{{#if cap.assistant}}
+      <Route
+        path="/assistant"
+        element={
+          <RequireAuth>
+            <AssistantSettingsPage onBack={() => navigate('/')} />
+          </RequireAuth>
+        }
+      />
+{{/if}}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+// docs:region web-guard
+/** Pages for signed-in people only. The server checks every call anyway; this only decides what to show. */
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { status, isAuthenticated } = useAuth();
+  const location = useLocation();
+  if (status === 'loading') return <p className="muted">Restoring your session…</p>;
+  if (!isAuthenticated) return <Navigate to="/login" replace state=\{{ from: location }} />;
+{{#if cap.licensing}}
+  // The licence's banner, and "Licence not found" (or expired...) instead of a page while it isn't active.
+  return <LicenseFrame path={location.pathname}>{children}</LicenseFrame>;
+{{else}}
+  return <>{children}</>;
+{{/if}}
+}
+// docs:end

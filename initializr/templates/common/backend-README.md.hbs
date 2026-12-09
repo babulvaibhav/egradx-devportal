@@ -85,6 +85,16 @@ curl -s http://localhost:8080/egradx/notifications -H "Authorization: Bearer $TO
 # The count an event handler keeps, a moment after the commit
 curl -s http://localhost:8080/api/notes/stats -H "Authorization: Bearer $TOKEN"
 {{/if}}
+{{#if cap.licensing}}
+
+# The licence: a development licence, until you switch to a real portal (../README.md)
+curl -s http://localhost:8080/egradx/license -H "Authorization: Bearer $TOKEN"
+{{/if}}
+{{#if cap.assistant}}
+
+# The assistant's tools; it answers only once an administrator sets it up in Administration → Assistant
+curl -s http://localhost:8080/egradx/assistant/tools -H "Authorization: Bearer $TOKEN"
+{{/if}}
 ```
 {{#if extra.tests}}
 
@@ -109,6 +119,18 @@ uv run pytest
 ```
 {{/if}}
 {{/if}}
+{{#if sdk.addOns.length}}
+
+## More of the SDK
+
+Packages of their own that this project doesn't use yet, each added beside `{{#if (eq language "java")}}egradx-sdk{{/if}}{{#if (eq language "node")}}@babulvaibhav/egradx-sdk{{/if}}{{#if (eq language "python")}}egradx-sdk{{/if}}` at version {{sdkVersion}}{{#if (eq language "java")}} (the BOM sets it){{/if}}. Add one rather than writing what it does:
+
+| Package | What it does | The developer portal's page |
+|---|---|---|
+{{#each sdk.addOns}}
+| `{{coordinate}}` | {{description}} | {{#if docs}}`{{docs}}`{{/if}} |
+{{/each}}
+{{/if}}
 {{#if extra.dockerfile}}
 
 ## Docker image
@@ -129,6 +151,6 @@ python scripts/get_wheels.py && docker build -t {{project.artifact}} .
 ```
 {{/if}}
 
-Every instance must share one `keys` volume, and the first start must finish before a second instance starts: it is
-the one that creates the keys.
+Every instance must have the same `EGRADX_KEY_PASSPHRASE`: the signing keys live in the database, sealed with it, and
+rotate on their own. Instances can start together, and none needs another's `keys` folder.
 {{/if}}

@@ -14,6 +14,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+{{#if cap.assistant}}
+
+import com.egradx.assistant.EgradxAssistantTool;
+{{/if}}
 
 import {{project.packageName}}.note.application.NoteDtos.NoteRequest;
 import {{project.packageName}}.note.application.NoteDtos.NoteResponse;
@@ -51,6 +55,10 @@ class NoteController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('note.read')")              // the caller's permissions, resolved on every request
+{{#if cap.assistant}}
+    // A tool of the in-app assistant: it runs as the person asking, with this guard; its shape comes from the OpenAPI.
+    @EgradxAssistantTool(name = "list_notes", summary = "List the organization's notes")
+{{/if}}
     List<NoteResponse> list() {
         return notes.list();
     }

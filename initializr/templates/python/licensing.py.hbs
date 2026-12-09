@@ -1,0 +1,24 @@
+"""What this application declares to licensing."""
+
+from egradx.core.license import EgradxLicenseCatalog
+
+
+# docs:region license-catalog
+def application_license_catalog() -> EgradxLicenseCatalog:
+    """Its own API belongs to one feature, {{project.product}}.core, which a licence must list. The SDK's modules declare their
+    own (app.py passes their catalogues too). Every route maps to a feature or is an essential: a route that maps to none
+    is refused, and in development the application doesn't start. A new feature folder adds its paths here, or a feature
+    of its own; a limit is ``.limit(name, label, counter)`` with ``.limit_on(name, 1, "POST", path)`` (the portal's
+    licensing guide)."""
+    return (EgradxLicenseCatalog.builder("{{project.product}}")
+            .feature("{{project.product}}.core", "{{project.title}}", "/api/notes/**")
+            # FastAPI's API documentation: open in every state, it holds no business data.
+            .essential("GET", "/openapi.json")
+            .essential("GET", "/docs")
+            .essential("GET", "/docs/**")
+            .essential("GET", "/redoc")
+{{#if cap.tracing}}
+            .essential("GET", "/metrics")  # what Prometheus scrapes
+{{/if}}
+            .build())
+# docs:end

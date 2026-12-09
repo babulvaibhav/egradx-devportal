@@ -17,8 +17,41 @@ from egradx.events import EgradxEvents, migrate_events
 {{#if cap.log-shipping}}
 from egradx.sdk import EgradxLogShipper
 {{/if}}
+{{#if cap.files}}
+from egradx.files import FilesOptions, LocalSettings
+{{/if}}
+{{#if cap.redis}}
+from egradx.redis import EgradxRedisCoordination
+{{/if}}
+{{#if cap.probes}}
+from egradx.probe_service import EgradxProbeService, ProbeOptions, migrate_probe, probe_file_access_policy
+from egradx.probe_service.fastapi import probe_routes
+{{/if}}
+{{#if cap.licensing}}
+from egradx.audit.licensing import audit_license_catalog
+from egradx.auth.licensing import auth_license_catalog
+from egradx.licensing import LICENSE_AUTHORITIES, EgradxLicense, EgradxLicenseLink, LicenseOptions, PortalSettings, migrate_licensing
+from egradx.licensing.fastapi import install_licensing
+from egradx.notification.licensing import notification_license_catalog
+{{#if cap.files}}
+from egradx.files.licensing import files_license_catalog
+{{/if}}
+{{#if cap.probes}}
+from egradx.probe_service.licensing import FEATURE as PROBE_FEATURE, probe_license_catalog
+{{/if}}
+{{#if cap.assistant}}
+from egradx.assistant.licensing import assistant_license_catalog
+{{/if}}
+{{/if}}
+{{#if cap.assistant}}
+from egradx.assistant import AppSettings, AssistantOptions, EgradxAssistant, ProvidersSettings, migrate_assistant
+from egradx.assistant.fastapi import AssistantCallMarker, assistant_routes
+{{/if}}
 
 from .common.seeding import grant_note_permissions_to_new_organizations, seed
+{{#if cap.licensing}}
+from .common.licensing import application_license_catalog
+{{/if}}
 from .config import AppConfig
 from .note.audit_actions import AUDIT_ACTIONS
 {{#if cap.email}}
@@ -45,6 +78,10 @@ class Application:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.engine = create_async_engine(config.database_url.replace("postgresql://", "postgresql+psycopg://", 1))
+{{#if cap.redis}}
+        # Several instances acting as one: sign-in attempts, role caches and live notices{{#if cap.probes}}, probe work and live status{{/if}}. Fails open.
+        self.redis = EgradxRedisCoordination(config.redis_url) if config.redis_url else None
+{{/if}}
         self.sdk = EgradxSdk(self.engine, SdkOptions(
             auth=AuthOptions(
                 issuer="https://{{project.artifact}}.local",  # any stable identifier, stamped on every token
@@ -63,7 +100,23 @@ class Application:
                     sender="no-reply@{{project.artifact}}.local", sender_name="{{project.title}}")),
             ),
 {{/if}}
+{{#if cap.files}}
+            # Uploaded files, on local disk (backend="s3" keeps them in a bucket).{{#if cap.probes}} Files probe scripts upload are readable with egradx.probe.view.{{/if}}
+            files=FilesOptions(local=LocalSettings(root=config.files_root){{#if cap.probes}}, policies=[probe_file_access_policy(self.engine)]{{/if}}),
+{{/if}}
+{{#if cap.redis}}
+            redis=self.redis,
+{{/if}}
         ))
+{{#if cap.probes}}
+        # The probe hub, made before sdk.start(): it adds the probe permissions and teaches sign-in a probe's token.
+        # The key passphrase also seals the hub's private keys. Its gateway is served on the gRPC server (__main__.py).
+        self.probes = EgradxProbeService(self.engine, self.sdk.auth, ProbeOptions(passphrase=config.key_passphrase), files=self.sdk.files)
+{{#if cap.redis}}
+        if self.redis is not None:
+            self.redis.connect(probe_work=self.probes.work, probe_live=self.probes.live)
+{{/if}}
+{{/if}}
 {{#if cap.events}}
         # The transport comes from EGRADX_EVENTS_TRANSPORT (in-process unless set): the same code on a broker.
         self.events = EgradxEvents(self.engine, source="{{project.artifact}}", handlers=[NoteStats()]{{#if (ne option.events.transport "in-process")}},
@@ -73,15 +126,74 @@ class Application:
         # Every log line also leaves as an egradx.log.record.v1 event, with its request, person and organization.
         self.shipper = EgradxLogShipper(self.events.log_sink, service="{{project.artifact}}")
 {{/if}}
+{{#if cap.assistant}}
+        # The in-app assistant, made before sdk.start(): it adds its permissions (an organization's Admin gets them). The key
+        # passphrase seals organizations' own keys and signs its calls. There is no default model: an organization's
+        # administrator chooses a provider and a model, and brings the organization's key, under Administration → Assistant.
+        self.assistant = EgradxAssistant(self.engine, self.sdk.auth, AssistantOptions(
+            app=AppSettings(name="{{project.title}}"),
+            providers=ProvidersSettings(enabled=config.assistant_providers),
+            crypto_passphrase=config.key_passphrase){{#if cap.redis}}, evictions=self.redis.caches if self.redis is not None else None{{/if}})
+{{/if}}
+{{#if cap.licensing}}
+        # The licence, made before sdk.start(): it adds the licence permissions (the platform administrator's). Each module
+        # declares its features and limits; the application declares its own (common/licensing.py).
+        self.license = EgradxLicense(self.engine, [
+            auth_license_catalog(self.engine), audit_license_catalog(), notification_license_catalog(),{{#if cap.files}} files_license_catalog(self.engine),{{/if}}{{#if cap.probes}} probe_license_catalog(self.engine),{{/if}}{{#if cap.assistant}} assistant_license_catalog(),{{/if}}
+            application_license_catalog(),
+        ], LicenseOptions(product="{{project.product}}", development=config.license_development,
+                          development_license=config.license_development_license, file=config.license_file,
+                          portal=PortalSettings(url=config.license_portal_url)), passphrase=config.key_passphrase)
+        self.license_link = EgradxLicenseLink(self.license)  # the link to the licensing portal: activation, check-ins
+        self.sdk.auth.contribute(LICENSE_AUTHORITIES)
+{{#if cap.probes}}
+        self.probes.work.set_licensed(lambda: self.license.has(PROBE_FEATURE))  # without egradx.probe no new work is sent
+{{/if}}
+{{#if cap.redis}}
+        if self.redis is not None:
+            self.redis.connect(license=self.license)  # other instances see a licence change at once
+{{/if}}
+{{/if}}
         self.app = FastAPI(title="{{project.name}}", lifespan=self._lifespan)
+{{#if (or cap.licensing cap.assistant)}}
+        self.app.include_router(self.sdk.router())  # the SDK's endpoints, first, so the licence's route check sees them
+        self.app.include_router(note_routes(self.sdk{{#if cap.events}}, self.events{{/if}}))  # your own routes
+{{#if cap.probes}}
+        self.app.include_router(probe_routes(self.probes))  # /egradx/probe/**: clusters, probes, scripts, work, results, packs
+{{/if}}
+{{#if cap.assistant}}
+        self.app.include_router(assistant_routes(self.assistant, self.app))  # /egradx/assistant/**; the tools: the marked routes
+{{/if}}
+{{#if cap.licensing}}
+        install_licensing(self.app, self.license)  # /egradx/license/**, the gate, and the check that every route has a feature
+{{/if}}
+{{#if cap.assistant}}
+        self.app.add_middleware(AssistantCallMarker, assistant=self.assistant)  # "via assistant" only with a verified marker
+{{/if}}
+        # Added last, so it runs first: request id, the caller from the bearer token, the error envelope.
+        self.sdk.install(self.app, routes=False)
+{{else}}
         self.sdk.install(self.app)  # request id, the caller from the bearer token, the error envelope, the SDK's endpoints
         self.app.include_router(note_routes(self.sdk{{#if cap.events}}, self.events{{/if}}))  # your own routes
+{{#if cap.probes}}
+        self.app.include_router(probe_routes(self.probes))  # /egradx/probe/**: clusters, probes, scripts, work, results, packs
+{{/if}}
+{{/if}}
 
     async def start(self) -> None:
         # The SDK's tables first (sign-in before yours, so your tables can reference them), then yours.
         await migrate_egradx(self.config.database_url, application=migrate_own_tables)
 {{#if cap.events}}
         await migrate_events(self.config.database_url)
+{{/if}}
+{{#if cap.probes}}
+        await migrate_probe(self.config.database_url)  # into egradx_probe_schema_history, as Java
+{{/if}}
+{{#if cap.licensing}}
+        await migrate_licensing(self.config.database_url)  # into egradx_license_schema_history, as Java
+{{/if}}
+{{#if cap.assistant}}
+        await migrate_assistant(self.config.database_url)  # into egradx_assistant_schema_history, as Java
 {{/if}}
         await self.sdk.start()  # seeds the platform organization and its administrator; starts the background work
 {{#if cap.events}}
@@ -90,10 +202,29 @@ class Application:
 {{#if cap.log-shipping}}
         await self.shipper.start()
 {{/if}}
+{{#if cap.probes}}
+        await self.probes.start()  # the hub's keys (made the first time), and the sweep
+{{/if}}
         await seed(self.sdk, self.config.demo_password)
+{{#if cap.licensing}}
+        await self.license.start()  # reads its tables (signing the development licence the first time)
+        self.license_link.start()
+{{/if}}
+{{#if cap.assistant}}
+        self.assistant.start()  # expires unconfirmed actions, removes old conversations
+{{/if}}
     # docs:end
 
     async def close(self) -> None:
+{{#if cap.licensing}}
+        await self.license_link.stop()
+{{/if}}
+{{#if cap.assistant}}
+        await self.assistant.close()
+{{/if}}
+{{#if cap.probes}}
+        self.probes.close()
+{{/if}}
 {{#if cap.log-shipping}}
         await self.shipper.close()
 {{/if}}

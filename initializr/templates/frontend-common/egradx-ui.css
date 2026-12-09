@@ -1,0 +1,102 @@
+/*
+ * The styles of the EGRADX copy-in screens (the Licence page, the assistant) and the shadcn components they use, on
+ * Tailwind CSS. The application's own styles.css comes in a layer below them, so its rules for plain elements (button,
+ * input, label) don't restyle the screens. Change the colours here: every screen follows.
+ */
+@layer theme, base, starter, egradx-reset, components, utilities;
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './styles.css' layer(starter);
+
+@custom-variant dark (&:is(.dark *));
+
+/* Named --ui-*, so they don't meet styles.css's own --accent, --border and --muted. */
+:root {
+  --radius: 0.625rem;
+  --ui-background: oklch(1 0 0);
+  --ui-foreground: oklch(0.145 0 0);
+  --ui-card: oklch(1 0 0);
+  --ui-card-foreground: oklch(0.145 0 0);
+  --ui-popover: oklch(1 0 0);
+  --ui-popover-foreground: oklch(0.145 0 0);
+  --ui-primary: oklch(0.205 0 0);
+  --ui-primary-foreground: oklch(0.985 0 0);
+  --ui-secondary: oklch(0.97 0 0);
+  --ui-secondary-foreground: oklch(0.205 0 0);
+  --ui-muted: oklch(0.97 0 0);
+  --ui-muted-foreground: oklch(0.556 0 0);
+  --ui-accent: oklch(0.97 0 0);
+  --ui-accent-foreground: oklch(0.205 0 0);
+  --ui-brand: oklch(0.55 0.2 260);
+  --ui-brand-foreground: oklch(0.985 0 0);
+  --ui-destructive: oklch(0.577 0.245 27.325);
+  --ui-success: oklch(0.6 0.14 155);
+  --ui-warning: oklch(0.72 0.16 65);
+  --ui-info: oklch(0.58 0.15 250);
+  --ui-border: oklch(0.922 0 0);
+  --ui-input: oklch(0.922 0 0);
+  --ui-ring: oklch(0.708 0 0);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-card: var(--ui-card);
+  --color-card-foreground: var(--ui-card-foreground);
+  --color-popover: var(--ui-popover);
+  --color-popover-foreground: var(--ui-popover-foreground);
+  --color-primary: var(--ui-primary);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-secondary: var(--ui-secondary);
+  --color-secondary-foreground: var(--ui-secondary-foreground);
+  --color-muted: var(--ui-muted);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-foreground);
+  --color-brand: var(--ui-brand);
+  --color-brand-foreground: var(--ui-brand-foreground);
+  --color-destructive: var(--ui-destructive);
+  --color-success: var(--ui-success);
+  --color-warning: var(--ui-warning);
+  --color-info: var(--ui-info);
+  --color-border: var(--ui-border);
+  --color-input: var(--ui-input);
+  --color-ring: var(--ui-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+/* The starter's rules for plain elements, undone inside the screens and on the components (which mark themselves with
+   data-slot), so the components' own classes decide. */
+@layer egradx-reset {
+  :where(.egradx-ui, [data-slot]) :is(button, input, textarea),
+  :is(button, input, textarea)[data-slot] {
+    padding: 0;
+    border: 0 solid;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+  }
+  :where(.egradx-ui, [data-slot]) button:not(:disabled),
+  button[data-slot]:not(:disabled) {
+    cursor: pointer;
+  }
+  :where(.egradx-ui, [data-slot]) label,
+  label[data-slot] {
+    display: revert;
+    gap: normal;
+    margin: 0;
+    font-size: inherit;
+  }
+  :where(.egradx-ui) h1 {
+    margin: 0;
+  }
+}

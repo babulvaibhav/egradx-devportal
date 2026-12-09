@@ -16,7 +16,7 @@ with a sample feature, *notes*, that uses each capability you chose; keep it as 
 ├── egradx-sdk-docs/
 {{/if}}
 {{#if extra.compose}}
-├── docker-compose.yml, docker/    the services it needs locally: PostgreSQL{{#if cap.email}}, Mailpit{{/if}}{{#if cap.events}}{{#if (eq option.events.transport "rabbitmq")}}, RabbitMQ{{/if}}{{#if (eq option.events.transport "kafka")}}, Kafka{{/if}}{{/if}}{{#if cap.tracing}}, Jaeger, Prometheus{{/if}}
+├── docker-compose.yml, docker/    the services it needs locally: PostgreSQL{{#if cap.email}}, Mailpit{{/if}}{{#if cap.events}}{{#if (eq option.events.transport "rabbitmq")}}, RabbitMQ{{/if}}{{#if (eq option.events.transport "kafka")}}, Kafka{{/if}}{{/if}}{{#if cap.tracing}}, Jaeger, Prometheus{{/if}}{{#if cap.redis}}, Redis{{/if}}
 {{/if}}
 {{#if extra.ci}}
 ├── .github/workflows/ci.yml       builds and tests every part on each push
@@ -45,6 +45,9 @@ backend/
     │   ├── {{project.className}}.java          starts the application
     │   ├── common/
     │   │   ├── config/Setup.java          this application's permissions, and the demo organization
+{{#if cap.licensing}}
+    │   │   ├── config/Licensing.java      what it declares to licensing: its feature, {{project.product}}.core
+{{/if}}
     │   │   └── exception/ApiExceptionHandler.java   its errors in the SDK's envelope
     │   └── note/                          the sample feature
     │       ├── api/                       NoteController: the endpoints, and the permission each needs
@@ -85,7 +88,7 @@ backend/
 │   ├── main.ts                    starts the server{{#if cap.tracing}} (telemetry first){{/if}}
 │   ├── app.ts                     builds the application: the SDK, migrations, routes, the error handler
 │   ├── config.ts                  everything read from the environment
-│   ├── common/                    setup.ts: this application's permissions, and the demo organization{{#if cap.tracing}}; telemetry.ts{{/if}}{{#if cap.log-shipping}}; logging.ts{{/if}}
+│   ├── common/                    setup.ts: this application's permissions, and the demo organization{{#if cap.licensing}}; licensing.ts: what it declares to licensing{{/if}}{{#if cap.tracing}}; telemetry.ts{{/if}}{{#if cap.log-shipping}}; logging.ts{{/if}}
 │   └── note/                      the sample feature
 │       ├── routes.ts              the endpoints: permission, organization, audit record, notice
 │       ├── audit-actions.ts       the words the audit screen shows for its actions
@@ -117,7 +120,7 @@ backend/
 │   ├── __main__.py                starts the server: python -m {{project.module}}
 │   ├── app.py                     builds the application: the SDK, migrations, routes
 │   ├── config.py                  everything read from the environment
-│   ├── common/                    seeding.py: this application's permissions, and the demo organization{{#if cap.tracing}}; telemetry.py{{/if}}
+│   ├── common/                    seeding.py: this application's permissions, and the demo organization{{#if cap.licensing}}; licensing.py: what it declares to licensing{{/if}}{{#if cap.tracing}}; telemetry.py{{/if}}
 │   └── note/                      the sample feature
 │       ├── routes.py              the endpoints: permission, organization, audit record, notice
 │       ├── audit_actions.py       the words the audit screen shows for its actions
@@ -142,8 +145,21 @@ frontend/
     ├── app/App.tsx                the routes, and the guard on signed-in pages
     ├── lib/egradx.ts              the SDK's client: the session, tokens, request ids
     ├── components/Bell.tsx        the notification bell
+{{#if (or cap.licensing cap.assistant)}}
+    ├── components/egradx/         the SDK's copy-in screens{{#if cap.licensing}}: the Licence page{{/if}}{{#if cap.assistant}}{{#if cap.licensing}};{{else}}:{{/if}} the assistant's panel and settings{{/if}} (yours to change)
+    ├── components/ui/             the shadcn components they use; egradx-ui.css: their Tailwind styles
+{{/if}}
+{{#if cap.licensing}}
+    ├── components/LicenseFrame.tsx  the licence's banner, and "Licence not found" instead of a page when it isn't active
+{{/if}}
     └── modules/                   one folder per feature
         ├── auth/LoginForm.tsx
+{{#if cap.licensing}}
+        ├── license/LicencePage.tsx  Administration → Licence (/licence)
+{{/if}}
+{{#if cap.assistant}}
+        ├── assistant/AssistantSettingsPage.tsx  Administration → Assistant (/assistant)
+{{/if}}
         └── notes/                 Notes.tsx (the page), notes-api.ts (its calls to the backend)
 ```
 {{/if}}
@@ -153,13 +169,26 @@ frontend/
 frontend/
 ├── package.json, next.config.ts
 └── src/
-    ├── app/                       the routes (Next.js App Router): the notes page, login/, and bff/ — the
+    ├── app/                       the routes (Next.js App Router): the notes page, login/,{{#if cap.licensing}} licence/,{{/if}}{{#if cap.assistant}} assistant/,{{/if}} and bff/ — the
     │                              backend-for-frontend that keeps the tokens in HttpOnly cookies
     ├── proxy.ts                   sends signed-out visitors to /login (Next.js requires it here)
     ├── lib/                       egradx.ts (the browser's client), egradx-server.ts (the backend-for-frontend)
     ├── components/Bell.tsx        the notification bell
+{{#if (or cap.licensing cap.assistant)}}
+    ├── components/egradx/         the SDK's copy-in screens{{#if cap.licensing}}: the Licence page{{/if}}{{#if cap.assistant}}{{#if cap.licensing}};{{else}}:{{/if}} the assistant's panel and settings{{/if}} (yours to change)
+    ├── components/ui/             the shadcn components they use; egradx-ui.css: their Tailwind styles
+{{/if}}
+{{#if cap.licensing}}
+    ├── components/LicenseFrame.tsx  the licence's banner, and "Licence not found" instead of a page when it isn't active
+{{/if}}
     └── modules/                   one folder per feature
         ├── auth/LoginForm.tsx
+{{#if cap.licensing}}
+        ├── license/LicencePage.tsx  Administration → Licence
+{{/if}}
+{{#if cap.assistant}}
+        ├── assistant/AssistantSettingsPage.tsx  Administration → Assistant
+{{/if}}
         └── notes/                 Notes.tsx (the page), notes-api.ts (its calls to the backend)
 ```
 {{/if}}
@@ -190,6 +219,24 @@ frontend/
 {{#if cap.email}}
 | change an email | `{{#if (eq language "java")}}backend/src/main/resources/notification-templates/{{else}}backend/notification-templates/{{/if}}` (`email.subject.txt`, `email.body.html`) |
 {{/if}}
+{{#if cap.files}}
+| let people attach files to a record | the SDK's `/egradx/files` endpoints, with an access check for your record type (the portal's `/docs/recipes/attach-files-to-records`) |
+{{/if}}
+{{#if cap.grpc}}
+| serve a gRPC service | a `.proto` file and its generated code, served on the gRPC server (`EGRADX_GRPC_PORT`, 9090) beside the HTTP one (the portal's `/docs/guides/grpc`) |
+{{/if}}
+{{#if cap.probes}}
+| reach machines in a customer's network | probes: add a cluster and a probe under `/egradx/probe`, register a script, send work, and take its results in a result handler (the portal's `/docs/guides/probes` and `/docs/guides/probe-work`) |
+{{/if}}
+{{#if cap.redis}}
+| run several instances | the same database, key passphrase and Redis on each (the portal's `/docs/operate/multiple-instances`) |
+{{/if}}
+{{#if cap.licensing}}
+| licence a new feature, or add a limit | {{#if (eq language "java")}}`common/config/Licensing.java`{{/if}}{{#if (eq language "node")}}`backend/src/common/licensing.ts`{{/if}}{{#if (eq language "python")}}`backend/src/{{project.module}}/common/licensing.py`{{/if}}: every route maps to a feature (the portal's `/docs/recipes/declare-a-licence-feature-and-limit`) |
+{{/if}}
+{{#if cap.assistant}}
+| make an endpoint an assistant tool | {{#if (eq language "java")}}`@EgradxAssistantTool` on it, as on `NoteController.list`{{/if}}{{#if (eq language "node")}}`assistantTool({...})` among its handlers, with its `input` JSON Schema, as on `GET /api/notes`{{/if}}{{#if (eq language "python")}}`@assistant_tool(...)` above it, as on `list_notes`{{/if}} (the portal's `/docs/guides/assistant`) |
+{{/if}}
 | change a setting | `backend/.env.example` lists them; set them in the environment |
 {{#if frontend}}
 | add a page | `frontend/src/modules/<feature>/`{{#if (eq frontend "vite")}}, and a route in `frontend/src/app/App.tsx`{{else}}, and a route in `frontend/src/app/`{{/if}} |
@@ -218,7 +265,51 @@ The email to a note's author is in Mailpit: <http://localhost:8025>.
 {{/if}}
 {{#if cap.tracing}}
 
-Traces are in Jaeger (<http://localhost:16686>), metrics in Prometheus (<http://localhost:9090>).
+Traces are in Jaeger (<http://localhost:16686>), metrics in Prometheus (<http://localhost:{{#if cap.grpc}}9091{{else}}9090{{/if}}>).
+{{/if}}
+{{#if cap.licensing}}
+
+## Licensing
+
+Without a licence, only signing in and the Licence page work: every other call answers 403 `LICENSE_NOT_FOUND`. So
+that the project works from the first start, it runs on a **development licence**: `EGRADX_LICENSE_DEVELOPMENT=true`
+(trust the published TEST keys) and `EGRADX_LICENSE_DEVELOPMENT_LICENSE=true` (the application signs itself a licence
+with every feature it declares and no limits), the defaults here. Everyone sees *Development licence: not for real use.*
+
+The application declares one feature, `{{project.product}}.core`, for its own API (`/api/notes/**`); the SDK's modules
+declare theirs. Every route maps to a feature or is an essential, or it is refused, and in development the application
+doesn't start, so a forgotten route shows up at once. Licences name the product `{{project.product}}`.
+
+To switch to a real licensing portal:
+
+1. **Try the real flow on your machine** with a development licensing portal (the portal's
+   `/docs/recipes/run-a-development-licensing-portal`): keep `EGRADX_LICENSE_DEVELOPMENT=true`, set
+   `EGRADX_LICENSE_DEVELOPMENT_LICENSE=false` and `EGRADX_LICENSE_PORTAL_URL` to the portal. In the portal, add the
+   product `{{project.product}}`, import its catalogue ({{#if frontend}}**Download catalogue** on the Licence page, or {{/if}}`GET /egradx/license/catalog`, which needs `egradx.license.manage`) and
+   issue a licence; then sign in as the platform administrator (`EGRADX_AUTH_PLATFORM_ADMIN_PASSWORD` sets their
+   password), open **Licence** and **Connect with an activation code**.
+2. **In production**, set `EGRADX_LICENSE_DEVELOPMENT=false` and `EGRADX_LICENSE_DEVELOPMENT_LICENSE=false`{{#if extra.dockerfile}} (the
+   Dockerfile already does){{/if}}, and `EGRADX_LICENSE_PORTAL_URL` to the EGRADX licensing portal. The deployment starts at
+   *Licence not found* until its administrator activates it with a code, or installs a licence file (`EGRADX_LICENSE_FILE`).
+   A server without internet access uses files: the portal's `/docs/recipes/license-an-offline-server`.
+{{/if}}
+{{#if cap.assistant}}
+
+## The assistant
+
+The in-app assistant answers questions and does work as the signed-in person, only what they could do by hand: its
+tools are this application's own endpoints, marked {{#if (eq language "java")}}`@EgradxAssistantTool`{{/if}}{{#if (eq language "node")}}`assistantTool({...})`{{/if}}{{#if (eq language "python")}}`@assistant_tool(...)`{{/if}} (the sample marks
+`GET /api/notes` as `list_notes`), each called with the person's own token, and a change happens only when they
+confirm its card.
+
+There is **no default model and no key** in this project. Until an organization's administrator chooses a provider and a
+model, and brings the organization's own key, under **Administration → Assistant**{{#if frontend}} (the Assistant settings page){{/if}}, the
+assistant says it isn't set up. `EGRADX_ASSISTANT_PROVIDERS` lists the providers they may choose from (Claude through
+the official Anthropic SDK, which the project includes). Keys are sealed with `EGRADX_KEY_PASSPHRASE` and never shown
+again. To count usage against budgets, add prices for the models you allow (the portal's `/docs/guides/assistant`).
+
+It needs nothing more at startup: its tables are created with the rest, in the same PostgreSQL, and it needs no
+pgvector or Redis.
 {{/if}}
 
 Learn more on the EGRADX Developer Portal: guides for each capability, recipes, and the reference.

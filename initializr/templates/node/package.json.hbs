@@ -36,6 +36,26 @@
     "@opentelemetry/sdk-trace-base": "^2.11.0",
     "@opentelemetry/sdk-trace-node": "^2.11.0",
 {{/if}}
+{{#if cap.files}}
+    "@babulvaibhav/egradx-file-storage": "{{sdkVersion}}",
+{{/if}}
+{{#if cap.redis}}
+    "@babulvaibhav/egradx-redis": "{{sdkVersion}}",
+{{/if}}
+{{#if cap.grpc}}
+    "@babulvaibhav/egradx-grpc": "{{sdkVersion}}",
+    "@grpc/grpc-js": "^1.14.7",
+{{/if}}
+{{#if cap.probes}}
+    "@babulvaibhav/egradx-probe-service": "{{sdkVersion}}",
+{{/if}}
+{{#if cap.licensing}}
+    "@babulvaibhav/egradx-licensing": "{{sdkVersion}}",
+{{/if}}
+{{#if cap.assistant}}
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@babulvaibhav/egradx-assistant": "{{sdkVersion}}",
+{{/if}}
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "express": "^5.2.1"
@@ -60,6 +80,6 @@
     "typescript": "^6.0.3"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">={{sdk.platform.node}}"
   }
 }

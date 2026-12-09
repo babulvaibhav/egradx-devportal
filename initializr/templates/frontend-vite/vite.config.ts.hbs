@@ -1,12 +1,23 @@
+{{#if (or cap.licensing cap.assistant)}}
+import { fileURLToPath } from 'node:url';
+{{/if}}
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+{{#if (or cap.licensing cap.assistant)}}
+import tailwindcss from '@tailwindcss/vite';
+{{/if}}
 
 // The application's API and the SDK's endpoints, on the same origin as the page in development. In production, a
 // reverse proxy does the same (and must not buffer /egradx/notifications/stream, the live stream).
 const backend = process.env.VITE_PROXY_TARGET ?? 'http://localhost:8080';
 
 export default defineConfig({
+{{#if (or cap.licensing cap.assistant)}}
+  plugins: [react(), tailwindcss()], // Tailwind, for the copy-in screens (src/components/egradx)
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } }, // the screens import @/components/ui/...
+{{else}}
   plugins: [react()],
+{{/if}}
   server: {
     proxy: {
       '/api': { target: backend, changeOrigin: true },

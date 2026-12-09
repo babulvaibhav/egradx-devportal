@@ -56,11 +56,24 @@ The tests run the application over HTTP against the `notes_test` database (docke
 uv run pytest
 ```
 
+## More of the SDK
+
+Packages of their own that this project doesn't use yet, each added beside `egradx-sdk` at version 1.0.0. Add one rather than writing what it does:
+
+| Package | What it does | The developer portal's page |
+|---|---|---|
+| `egradx-assistant` | The in-app assistant, sharing egradx-assistant's contract, tables, rules and wire format with the Java and Node SDKs. | `/docs/guides/assistant` |
+| `egradx-file-storage` | Files an application's users upload. | `/docs/guides/files` |
+| `egradx-grpc` | Serving gRPC beside REST. | `/docs/guides/grpc` |
+| `egradx-licensing` | This deployment's licence. | `/docs/guides/licensing` |
+| `egradx-probe-service` | The application side of EGRADX probes. | `/docs/guides/probes` |
+| `egradx-redis` | Several instances of an application acting as one, through Redis. | `/docs/operate/multiple-instances` |
+
 ## Docker image
 
 ```sh
 python scripts/get_wheels.py && docker build -t notes .
 ```
 
-Every instance must share one `keys` volume, and the first start must finish before a second instance starts: it is
-the one that creates the keys.
+Every instance must have the same `EGRADX_KEY_PASSPHRASE`: the signing keys live in the database, sealed with it, and
+rotate on their own. Instances can start together, and none needs another's `keys` folder.

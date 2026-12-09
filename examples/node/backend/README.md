@@ -52,11 +52,24 @@ The tests run the application over HTTP against the `notes_test` database (docke
 npm test
 ```
 
+## More of the SDK
+
+Packages of their own that this project doesn't use yet, each added beside `@babulvaibhav/egradx-sdk` at version 1.0.0. Add one rather than writing what it does:
+
+| Package | What it does | The developer portal's page |
+|---|---|---|
+| `@babulvaibhav/egradx-assistant` | The in-app assistant. | `/docs/guides/assistant` |
+| `@babulvaibhav/egradx-file-storage` | Files an application's users upload. | `/docs/guides/files` |
+| `@babulvaibhav/egradx-grpc` | Serving gRPC as REST is served. | `/docs/guides/grpc` |
+| `@babulvaibhav/egradx-licensing` | This deployment's licence. | `/docs/guides/licensing` |
+| `@babulvaibhav/egradx-probe-service` | The hub side of the probe gateway. | `/docs/guides/probes` |
+| `@babulvaibhav/egradx-redis` | Several instances of an application acting as one, through Redis. | `/docs/recipes/two-instances` |
+
 ## Docker image
 
 ```sh
 docker build --secret id=github-token,env=GITHUB_TOKEN -t notes .
 ```
 
-Every instance must share one `keys` volume, and the first start must finish before a second instance starts: it is
-the one that creates the keys.
+Every instance must have the same `EGRADX_KEY_PASSPHRASE`: the signing keys live in the database, sealed with it, and
+rotate on their own. Instances can start together, and none needs another's `keys` folder.

@@ -4,7 +4,7 @@
     {
       "id": "java",
       "name": "Java",
-      "detail": "Java 21 · Spring Boot 3.4 · Maven"
+      "detail": "Java 21 · Spring Boot 4.2 · Maven"
     },
     {
       "id": "node",
@@ -182,6 +182,128 @@
         "actuator"
       ],
       "docs": "/docs/guides/observability"
+    },
+    {
+      "id": "files",
+      "name": "File storage",
+      "group": "Platform",
+      "description": "Uploads and downloads under /egradx/files, with resumable uploads, limits and types, on local disk (S3 by configuration), checked against who may see the record.",
+      "keywords": [
+        "files",
+        "upload",
+        "download",
+        "attachments",
+        "storage",
+        "s3",
+        "blob",
+        "documents"
+      ],
+      "docs": "/docs/guides/files"
+    },
+    {
+      "id": "redis",
+      "name": "Several instances (Redis)",
+      "group": "Platform",
+      "description": "Several instances act as one through Redis: sign-in attempts counted together, caches evicted everywhere, live notices on every instance. It fails open: without Redis each instance carries on alone.",
+      "keywords": [
+        "redis",
+        "instances",
+        "scale",
+        "cluster",
+        "cache",
+        "load balancer",
+        "horizontal"
+      ],
+      "docs": "/docs/operate/multiple-instances"
+    },
+    {
+      "id": "grpc",
+      "name": "gRPC beside REST",
+      "group": "Platform",
+      "description": "A gRPC server on its own port (9090) beside the HTTP one, with the same sign-in, request ids and error answers as REST. Add services from your .proto files.",
+      "keywords": [
+        "grpc",
+        "protobuf",
+        "proto",
+        "rpc",
+        "streaming"
+      ],
+      "docs": "/docs/guides/grpc"
+    },
+    {
+      "id": "probes",
+      "name": "Probe hub",
+      "group": "Platform",
+      "description": "The probe service: clusters, probes and their enrolment, scripts, work and results, capability packs, the admin API under /egradx/probe and the probe gateway on the gRPC server.",
+      "keywords": [
+        "probe",
+        "probes",
+        "agent",
+        "remote",
+        "monitoring",
+        "devices",
+        "on-premises",
+        "capability packs"
+      ],
+      "requires": [
+        {
+          "id": "grpc",
+          "reason": "probes connect to the gateway on the gRPC server."
+        },
+        {
+          "id": "files",
+          "reason": "files that probe scripts upload, and capability packs, are kept in file storage."
+        }
+      ],
+      "docs": "/docs/guides/probes"
+    },
+    {
+      "id": "licensing",
+      "name": "Licensing",
+      "group": "Product",
+      "description": "A signed licence per deployment from the EGRADX licensing portal: the route gate, the Licence page and the licence banner. The project declares one feature for its own API and starts on a development licence.",
+      "keywords": [
+        "licensing",
+        "licence",
+        "license",
+        "entitlement",
+        "activation",
+        "portal",
+        "features",
+        "limits",
+        "commercial"
+      ],
+      "requires": [
+        {
+          "id": "identity",
+          "reason": "the Licence page and its endpoints are for the platform administrator, and every refusal names who to ask."
+        }
+      ],
+      "docs": "/docs/guides/licensing"
+    },
+    {
+      "id": "assistant",
+      "name": "In-app assistant",
+      "group": "Product",
+      "description": "An assistant panel that answers and acts as the signed-in person, with your endpoints as its tools and writes only on a confirmed card. No default model: each organization chooses one and brings its key under Administration → Assistant. The sample marks one notes endpoint as a tool.",
+      "keywords": [
+        "assistant",
+        "ai",
+        "llm",
+        "chat",
+        "copilot",
+        "claude",
+        "anthropic",
+        "agent",
+        "tools"
+      ],
+      "requires": [
+        {
+          "id": "identity",
+          "reason": "every tool call runs as the signed-in person, with their permissions."
+        }
+      ],
+      "docs": "/docs/guides/assistant"
     }
   ],
   "frontends": [
@@ -315,8 +437,7 @@
       },
       {
         "from": "java/gitignore",
-        "to": ".gitignore",
-        "raw": true
+        "to": ".gitignore"
       },
       {
         "from": "java/application.yml.hbs",
@@ -384,6 +505,13 @@
         "to": "src/main/java/{{project.packagePath}}/common/exception/ApiExceptionHandler.java"
       },
       {
+        "from": "java/src/Licensing.java.hbs",
+        "to": "src/main/java/{{project.packagePath}}/common/config/Licensing.java",
+        "when": [
+          "cap:licensing"
+        ]
+      },
+      {
         "from": "java/src/NoteNotifications.java.hbs",
         "to": "src/main/java/{{project.packagePath}}/note/application/NoteNotifications.java",
         "when": [
@@ -444,8 +572,7 @@
       },
       {
         "from": "node/gitignore",
-        "to": ".gitignore",
-        "raw": true
+        "to": ".gitignore"
       },
       {
         "from": "node/prisma/schema.prisma.hbs",
@@ -500,6 +627,13 @@
         "from": "node/src/setup.ts",
         "to": "src/common/setup.ts",
         "raw": false
+      },
+      {
+        "from": "node/src/licensing.ts.hbs",
+        "to": "src/common/licensing.ts",
+        "when": [
+          "cap:licensing"
+        ]
       },
       {
         "from": "node/src/notifications.ts.hbs",
@@ -566,8 +700,7 @@
       },
       {
         "from": "python/gitignore",
-        "to": ".gitignore",
-        "raw": true
+        "to": ".gitignore"
       },
       {
         "from": "python/scripts/get_wheels.py.hbs",
@@ -637,6 +770,13 @@
         "to": "src/{{project.module}}/common/seeding.py"
       },
       {
+        "from": "python/licensing.py.hbs",
+        "to": "src/{{project.module}}/common/licensing.py",
+        "when": [
+          "cap:licensing"
+        ]
+      },
+      {
         "from": "python/notifications.py",
         "to": "src/{{project.module}}/note/notifications.py",
         "when": [
@@ -700,14 +840,12 @@
         "to": "package.json"
       },
       {
-        "from": "frontend-vite/tsconfig.json",
-        "to": "tsconfig.json",
-        "raw": true
+        "from": "frontend-vite/tsconfig.json.hbs",
+        "to": "tsconfig.json"
       },
       {
-        "from": "frontend-vite/vite.config.ts",
-        "to": "vite.config.ts",
-        "raw": true
+        "from": "frontend-vite/vite.config.ts.hbs",
+        "to": "vite.config.ts"
       },
       {
         "from": "frontend-vite/index.html.hbs",
@@ -724,14 +862,12 @@
         "raw": true
       },
       {
-        "from": "frontend-vite/src/main.tsx",
-        "to": "src/main.tsx",
-        "raw": true
+        "from": "frontend-vite/src/main.tsx.hbs",
+        "to": "src/main.tsx"
       },
       {
-        "from": "frontend-vite/src/App.tsx",
-        "to": "src/app/App.tsx",
-        "raw": true
+        "from": "frontend-vite/src/App.tsx.hbs",
+        "to": "src/app/App.tsx"
       },
       {
         "from": "frontend-vite/src/egradx.ts",
@@ -754,13 +890,196 @@
         "raw": true
       },
       {
-        "from": "frontend-common/Notes.tsx",
-        "to": "src/modules/notes/Notes.tsx",
-        "raw": true
+        "from": "frontend-common/Notes.tsx.hbs",
+        "to": "src/modules/notes/Notes.tsx"
       },
       {
         "from": "frontend-common/styles.css",
         "to": "src/styles.css",
+        "raw": true
+      },
+      {
+        "from": "frontend-common/egradx-ui.css",
+        "to": "src/egradx-ui.css",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/utils.ts",
+        "to": "src/lib/utils.ts",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/alert-dialog.tsx",
+        "to": "src/components/ui/alert-dialog.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/badge.tsx",
+        "to": "src/components/ui/badge.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/button.tsx",
+        "to": "src/components/ui/button.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/card.tsx",
+        "to": "src/components/ui/card.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/input.tsx",
+        "to": "src/components/ui/input.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/label.tsx",
+        "to": "src/components/ui/label.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/select.tsx",
+        "to": "src/components/ui/select.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/sheet.tsx",
+        "to": "src/components/ui/sheet.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/skeleton.tsx",
+        "to": "src/components/ui/skeleton.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/textarea.tsx",
+        "to": "src/components/ui/textarea.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/egradx-ui.ts",
+        "to": "src/components/egradx/egradx-ui.ts",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/egradx-common.tsx",
+        "to": "src/components/egradx/egradx-common.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/license/license-page.tsx",
+        "to": "src/components/egradx/license/license-page.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/LicenseFrame.tsx",
+        "to": "src/components/LicenseFrame.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/LicencePage.tsx",
+        "to": "src/modules/license/LicencePage.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-format.ts",
+        "to": "src/components/egradx/assistant/assistant-format.ts",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-markdown.tsx",
+        "to": "src/components/egradx/assistant/assistant-markdown.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-action-card.tsx",
+        "to": "src/components/egradx/assistant/assistant-action-card.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-panel.tsx",
+        "to": "src/components/egradx/assistant/assistant-panel.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-settings.tsx",
+        "to": "src/components/egradx/assistant/assistant-settings.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/AssistantSettingsPage.tsx",
+        "to": "src/modules/assistant/AssistantSettingsPage.tsx",
+        "when": [
+          "cap:assistant"
+        ],
         "raw": true
       }
     ],
@@ -810,18 +1129,16 @@
         "raw": true
       },
       {
-        "from": "frontend-next/src/app/providers.tsx",
-        "to": "src/app/providers.tsx",
-        "raw": true
+        "from": "frontend-next/src/app/providers.tsx.hbs",
+        "to": "src/app/providers.tsx"
       },
       {
         "from": "frontend-next/src/app/layout.tsx.hbs",
         "to": "src/app/layout.tsx"
       },
       {
-        "from": "frontend-next/src/app/page.tsx",
-        "to": "src/app/page.tsx",
-        "raw": true
+        "from": "frontend-next/src/app/page.tsx.hbs",
+        "to": "src/app/page.tsx"
       },
       {
         "from": "frontend-next/src/app/login/page.tsx",
@@ -844,13 +1161,220 @@
         "raw": true
       },
       {
-        "from": "frontend-common/Notes.tsx",
-        "to": "src/modules/notes/Notes.tsx",
-        "raw": true
+        "from": "frontend-common/Notes.tsx.hbs",
+        "to": "src/modules/notes/Notes.tsx"
       },
       {
         "from": "frontend-common/styles.css",
         "to": "src/styles.css",
+        "raw": true
+      },
+      {
+        "from": "frontend-common/egradx-ui.css",
+        "to": "src/egradx-ui.css",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/utils.ts",
+        "to": "src/lib/utils.ts",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/alert-dialog.tsx",
+        "to": "src/components/ui/alert-dialog.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/badge.tsx",
+        "to": "src/components/ui/badge.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/button.tsx",
+        "to": "src/components/ui/button.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/card.tsx",
+        "to": "src/components/ui/card.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/input.tsx",
+        "to": "src/components/ui/input.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/label.tsx",
+        "to": "src/components/ui/label.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/select.tsx",
+        "to": "src/components/ui/select.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/sheet.tsx",
+        "to": "src/components/ui/sheet.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/skeleton.tsx",
+        "to": "src/components/ui/skeleton.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/ui/textarea.tsx",
+        "to": "src/components/ui/textarea.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/egradx-ui.ts",
+        "to": "src/components/egradx/egradx-ui.ts",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/egradx-common.tsx",
+        "to": "src/components/egradx/egradx-common.tsx",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/license/license-page.tsx",
+        "to": "src/components/egradx/license/license-page.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/LicenseFrame.tsx",
+        "to": "src/components/LicenseFrame.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/LicencePage.tsx",
+        "to": "src/modules/license/LicencePage.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-format.ts",
+        "to": "src/components/egradx/assistant/assistant-format.ts",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-markdown.tsx",
+        "to": "src/components/egradx/assistant/assistant-markdown.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-action-card.tsx",
+        "to": "src/components/egradx/assistant/assistant-action-card.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-panel.tsx",
+        "to": "src/components/egradx/assistant/assistant-panel.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "copy-in/registry/egradx/assistant/assistant-settings.tsx",
+        "to": "src/components/egradx/assistant/assistant-settings.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-common/AssistantSettingsPage.tsx",
+        "to": "src/modules/assistant/AssistantSettingsPage.tsx",
+        "when": [
+          "cap:assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-next/postcss.config.mjs",
+        "to": "postcss.config.mjs",
+        "when": [
+          "cap:licensing|assistant"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-next/src/app/licence/page.tsx",
+        "to": "src/app/licence/page.tsx",
+        "when": [
+          "cap:licensing"
+        ],
+        "raw": true
+      },
+      {
+        "from": "frontend-next/src/app/assistant/page.tsx",
+        "to": "src/app/assistant/page.tsx",
+        "when": [
+          "cap:assistant"
+        ],
         "raw": true
       }
     ]

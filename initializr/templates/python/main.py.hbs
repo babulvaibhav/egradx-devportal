@@ -8,6 +8,9 @@ import sys
 
 import uvicorn
 from egradx.sdk import CORRELATION_FORMAT, install_log_correlation
+{{#if cap.grpc}}
+from egradx.grpc import EgradxGrpcServer, load_grpc_settings, serve_beside
+{{/if}}
 
 {{#if cap.tracing}}
 from .common.telemetry import instrument, start_telemetry
@@ -34,7 +37,23 @@ def selector_loop() -> asyncio.AbstractEventLoop:
     return asyncio.SelectorEventLoop(selectors.SelectSelector()) if sys.platform == "win32" else asyncio.new_event_loop()
 
 
+{{#if cap.grpc}}
+async def serve() -> None:
+    """REST and gRPC in one process and event loop: gRPC (EGRADX_GRPC_PORT, 9090 by default) starts once uvicorn's
+    lifespan has started everything, and stops once uvicorn has shut down. Add your services from your .proto files."""
+    grpc_server = EgradxGrpcServer(load_grpc_settings(), authenticator=application.sdk.auth.callers)
+{{#if cap.probes}}
+    application.probes.serve(grpc_server)  # egradx.probe.v1.ProbeGateway
+{{/if}}
+    rest = uvicorn.Server(uvicorn.Config(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8080")), loop="none"))
+    await serve_beside(rest, grpc_server)
+
+
+if __name__ == "__main__":
+    asyncio.run(serve(), loop_factory=selector_loop)
+{{else}}
 if __name__ == "__main__":
     server = uvicorn.Server(uvicorn.Config(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8080")), loop="none"))
     asyncio.run(server.serve(), loop_factory=selector_loop)
+{{/if}}
 # docs:end

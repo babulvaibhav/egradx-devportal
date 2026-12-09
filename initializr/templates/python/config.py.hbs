@@ -2,7 +2,7 @@
 
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass{{#if cap.assistant}}, field{{/if}}
 
 
 @dataclass
@@ -14,6 +14,27 @@ class AppConfig:
 {{#if cap.email}}
     smtp_host: str = "localhost"
     smtp_port: int = 1025
+{{/if}}
+{{#if cap.files}}
+    files_root: str = "files"  # uploaded files
+{{/if}}
+{{#if cap.redis}}
+    # The Redis the instances share. Down or missing, each instance carries on alone.
+    redis_url: str | None = None
+{{/if}}
+{{#if cap.licensing}}
+    # Licensing. Here it runs on a development licence (every feature, no limits; everyone sees "Development licence: not
+    # for real use."), so it works without a licensing portal. A real deployment sets EGRADX_LICENSE_DEVELOPMENT=false and
+    # EGRADX_LICENSE_PORTAL_URL, and its platform administrator activates it on the Licence page (README.md).
+    license_development: bool = True  # trust the published TEST keys: never in production
+    license_development_license: bool = True  # sign itself a development licence
+    license_file: str | None = None  # or install a licence file at start
+    license_portal_url: str | None = None  # the EGRADX licensing portal
+{{/if}}
+{{#if cap.assistant}}
+    # The in-app assistant. No default model: an organization's administrator chooses a provider and a model, and brings
+    # the organization's own key, under Administration → Assistant.
+    assistant_providers: list[str] = field(default_factory=lambda: ["anthropic"])
 {{/if}}
 
 
@@ -33,5 +54,20 @@ def from_environment() -> AppConfig:
 {{#if cap.email}}
         smtp_host=os.environ.get("SMTP_HOST", "localhost"),
         smtp_port=int(os.environ.get("SMTP_PORT", "1025")),
+{{/if}}
+{{#if cap.files}}
+        files_root=os.environ.get("EGRADX_FILES_ROOT", "files"),
+{{/if}}
+{{#if cap.redis}}
+        redis_url=os.environ.get("REDIS_URL", "redis://localhost:6379"),
+{{/if}}
+{{#if cap.licensing}}
+        license_development=os.environ.get("EGRADX_LICENSE_DEVELOPMENT", "true") == "true",
+        license_development_license=os.environ.get("EGRADX_LICENSE_DEVELOPMENT_LICENSE", "true") == "true",
+        license_file=os.environ.get("EGRADX_LICENSE_FILE") or None,
+        license_portal_url=os.environ.get("EGRADX_LICENSE_PORTAL_URL") or None,
+{{/if}}
+{{#if cap.assistant}}
+        assistant_providers=[p.strip() for p in os.environ.get("EGRADX_ASSISTANT_PROVIDERS", "anthropic").split(",") if p.strip()],
 {{/if}}
     )

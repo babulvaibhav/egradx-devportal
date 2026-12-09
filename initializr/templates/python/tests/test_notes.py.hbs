@@ -74,6 +74,9 @@ async def client():
         smtp_host="127.0.0.1",
         smtp_port=smtp.port,
 {{/if}}
+{{#if cap.files}}
+        files_root=tempfile.mkdtemp(prefix="{{project.module}}-test-files-"),
+{{/if}}
     ))
     await application.start()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application.app), base_url="http://test") as http:
@@ -126,6 +129,41 @@ async def test_refusals_come_in_the_sdks_envelope(client: Client) -> None:
 
     untitled = await client.post("/api/notes", {"title": " "})
     assert (untitled.status_code, untitled.json()["error"]["code"]) == (400, "NOTE_TITLE_REQUIRED")
+{{#if (or cap.files cap.probes)}}
+
+
+async def test_the_sdks_add_ons_answer(client: Client) -> None:
+{{#if cap.files}}
+    # File storage's endpoints, under /egradx/files.
+    file = await client.get(f"/egradx/files/{uuid.uuid4()}")
+    assert (file.status_code, file.json()["error"]["code"]) == (404, "NOT_FOUND")
+{{/if}}
+{{#if cap.probes}}
+    # The probe hub's admin API: the organization's clusters (none yet).
+    clusters = await client.get("/egradx/probe/clusters")
+    assert clusters.status_code == 200, clusters.text
+    assert isinstance(clusters.json(), list)
+{{/if}}
+{{/if}}
+{{#if (or cap.licensing cap.assistant)}}
+
+
+async def test_the_product_add_ons_answer(client: Client) -> None:
+{{#if cap.licensing}}
+    # The licence every signed-in person sees: a development licence here, so everything works.
+    license = await client.get("/egradx/license")
+    assert (license.status_code, license.json()["active"]) == (200, True), license.text
+{{/if}}
+{{#if cap.assistant}}
+    # The assistant answers, but isn't set up: there is no default model.
+    profile = await client.get("/egradx/assistant/profile")
+    assert profile.status_code == 200, profile.text
+    # The marked route is a tool the demo administrator may use.
+    tools = await client.get("/egradx/assistant/tools")
+    assert tools.status_code == 200, tools.text
+    assert "list_notes" in [tool["name"] for tool in tools.json()]
+{{/if}}
+{{/if}}
 # docs:end
 
 

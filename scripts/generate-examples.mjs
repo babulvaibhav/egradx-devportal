@@ -14,8 +14,12 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { generate, fromQuery } = await import(pathToFileURL(path.join(app, 'initializr', 'core', 'index.ts')).href);
-const manifest = JSON.parse(readFileSync(path.join(app, 'initializr', 'manifest.json'), 'utf8'));
+const { generate, fromQuery, withSdk } = await import(pathToFileURL(path.join(app, 'initializr', 'core', 'index.ts')).href);
+// The manifest, with the SDK's versions and packages read from the repository (initializr/sdk.json, scripts/sdk-catalog.mjs).
+const manifest = withSdk(
+  JSON.parse(readFileSync(path.join(app, 'initializr', 'manifest.json'), 'utf8')),
+  JSON.parse(readFileSync(path.join(app, 'initializr', 'sdk.json'), 'utf8')),
+);
 
 /** Every capability, events in-process, tests and compose; no AI pack (the portal links its own). */
 const EVERYTHING = 'group=com.acme&artifact=notes&name=Notes&description=The%20developer%20portal%27s%20example%20application&caps=email,events,log-shipping,tracing&extras=tests,compose,dockerfile';
@@ -31,19 +35,8 @@ const EXAMPLES = [
 // the generated project).
 const KEEP = new Set(['node_modules', '.venv', 'target', 'egradx-wheels', 'keys', '.next', 'dist', 'uv.lock', 'package-lock.json', 'backend/src/generated', 'recipes', 'tsconfig.tsbuildinfo']);
 
-function readTemplates() {
-  const root = path.join(app, 'initializr', 'templates');
-  const templates = {};
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else templates[path.relative(root, full).split(path.sep).join('/')] = readFileSync(full, 'utf8').replace(/\r\n/g, '\n');
-    }
-  };
-  walk(root);
-  return templates;
-}
+// The templates and the copy-in screens, as the /start page has them.
+const { readTemplates } = await import(pathToFileURL(path.join(app, 'initializr', 'load-templates.ts')).href);
 
 /** The files of an example folder, outside what KEEP protects, as relative paths. */
 function existing(dir, base = dir) {
@@ -56,7 +49,7 @@ function existing(dir, base = dir) {
   });
 }
 
-const templates = readTemplates();
+const templates = readTemplates(app);
 const check = process.argv.includes('--check');
 const differences = [];
 for (const example of EXAMPLES) {

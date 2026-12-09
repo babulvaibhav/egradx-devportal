@@ -2,12 +2,28 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { EgradxProvider } from '@babulvaibhav/egradx-react';
+{{#if cap.licensing}}
+import { usePathname } from 'next/navigation';
+import { LicenseFrame } from '@/components/LicenseFrame';
+{{/if}}
 import { egradx } from '@/lib/egradx';
 
 /** The SDK client for every screen. The screens render in the browser only: the session lives there. */
 export function Providers({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
+{{#if cap.licensing}}
+  const path = usePathname();
+{{/if}}
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
+{{#if cap.licensing}}
+  // The licence's banner, and "Licence not found" (or expired...) instead of a page while it isn't active.
+  return (
+    <EgradxProvider client={egradx}>
+      <LicenseFrame path={path}>{children}</LicenseFrame>
+    </EgradxProvider>
+  );
+{{else}}
   return <EgradxProvider client={egradx}>{children}</EgradxProvider>;
+{{/if}}
 }
