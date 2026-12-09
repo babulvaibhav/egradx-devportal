@@ -1,0 +1,30 @@
+{
+  "description": "Authenticator-app codes (docs/auth/two-factor.md): RFC 6238 with HMAC-SHA-1, 6 digits, 30-second steps. The secret is base32 without padding; these are the RFC's own SHA-1 test values (its 8-digit codes, last 6 digits). A code is accepted for its step and one step either side, never for a step at or before the last one used. Hints are what a challenge shows for a method.",
+  "secretBase32": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+  "codes": [
+    { "time": 59, "step": 1, "code": "287082" },
+    { "time": 1111111109, "step": 37037036, "code": "081804" },
+    { "time": 1111111111, "step": 37037037, "code": "050471" },
+    { "time": 1234567890, "step": 41152263, "code": "005924" },
+    { "time": 2000000000, "step": 66666666, "code": "279037" },
+    { "time": 20000000000, "step": 666666666, "code": "353130" }
+  ],
+  "verify": [
+    { "now": 1234567890, "code": "005924", "lastUsedStep": null, "acceptedStep": 41152263 },
+    { "now": 1234567920, "code": "005924", "lastUsedStep": null, "acceptedStep": 41152263 },
+    { "now": 1234567950, "code": "005924", "lastUsedStep": null, "acceptedStep": -1 },
+    { "now": 1234567890, "code": "005924", "lastUsedStep": 41152263, "acceptedStep": -1 },
+    { "now": 1234567890, "code": "12345", "lastUsedStep": null, "acceptedStep": -1 }
+  ],
+  "uri": {
+    "issuer": "EGRADX",
+    "account": "jane@example.com",
+    "uri": "otpauth://totp/EGRADX:jane%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=EGRADX&algorithm=SHA1&digits=6&period=30"
+  },
+  "hints": [
+    { "type": "totp", "address": null, "hint": "Authenticator app" },
+    { "type": "email", "address": "Jane.Doe@Example.com", "hint": "J•••@example.com" },
+    { "type": "sms", "address": "+447700900123", "hint": "+44 •••• 0123" },
+    { "type": "whatsapp", "address": "+919876543210", "hint": "+91 •••• 3210" }
+  ]
+}

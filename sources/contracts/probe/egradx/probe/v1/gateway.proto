@@ -1,0 +1,569 @@
+// The gRPC contract between a probe and the probe service (docs/probe/plan.md).
+//
+// Every call except GetHubKeys carries an Envelope both ways: the message inside is encrypted for the receiver and
+// signed by the sender (contracts/probe/README.md, "The envelope"). The messages below are what goes inside.
+// Work and results join the stream in phases 4 and 5; new fields and messages are only ever added, never renumbered.
+syntax = "proto3";
+
+package egradx.probe.v1;
+
+option java_multiple_files = true;
+option java_package = "com.egradx.probe.protocol.v1";
+option java_outer_classname = "ProbeGatewayProto";
+
+service ProbeGateway {
+  // The hub's public keys, in clear. A probe checks them against the fingerprint in its enrolment token before it
+  // trusts them, and keeps them.
+  rpc GetHubKeys(GetHubKeysRequest) returns (HubKeys);
+
+  // EnrolRequest in, EnrolResult out. The request is signed with the probe's new key, which proves it holds it.
+  rpc Enrol(Envelope) returns (Envelope);
+
+  // SignInStart in, SignInChallenge out.
+  rpc StartSignIn(Envelope) returns (Envelope);
+
+  // SignInRequest in, SignInResult out. The envelope's signature over the challenge proves the probe's key.
+  rpc SignIn(Envelope) returns (Envelope);
+
+  // The probe's one long-lived stream, opened with the access token from SignIn (metadata "authorization: Bearer").
+  // ProbeMessage envelopes up, HubMessage envelopes down.
+  rpc Connect(stream Envelope) returns (stream Envelope);
+
+  // FetchScriptRequest in (with the access token, metadata "authorization: Bearer"); ScriptChunk envelopes out: the
+  // script's metadata first, then its content, stop script, resources and libraries in pieces of at most 1 MiB.
+  rpc FetchScript(Envelope) returns (stream Envelope);
+
+  // Files a script uploaded (docs/probe/phase-5-design.md), each with the access token. FileStart in, FileState out:
+  // starts the file's upload, or says which parts the hub has.
+  rpc StartFile(Envelope) returns (Envelope);
+
+  // FilePartHeader, then FilePart pieces of at most 1 MiB, in; FilePartStored out. One part of FileState.part_size
+  // bytes (the last one shorter).
+  rpc UploadPart(stream Envelope) returns (Envelope);
+
+  // FileRef in; FileState with stored_file_id out, once the parts are joined and the file's SHA-256 matches.
+  rpc CompleteFile(Envelope) returns (Envelope);
+
+  // Capability packs (docs/probe/capability-packs-design.md), with the access token. FetchPackRequest in; PackChunk
+  // envelopes out: PackInfo, then the .egpack in FilePart pieces of at most 1 MiB (FilePart.file 0) from the offset
+  // asked, so a cut download resumes. The probe checks the whole file's SHA-256, then the pack itself.
+  rpc FetchPack(Envelope) returns (stream Envelope);
+}
+
+// --- The envelope -------------------------------------------------------------------------------------------------
+
+message Envelope {
+  int32 version = 1;            // 1
+  string message_id = 2;        // a UUID, unique per sender; receivers ignore one they have already accepted
+  string sender_id = 3;         // the probe's id, "hub", or the probe's key fingerprint before it has an id
+  string receiver_id = 4;       // likewise
+  int64 sent_at = 5;            // milliseconds since 1970-01-01T00:00:00Z
+  string kind = 6;              // the inner message's name, e.g. "sign_in_request" or "heartbeat"
+  bytes ephemeral_key = 7;      // the sender's one-time X25519 public key, 32 bytes
+  bytes nonce = 8;              // 12 bytes
+  bytes ciphertext = 9;         // AES-256-GCM output, the 16-byte tag at the end
+  bytes signature = 10;         // Ed25519, 64 bytes
+}
+
+// --- Keys --------------------------------------------------------------------------------------------------------
+
+message GetHubKeysRequest {}
+
+message PublicKeys {
+  bytes agreement_key = 1;      // X25519, 32 bytes
+  bytes signing_key = 2;        // Ed25519, 32 bytes
+}
+
+message HubKeys {
+  PublicKeys keys = 1;
+  string fingerprint = 2;       // base64url (no padding) of SHA-256(agreement_key || signing_key)
+}
+
+// --- Enrolment (kind "enrol_request" / "enrol_result") ----------------------------------------------------------
+
+message EnrolRequest {
+  string enrolment_token = 1;
+  PublicKeys keys = 2;          // the probe's new keys; the envelope is signed with this signing key
+  string name = 3;              // optional, e.g. the host name; the administrator may have named it already
+  DeviceInfo device = 4;
+  PreviousIdentity previous = 5; // set when a machine that still holds its old identity enrols again
+}
+
+// A machine enrolling again after its probe was disabled (docs/probe/stop-and-reenrol-design.md): who it was, proved
+// with its old key. The hub then re-attaches the new keys to the same probe (same id, name and history) instead of
+// adding another, when that probe is in the same organization as the token and is neither disabled nor in a disabled
+// cluster. signature: Ed25519 by the OLD signing key over the UTF-8 bytes of
+//   "egradx-probe-reattach/1" LF probe_id LF fingerprint of the NEW keys   (LF: one line feed, 0x0A)
+// (contracts/test-vectors/probe-reattach.json). A wrong signature for a probe that is there is PROBE_MESSAGE_REFUSED;
+// a probe that is not there (deleted, or another organization's) is ignored, and the machine enrols as a new probe.
+message PreviousIdentity {
+  string probe_id = 1;
+  bytes signature = 2;          // Ed25519, 64 bytes
+}
+
+message EnrolResult {
+  string probe_id = 1;
+  string organization_id = 2;
+  string cluster_id = 3;
+}
+
+message DeviceInfo {
+  string fingerprint = 1;       // what the probe computes from its machine (docs/probe/plan.md, phase 3)
+  string host_name = 2;
+  string operating_system = 3;  // e.g. "Windows 11", "Ubuntu 24.04"
+  string probe_version = 4;
+  string probe_kind = 5;        // which probe, e.g. "egradx-probe-client" or "egradx-probe-itsm"
+}
+
+// --- Sign-in (kinds "sign_in_start" / "sign_in_challenge" / "sign_in_request" / "sign_in_result") ---------------
+
+message SignInStart {
+  string probe_id = 1;
+}
+
+message SignInChallenge {
+  bytes challenge = 1;          // 32 random bytes, single use
+  int64 expires_at = 2;         // milliseconds; a short time after it was issued
+}
+
+message SignInRequest {
+  string probe_id = 1;
+  bytes challenge = 2;          // as received; the envelope's signature covers it
+  string session_id = 3;        // empty for a new session; the saved one to resume
+  DeviceInfo device = 4;
+  // An administrator's one-time key (egpa_...): needed when the device fingerprint changed; it also lets the probe
+  // start a new session, ending any old one.
+  string activation_key = 5;
+}
+
+message SignInResult {
+  string access_token = 1;      // for opening Connect
+  int64 access_token_expires_at = 2;
+  string session_id = 3;        // save it, then send it in Hello; the previous one stays valid until then
+  ProbeSettings settings = 4;
+}
+
+// What the probe's cluster decides, sent at sign-in and again in Welcome when it changes.
+message ProbeSettings {
+  int64 heartbeat_interval_ms = 1;
+  int64 offline_window_ms = 2;
+  int64 max_file_size = 3;      // bytes; the hub refuses a larger file, so the probe does not keep one
+}
+
+// --- The stream --------------------------------------------------------------------------------------------------
+
+message ProbeMessage {
+  oneof body {
+    Hello hello = 1;
+    Heartbeat heartbeat = 2;
+    Ack ack = 3;
+    WorkAccepted work_accepted = 4;
+    RunStarted run_started = 5;
+    RunPartial run_partial = 6;
+    RunFinished run_finished = 7;
+    WorkCancelled work_cancelled = 8;
+    WorkFinished work_finished = 9;
+    RunsMissed runs_missed = 10;
+    LiveLog live_log = 11;
+    PacksReport packs_report = 12;           // acknowledged
+    PackProgress pack_progress = 13;         // best effort
+    PackRequest pack_request = 14;           // acknowledged
+    CatalogueRequest catalogue_request = 15;
+  }
+}
+
+message HubMessage {
+  oneof body {
+    Welcome welcome = 1;
+    Ack ack = 2;
+    Close close = 3;
+    Work work = 4;
+    CancelWork cancel_work = 5;
+    PackPlan pack_plan = 6;                  // acknowledged
+    PackRequestAnswer pack_request_answer = 7;
+    PackCatalogue pack_catalogue = 8;
+    RestartRequest restart = 9;
+  }
+}
+
+// The first message on every stream. Sending the session id from SignInResult confirms it was saved.
+message Hello {
+  string session_id = 1;
+  DeviceInfo device = 2;
+  // The script languages this probe can run now, by the names scripts use ("JavaScript", "Python"), in the probe's order.
+  // JavaScript is always there; Python only with the Python scripts pack (egradx.python). Probes older than this
+  // field send none: the hub shows that as unknown.
+  repeated string script_languages = 3;
+  // Capability packs (docs/probe/capability-packs-design.md, "What the probe reports"). Each installed pack and its
+  // state; everything the probe can do now (contracts/probe/capabilities.json: "javascript", "ping", each active pack's
+  // provides); whether it understands PackPlan at all (a hub sends none to a probe without it); and, on a probe that
+  // became the light probe, the capabilities it had built in before, so the hub can assign the matching packs.
+  repeated InstalledPack packs = 4;
+  repeated string capabilities = 5;
+  bool packs_supported = 6;
+  repeated string migrated_from = 7;
+}
+
+message Welcome {
+  ProbeSettings settings = 1;
+}
+
+message Heartbeat {
+  int32 heap_used_percent = 1;
+  int32 cpu_used_percent = 2;
+  int32 running = 3;            // work running now
+  int64 outbox_size = 4;        // results waiting to be sent
+}
+
+// "I have this message", by its envelope's message_id.
+message Ack {
+  string message_id = 1;
+}
+
+// The hub ends the stream and says why. PROBE_SESSION_ENDED (an administrator ended the session) and PROBE_DISABLED
+// (the probe or its cluster was disabled) tell the probe to stop and stay stopped; any other code, such as
+// PROBE_SESSION_INVALID for a session that expired or was handed over, means sign in again.
+message Close {
+  string code = 1;              // an error code from contracts/schemas/error-codes.json
+  string message = 2;
+}
+
+// --- Work (docs/probe/phase-4-design.md) -----------------------------------------------------------------------
+//
+// Each side acknowledges each of these with Ack once it has saved it, sends again what was not acknowledged after a
+// reconnect, and ignores a message id it has already handled.
+
+// Work for the probe to keep and run on its schedule (kind "work").
+message Work {
+  string work_id = 1;           // a UUID
+  string kind = 2;              // "standard" or "lightweight"
+  string script = 3;            // the script's name; the probe runs the version current when each run starts
+  int32 script_version = 4;     // the version current when the work was sent
+  Schedule schedule = 5;
+  string parameters_json = 6;   // a JSON object; the script sees it, with the secrets, as serviceParameters
+  string secrets_json = 7;      // a JSON object of secrets; the probe keeps it sealed with its key
+  int64 run_timeout_ms = 8;     // a run past it is stopped and finishes as "timed_out"
+  string correlation = 9;       // the sender's own value, returned with every run
+  bool run_offline = 10;        // runs while the probe is offline, within its cluster's offline window
+  // What the script declares it needs (capability packs: contracts/probe/README.md, "Capabilities"), as its version
+  // holds them; empty when it declares none. A probe without one of them active fails the run at once, with
+  // RunFinished.error_code "capability_missing". A Python script's language is checked as before, by the language.
+  repeated string needs = 11;
+}
+
+message Schedule {
+  string type = 1;              // "once", "repeat" or "cron"
+  int64 interval = 2;           // repeat: how often, in interval_unit
+  string interval_unit = 3;     // repeat: "seconds", "minutes" or "hours"
+  int32 repeat_count = 4;       // repeat: runs after the first; 0 means forever
+  string cron = 5;              // cron: Quartz syntax, with seconds
+  string time_zone = 6;         // cron: an IANA zone; UTC when empty
+  int64 start_at = 7;           // milliseconds; 0: at once
+  int64 end_at = 8;             // milliseconds; 0: no end
+}
+
+// Stop the work: no more runs, and a running one is stopped (its stop script first, if it has one).
+message CancelWork {
+  string work_id = 1;
+  string reason = 2;
+}
+
+// The work is saved on the probe's disk.
+message WorkAccepted {
+  string work_id = 1;
+}
+
+message RunStarted {
+  string work_id = 1;
+  string run_id = 2;            // a UUID the probe makes
+  int32 script_version = 3;
+  int64 started_at = 4;         // milliseconds
+}
+
+// A part of a run's result before it ends (a script's probeClient.sendInterimData).
+message RunPartial {
+  string work_id = 1;
+  string run_id = 2;
+  int32 sequence = 3;           // 1, 2, ... within the run
+  string data_json = 4;
+  bool end = 5;
+  repeated RunFile files = 6;   // files sent with this part (probeClient.sendInterimFile)
+}
+
+message RunFinished {
+  string work_id = 1;
+  string run_id = 2;
+  string status = 3;            // "succeeded", "failed", "cancelled" or "timed_out"
+  string result_json = 4;       // the script's return value, as JSON
+  string error = 5;             // for "failed": what went wrong
+  reserved 6;                   // phase 4's file names, replaced by files
+  int64 finished_at = 7;        // milliseconds
+  repeated LogLine log = 8;     // the run's lines at INFO and above, at most 1,000 or 1 MiB
+  int32 log_dropped = 9;        // lines past that
+  repeated RunFile files = 10;  // files the script uploaded
+  // For "failed", why in a form code can read (contracts/probe/README.md, "Capabilities"); empty for any other failure.
+  // "pack_missing": the script used a class of a pack this probe doesn't have (error_detail: the pack's id).
+  // "capability_missing": the work's declared needs aren't all active here (error_detail: the missing ones, comma-joined).
+  string error_code = 11;
+  string error_detail = 12;
+}
+
+// A file a script uploaded. The message naming it is sent once the file is stored on the hub, or refused.
+message RunFile {
+  string file_id = 1;           // a UUID the probe makes
+  string name = 2;
+  string content_type = 3;
+  int64 size = 4;
+  string sha256 = 5;            // hex
+  string error = 6;             // set when the probe could not keep it or the hub refused it
+}
+
+message LogLine {
+  int64 at = 1;                 // milliseconds
+  string level = 2;             // "INFO", "WARN" or "ERROR"
+  string message = 3;           // at most 8 KiB
+}
+
+// Runs that fell due but did not run, one message per stretch of them.
+message RunsMissed {
+  string work_id = 1;
+  int32 count = 2;
+  int64 first_due_at = 3;       // milliseconds
+  int64 last_due_at = 4;
+  string reason = 5;            // "offline", "offline_window", "outbox_full" or "restarting" (draining to install packs)
+}
+
+message WorkCancelled {
+  string work_id = 1;
+}
+
+// The work's schedule has no runs left.
+message WorkFinished {
+  string work_id = 1;
+}
+
+// --- Scripts (kinds "fetch_script_request" / "script_chunk") --------------------------------------------------
+
+message FetchScriptRequest {
+  string script = 1;
+  int32 version = 2;            // 0: the current one. A probe that already has the version ScriptInfo names may stop the
+                                // call there, before the files come
+}
+
+message ScriptChunk {
+  oneof body {
+    ScriptInfo info = 1;        // first
+    FilePart part = 2;          // then the pieces, file by file, in the order info lists them
+  }
+}
+
+message ScriptInfo {
+  string script = 1;
+  int32 version = 2;
+  string language = 3;          // "JavaScript" or "Python"
+  string sha256 = 4;            // of the content, hex
+  bool retain_classloader = 5;
+  repeated ScriptFile files = 6;
+}
+
+message ScriptFile {
+  string kind = 1;              // "content", "stop_script", "resource" or "library"
+  string name = 2;
+  string sha256 = 3;            // hex
+  int64 size = 4;
+}
+
+message FilePart {
+  int32 file = 1;               // the index in ScriptInfo.files
+  bytes data = 2;               // at most 1 MiB
+  bool last = 3;
+}
+
+// --- Live logs (docs/probe/phase-6-design.md) -------------------------------------------------------------------
+//
+// Best effort: sent only while the stream is open, never acknowledged, never kept in the outbox. The run's stored log
+// (RunFinished.log) stays the record.
+
+message LiveLog {
+  repeated LiveLogLine lines = 1;
+  int32 dropped = 2;            // lines dropped by the probe's rate limit since its last LiveLog
+}
+
+message LiveLogLine {
+  int64 at = 1;                 // milliseconds
+  string level = 2;             // "INFO", "WARN" or "ERROR"
+  string source = 3;            // "script" (a running script's line) or "probe" (the probe's own WARN and ERROR)
+  string logger = 4;
+  string message = 5;           // at most 8 KiB
+  string work_id = 6;           // script lines
+  string run_id = 7;
+}
+
+// --- Files (kinds "file_start", "file_state", "file_part_header", "file_part", "file_part_stored", "file_ref") ------
+
+message FileStart {
+  string file_id = 1;
+  string work_id = 2;
+  string run_id = 3;
+  string name = 4;
+  string content_type = 5;
+  int64 size = 6;
+  string sha256 = 7;            // of the whole file, hex
+  string purpose = 8;           // "" (a run's file) or "pack" (a pack installed from a file on the probe; no work id)
+}
+
+message FileState {
+  string file_id = 1;
+  int64 part_size = 2;
+  int32 part_count = 3;
+  repeated int32 received_parts = 4;
+  string stored_file_id = 5;    // set once the file is stored
+}
+
+message FilePartHeader {
+  string file_id = 1;
+  int32 part_number = 2;        // from 1
+  string sha256 = 3;            // of the part, hex
+}
+
+message FilePartStored {
+  string file_id = 1;
+  int32 part_number = 2;
+}
+
+message FileRef {
+  string file_id = 1;
+}
+
+// --- Capability packs (docs/probe/capability-packs-design.md; contracts/probe/README.md, "Packs") ------------------
+//
+// Kinds "packs_report", "pack_progress", "pack_request", "catalogue_request" up; "pack_plan", "pack_request_answer",
+// "pack_catalogue", "restart" down; "fetch_pack_request" / "pack_chunk" on FetchPack. Pack ids, versions, key ids and
+// the refusal codes are the contract's (contracts/probe/pack-manifest.schema.json, contracts/test-vectors/
+// probe-pack-signing.json).
+
+// What the hub tells one probe: the packs it should have and the keys it should trust. Sent after Welcome and on
+// every change; acknowledged. A plan with a lower revision than one already applied is ignored.
+message PackPlan {
+  int64 revision = 1;
+  repeated PlannedPack packs = 2;
+  repeated PublisherKey keys = 3;
+  repeated string blocked_key_ids = 4;
+  repeated bytes key_statements = 5;            // rotation and revocation statements, as signed
+  repeated ScriptPackage script_packages = 6;   // the catalogue's script package prefixes, to name a missing pack
+}
+
+message ScriptPackage {
+  string prefix = 1;                            // e.g. "com.egradx.probe.helpers.ssh."
+  string pack_id = 2;
+  string name = 3;                              // the pack's shown name, for the refusal's words
+}
+
+message PlannedPack {
+  string pack_id = 1;
+  string version = 2;
+  string sha256 = 3;                            // of the whole .egpack, hex
+  int64 size = 4;
+  bool pinned = 5;                              // pinned by an administrator: an older version than the probe had is allowed
+  string settings_json = 6;                     // the pack's settings, a JSON object
+  string secrets_json = 7;                      // its secret settings, a JSON object; kept sealed as work secrets are
+}
+
+message PublisherKey {
+  string key_id = 1;
+  string name = 2;
+  bytes public_key = 3;                         // Ed25519, 32 bytes
+  string origin = 4;                            // "egradx" or "app"
+  string status = 5;                            // "active", "retired" or "blocked"
+}
+
+message InstalledPack {
+  string pack_id = 1;
+  string version = 2;
+  // "downloading", "checking", "installing", "active", "pending_restart", "failed", "removing", "refused", "blocked"
+  // or "built_in"
+  string state = 3;
+  string key_id = 4;
+  string error_code = 5;                        // a refusal reason, e.g. "changed_file" or "older_version"
+  string error = 6;                             // its words
+  string rolled_back_to = 7;
+}
+
+// The probe's packs on every change; acknowledged and sent again after a reconnect, as results are.
+message PacksReport {
+  int64 plan_revision = 1;
+  repeated InstalledPack packs = 2;
+  repeated string capabilities = 3;
+  bool draining = 4;                            // taking no new work before a restart
+  repeated string restart_pending = 5;          // pack ids waiting for the restart
+}
+
+// Download progress; best effort, at most one a second per pack, never acknowledged.
+message PackProgress {
+  string pack_id = 1;
+  string version = 2;
+  int64 bytes_done = 3;
+  int64 bytes_total = 4;
+}
+
+// A request from the probe window or the probe's command line; acknowledged, answered by PackRequestAnswer.
+message PackRequest {
+  string request_id = 1;                        // a UUID the probe makes
+  string action = 2;                            // "add", "remove" or "add_file"
+  string pack_id = 3;
+  string version = 4;                           // "add": empty for the latest
+  string local_user = 5;
+  string file_id = 6;                           // "add_file": the uploaded file (FileStart.purpose "pack")
+}
+
+message PackRequestAnswer {
+  string request_id = 1;
+  bool accepted = 2;
+  string code = 3;                              // when refused: an error code, e.g. "PROBE_PACK_NOT_ALLOWED"
+  string message = 4;
+}
+
+// Asks for the catalogue; answered with PackCatalogue only while the cluster lets local staff add packs.
+message CatalogueRequest {}
+
+message PackCatalogue {
+  repeated CataloguePack packs = 1;
+  bool local_requests = 2;                      // the cluster lets local staff add packs from the catalogue
+  bool local_files = 3;                         // the cluster lets local staff install packs from a file
+}
+
+message CataloguePack {
+  string pack_id = 1;
+  string version = 2;
+  string name = 3;
+  string summary = 4;
+  repeated string access = 5;                   // the access lines' words
+  bytes icon = 6;                               // SVG or PNG, at most 64 KiB; empty for none
+  string publisher = 7;
+}
+
+message FetchPackRequest {
+  string pack_id = 1;
+  string version = 2;
+  string sha256 = 3;                            // as the plan names it; the hub refuses another
+  int64 offset = 4;                             // bytes the probe already has
+}
+
+message PackChunk {
+  oneof body {
+    PackInfo info = 1;                          // first
+    FilePart part = 2;                          // then the pieces, from the offset, FilePart.file 0
+  }
+}
+
+message PackInfo {
+  string pack_id = 1;
+  string version = 2;
+  string sha256 = 3;
+  int64 size = 4;
+}
+
+// Drain and restart now (the app's "Restart now").
+message RestartRequest {
+  string reason = 1;
+}

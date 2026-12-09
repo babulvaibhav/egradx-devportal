@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/schemas/assistant-events.json",
+  "title": "EgradxAssistantEvent",
+  "description": "The server-sent events of one assistant turn, the reply to POST /egradx/assistant/conversations/{id}/messages (contracts/openapi/assistant.yaml). Each is framed as 'event: <event>' LF 'data: <RFC 8785 JSON of data>' LF LF (contracts/assistant/README.md, section 9; contracts/test-vectors/assistant-sse.json). A turn starts with turn.started and ends with turn.finished, or error. Clients ignore events they don't know, and fields they don't know. Tool results are not sent; prompt text never appears outside text.delta.",
+  "type": "object",
+  "required": ["event", "data"],
+  "oneOf": [
+    { "properties": { "event": { "const": "turn.started" }, "data": { "$ref": "#/$defs/TurnStarted" } } },
+    { "properties": { "event": { "const": "text.delta" }, "data": { "$ref": "#/$defs/TextDelta" } } },
+    { "properties": { "event": { "const": "tool.started" }, "data": { "$ref": "#/$defs/ToolStarted" } } },
+    { "properties": { "event": { "const": "tool.finished" }, "data": { "$ref": "#/$defs/ToolFinished" } } },
+    { "properties": { "event": { "const": "action.proposed" }, "data": { "$ref": "#/$defs/ActionProposed" } } },
+    { "properties": { "event": { "const": "action.finished" }, "data": { "$ref": "#/$defs/ActionFinished" } } },
+    { "properties": { "event": { "const": "citation" }, "data": { "$ref": "#/$defs/Citation" } } },
+    { "properties": { "event": { "const": "suggestions" }, "data": { "$ref": "#/$defs/Suggestions" } } },
+    { "properties": { "event": { "const": "usage" }, "data": { "$ref": "#/$defs/Usage" } } },
+    { "properties": { "event": { "const": "turn.finished" }, "data": { "$ref": "#/$defs/TurnFinished" } } },
+    { "properties": { "event": { "const": "error" }, "data": { "$ref": "error.json" } } }
+  ],
+  "$defs": {
+    "TurnStarted": {
+      "type": "object",
+      "required": ["conversationId", "turnId"],
+      "properties": {
+        "conversationId": { "type": "string", "format": "uuid" },
+        "turnId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "TextDelta": {
+      "description": "The next piece of the answer, Markdown. Clients render it without remote images and allow links only to the app's own routes and configured help domains.",
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string" } }
+    },
+    "ToolStarted": {
+      "type": "object",
+      "required": ["callId", "tool", "summary"],
+      "properties": {
+        "callId": { "type": "string" },
+        "tool": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$" },
+        "summary": { "description": "A plain sentence, e.g. 'Looking up orders for ACME'.", "type": "string" }
+      }
+    },
+    "ToolFinished": {
+      "type": "object",
+      "required": ["callId", "ok"],
+      "properties": {
+        "callId": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "errorCode": { "description": "When ok is false: the API's error.code (ACCESS_DENIED, NOT_FOUND, ...).", "type": "string" }
+      }
+    },
+    "ActionProposed": {
+      "description": "A confirmation card, built by the server from the stored request and the operation's own summary, never from the model's words.",
+      "type": "object",
+      "required": ["actionId", "tool", "title", "changes", "destructive", "expiresAt"],
+      "properties": {
+        "actionId": { "type": "string", "format": "uuid" },
+        "tool": { "type": "string" },
+        "title": { "type": "string" },
+        "target": {
+          "type": "object",
+          "required": ["type", "id"],
+          "properties": {
+            "type": { "type": "string" },
+            "id": { "type": "string" },
+            "label": { "type": "string" },
+            "href": { "description": "An app route, never an outside address.", "type": "string" }
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "after"],
+            "properties": {
+              "field": { "type": "string" },
+              "before": { "description": "Present when a GET of the same resource exists." },
+              "after": {}
+            }
+          }
+        },
+        "destructive": { "type": "boolean" },
+        "count": { "description": "For a bulk tool: how many records.", "type": "integer", "minimum": 1 },
+        "tainted": { "description": "The turn read free text from records or retrieved documents before proposing this: the card says so.", "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ActionFinished": {
+      "type": "object",
+      "required": ["actionId", "outcome"],
+      "properties": {
+        "actionId": { "type": "string", "format": "uuid" },
+        "outcome": { "enum": ["confirmed", "rejected", "expired", "failed"] },
+        "errorCode": { "type": "string" }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "required": ["label", "href", "kind"],
+      "properties": {
+        "label": { "type": "string" },
+        "href": { "type": "string" },
+        "kind": { "enum": ["page", "record", "doc"] }
+      }
+    },
+    "Suggestions": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "prompt"],
+            "properties": { "label": { "type": "string" }, "prompt": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "Usage": {
+      "type": "object",
+      "required": ["inputTokens", "outputTokens", "costUnits"],
+      "properties": {
+        "inputTokens": { "type": "integer", "minimum": 0 },
+        "outputTokens": { "type": "integer", "minimum": 0 },
+        "costUnits": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TurnFinished": {
+      "type": "object",
+      "required": ["stopReason"],
+      "properties": {
+        "stopReason": { "enum": ["end_turn", "action_proposed", "max_tool_calls", "max_tokens", "refusal", "cancelled"] }
+      }
+    }
+  }
+}

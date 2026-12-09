@@ -1,0 +1,932 @@
+openapi: 3.1.0
+info:
+  title: EGRADX assistant API
+  version: 1.0.0
+  description: "Contract only (phase 0, 2026-11-28): written by hand from docs/assistant/assistant-design-proposal.md\
+    \ and contracts/assistant/README.md. Phase 1's Java controllers generate this file and replace it, as the other\
+    \ files here are generated. Every operation answers the error envelope (contracts/schemas/error.json) on refusal;\
+    \ x-egradx-authorities and x-egradx-access say what it needs (contracts/assistant/openapi-extensions.schema.json).\
+    \ An organization path parameter must be the caller's own organization, or the caller is in a platform session;\
+    \ otherwise NOT_FOUND."
+tags:
+- description: "Using the assistant: whether it is set up, conversations, turns streamed as server-sent events, and\
+    \ confirming or rejecting what it proposes. Needs `egradx.assistant.use`, except the profile."
+  name: Assistant
+- description: "An organization's switch, lists, provider and model, limits, its own provider keys (write-only) and\
+    \ budgets. Needs `egradx.assistant.manage`; keys need `egradx.assistant.keys.manage`."
+  name: Assistant administration
+- description: Knowledge (retrieval) status and re-indexing. Needs `egradx.assistant.manage`.
+  name: Assistant knowledge
+paths:
+  /egradx/assistant/profile:
+    get:
+      summary: Whether the assistant is on and set up for me
+      description: "Answers for any signed-in caller, so the panel can show 'isn't set up' instead of a chat box.\
+        \ Nothing is sent to a provider."
+      operationId: profile
+      x-egradx-authorities: { all: [], any: [] }
+      parameters:
+      - in: query
+        name: screen
+        required: false
+        description: "The screen id from useAssistantContext, for suggestions."
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+      tags:
+      - Assistant
+  /egradx/assistant/conversations:
+    get:
+      summary: List my conversations
+      operationId: listConversations
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationPage"
+      tags:
+      - Assistant
+    post:
+      summary: Start a conversation
+      operationId: createConversation
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+      tags:
+      - Assistant
+  /egradx/assistant/conversations/{id}:
+    get:
+      summary: Read one of my conversations
+      description: "Another user's conversation answers NOT_FOUND, unless the caller holds\
+        \ `egradx.assistant.conversation.read-all` in the same organization."
+      operationId: getConversation
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationDetail"
+      tags:
+      - Assistant
+    delete:
+      summary: Delete one of my conversations
+      description: Removes its messages and its proposed actions; the audit trail keeps its ids and hashes.
+      operationId: deleteConversation
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Deleted
+      tags:
+      - Assistant
+  /egradx/assistant/conversations/{id}/messages:
+    post:
+      summary: Send a message and stream the turn
+      description: "The reply is text/event-stream: the events of contracts/schemas/assistant-events.json, framed as\
+        \ contracts/assistant/README.md section 9 says. Refusals before the stream starts are the error envelope:\
+        \ ASSISTANT_DISABLED, ASSISTANT_NOT_CONFIGURED, ASSISTANT_KEY_REFUSED, ASSISTANT_BUDGET_REACHED; a failure\
+        \ once it has started is an error event."
+      operationId: sendMessage
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageRequest"
+      responses:
+        "200":
+          description: The turn's events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+      tags:
+      - Assistant
+  /egradx/assistant/actions/{id}/confirm:
+    post:
+      summary: Confirm a proposed action
+      description: "Runs exactly the stored request, once, as the caller. Only the user and session that the action\
+        \ was proposed to may confirm it (otherwise NOT_FOUND); ASSISTANT_ACTION_USED, ASSISTANT_ACTION_EXPIRED,\
+        \ ASSISTANT_ACTION_CHANGED (contracts/assistant/README.md, section 5)."
+      operationId: confirmAction
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: The outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionOutcome"
+      tags:
+      - Assistant
+  /egradx/assistant/actions/{id}/reject:
+    post:
+      summary: Reject a proposed action
+      description: Tells the model the user declined. The same checks as confirm.
+      operationId: rejectAction
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: The outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionOutcome"
+      tags:
+      - Assistant
+  /egradx/assistant/tools:
+    get:
+      summary: List the tools I may use
+      description: The caller's visible tools after the permission filter (contracts/assistant/README.md, section 4), sorted by name.
+      operationId: listTools
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tool"
+      tags:
+      - Assistant
+  /egradx/assistant/models:
+    get:
+      summary: List the providers and suggested models
+      description: "The providers the application enables, whether the application has its own key for each, the models\
+        \ allowed on the application's key, and the suggested models (contracts/assistant/suggested-models.json):\
+        \ guidance only, never applied unless chosen."
+      operationId: listModels
+      x-egradx-authorities: { all: [], any: [egradx.assistant.keys.manage, egradx.assistant.manage] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Models"
+      tags:
+      - Assistant administration
+  /egradx/assistant/organizations/{orgId}/settings:
+    get:
+      summary: Read an organization's assistant settings
+      description: "Also says which key is in use (organization, app or none) and every budget with its spend. Never a\
+        \ key, nor any part of one."
+      operationId: getSettings
+      x-egradx-authorities: { all: [], any: [egradx.assistant.keys.manage, egradx.assistant.manage] }
+      parameters:
+      - in: path
+        name: orgId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+      tags:
+      - Assistant administration
+    put:
+      summary: Change an organization's assistant settings
+      description: "Provider and chat model are set together. The app-key cap may only lower the operator's limit;\
+        \ a higher one is INVALID_REQUEST."
+      operationId: putSettings
+      x-egradx-authorities: { all: [egradx.assistant.manage], any: [] }
+      parameters:
+      - in: path
+        name: orgId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsChange"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+      tags:
+      - Assistant administration
+  /egradx/assistant/organizations/{orgId}/keys/{provider}:
+    put:
+      summary: Set or replace the organization's own key
+      description: "Checked with the provider before it is stored (a refusal is INVALID_REQUEST with a plain message);\
+        \ sealed at rest; never returned. Audited as assistant.key.set without key material."
+      operationId: putKey
+      x-egradx-authorities: { all: [egradx.assistant.keys.manage], any: [] }
+      parameters:
+      - in: path
+        name: orgId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: provider
+        required: true
+        schema:
+          $ref: "#/components/schemas/Provider"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyChange"
+      responses:
+        "200":
+          description: The key's status, never the key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyStatus"
+      tags:
+      - Assistant administration
+    delete:
+      summary: Remove the organization's own key
+      operationId: deleteKey
+      x-egradx-authorities: { all: [egradx.assistant.keys.manage], any: [] }
+      parameters:
+      - in: path
+        name: orgId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: provider
+        required: true
+        schema:
+          $ref: "#/components/schemas/Provider"
+      responses:
+        "204":
+          description: Removed
+      tags:
+      - Assistant administration
+  /egradx/assistant/organizations/{orgId}/keys/{provider}/test:
+    post:
+      summary: Test the organization's own key
+      description: A minimal call with the stored key; updates its status. Audited as assistant.key.tested, or assistant.key.refused.
+      operationId: testKey
+      x-egradx-authorities: { all: [egradx.assistant.keys.manage], any: [] }
+      parameters:
+      - in: path
+        name: orgId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: provider
+        required: true
+        schema:
+          $ref: "#/components/schemas/Provider"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyStatus"
+      tags:
+      - Assistant administration
+  /egradx/assistant/usage:
+    get:
+      summary: Read usage by day
+      description: "Per organization, user and key source. A caller sees their own organization's; a platform session\
+        \ may pass organizationId, or none for every organization."
+      operationId: usage
+      x-egradx-authorities: { all: [egradx.assistant.usage.read], any: [] }
+      parameters:
+      - in: query
+        name: from
+        required: true
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        required: true
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: organizationId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UsageDay"
+      tags:
+      - Assistant administration
+  /egradx/assistant/knowledge/status:
+    get:
+      summary: Read the knowledge index status
+      operationId: knowledgeStatus
+      x-egradx-authorities: { all: [egradx.assistant.manage], any: [] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeStatus"
+      tags:
+      - Assistant knowledge
+  /egradx/assistant/knowledge/reindex:
+    post:
+      summary: Re-index knowledge
+      description: Publishes egradx.assistant.knowledge.reindex.v1 for the caller's organization; content whose hash is unchanged is skipped.
+      operationId: knowledgeReindex
+      x-egradx-authorities: { all: [egradx.assistant.manage], any: [] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scope]
+              properties:
+                scope:
+                  type: string
+                  enum: [files, records, all]
+      responses:
+        "202":
+          description: Accepted
+      tags:
+      - Assistant knowledge
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Tool:
+      description: "One tool, exactly as contracts/assistant/tool-manifest.schema.json describes it (name, description, mode, destructive, source, exposedBy, operationId, method, path, inputSchema, authorities, access, tags)."
+      type: object
+      required: [name, description, mode, destructive, source, inputSchema, authorities, access, tags]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        mode:
+          type: string
+          enum: [read, confirm]
+        destructive:
+          type: boolean
+        source:
+          type: string
+          enum: [openapi, code]
+        inputSchema:
+          type: object
+        authorities:
+          type: object
+        access:
+          type: array
+          items:
+            type: object
+        tags:
+          type: array
+          items:
+            type: string
+    Provider:
+      type: string
+      enum: [anthropic, openai, azure-openai, ollama]
+    Setup:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [ready, not_configured, disabled, key_refused]
+        reason:
+          description: "With not_configured: no-model, provider-not-enabled, no-key, no-endpoint,\
+            \ model-not-allowed-on-app-key (contracts/test-vectors/assistant-resolution.json)."
+          type: [string, "null"]
+        message:
+          description: The plain message for this caller; administrators get the next step.
+          type: [string, "null"]
+    Profile:
+      type: object
+      required: [enabled, setup, canUse, writesAllowed, suggestions]
+      properties:
+        enabled:
+          type: boolean
+        canUse:
+          description: The caller holds egradx.assistant.use.
+          type: boolean
+        setup:
+          $ref: "#/components/schemas/Setup"
+        writesAllowed:
+          type: boolean
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Suggestion"
+        budget:
+          description: "The caller's remaining share, when a budget applies: percent used of the first budget that\
+            \ would stop them."
+          anyOf:
+          - $ref: "#/components/schemas/BudgetLeft"
+          - type: "null"
+    BudgetLeft:
+      type: object
+      required: [percentUsed]
+      properties:
+        percentUsed:
+          type: integer
+          minimum: 0
+    Suggestion:
+      type: object
+      required: [label, prompt]
+      properties:
+        label:
+          type: string
+        prompt:
+          type: string
+    MessageRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        context:
+          $ref: "#/components/schemas/ScreenContext"
+    ScreenContext:
+      description: "Ids and names only. The server reads record content through tools as the user; nothing here is\
+        \ trusted as fact."
+      type: object
+      additionalProperties: false
+      properties:
+        screen:
+          type: string
+          maxLength: 128
+        title:
+          type: string
+          maxLength: 200
+        record:
+          type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              maxLength: 64
+            id:
+              type: string
+              maxLength: 256
+        hints:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 64
+    Conversation:
+      type: object
+      required: [id, createdAt, lastMessageAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        lastMessageAt:
+          type: string
+          format: date-time
+    ConversationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        nextCursor:
+          type: [string, "null"]
+    ConversationDetail:
+      allOf:
+      - $ref: "#/components/schemas/Conversation"
+      - type: object
+        required: [messages, actions]
+        properties:
+          messages:
+            type: array
+            items:
+              $ref: "#/components/schemas/Message"
+          actions:
+            type: array
+            items:
+              $ref: "#/components/schemas/ActionOutcome"
+    Message:
+      type: object
+      required: [id, turnId, role, content, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        turnId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          description: Content blocks (text, citations, tool status lines). Tool results are not returned.
+          type: array
+          items:
+            type: object
+        createdAt:
+          type: string
+          format: date-time
+    ActionOutcome:
+      type: object
+      required: [actionId, status]
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, confirmed, rejected, expired, failed]
+        errorCode:
+          type: [string, "null"]
+        result:
+          description: For confirmed, the API's response body as the stored request got it.
+    Models:
+      type: object
+      required: [providers, costUnit]
+      properties:
+        costUnit:
+          anyOf:
+          - $ref: "#/components/schemas/CostUnit"
+          - type: "null"
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, appKey, appKeyModels, suggested]
+            properties:
+              provider:
+                $ref: "#/components/schemas/Provider"
+              appKey:
+                description: The application has its own key (or, for ollama, an endpoint).
+                type: boolean
+              appKeyModels:
+                description: The models allowed on the application's key; empty means any.
+                type: array
+                items:
+                  type: string
+              suggested:
+                type: array
+                items:
+                  type: object
+                  required: [model, use, why]
+                  properties:
+                    model:
+                      type: string
+                    use:
+                      type: string
+                      enum: [chat, light]
+                    why:
+                      type: string
+    Settings:
+      type: object
+      required: [organizationId, enabled, denyTools, writesAllowed, retrievalEnabled, retentionDays, keyInUse, keys, budgets, setup, costUnit]
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+        enabled:
+          type: boolean
+        allowTools:
+          type: [array, "null"]
+          items:
+            type: string
+        denyTools:
+          type: array
+          items:
+            type: string
+        writesAllowed:
+          type: boolean
+        retrievalEnabled:
+          type: boolean
+        retrievalSources:
+          type: [array, "null"]
+          items:
+            type: string
+            enum: [help, devportal, file, record]
+        provider:
+          anyOf:
+          - $ref: "#/components/schemas/Provider"
+          - type: "null"
+        chatModel:
+          type: [string, "null"]
+        lightModel:
+          type: [string, "null"]
+        appKeyCap:
+          type: [integer, "null"]
+          format: int64
+        limits:
+          $ref: "#/components/schemas/Limits"
+        retentionDays:
+          type: integer
+        keyInUse:
+          type: string
+          enum: [organization, app, none]
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/KeyStatus"
+        budgets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Budget"
+        setup:
+          $ref: "#/components/schemas/Setup"
+        costUnit:
+          anyOf:
+          - $ref: "#/components/schemas/CostUnit"
+          - type: "null"
+    CostUnit:
+      description: >-
+        What a cost unit is worth, from egradx.assistant.cost-unit, so screens can show money ("$0.37 of $50.00") rather
+        than bare numbers. Display only: prices, budgets, caps and usage stay whole cost units in every request and
+        response. Null when the application sets no currency: amounts are then shown as plain units ("37 units").
+      type: object
+      required: [currency, perCurrencyUnit]
+      properties:
+        currency:
+          description: The ISO 4217 code of the currency a cost unit is a fraction of.
+          type: string
+          pattern: "^[A-Z]{3}$"
+        perCurrencyUnit:
+          description: How many cost units make one unit of the currency (100 when a cost unit is a cent).
+          type: integer
+          format: int64
+          minimum: 1
+    SettingsChange:
+      type: object
+      additionalProperties: false
+      required: [enabled, denyTools, writesAllowed, retrievalEnabled, retentionDays]
+      properties:
+        enabled:
+          type: boolean
+        allowTools:
+          type: [array, "null"]
+          items:
+            type: string
+        denyTools:
+          type: array
+          items:
+            type: string
+        writesAllowed:
+          type: boolean
+        retrievalEnabled:
+          type: boolean
+        retrievalSources:
+          type: [array, "null"]
+          items:
+            type: string
+            enum: [help, devportal, file, record]
+        provider:
+          anyOf:
+          - $ref: "#/components/schemas/Provider"
+          - type: "null"
+        chatModel:
+          type: [string, "null"]
+        lightModel:
+          type: [string, "null"]
+        appKeyCap:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+        limits:
+          $ref: "#/components/schemas/Limits"
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+    Limits:
+      type: object
+      additionalProperties: false
+      properties:
+        userMessagesPerMinute:
+          type: [integer, "null"]
+        userConcurrentTurns:
+          type: [integer, "null"]
+        turnMaxToolCalls:
+          type: [integer, "null"]
+        turnMaxOutputTokens:
+          type: [integer, "null"]
+    KeyChange:
+      description: Write-only. The key is never echoed, logged or returned.
+      type: object
+      additionalProperties: false
+      required: [apiKey]
+      properties:
+        apiKey:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 512
+        monthlyBudget:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+    KeyStatus:
+      description: "Whether a key is set, by whom and when, its status and budget. Never the key nor any part of it."
+      type: object
+      required: [provider, set, status]
+      properties:
+        provider:
+          $ref: "#/components/schemas/Provider"
+        set:
+          type: boolean
+        status:
+          type: [string, "null"]
+          enum: [active, refused, null]
+        refusedCode:
+          type: [string, "null"]
+        setBy:
+          type: [string, "null"]
+          format: uuid
+        setByName:
+          type: [string, "null"]
+        setAt:
+          type: [string, "null"]
+          format: date-time
+        lastTestedAt:
+          type: [string, "null"]
+          format: date-time
+        monthlyBudget:
+          type: [integer, "null"]
+          format: int64
+    Budget:
+      type: object
+      required: [budget, spent, month]
+      properties:
+        budget:
+          type: string
+          enum: [app-key-total, organization-on-app-key, organization-key]
+        limit:
+          description: Cost units per month; null means no limit.
+          type: [integer, "null"]
+          format: int64
+        spent:
+          type: integer
+          format: int64
+        month:
+          description: The UTC month, YYYY-MM.
+          type: string
+    UsageDay:
+      type: object
+      required: [day, organizationId, userId, keySource, provider, model, turns, inputTokens, outputTokens, costUnits]
+      properties:
+        day:
+          type: string
+          format: date
+        organizationId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        keySource:
+          type: string
+          enum: [app, organization]
+        provider:
+          type: string
+        model:
+          type: string
+        turns:
+          type: integer
+        inputTokens:
+          type: integer
+          format: int64
+        outputTokens:
+          type: integer
+          format: int64
+        costUnits:
+          type: integer
+          format: int64
+    KnowledgeStatus:
+      type: object
+      required: [vector, sources]
+      properties:
+        vector:
+          description: "The answer of egradx_assistant_enable_vector (contracts/db/postgresql/assistant/V3), or off when\
+            \ knowledge is not switched on."
+          type: string
+          enum: [ready, unavailable, not-permitted, reset, "off"]
+        sources:
+          type: array
+          items:
+            type: object
+            required: [kind, chunks]
+            properties:
+              kind:
+                type: string
+                enum: [help, devportal, file, record]
+              chunks:
+                type: integer
+              lastRunAt:
+                type: [string, "null"]
+                format: date-time
+              failures:
+                type: integer
+security:
+- bearer: []

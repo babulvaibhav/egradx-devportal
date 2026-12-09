@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.files.file.deleted.v1.json",
+  "title": "egradx.files.file.deleted.v1 data",
+  "description": "A file was deleted by egradx-file-storage (phase 3a of the assistant). Not published yet. The indexer deletes the file's chunks.",
+  "type": "object",
+  "required": [
+    "organizationId",
+    "fileId",
+    "purpose",
+    "deletedAt"
+  ],
+  "properties": {
+    "organizationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fileId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "deletedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

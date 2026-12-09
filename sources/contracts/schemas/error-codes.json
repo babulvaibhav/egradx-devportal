@@ -26,7 +26,11 @@
         "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT",
         "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS",
         "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED",
-        "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED"
+        "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED",
+        "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND",
+        "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS",
+        "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS",
+        "PERMISSION_NOT_HELD"
       ]
     },
     "AuditErrorCode": {
@@ -35,11 +39,29 @@
     },
     "FilesErrorCode": {
       "description": "egradx-file-storage's specific codes. Java: com.egradx.files.EgradxFileException.",
-      "enum": ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE"]
+      "enum": ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE",
+        "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"]
     },
     "NotificationErrorCode": {
       "description": "egradx-notification's specific codes (inbox, preferences and admin controllers).",
       "enum": ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE"]
+    },
+    "ProbeErrorCode": {
+      "description": "egradx-probe-service's specific codes, sent to a probe as the gRPC status's message and in Close (contracts/probe/README.md). PROBE_MESSAGE_REFUSED: an envelope failed a check (which one is not said). PROBE_ENROLMENT_TOKEN_INVALID: unknown, used, expired, revoked, or its cluster's count reached. PROBE_CHALLENGE_INVALID: unknown, used or expired. PROBE_SESSION_ACTIVE: a sign-in without the session id while the probe has a session. PROBE_SESSION_INVALID: a session id that is wrong, retired or ended (expired, swept or handed over: the probe signs in afresh). PROBE_SESSION_ENDED: an administrator ended the probe's session; the probe stops and stays stopped until a person starts it again, which needs no token (docs/probe/stop-and-reenrol-design.md). PROBE_DISABLED: the probe or its cluster is deactivated, or it was enabled again and must enrol again with a new enrolment token; the probe stops. PROBE_DEVICE_CHANGED: the device fingerprint differs from the enrolled one and no activation key was sent. PROBE_ACTIVATION_KEY_INVALID: an activation key that is unknown, used, expired, revoked, or for another probe. PROBE_NOT_ONLINE: lightweight work sent when no suitable probe is connected (standard work waits instead; docs/probe/phase-4-design.md). PROBE_FILE_REFUSED: a file a script uploaded that the hub will not store: too large, a type not allowed, refused by a scanner, or no file storage (docs/probe/phase-5-design.md). Capability packs (docs/probe/capability-packs-design.md; contracts/test-vectors/probe-pack-signing.json pins each refusal's reason and words): PROBE_CAPABILITY_MISSING (409): work whose script declares needs that no probe of the cluster has or is assigned. PROBE_PACK_INVALID (422): a pack that is unreadable, unsigned, changed since it was signed, or of the wrong layout. PROBE_PACK_UNTRUSTED (422): a pack signed by an unknown, retired or blocked key, or an egradx.* pack not signed by an EGRADX key. PROBE_PACK_NOT_ALLOWED (403): refused by the cluster's switches, the probe owner's settings, or as older than the version the probe had.",
+      "enum": ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE",
+        "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID",
+        "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED",
+        "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"]
+    },
+    "AssistantErrorCode": {
+      "description": "egradx-assistant's specific codes (contracts/assistant/README.md; contracts/openapi/assistant.yaml). Java: com.egradx.assistant.EgradxAssistantErrorCodes. ASSISTANT_NOT_CONFIGURED (409): no provider and model, or no key, for the organization; GET /egradx/assistant/profile says setup: not_configured with the plain message, and nothing reaches a provider. ASSISTANT_DISABLED (403): the assistant is off for the app or the organization. ASSISTANT_KEY_REFUSED (409): the provider refused the organization's own key; the turn is not retried on the app's key. ASSISTANT_BUDGET_REACHED (429): a monthly budget (the app key's, the organization's on the app key, or the organization key's) is used up. ASSISTANT_ACTION_USED (409): the action was already confirmed, rejected, expired or failed. ASSISTANT_ACTION_EXPIRED (410): the action's 10 minutes passed. ASSISTANT_ACTION_CHANGED (409): the stored request no longer matches its hash; it is not run.",
+      "enum": ["ASSISTANT_NOT_CONFIGURED", "ASSISTANT_DISABLED", "ASSISTANT_KEY_REFUSED", "ASSISTANT_BUDGET_REACHED",
+        "ASSISTANT_ACTION_USED", "ASSISTANT_ACTION_EXPIRED", "ASSISTANT_ACTION_CHANGED"]
+    },
+    "LicensingErrorCode": {
+      "description": "egradx-licensing's codes (contracts/licensing/README.md; contracts/test-vectors/licensing.json pins when each is given and its words). 403, on any route but the essentials, by the licence's state: LICENSE_NOT_FOUND (nothing installed, or nothing that verifies), LICENSE_EXPIRED, LICENSE_SUSPENDED, LICENSE_REVOKED, LICENSE_NOT_YET_VALID, LICENSE_CHECK_IN_OVERDUE. 403 while the licence is active: LICENSE_FEATURE_NOT_INCLUDED (details.feature, null for a route that maps to no feature), LICENSE_LIMIT_REACHED (details.limit, used, max). 400: LICENSE_INVALID (details.reason: malformed, alg, typ, header, unknown_key, wrong_purpose, signature, schema, product, deployment, revoked, seq) for a licence file refused at install; LICENSE_ACTIVATION_FAILED (details.reason: code_malformed, code_unknown, code_used, code_expired, portal_unreachable, wrong_portal).",
+      "enum": ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID",
+        "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"]
     }
   }
 }

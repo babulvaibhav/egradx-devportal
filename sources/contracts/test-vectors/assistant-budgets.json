@@ -1,0 +1,523 @@
+{
+  "description": "Budgets (contracts/assistant/README.md, section 8). 'prices': cost units per million tokens by model. A turn's cost is ceil((inputTokens × input + outputTokens × output) / 1000000). 'config': app-key.monthly-budget (appKeyBudget), app-key.organization-budget and its per-organization overrides, the organizations' own caps on the app key (lower only), and the organizations' own keys' budgets; null or absent means no limit. 'spend': this UTC month's spend so far on each budget that applies to the turn's key source. 'expect': refused before the turn (ASSISTANT_BUDGET_REACHED with the first budget reached, in the order app-key-total, organization-on-app-key; or organization-key), or allowed with the cost, the spend after, and the notices: budget.warning once when a spend crosses 80% and stays below the limit, budget.reached when it reaches the limit.",
+  "prices": {
+    "claude-sonnet-5-5": {
+      "input": 300,
+      "output": 1500
+    },
+    "claude-haiku-5-5": {
+      "input": 100,
+      "output": 500
+    }
+  },
+  "cases": [
+    {
+      "name": "cost: ceil of the price sum",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 0,
+        "organizationOnAppKey": 0
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 5,
+          "organizationOnAppKey": 5
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "cost rounds a fraction up to one unit",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 0,
+        "organizationOnAppKey": 0
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-haiku-5-5",
+        "inputTokens": 7,
+        "outputTokens": 1
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 1,
+        "spendAfter": {
+          "appKeyTotal": 1,
+          "organizationOnAppKey": 1
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "the app key's total is reached",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 100000,
+        "organizationOnAppKey": 10
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": false,
+        "errorCode": "ASSISTANT_BUDGET_REACHED",
+        "budget": "app-key-total"
+      }
+    },
+    {
+      "name": "the organization's budget on the app key is reached",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 40000,
+        "organizationOnAppKey": 20000
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": false,
+        "errorCode": "ASSISTANT_BUDGET_REACHED",
+        "budget": "organization-on-app-key"
+      }
+    },
+    {
+      "name": "one unit below a limit still starts, and ends above it",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 40000,
+        "organizationOnAppKey": 19999
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 40005,
+          "organizationOnAppKey": 20004
+        },
+        "notices": [
+          {
+            "notice": "budget.reached",
+            "budget": "organization-on-app-key"
+          }
+        ]
+      }
+    },
+    {
+      "name": "crossing 80% sends one warning",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 40000,
+        "organizationOnAppKey": 15998
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 40005,
+          "organizationOnAppKey": 16003
+        },
+        "notices": [
+          {
+            "notice": "budget.warning",
+            "budget": "organization-on-app-key"
+          }
+        ]
+      }
+    },
+    {
+      "name": "already past 80%: no second warning",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 40000,
+        "organizationOnAppKey": 16500
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 40005,
+          "organizationOnAppKey": 16505
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "a per-organization override",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 40000,
+        "organizationOnAppKey": 20000
+      },
+      "turn": {
+        "organizationId": "99999999-8888-4777-8666-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 40005,
+          "organizationOnAppKey": 20005
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "the organization's own cap lowers its limit",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {
+          "11111111-2222-4333-8444-555555555555": 5000
+        },
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 0,
+        "organizationOnAppKey": 5000
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": false,
+        "errorCode": "ASSISTANT_BUDGET_REACHED",
+        "budget": "organization-on-app-key"
+      }
+    },
+    {
+      "name": "a cap above the operator's limit doesn't raise it",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {
+          "11111111-2222-4333-8444-555555555555": 90000
+        },
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 0,
+        "organizationOnAppKey": 20000
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": false,
+        "errorCode": "ASSISTANT_BUDGET_REACHED",
+        "budget": "organization-on-app-key"
+      }
+    },
+    {
+      "name": "the organization's key has its own budget, apart from the app key's",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "organizationKey": 29990
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "organization",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "organizationKey": 29995
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "the organization's key budget is reached",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "organizationKey": 30000
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "organization",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": false,
+        "errorCode": "ASSISTANT_BUDGET_REACHED",
+        "budget": "organization-key"
+      }
+    },
+    {
+      "name": "the organization's key without a budget: no limit",
+      "config": {
+        "appKeyBudget": 100000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "organizationKey": 1000000000
+      },
+      "turn": {
+        "organizationId": "99999999-8888-4777-8666-555555555555",
+        "keySource": "organization",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "organizationKey": 1000000005
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "no app key total set: only the organization's limit",
+      "config": {
+        "appKeyBudget": null,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 1000000000,
+        "organizationOnAppKey": 100
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 1000000005,
+          "organizationOnAppKey": 105
+        },
+        "notices": []
+      }
+    },
+    {
+      "name": "both app-key budgets cross 80% in one turn",
+      "config": {
+        "appKeyBudget": 25000,
+        "organizationBudget": 20000,
+        "organizationOverrides": {
+          "99999999-8888-4777-8666-555555555555": 50000
+        },
+        "organizationCaps": {},
+        "organizationKeyBudgets": {
+          "11111111-2222-4333-8444-555555555555": 30000
+        }
+      },
+      "spend": {
+        "appKeyTotal": 19998,
+        "organizationOnAppKey": 15998
+      },
+      "turn": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "keySource": "app",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 12000,
+        "outputTokens": 800
+      },
+      "expect": {
+        "allowed": true,
+        "costUnits": 5,
+        "spendAfter": {
+          "appKeyTotal": 20003,
+          "organizationOnAppKey": 16003
+        },
+        "notices": [
+          {
+            "notice": "budget.warning",
+            "budget": "app-key-total"
+          },
+          {
+            "notice": "budget.warning",
+            "budget": "organization-on-app-key"
+          }
+        ]
+      }
+    }
+  ]
+}

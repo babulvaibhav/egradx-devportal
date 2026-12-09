@@ -1,8 +1,10 @@
+import { assistantTool } from '@babulvaibhav/egradx-assistant/express';
+import { requireAuthority } from '@babulvaibhav/egradx-sdk/express';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { egradxTransaction, type SqlClient } from '@babulvaibhav/egradx-sdk';
 import type { Inventory, Prisma } from './generated/prisma/client.js';
-import { bind, caller, conflict, insufficientInventory, invalidRequest, invalidValue, notFound, orderBy, page, pageable, plain, queryParam, route, rules,
+import { bind, caller, checkedInHandler, conflict, insufficientInventory, invalidRequest, invalidValue, notFound, orderBy, page, pageable, plain, queryParam, route, rules,
   uuidParam } from './http.js';
 import { AuditActions, OimNotifications, Permissions, audit, organizationOf, type Oim } from './oim.js';
 import { localDateTime, localNow } from './time.js';
@@ -174,7 +176,8 @@ export function inventoryRoutes(oim: Oim, operations: InventoryOperations): Rout
     response.json(inventoryResponse(await requireInventory(prisma as unknown as Prisma.TransactionClient, id, organizationId)));
   }));
 
-  router.get('/v1/inventory', route(async (request, response) => {
+  router.get('/v1/inventory', checkedInHandler(requireAuthority(Permissions.INVENTORY_READ)),
+    assistantTool({ name: 'search_inventory', summary: 'Look up stock levels, by warehouse or by product' }), route(async (request, response) => {
     caller();
     const warehouseId = queryParam(request, 'warehouseId', 'uuid');
     const productId = queryParam(request, 'productId', 'uuid');
@@ -188,7 +191,8 @@ export function inventoryRoutes(oim: Oim, operations: InventoryOperations): Rout
     response.json(page(rows.map(inventoryResponse), total, paging));
   }));
 
-  router.post('/v1/inventory/adjust', route(async (request, response) => {
+  router.post('/v1/inventory/adjust', checkedInHandler(requireAuthority(Permissions.INVENTORY_UPDATE)),
+    assistantTool({ name: 'adjust_stock', mode: 'confirm', summary: 'Adjust the stock of a product in a warehouse, up or down, with a reason' }), route(async (request, response) => {
     caller();
     const body = bind(request, {
       inventoryId: { kind: 'uuid', rules: [rules.notNull('Inventory ID is required')] },

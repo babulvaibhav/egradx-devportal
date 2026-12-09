@@ -1,0 +1,15 @@
+{
+  "description": "A probe's restartOverdue (contracts/probe/README.md, \"A probe that didn't come back after restarting\"): true when the probe reported it was draining to restart (a restart pack, or Restart now), is active and not stopped (stoppedReason null), is not connected now, and was last seen at least the grace period ago (lastSeenAt + grace <= now). Every SDK computes the same answer from the same inputs; 'connected' is the probe's connected at 'now' (its stream open and seen within three heartbeats). Times are ISO-8601 UTC; graceSeconds is the hub's egradx.probe.packs.restart-grace (180 seconds by default).",
+  "defaultGraceSeconds": 180,
+  "cases": [
+    { "name": "away for exactly the grace period after draining: overdue", "status": "active", "stoppedReason": null, "draining": true, "connected": false, "lastSeenAt": "2026-12-09T10:00:00Z", "now": "2026-12-09T10:03:00Z", "graceSeconds": 180, "restartOverdue": true },
+    { "name": "away for a second less than the grace period: not yet", "status": "active", "stoppedReason": null, "draining": true, "connected": false, "lastSeenAt": "2026-12-09T10:00:00Z", "now": "2026-12-09T10:02:59Z", "graceSeconds": 180, "restartOverdue": false },
+    { "name": "away for an hour after draining: overdue", "status": "active", "stoppedReason": null, "draining": true, "connected": false, "lastSeenAt": "2026-12-09T09:00:00Z", "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": true },
+    { "name": "a shorter grace period set by the application", "status": "active", "stoppedReason": null, "draining": true, "connected": false, "lastSeenAt": "2026-12-09T10:00:00Z", "now": "2026-12-09T10:01:01Z", "graceSeconds": 60, "restartOverdue": true },
+    { "name": "still connected and draining (Restarting soon): not overdue", "status": "active", "stoppedReason": null, "draining": true, "connected": true, "lastSeenAt": "2026-12-09T09:00:00Z", "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": false },
+    { "name": "offline without draining (an ordinary outage): not a restart", "status": "active", "stoppedReason": null, "draining": false, "connected": false, "lastSeenAt": "2026-12-09T09:00:00Z", "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": false },
+    { "name": "an administrator ended its session: stopped, not restarting", "status": "active", "stoppedReason": "SESSION_ENDED", "draining": true, "connected": false, "lastSeenAt": "2026-12-09T09:00:00Z", "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": false },
+    { "name": "disabled: stopped, not restarting", "status": "disabled", "stoppedReason": "DISABLED", "draining": true, "connected": false, "lastSeenAt": "2026-12-09T09:00:00Z", "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": false },
+    { "name": "never seen: not overdue", "status": "active", "stoppedReason": null, "draining": true, "connected": false, "lastSeenAt": null, "now": "2026-12-09T10:00:00Z", "graceSeconds": 180, "restartOverdue": false }
+  ]
+}

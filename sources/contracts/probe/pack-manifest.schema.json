@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/probe/pack-manifest.schema.json",
+  "title": "EgradxProbePackManifest",
+  "description": "pack.json, the signed manifest of a capability pack (docs/probe/capability-packs-design.md, 'The manifest'; contracts/probe/README.md, 'Packs'). Unknown fields are refused at every level, so egradx-pack/2 is a deliberate change. Lengths count Unicode code points. Beyond this schema every SDK also checks: 'icon', and each sample's 'script' and 'settings', name a file listed in 'files'; the icon's listed size is at most 65536; no two 'files' paths, 'provides' names, 'scriptPackages', sample names or 'scriptLanguages' are equal (paths: ignoring ASCII case); at most one sample has tryIt true; every 'settings' and 'parameters' 'required' name is one of its properties; 'load' is 'restart' when a file is under native/ or 'scriptLanguages' is not empty; 'requiresCore' and each 'requires' version are version ranges; each 'access' id is one in contracts/probe/capabilities.json. The pack's own rules (every zip entry listed, hashes, sizes, the signature) are in contracts/probe/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "summary", "publisher", "requiresCore", "platforms", "access", "provides", "contributes", "load", "files"],
+  "properties": {
+    "schema": { "const": "egradx-pack/1" },
+    "id": {
+      "description": "Lower-case, dot-separated. egradx.* is reserved for packs signed by an EGRADX key.",
+      "type": "string", "minLength": 3, "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+    },
+    "version": { "$ref": "#/$defs/version" },
+    "name": { "description": "Shown name.", "type": "string", "minLength": 1, "maxLength": 40 },
+    "icon": { "description": "A file in the pack: SVG or PNG, at most 64 KiB.", "allOf": [{ "$ref": "#/$defs/path" }, { "pattern": "\\.(svg|png)$" }] },
+    "summary": { "description": "One line: what it lets you do, starting with a verb.", "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "keyId"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "keyId": { "$ref": "#/$defs/keyId" }
+      }
+    },
+    "requiresCore": { "$ref": "#/$defs/range" },
+    "platforms": {
+      "type": "array", "minItems": 1, "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["os", "arch"],
+        "properties": {
+          "os": { "enum": ["windows", "linux", "macos", "any"] },
+          "arch": { "enum": ["x64", "arm64", "any"] }
+        }
+      }
+    },
+    "session": { "enum": ["any", "desktop"] },
+    "access": {
+      "description": "What the pack can reach, as the publisher states it: shown to people and covered by the signature, not enforced.",
+      "type": "array", "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "description": "One of contracts/probe/capabilities.json's access ids.", "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      }
+    },
+    "provides": {
+      "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/capability" }
+    },
+    "contributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scriptHelpers", "scriptLanguages", "lifecycle", "checks"],
+      "properties": {
+        "scriptHelpers": { "type": "boolean" },
+        "scriptLanguages": {
+          "type": "array", "maxItems": 10, "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z][A-Za-z0-9+#.-]*$" }
+        },
+        "lifecycle": { "type": "boolean" },
+        "checks": { "type": "boolean" }
+      }
+    },
+    "scriptPackages": {
+      "description": "Java package prefixes, each ending with a dot.",
+      "type": "array", "maxItems": 50, "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 200, "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*\\.$" }
+    },
+    "load": { "enum": ["hot", "restart"] },
+    "settings": { "$ref": "#/$defs/form" },
+    "samples": {
+      "type": "array", "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "script", "title"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9-]*$" },
+          "script": { "$ref": "#/$defs/path" },
+          "settings": { "$ref": "#/$defs/path" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "tryIt": { "type": "boolean" },
+          "parameters": { "$ref": "#/$defs/form" }
+        }
+      }
+    },
+    "requires": {
+      "type": "array", "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pack"],
+        "properties": {
+          "pack": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+          "version": { "$ref": "#/$defs/range" },
+          "optional": { "type": "boolean" }
+        }
+      }
+    },
+    "files": {
+      "description": "Every entry of the pack except pack.json and pack.sig (and directory entries).",
+      "type": "array", "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "size"],
+        "properties": {
+          "path": { "allOf": [{ "$ref": "#/$defs/path" }, { "not": { "enum": ["pack.json", "pack.sig"] } }] },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "size": { "type": "integer", "minimum": 0, "maximum": 536870912 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "description": "Relative, '/'-separated; each part of ASCII letters, digits and _ + @ = ~ - with dots only inside it (so no '.', '..', hidden or trailing-dot names, no drive letter, colon or backslash).",
+      "type": "string", "maxLength": 240,
+      "pattern": "^[A-Za-z0-9_+@=~-]([A-Za-z0-9_.+@=~-]*[A-Za-z0-9_+@=~-])?(/[A-Za-z0-9_+@=~-]([A-Za-z0-9_.+@=~-]*[A-Za-z0-9_+@=~-])?)*$"
+    },
+    "version": {
+      "description": "MAJOR.MINOR.PATCH with an optional -prerelease; no build metadata.",
+      "type": "string", "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+    },
+    "range": {
+      "description": "Comparisons joined by single spaces, all of which must hold: '>=1.0.0 <2.0.0'.",
+      "type": "string", "maxLength": 200,
+      "pattern": "^(>=|<=|>|<|=)[0-9A-Za-z.-]+( (>=|<=|>|<|=)[0-9A-Za-z.-]+)*$"
+    },
+    "keyId": {
+      "description": "base64url (no padding) of SHA-256 of the 32-byte Ed25519 public key.",
+      "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "capability": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$" },
+    "scalar": { "type": ["string", "number", "boolean"] },
+    "form": {
+      "description": "A JSON Schema subset for a settings or parameters form.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "object" },
+        "required": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "properties": {
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": { "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type"],
+            "properties": {
+              "type": { "enum": ["string", "integer", "number", "boolean"] },
+              "title": { "type": "string", "maxLength": 100 },
+              "description": { "type": "string", "maxLength": 500 },
+              "default": { "$ref": "#/$defs/scalar" },
+              "enum": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scalar" } },
+              "minimum": { "type": "number" },
+              "maximum": { "type": "number" },
+              "pattern": { "type": "string", "maxLength": 500 },
+              "secret": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

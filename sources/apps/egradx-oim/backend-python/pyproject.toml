@@ -1,0 +1,87 @@
+# OIM's backend in Python: the same endpoints, data and behaviour as the Java backend beside it, built on the EGRADX
+# Python SDK. An application of its own, not a member of the SDK's uv workspace: it uses the SDK's packages by path,
+# as backend-node uses the Node SDK's.
+[project]
+name = "egradx-oim-backend-python"
+version = "1.0.0"
+description = "The OIM backend in Python: the same endpoints, data and behaviour as the Java backend beside it, built on the EGRADX Python SDK."
+requires-python = ">=3.12"
+dependencies = [
+    # The SDK: egradx-sdk brings egradx-auth, -audit, -notification, the bridges between them, and what they rest on.
+    # docs:region redis-dependency
+    # With egradx-redis (the redis extra): several instances acting as one through Redis, as the Java backend adds
+    # egradx-redis.
+    "egradx-sdk[redis]",
+    # docs:end
+    # Uploaded files, on local disk or S3 (egradx-file-storage), as the Java backend adds egradx-file-storage.
+    "egradx-file-storage[s3]",
+    # Probes (egradx-probe-service): its admin API under /api/egradx/probe, and its gRPC gateway on a grpc.aio server
+    # (egradx-grpc) beside uvicorn, as the Java backend adds egradx-probe-service and Spring gRPC.
+    "egradx-probe-service",
+    "egradx-grpc",
+    # The licence (egradx-licensing): the gate and the Licence endpoints under /api/egradx/license, as the Java backend adds
+    # egradx-licensing.
+    "egradx-licensing[fastapi]",
+    # The in-app assistant (egradx-assistant): its endpoints under /api/egradx/assistant, with Claude on the official Anthropic
+    # SDK, as the Java backend adds egradx-assistant and anthropic-java.
+    "egradx-assistant[fastapi,anthropic]",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.9",
+    # The server's time-zone name, as Java's ZoneId.systemDefault(): for moving an old audit_logs table's local times.
+    "tzlocal>=5.2",
+    # Metrics and tracing, as the Java backend's Actuator and Micrometer tracing: an OpenTelemetry SDK, Prometheus at
+    # /api/actuator/prometheus, spans over OTLP/HTTP to Jaeger, and a span per request.
+    "opentelemetry-sdk>=1.45",
+    "opentelemetry-exporter-prometheus>=0.66b0",
+    "opentelemetry-exporter-otlp-proto-http>=1.45",
+    "opentelemetry-instrumentation-asgi>=0.66b0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "httpx>=0.28",
+]
+
+[tool.uv]
+# Everything uv keeps stays in the repository, as for the SDK's workspace.
+cache-dir = "../../../.cache/uv"
+python-downloads = "never"
+python-preference = "only-system"
+
+[tool.uv.sources]
+egradx-core = { path = "../../../sdks/python/packages/egradx-core", editable = true }
+egradx-security = { path = "../../../sdks/python/packages/egradx-security", editable = true }
+egradx-migrations = { path = "../../../sdks/python/packages/egradx-migrations", editable = true }
+egradx-observability = { path = "../../../sdks/python/packages/egradx-observability", editable = true }
+egradx-tls-provider = { path = "../../../sdks/python/packages/egradx-tls-provider", editable = true }
+egradx-fastapi = { path = "../../../sdks/python/packages/egradx-fastapi", editable = true }
+egradx-auth = { path = "../../../sdks/python/packages/egradx-auth", editable = true }
+egradx-audit = { path = "../../../sdks/python/packages/egradx-audit", editable = true }
+egradx-notification = { path = "../../../sdks/python/packages/egradx-notification", editable = true }
+egradx-audit-auth = { path = "../../../sdks/python/packages/egradx-audit-auth", editable = true }
+egradx-notification-auth = { path = "../../../sdks/python/packages/egradx-notification-auth", editable = true }
+egradx-sdk = { path = "../../../sdks/python/packages/egradx-sdk", editable = true }
+egradx-file-storage = { path = "../../../sdks/python/packages/egradx-file-storage", editable = true }
+egradx-grpc = { path = "../../../sdks/python/packages/egradx-grpc", editable = true }
+egradx-probe-service = { path = "../../../sdks/python/packages/egradx-probe-service", editable = true }
+egradx-redis = { path = "../../../sdks/python/packages/egradx-redis", editable = true }
+egradx-licensing = { path = "../../../sdks/python/packages/egradx-licensing", editable = true }
+egradx-assistant = { path = "../../../sdks/python/packages/egradx-assistant", editable = true }
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/egradx_oim"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"

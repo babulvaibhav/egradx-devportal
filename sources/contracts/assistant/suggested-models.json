@@ -1,0 +1,14 @@
+{
+  "description": "Suggested models per provider, returned by GET /egradx/assistant/models and shown in the setup screens as guidance only (design 7.5 and 8.2). No SDK ever applies one unless a person picks it; there is no default model. Reviewed with every release and before a model is added or changed (the eval set is re-run). Providers with an empty list are offered without suggestions until the owner chooses some.",
+  "reviewed": "2026-11-28",
+  "providers": {
+    "anthropic": [
+      { "model": "claude-sonnet-5-5", "use": "chat", "why": "Chat with tools: the balance of quality, speed and cost for most organizations." },
+      { "model": "claude-haiku-5-5", "use": "light", "why": "Titles, suggestions and short summaries, quickly and cheaply." },
+      { "model": "claude-opus-5-5", "use": "chat", "why": "Plans of several steps and long records, where quality matters more than cost." }
+    ],
+    "openai": [],
+    "azure-openai": [],
+    "ollama": []
+  }
+}

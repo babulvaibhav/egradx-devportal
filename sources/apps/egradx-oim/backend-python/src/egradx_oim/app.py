@@ -8,16 +8,21 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 
+from egradx.licensing.fastapi import install_licensing
+from egradx.assistant.fastapi import AssistantCallMarker, assistant_routes
+from egradx.probe_service.fastapi import probe_routes
+from egradx.sdk import AuthorizationException
 from egradx.sdk.fastapi import egradx_router, install_egradx
 
 from .config import Config
 from .telemetry import PROMETHEUS_CONTENT_TYPE
 from .customers import customer_routes
 from .dashboard import dashboard_routes
-from .http import Cors, SignedInOrOpen, oim_error, unmatched
+from .http import Cors, SignedInOrOpen, oim_error, refused_guard, unmatched
 from .inventory import InventoryOperations, inventory_routes
 from .oim import Oim
 from .orders import order_routes
+from .probe_demo import probe_demo_routes
 from .products import product_routes
 from .warehouses import warehouse_routes
 
@@ -41,6 +46,8 @@ def oim_app(oim: Oim, config: Config, prometheus: Callable[[], bytes] | None = N
 
         api.add_api_route("/actuator/prometheus", scrape, methods=["GET"])
     api.include_router(egradx_router(oim, max_page_size=config.page_max_size))
+    if oim.probes is not None:
+        api.include_router(probe_routes(oim.probes))
 
     business = APIRouter()
     inventory = InventoryOperations(oim)
@@ -50,11 +57,26 @@ def oim_app(oim: Oim, config: Config, prometheus: Callable[[], bytes] | None = N
     inventory_routes(oim, inventory, business)
     order_routes(oim, inventory, business)
     dashboard_routes(oim, business)
+    if oim.probe_demo is not None:
+        probe_demo_routes(oim, business)
     api.include_router(business)
+    if oim.assistant is not None:
+        # The assistant's endpoints, its tools read from these routes (OIM's OpenAPI file gives their shapes).
+        api.include_router(assistant_routes(oim.assistant, api))
+    # A refused guard on OIM's own routes answers as Java's GlobalExceptionHandler does; the SDK's routes keep the SDK's answer.
+    api.add_exception_handler(AuthorizationException, refused_guard)  # type: ignore[arg-type]
+
+    # The licence's endpoints and its route gate (every route maps to a feature or is an essential; fail closed), inside
+    # the sign-in check, so a caller with no token gets 401 before any licence refusal, as Java's gate after Spring Security.
+    if oim.license is not None:
+        install_licensing(api, oim.license)
 
     # Innermost first: the gate and CORS run inside EgradxMiddleware, which sets the request's context and caller.
     # docs:region identity-chain
     api.add_middleware(SignedInOrOpen)
+    if oim.assistant is not None:
+        # "Via assistant" honoured only with a verified call marker, once the caller is known (inside EgradxMiddleware).
+        api.add_middleware(AssistantCallMarker, assistant=oim.assistant)
     api.add_middleware(Cors, origins=config.cors_origins)
     install_egradx(api, verifier=oim.auth.verifier, resolve=oim.auth.resolve_caller)
     # docs:end

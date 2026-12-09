@@ -48,7 +48,14 @@ const written = [];
     ['NotificationErrorCode', 'Notifications', 'From `/egradx/notifications/**`, and from `send(...)` in your code.'],
     ['AuditErrorCode', 'Audit trail', 'The audit trail answers with the generic codes only.'],
     ['FilesErrorCode', 'File storage', 'From `/egradx/files/**` and `/egradx/auth/my/profile/photo`. Also the generic `NOT_FOUND`, `ACCESS_DENIED` and `NOT_AUTHENTICATED`.'],
+    ['ProbeErrorCode', 'Probe service', 'What the [probe service](/docs/guides/probes) answers probes with over gRPC. Here **Status** is the gRPC status; the code travels in the `egradx-error-code` trailer, as every gRPC error does ([serve gRPC](/docs/guides/grpc#status-codes)), and in `close` on an open stream. The admin API, `/egradx/probe/**`, answers with the generic codes, and `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work no connected probe can take ([sending work to probes](/docs/guides/probe-work#standard-or-lightweight)). `PROBE_FILE_REFUSED` is a file a script uploaded that the hub will not store ([probe results](/docs/guides/probe-results#refused-files)).'],
+    ['AssistantErrorCode', 'Assistant (contract only)', 'From `/egradx/assistant/**`, which is designed and not built yet: the codes are fixed now so all three languages answer alike when it ships ([the assistant](/docs/guides/assistant)).'],
+    ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`.'],
   ];
+  const unlisted = Object.keys(contract.$defs).filter((id) => /ErrorCode$/.test(id) && !groups.some(([group]) => group === id));
+  if (unlisted.length) {
+    throw new Error(`contracts/schemas/error-codes.json has error-code groups the errors page doesn't show: ${unlisted.join(', ')}. Add each to the groups in scripts/build-reference.mjs.`);
+  }
   const inContract = new Set(groups.flatMap(([id]) => contract.$defs[id]?.enum ?? []));
   const missing = [...inContract].filter((code) => !known[code]);
   const extra = Object.keys(known).filter((code) => !inContract.has(code));
@@ -125,7 +132,14 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['notification', 'Notifications', 'egradx_notification_schema_history'],
     ['events', 'Events', 'egradx_events_schema_history'],
     ['files', 'File storage', 'egradx_files_schema_history'],
+    ['probe', 'Probe service', 'egradx_probe_schema_history'],
+    ['licensing', 'Licensing (egradx-licensing)', 'egradx_license_schema_history'],
+    ['assistant', 'Assistant (contract only, not built yet)', 'egradx_assistant_schema_history'],
   ];
+  const unlistedDb = readdirSync(root).filter((folder) => statSync(path.join(root, folder)).isDirectory() && !capabilities.some(([listed]) => listed === folder));
+  if (unlistedDb.length) {
+    throw new Error(`contracts/db/postgresql has migrations the database page doesn't show: ${unlistedDb.join(', ')}. Add each to the capabilities in scripts/build-reference.mjs.`);
+  }
   let body = 'Every table the SDK creates in your database, with its columns as its migrations leave them. Each library records its migrations in its own history table; [the database guide](/docs/guides/database) explains the order.\n';
   for (const [folder, title, history] of capabilities) {
     const files = readdirSync(path.join(root, folder)).filter((f) => f.endsWith('.sql')).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1)));
@@ -245,7 +259,18 @@ function readCatalog() {
     ['audit', 'Audit trail', '/egradx/audit/**: records, history, export, the action catalog.'],
     ['notification', 'Notifications', '/egradx/notifications/**: the inbox and its stream, preferences, and the administration of channels, templates and deliveries.'],
     ['files', 'File storage', '/egradx/files/**: uploads, the files of a record, downloads and deletes, and the profile photo.'],
+    ['probe', 'Probes', '/egradx/probe/**: probe clusters, the probes in them, their enrolment tokens and activation keys, their sessions, the scripts and work sent to them, and their results and run logs, and capability packs ([the probe service](/docs/guides/probes), [capability packs](/docs/guides/capability-packs), [sending work to probes](/docs/guides/probe-work), [probe results](/docs/guides/probe-results)).'],
+    ['license', 'Licence', '/egradx/license/**: this deployment\'s licence for the Licence page: its state for every signed-in user, the details, the declared catalogue, installing a licence file, activating with a code, checking in now, and the offline files ([licensing your app](/docs/guides/licensing)). Each endpoint checks its own permission (`egradx.license.read`, `egradx.license.manage`) in its body, so none carries `x-egradx-authorities` and none can be an assistant tool.'],
+    ['license-portal', 'Licensing portal', '/portal/v1/**: what a deployment calls on the EGRADX licensing portal: activate, check in, wait for commands, replace its key. Served by the portal, not by your application; every body and answer is a signed JWS ([licensing your app](/docs/guides/licensing); the portal is `apps/egradx-license-portal`).'],
+    ['assistant', 'Assistant (contract only)', '/egradx/assistant/**: designed, not built yet (phase 0). Whether the assistant is set up, conversations and turns streamed as server-sent events, confirming proposed actions, the tools a caller may use, and an organization\'s settings, own provider keys (write-only), budgets, usage and knowledge ([the assistant](/docs/guides/assistant)).'],
   ];
+  const unlistedApis = readdirSync(path.join(contracts, 'openapi'))
+    .filter((file) => file.endsWith('.yaml'))
+    .map((file) => file.replace(/\.yaml$/, ''))
+    .filter((name) => !apis.some(([listed]) => listed === name));
+  if (unlistedApis.length) {
+    throw new Error(`contracts/openapi has APIs with no reference page: ${unlistedApis.join(', ')}. Add each to the apis in scripts/build-reference.mjs, and to content/docs/reference/http/meta.json.`);
+  }
   for (const [name, title, scope] of apis) {
     const spec = parse(read(`openapi/${name}.yaml`));
     const schemas = spec.components?.schemas ?? {};
@@ -354,6 +379,9 @@ function expandParameter(parameter, schemas) {
     ['errors', 'The error envelope', '/docs/guides/errors#wiring-the-envelope-in'],
     ['redis', 'Several instances (egradx-redis)', '/docs/recipes/two-instances'],
     ['files', 'File storage (egradx-file-storage)', '/docs/guides/files'],
+    ['probe', 'Probe service (egradx-probe-service)', '/docs/guides/probes'],
+    ['license', 'Licensing (egradx-licensing)', '/docs/guides/licensing'],
+    ['assistant', 'The assistant (egradx-assistant)', '/docs/guides/assistant'],
   ];
   const areaOf = (name) => name.split('.')[1];
   const envOf = (name) => name.replace(/-/g, '').replace(/\./g, '_').toUpperCase();
@@ -376,8 +404,96 @@ function expandParameter(parameter, schemas) {
   const covered = new Set(areas.map(([area]) => area));
   const other = properties.filter((p) => !covered.has(areaOf(p.name)));
   if (other.length) throw new Error(`Configuration keys in no area of build-reference.mjs: ${other.map((p) => p.name).join(', ')}`);
-  body += `\n## Node and Python\n\nThere are no keys to read: the application passes options to \`createEgradx\` / \`SdkOptions\`, usually from its own environment variables, as the generated projects do in \`src/config.ts\` and \`config.py\`. The options, with every field and its default:\n\n| | Node | Python |\n|---|---|---|\n| Everything | [\`EgradxOptions\`](/docs/reference/node/egradx-sdk#egradxoptions) | [\`SdkOptions\`](/docs/reference/python/egradx-sdk#sdkoptions) |\n| Sign-in | [\`AuthOptions\`](/docs/reference/node/egradx-sdk#authoptions) | [\`AuthOptions\`](/docs/reference/python/egradx-auth#authoptions) |\n| Audit | [\`AuditorOptions\`](/docs/reference/node/egradx-sdk#auditoroptions) | [\`egradx-audit\`](/docs/reference/python/egradx-audit) |\n| Notifications | [\`NotificationsOptions\`](/docs/reference/node/egradx-sdk#notificationsoptions) | [\`NotificationsOptions\`](/docs/reference/python/egradx-notification#notificationsoptions) |\n| Events | [\`EventsOptions\`](/docs/reference/node/egradx-events#eventsoptions) | [\`egradx-events\`](/docs/reference/python/egradx-events) |\n| Files | [\`FilesSettings\`](/docs/reference/node/egradx-file-storage#filessettings) | [\`FilesOptions\`](/docs/reference/python/egradx-file-storage#filesoptions) |\n\nTwo groups of environment variables are read by the SDK itself in Node and Python: the events transport (\`EGRADX_EVENTS_TRANSPORT\`, \`EGRADX_EVENTS_RABBITMQ_URL\`, \`EGRADX_EVENTS_KAFKA_BROKERS\`) and the notification secrets passphrase (\`EGRADX_NOTIFICATION_SECRETS_PASSPHRASE\`, else \`EGRADX_SECURITY_CRYPTO_PASSPHRASE\`).\n`;
+  body += `\n## Node and Python\n\nThere are no keys to read: the application passes options to \`createEgradx\` / \`SdkOptions\`, usually from its own environment variables, as the generated projects do in \`src/config.ts\` and \`config.py\`. The options, with every field and its default:\n\n| | Node | Python |\n|---|---|---|\n| Everything | [\`EgradxOptions\`](/docs/reference/node/egradx-sdk#egradxoptions) | [\`SdkOptions\`](/docs/reference/python/egradx-sdk#sdkoptions) |\n| Sign-in | [\`AuthOptions\`](/docs/reference/node/egradx-sdk#authoptions) | [\`AuthOptions\`](/docs/reference/python/egradx-auth#authoptions) |\n| Audit | [\`AuditorOptions\`](/docs/reference/node/egradx-sdk#auditoroptions) | [\`egradx-audit\`](/docs/reference/python/egradx-audit) |\n| Notifications | [\`NotificationsOptions\`](/docs/reference/node/egradx-sdk#notificationsoptions) | [\`NotificationsOptions\`](/docs/reference/python/egradx-notification#notificationsoptions) |\n| Events | [\`EventsOptions\`](/docs/reference/node/egradx-events#eventsoptions) | [\`egradx-events\`](/docs/reference/python/egradx-events) |\n| Files | [\`FilesSettings\`](/docs/reference/node/egradx-file-storage#filessettings) | [\`FilesOptions\`](/docs/reference/python/egradx-file-storage#filesoptions) |\n| The assistant | [\`CreateAssistantOptions\`](/docs/reference/node/egradx-assistant#createassistantoptions) | [\`AssistantOptions\`](/docs/reference/python/egradx-assistant#assistantoptions) |\n\nTwo groups of environment variables are read by the SDK itself in Node and Python: the events transport (\`EGRADX_EVENTS_TRANSPORT\`, \`EGRADX_EVENTS_RABBITMQ_URL\`, \`EGRADX_EVENTS_KAFKA_BROKERS\`) and the notification secrets passphrase (\`EGRADX_NOTIFICATION_SECRETS_PASSPHRASE\`, else \`EGRADX_SECURITY_CRYPTO_PASSPHRASE\`).\n`;
   written.push(page('configuration.mdx', { title: 'Configuration', description: 'Every configuration key of the Java SDK, with its environment variable and default, and where the Node and Python options are documented.' }, body));
+}
+
+// ---- Packages ----------------------------------------------------------------------------------------------------
+// From sources/sdk-catalog.json (scripts/sdk-catalog.mjs), which reads the SDK's own POMs, package.json and
+// pyproject.toml files: a package added or removed in the repository is added or removed here on the next build.
+{
+  const catalog = JSON.parse(readFileSync(path.join(app, 'sources', 'sdk-catalog.json'), 'utf8'));
+  const { platform, sdkVersion } = catalog;
+  const ROLES = {
+    sdk: 'The one dependency',
+    bom: 'Versions',
+    'add-on': 'Add beside it',
+    included: 'Comes with egradx-sdk',
+    supporting: 'Comes with another package',
+    browser: 'Browser',
+    'copy-in': 'Copy-in screens',
+    probe: 'Probe side',
+  };
+  const order = Object.keys(ROLES);
+  const unknownRole = catalog.packages.filter((p) => !ROLES[p.role]);
+  if (unknownRole.length) throw new Error(`Packages with a role the packages page doesn't know: ${unknownRole.map((p) => `${p.name} (${p.role})`).join(', ')}`);
+  const short = (description) => text(firstSentenceOf(description) || '—');
+  const guide = (p) => (p.docs ? `[guide](${p.docs})` : '');
+  const table = (language, coordinate) => {
+    const rows = catalog.packages
+      .filter((p) => p.language === language)
+      .sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.name.localeCompare(b.name));
+    let out = '| Package | Role | What it is | |\n|---|---|---|---|\n';
+    for (const p of rows) out += `| ${coordinate(p)} | ${ROLES[p.role]} | ${short(p.description)} | ${guide(p)} |\n`;
+    return out;
+  };
+  const python = (p) => `\`${p.name}\`${p.extras?.length ? `<br />extras: ${p.extras.map((e) => `\`[${e}]\``).join(', ')}` : ''}`;
+  const body = `Every package and module of the SDK ${sdkVersion}, read from the repository's own build files on every build of this site. **The one dependency** is all most applications need; **Add beside it** are packages of their own, each for one capability, at the same version; the rest come with those and are never added by hand. Start a project at [/start](/start), which adds the right ones for what you choose.
+
+| Platform | Version |
+|---|---|
+| Java | ${platform.java}, Spring Boot ${platform.springBoot} |
+| Node | ${platform.node} or later |
+| Python | ${platform.python} or later |
+
+Every package is version **${sdkVersion}**: never mix versions of \`com.egradx:*\`, \`@babulvaibhav/egradx-*\` or \`egradx-*\`.
+
+## Java
+
+From GitHub Packages (see [access](/docs/get-started/access)). Import \`com.egradx:egradx-bom\` and leave the versions out of the dependencies:
+
+\`\`\`xml
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-sdk</artifactId>
+</dependency>
+\`\`\`
+
+${table('java', (p) => `\`${p.coordinate}\``)}
+## Node
+
+\`\`\`sh
+npm install @babulvaibhav/egradx-sdk@${sdkVersion}
+\`\`\`
+
+${table('node', (p) => `\`${p.coordinate}\``)}
+## Python
+
+Wheels from the GitHub release \`python-v${sdkVersion}\` (see [access](/docs/get-started/access)). An extra such as \`egradx-sdk[files]\` brings an add-on with the one dependency.
+
+\`\`\`toml
+dependencies = ["egradx-sdk==${sdkVersion}"]
+\`\`\`
+
+${table('python', python)}
+## Browser
+
+${table('web', (p) => `\`${p.coordinate}\``)}
+The copy-in screens are not installed: \`npx shadcn@latest add <portal>/r/<item>.json\` copies their source into your app ([the frontend](/docs/get-started/frontend)).
+
+## Probe side
+
+The program on a customer's machine and the modules a specialised probe is built from (\`com.egradx:<module>\`, built in the repository). An application never depends on these: it uses \`egradx-probe-service\`.
+
+${table('probe', (p) => `\`${p.name}\``)}`;
+  written.push(page('packages.mdx', { title: 'Packages', description: 'Every package of the SDK in Java, Node, Python and the browser, and the probe modules: what each is, how to add it, and its guide.' }, body));
+}
+
+/** The first sentence of a package's description, without the "EGRADX server SDK for Node:" lead or notes. */
+function firstSentenceOf(description) {
+  let rest = (description ?? '').replace(/^EGRADX server SDK for [A-Za-z]+:\s*/, '').replace(/\s*\((?:see )?(?:docs|contracts)\/[^)]*\)/g, '');
+  rest = rest.charAt(0).toUpperCase() + rest.slice(1);
+  return (/^(.+?[.;:])(\s|$)/.exec(rest)?.[1] ?? rest).replace(/[;:]$/, '.');
 }
 
 console.log(`Reference: ${written.length} generated page(s) in content/docs/reference`);

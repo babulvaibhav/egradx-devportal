@@ -1,0 +1,52 @@
+# Running on a workstation with no tracing collector: spans are still created — trace ids appear in
+# log lines, error bodies and Prometheus — but nothing tries to export them to a Jaeger that is not
+# there. Start with --spring.profiles.active=local.
+management:
+  tracing:
+    export:
+      otlp:
+        enabled: false
+
+# Email goes to a local SMTP catcher on port 1025 — Mailpit (docker run -p 1025:1025 -p 8025:8025
+# axllent/mailpit), or `python -m smtpd -n -c DebuggingServer localhost:1025`, which prints each
+# message. Nothing listening there only delays email: deliveries retry.
+spring:
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:1025}
+    properties:
+      # JavaMail waits forever by default.
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 30000
+      mail.smtp.writetimeout: 30000
+
+egradx:
+  # A workstation trusts the published TEST keys and, unless EGRADX_LICENSE_DEVELOPMENT_LICENSE=false, installs a
+  # development licence (every feature, no limits), so OIM works here without a licensing portal. Everyone sees
+  # "Development licence: not for real use." With EGRADX_LICENSE_DEVELOPMENT_LICENSE=false it starts at "Licence not
+  # found" and activates from a development licensing portal (apps/egradx-license-portal, signing-keys: test).
+  license:
+    development: ${EGRADX_LICENSE_DEVELOPMENT:true}
+    development-license: ${EGRADX_LICENSE_DEVELOPMENT_LICENSE:true}
+  # docs:region redis-local
+  # No Redis here: each instance counts, caches and pushes on its own, as one instance does.
+  redis:
+    enabled: false
+  # docs:end
+  notification:
+    channels:
+      # A channel that writes each message to the log — for trying outbound messages with no
+      # provider at all. A member needs a verified "log" contact to receive on it.
+      log:
+        enabled: true
+      webhook:
+        # Webhooks to a local receiver over plain http.
+        allow-http: true
+  auth:
+    profile:
+      channels: [email, sms, whatsapp, slack, log]
+
+app:
+  notifications:
+    low-stock:
+      channels: email,slack,whatsapp,sms,log

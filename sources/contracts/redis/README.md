@@ -35,6 +35,10 @@ Published with `PUBLISH`, as UTF-8 JSON. Every instance subscribes, its own mess
 |---|---|---|
 | `<prefix>auth:role-authorities-changed` | a change to a role's authorities has committed | evicts that role from its role-authorities cache |
 | `<prefix>notification:published` | an in-app notification has been stored and its transaction committed | pushes it to the live streams open on that instance that should see it |
+| `<prefix>probe:nudge` | probe work or a cancel was put in a probe's outbox and committed (docs/probe/phase-4-design.md) | the instance named by `instanceId` sends that probe what its outbox holds; the others ignore it |
+| `<prefix>probe:live` | a live event about a probe held by this instance: heartbeat, connect, run, work, log line (docs/probe/phase-6-design.md) | every other instance pushes it to its own matching live streams (`GET /egradx/probe/live`); the publisher skips its own message by `instanceId` |
+| `<prefix>cache:evict` | the application evicted an entry of one of its named caches, or cleared it, and the change behind it has committed (outside a transaction: at once) | every other instance evicts the same entry (or clears the cache) from its own cache of that name, if it has one; the publisher, which evicted its own at once, skips its message by `instanceId` |
+| `<prefix>license:changed` | a licence was installed, a portal command applied, or the deployment reset, and the change has committed (contracts/licensing/README.md) | every other instance re-reads the licensing tables and re-verifies what it reads at once, instead of at its next 60 s re-read; the publisher skips its message by `instanceId` |
 
 The messages are in [`messages.json`](messages.json):
 
@@ -42,6 +46,14 @@ The messages are in [`messages.json`](messages.json):
 - **`notification-published`**: `{"item": <inbox item>, "recipientUserId": "<uuid>" | null}`. The item is the
   inbox item exactly as the notification API returns it (`contracts/openapi/notification.yaml`, `EgradxInboxItem`).
   `recipientUserId` is set for a notification to one user only.
+- **`probe-nudge`**: `{"instanceId": "<id>", "probeId": "<uuid>"}`. `instanceId` is the instance holding the probe's
+  stream, as written in `egradx_probe_connection`.
+- **`cache-evict`**: `{"instanceId": "<id>", "cache": "<name>", "key": "<key>" | null}`. `cache` is the cache's name, the
+  same on every instance (`dashboard`); `key` the entry's key as text, or null to clear the whole cache. `instanceId`
+  identifies the publishing process (a random id per instance); a receiver that has no cache of that name ignores the
+  message.
+- **`license-changed`**: `{"instanceId": "<id>", "deploymentId": "<dep_...>", "reason": "license_installed" | "command_applied" | "deployment_reset"}`. Only a nudge: it carries no licence, state or command, and a receiver never trusts it for one; it re-reads `egradx_license*` and verifies every signature itself.
+- **`probe-live`**: `{"instanceId", "organizationId", "clusterId", "probeId", "event", "data"}`. `event` is the SSE event name (`probe`, `run`, `work`, `log`, `log-dropped`) and `data` its JSON, exactly as the live stream sends it.
 
 A receiver ignores a field it does not know, and drops a message it cannot read, logging it.
 
@@ -55,5 +67,13 @@ Nothing fails because Redis does. Each SDK logs the failure (at most once a minu
 | attempt limits | not counted: sign-in is allowed, and failures are not recorded |
 | role-authorities changes | each other instance's cache expires the entry within its TTL (60 s by default) |
 | in-app notifications | pushed to this instance's live streams only; the others see them on their next load |
+| probe nudges | the instance holding the probe's stream finds the work at its next poll (every 5 s by default) |
+| probe live events | pushed to this instance's live streams only; a screen on another instance sees the change on its next load or reconnect |
+| cache evictions | evicted on this instance only (the caller is never failed); each other instance's entry expires within its cache's TTL |
+| licence changes | applied on this instance at once; each other instance sees them at its next re-read of the licensing tables (every 60 s) |
 
-Subscriptions reconnect on their own.
+Subscriptions reconnect on their own, and messages published while an instance was not subscribed are not replayed
+to it: its caches catch up by their TTL.
+
+Every SDK gives up on a Redis command after **2 seconds** and on a connection after **5 seconds**, and, while it has no
+connection, fails a command at once rather than queueing it, so a request never waits on Redis for longer than that.

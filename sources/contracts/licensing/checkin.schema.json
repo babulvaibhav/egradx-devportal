@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/licensing/checkin.schema.json",
+  "title": "EgradxLicenseCheckIn",
+  "description": "The messages between a deployment and the portal (contracts/licensing/README.md, 'The link to the portal'; contracts/openapi/license-portal.yaml). The root is the payload of a check-in, a compact JWS with header {\"alg\":\"EdDSA\",\"typ\":\"egradx-checkin+jws\",\"kid\":<deploymentId>} signed by the deployment's key. A usage report (offline, typ egradx-usage+jws) carries the same payload. $defs holds the other requests (activate, wait, rekey, the offline activation request), the portal's answers (typ egradx-portal+jws, signed by a 'command' key), and the offline command file. Unknown fields are refused everywhere.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "deploymentId", "checkInSeq", "sentAt", "license", "lastCommandSeq", "acks", "period", "stats"],
+  "properties": {
+    "v": { "const": 1 },
+    "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+    "checkInSeq": {
+      "description": "One more than the last check-in this deployment made, kept in its database. The portal refuses one lower than or equal to the last it accepted, and marks the deployment 'possible copy'; gaps are allowed (an attempt that never arrived).",
+      "type": "integer", "minimum": 1, "maximum": 9007199254740991
+    },
+    "sentAt": {
+      "description": "The deployment's clock. The portal refuses a check-in more than 10 minutes from its own time.",
+      "$ref": "license.schema.json#/$defs/instant"
+    },
+    "license": {
+      "description": "The installed licence, or null when none is.",
+      "anyOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["id", "seq"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^lic_[a-z0-9]{8,32}$" },
+            "seq": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "lastCommandSeq": {
+      "description": "The last commandSeq applied or failed (0 before any). The portal sends the commands after it.",
+      "type": "integer", "minimum": 0, "maximum": 9007199254740991
+    },
+    "acks": {
+      "description": "Each command applied or failed since the previous successful check-in.",
+      "type": "array", "maxItems": 256,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["commandSeq", "id", "outcome", "reason", "at"],
+        "properties": {
+          "commandSeq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "id": { "type": "string", "pattern": "^cmd_[a-z0-9]{6,32}$" },
+          "outcome": { "enum": ["applied", "failed"] },
+          "reason": {
+            "description": "For 'failed': the reason code from contracts/test-vectors/licensing.json (expired, body, unknown_type, kid_in_use, license_invalid:<reason>). Null for 'applied'.",
+            "type": ["string", "null"], "pattern": "^[a-z_]{2,40}(:[a-z_]{2,40})?$"
+          },
+          "at": { "$ref": "license.schema.json#/$defs/instant" }
+        }
+      }
+    },
+    "period": {
+      "description": "What the counts cover: from the previous successful check-in (null for the first) to now.",
+      "type": "object", "additionalProperties": false, "required": ["from", "to"],
+      "properties": {
+        "from": { "anyOf": [{ "$ref": "license.schema.json#/$defs/instant" }, { "type": "null" }] },
+        "to": { "$ref": "license.schema.json#/$defs/instant" }
+      }
+    },
+    "stats": { "$ref": "stats.schema.json" }
+  },
+  "$defs": {
+    "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22,64}$" },
+    "app": {
+      "type": "object", "additionalProperties": false, "required": ["name", "version"],
+      "properties": { "name": { "$ref": "stats.schema.json#/$defs/token" }, "version": { "$ref": "stats.schema.json#/$defs/version" } }
+    },
+    "sdk": {
+      "type": "object", "additionalProperties": false, "required": ["version", "language", "runtime"],
+      "properties": {
+        "version": { "$ref": "stats.schema.json#/$defs/version" },
+        "language": { "enum": ["java", "node", "python"] },
+        "runtime": { "$ref": "stats.schema.json#/$defs/version" }
+      }
+    },
+    "activateRequest": {
+      "description": "POST /portal/v1/activate. typ egradx-activate+jws, kid = the new key's fingerprint (base64url SHA-256 of the raw public key), signed by the new deployment key (proof of possession).",
+      "type": "object", "additionalProperties": false,
+      "required": ["v", "code", "publicKey", "product", "app", "sdk", "sentAt", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "code": {
+          "description": "The activation code as pasted: egla_<secret>.<portal command-key fingerprint>.",
+          "type": "string", "pattern": "^egla_[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}$"
+        },
+        "publicKey": { "$ref": "command.schema.json#/$defs/publicKey" },
+        "product": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+        "app": { "$ref": "#/$defs/app" },
+        "sdk": { "$ref": "#/$defs/sdk" },
+        "sentAt": { "$ref": "license.schema.json#/$defs/instant" },
+        "nonce": { "$ref": "#/$defs/nonce" }
+      }
+    },
+    "activationRequestFile": {
+      "description": "The offline activation request file (<name>.activation-request). typ egradx-activation-request+jws, kid = the key's fingerprint, signed by the new deployment key. The app makes the deploymentId itself.",
+      "type": "object", "additionalProperties": false,
+      "required": ["v", "deploymentId", "deploymentName", "publicKey", "product", "app", "sdk", "createdAt"],
+      "properties": {
+        "v": { "const": 1 },
+        "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+        "deploymentName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "publicKey": { "$ref": "command.schema.json#/$defs/publicKey" },
+        "product": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+        "app": { "$ref": "#/$defs/app" },
+        "sdk": { "$ref": "#/$defs/sdk" },
+        "createdAt": { "$ref": "license.schema.json#/$defs/instant" }
+      }
+    },
+    "waitRequest": {
+      "description": "POST /portal/v1/wait. typ egradx-wait+jws, kid = deploymentId. The portal remembers each nonce for 15 minutes and refuses one it has seen.",
+      "type": "object", "additionalProperties": false, "required": ["v", "deploymentId", "after", "sentAt", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+        "after": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "sentAt": { "$ref": "license.schema.json#/$defs/instant" },
+        "nonce": { "$ref": "#/$defs/nonce" }
+      }
+    },
+    "rekeyRequest": {
+      "description": "POST /portal/v1/keys. typ egradx-rekey+jws, kid = deploymentId, signed by the OLD key. newKeySignature is the NEW key's Ed25519 signature (base64url) of the UTF-8 text 'egradx-rekey/1' LF deploymentId LF newPublicKey.",
+      "type": "object", "additionalProperties": false,
+      "required": ["v", "deploymentId", "newPublicKey", "newKeySignature", "sentAt", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+        "newPublicKey": { "$ref": "command.schema.json#/$defs/publicKey" },
+        "newKeySignature": { "type": "string", "pattern": "^[A-Za-z0-9_-]{86}$" },
+        "sentAt": { "$ref": "license.schema.json#/$defs/instant" },
+        "nonce": { "$ref": "#/$defs/nonce" }
+      }
+    },
+    "answer": {
+      "description": "Every successful portal answer: typ egradx-portal+jws, signed by a 'command' key. 'request' is base64url SHA-256 of the exact request JWS text, so an old answer can't be replayed to a new request; the deployment refuses an answer whose request, deploymentId or kind does not match. An activation answer names the deploymentId the portal assigned, and must be signed by the command key whose fingerprint is in the activation code.",
+      "type": "object", "additionalProperties": false,
+      "required": ["v", "kind", "deploymentId", "request", "portalTime"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "enum": ["activate", "check-in", "wait", "keys"] },
+        "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+        "request": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "portalTime": { "$ref": "license.schema.json#/$defs/instant" },
+        "license": { "$ref": "command.schema.json#/$defs/jws" },
+        "settings": {
+          "type": "object", "additionalProperties": false, "required": ["checkInMinutes", "wait"],
+          "properties": {
+            "checkInMinutes": { "type": "integer", "minimum": 5, "maximum": 1440 },
+            "wait": { "type": "boolean" }
+          }
+        },
+        "commands": { "type": "array", "maxItems": 256, "items": { "$ref": "command.schema.json#/$defs/jws" } },
+        "nextCheckInSeconds": { "type": "integer", "minimum": 60, "maximum": 86400 }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "activate" } } }, "then": { "required": ["license", "settings"] } },
+        { "if": { "properties": { "kind": { "const": "check-in" } } }, "then": { "required": ["commands", "nextCheckInSeconds"] } },
+        { "if": { "properties": { "kind": { "const": "wait" } } }, "then": { "required": ["commands"] } }
+      ]
+    },
+    "commandFile": {
+      "description": "The offline command file (<name>.commands), plain JSON, not itself signed: each command in it is a command JWS checked as any command is.",
+      "type": "object", "additionalProperties": false, "required": ["schema", "deploymentId", "commands"],
+      "properties": {
+        "schema": { "const": "egradx-command-file/1" },
+        "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+        "commands": { "type": "array", "maxItems": 1024, "items": { "$ref": "command.schema.json#/$defs/jws" } }
+      }
+    }
+  }
+}

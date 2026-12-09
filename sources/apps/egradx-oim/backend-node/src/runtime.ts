@@ -2,8 +2,16 @@ import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { correlationPrefix, createEgradx, isUuid, migrate, migrateEgradx } from '@babulvaibhav/egradx-sdk';
 import { createFileStorage, fileAccessPolicy, type EgradxFileAccessPolicy } from '@babulvaibhav/egradx-file-storage';
+import { createGrpcServer, grpcSettings } from '@babulvaibhav/egradx-grpc';
+import { createRedisCoordination, type RedisCoordination } from '@babulvaibhav/egradx-redis';
+import { ProbeGatewayService, createProbeService, migrateProbes, probeFileAccessPolicy } from '@babulvaibhav/egradx-probe-service';
+import { createAssistant, migrateAssistant } from '@babulvaibhav/egradx-assistant';
+import { migrateLicensing } from '@babulvaibhav/egradx-licensing';
+import { createOimLicense } from './licensing.js';
 import { oimApp } from './app.js';
+import { orderAccessPolicy } from './orders.js';
 import { config } from './config.js';
+import { ProbeDemoResults } from './probeDemo.js';
 import { PrismaClient } from './generated/prisma/client.js';
 import { AUDIT_ACTIONS, DashboardCache, Permissions, notificationTypes, organizationDefaults, seed, type Oim } from './oim.js';
 import type { Telemetry } from './telemetry.js';
@@ -18,7 +26,8 @@ const log = {
 /**
  * OIM's database, migrated in the order the Java backend migrates it, into the same history tables, so
  * either backend can start first: egradx-auth's tables, then OIM's own (the Java backend's Flyway files),
- * then egradx-audit's (moving the old audit_logs into it) and egradx-notification's.
+ * then egradx-audit's (moving the old audit_logs into it) and egradx-notification's, and egradx-probe-service's
+ * into egradx_probe_schema_history, and egradx-assistant's into egradx_assistant_schema_history.
  */
 export async function migrateDatabase(databaseUrl: string): Promise<void> {
   const say = (message: string) => log.info(message);
@@ -37,6 +46,9 @@ export async function migrateDatabase(databaseUrl: string): Promise<void> {
     // As the Java backend's OimLegacyAuditImport, an EgradxAuditSchemaCallback.
     afterAudit: importLegacyAudit,
   });
+  await migrateProbes(databaseUrl, say);
+  await migrateAssistant(databaseUrl, say);
+  await migrateLicensing(databaseUrl, say);
 }
 
 /**
@@ -102,13 +114,39 @@ export function orderFileAccess(prisma: PrismaClient): EgradxFileAccessPolicy {
   });
 }
 
+// docs:region redis-wiring
+/**
+ * Several instances acting as one through Redis (egradx-redis), as the Java backend's egradx-redis dependency with
+ * spring.data.redis: sign-in attempts counted together, a role's change evicted from every instance's cache, in-app
+ * notifications pushed live on every instance, probe work nudged to the instance holding the probe's stream, and live
+ * probe events on every instance's live streams. Fail-open: with Redis down, each instance carries on alone. Off in
+ * the local profile (EGRADX_REDIS_ENABLED=false), as Java's application-local.yml.
+ */
+function redisCoordination(): RedisCoordination | undefined {
+  const { enabled, host, port, keyPrefix } = config.redis;
+  if (!enabled) {
+    log.info('Redis is off (EGRADX_REDIS_ENABLED=false or the local profile): this instance counts, caches and pushes on its own');
+    return undefined;
+  }
+  log.info(`Coordinating instances through Redis at ${host}:${port} (key prefix ${keyPrefix})`);
+  return createRedisCoordination({ url: `redis://${host}:${port}`, keyPrefix, log });
+}
+// docs:end
+
 /** Everything the application runs on, wired as the Java backend's auto-configuration wires it. */
 export async function createOim(databaseUrl = config.databaseUrl, overrides: { platformAdminPassword?: string; dispatcher?: boolean } = {}): Promise<RunningOim> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   let oim: Oim | undefined;
   const adminPassword = overrides.platformAdminPassword ?? config.platformAdminPassword;
+  // Uploaded files, as application.yml's egradx.files; the files scripts upload, attached to their probe run, are readable
+  // with egradx.probe.view.
+  const fileStorage = createFileStorage({
+    backend: config.files.backend, maxSize: config.files.maxSize, local: { root: config.files.root },
+    s3: config.files.s3, policies: [orderFileAccess(prisma), probeFileAccessPolicy(prisma)],
+  });
   // As the Java backend's application.yml configures egradx-sdk.
   // docs:region sdk-wiring
+  const redis = redisCoordination();
   const egradx = createEgradx({
     prisma, log,
     auth: {
@@ -121,6 +159,8 @@ export async function createOim(databaseUrl = config.databaseUrl, overrides: { p
       platform: adminPassword ? { adminPassword } : {},
       profile: config.local ? { channels: ['email', 'sms', 'whatsapp', 'slack', 'log'] } : {},
       onOrganizationCreated: [organizationDefaults(() => oim!)],
+      // Record rules (docs/auth/access-control.md): who may cancel which order.
+      accessPolicies: [orderAccessPolicy(prisma)],
     },
     audit: { actions: AUDIT_ACTIONS, retention: { defaultPeriod: config.auditRetention } },
     notifications: {
@@ -135,20 +175,53 @@ export async function createOim(databaseUrl = config.databaseUrl, overrides: { p
         webhook: { allowHttp: config.local },
       },
     },
-    // Uploaded files, as application.yml's egradx.files.
-    files: createFileStorage({
-      backend: config.files.backend, maxSize: config.files.maxSize, local: { root: config.files.root },
-      s3: config.files.s3, policies: [orderFileAccess(prisma)],
-    }),
+    files: fileStorage,
+    // Started and closed with the SDK; it wires auth's attempt limiter and role cache, and the notifications' live push.
+    redis,
   });
   const { auth, auditor, notifications, files } = egradx;
-  oim = { prisma, auth, auditor, notifications, files, dashboard: new DashboardCache(), log, lowStockChannels: config.lowStockChannels };
+  // Probe clusters, probes and their sessions, as Java's egradx-probe-service. Made before auth starts: it contributes the
+  // probe permissions (held by every organization's Admin role) and has auth recognise probes' tokens.
+  // The files scripts upload, and capability packs uploaded or installed from a file, go to file storage; what probes report goes to OIM's showcase handler, the catch-all.
+  const probes = createProbeService({ prisma, auth, passphrase: config.keyPassphrase, log, files: fileStorage.files.service,
+    results: { maxAttempts: config.probeResults.maxAttempts, firstRetryMs: config.probeResults.firstRetryMs },
+    scripts: { location: config.probeScriptsLocation }, tokens: { maxLifetimeDays: config.probeTokenMaxLifetimeDays },
+    // Capability packs: the probe-packs folder, the keys file, and file storage's blob store for uploads.
+    packs: { location: config.probePacksLocation, keysFile: config.probePacksKeysFile, maxUploadBytes: config.multipartMaxFileSize },
+    packStore: fileStorage.files.store });
+  // The in-app assistant, as the Java backend's egradx.assistant: made before auth starts, as it contributes the assistant's
+  // permissions (every organization's Admin holds all but conversation.read-all). Keys and the call marker use the crypto passphrase.
+  const a = config.assistant;
+  const assistant = createAssistant({
+    prisma, auth, passphrase: config.keyPassphrase, contextPath: config.contextPath, evictions: redis?.caches, log,
+    app: a.app,
+    providers: { enabled: a.providersEnabled, anthropic: { apiKey: a.anthropicApiKey } },
+    model: a.model,
+    appKey: { monthlyBudget: a.appKeyMonthlyBudget, organizationBudget: a.appKeyOrganizationBudget },
+    costUnit: a.costUnit,
+    prices: a.prices,
+    openapi: a.openapi,
+    testing: { scripted: { enabled: a.scripted, script: a.script, providers: a.scriptedProviders } },
+  });
+  const probeDemo = new ProbeDemoResults();
+  probes.onResult('*', probeDemo);
+  // Probe work nudges the instance holding the probe's stream; live probe events reach every instance's live streams.
+  redis?.connect({ probes: { work: probes.work, live: probes.live } });
+  // Licensing, as the Java backend's egradx-licensing: made before auth starts, as it contributes the licence permissions.
+  const license = createOimLicense(prisma, auth, probes, redis, log);
+  oim = { prisma, auth, auditor, notifications, files, probes, assistant, probeDemo, dashboard: new DashboardCache(redis?.caches), log, lowStockChannels: config.lowStockChannels, license };
   await egradx.start();
+  await license?.start();
+  await probes.start();
+  assistant.start();
   await seed(oim, config.seedAdminPassword);
   // docs:end
   return {
     ...oim,
     async stop() {
+      await license?.stop();
+      assistant.close();
+      await probes.close();
       await egradx.close();
       await prisma.$disconnect();
     },
@@ -160,14 +233,24 @@ export interface RunningOim extends Oim {
   stop(): Promise<void>;
 }
 
-/** Migrates, starts everything, and serves until SIGINT or SIGTERM: the application as main.ts runs it. */
+/**
+ * Migrates, starts everything, and serves until SIGINT or SIGTERM: the application as main.ts runs it. The probe
+ * gateway is served over gRPC on its own port beside Express (EGRADX_GRPC_PORT, default 9090), as Spring gRPC serves
+ * the Java backend's.
+ */
 export async function serve(telemetry?: Telemetry): Promise<void> {
   await migrateDatabase(config.databaseUrl);
   const oim = await createOim();
+  const grpc = createGrpcServer({ ...grpcSettings(), authenticate: oim.auth.authenticateCaller, log })
+    .addService(ProbeGatewayService, oim.probes.gateway);
+  await grpc.start();
   const server = oimApp(oim, { prometheus: telemetry?.prometheus })
     .listen(config.port, () => log.info(`OIM (Node) listening on http://localhost:${config.port}${config.contextPath}`));
   const stop = async () => {
     server.close();
+    // The probes' streams end first: they never end by themselves, so they would hold the gRPC server's grace period.
+    await oim.probes.close();
+    await grpc.stop();
     await oim.stop();
     await telemetry?.shutdown();
     process.exit(0);

@@ -1,0 +1,312 @@
+{
+  "description": "Reading an operation's guard into x-egradx-authorities and x-egradx-access (contracts/assistant/README.md, section 2; contracts/assistant/openapi-extensions.schema.json). 'expressions': a @PreAuthorize expression and either the two extension values or 'refused' (UNSUPPORTED: not one of the accepted forms; the operation can't be a tool). The accepted forms, joined by ' and ' (whitespace around it) or '&&' (whitespace optional): isAuthenticated(), hasAuthority('<a>'), hasAnyAuthority('<a>', ...) at most once, @egradxAccess.can('<type>', #<param>, '<action>'); whitespace is allowed around the whole expression, inside the parentheses and around commas; literals are single-quoted, authorities match [A-Za-z0-9][A-Za-z0-9_.:-]{0,127}, types and actions [A-Za-z0-9_.-]{1,64}, params [A-Za-z_][A-Za-z0-9_]{0,63}. all and any are sorted (byte order) without duplicates; access keeps written order. 'precedence': which guard applies, the method's replacing the class's; no guard at all is refused as NO_GUARD (null means no annotation). Node and Python check the same extension values from their own guards (requireAuthority/requireAccess/requireSignedIn, require_authority/requires_access); the expression strings are Java's.",
+  "expressions": [
+    {
+      "name": "signed in",
+      "expression": "isAuthenticated()",
+      "x-egradx-authorities": {
+        "all": [],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "one authority",
+      "expression": "hasAuthority('order.read')",
+      "x-egradx-authorities": {
+        "all": [
+          "order.read"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "any of, sorted",
+      "expression": "hasAnyAuthority('order.read', 'order.manage')",
+      "x-egradx-authorities": {
+        "all": [],
+        "any": [
+          "order.manage",
+          "order.read"
+        ]
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "record rule",
+      "expression": "@egradxAccess.can('order', #id, 'cancel')",
+      "x-egradx-authorities": {
+        "all": [],
+        "any": []
+      },
+      "x-egradx-access": [
+        {
+          "type": "order",
+          "idParam": "id",
+          "action": "cancel",
+          "authority": "order.cancel"
+        }
+      ]
+    },
+    {
+      "name": "authority and record rule",
+      "expression": "hasAuthority('inventory.update') and @egradxAccess.can('warehouse', #warehouseId, 'adjust')",
+      "x-egradx-authorities": {
+        "all": [
+          "inventory.update"
+        ],
+        "any": []
+      },
+      "x-egradx-access": [
+        {
+          "type": "warehouse",
+          "idParam": "warehouseId",
+          "action": "adjust",
+          "authority": "warehouse.adjust"
+        }
+      ]
+    },
+    {
+      "name": "and, &&, duplicates, sorted",
+      "expression": "hasAuthority('b.write') && hasAuthority('a.read') and hasAuthority('b.write')",
+      "x-egradx-authorities": {
+        "all": [
+          "a.read",
+          "b.write"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "spaces inside and around",
+      "expression": "  hasAuthority( 'customer.read' )  ",
+      "x-egradx-authorities": {
+        "all": [
+          "customer.read"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "signed in and an authority",
+      "expression": "isAuthenticated() and hasAuthority('customer.write')",
+      "x-egradx-authorities": {
+        "all": [
+          "customer.write"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "two record rules keep their order",
+      "expression": "hasAuthority('egradx.user.manage') and @egradxAccess.can('note', #id, 'edit') and @egradxAccess.can('order', #orderId, 'read')",
+      "x-egradx-authorities": {
+        "all": [
+          "egradx.user.manage"
+        ],
+        "any": []
+      },
+      "x-egradx-access": [
+        {
+          "type": "note",
+          "idParam": "id",
+          "action": "edit",
+          "authority": "note.edit"
+        },
+        {
+          "type": "order",
+          "idParam": "orderId",
+          "action": "read",
+          "authority": "order.read"
+        }
+      ]
+    },
+    {
+      "name": "all and any together",
+      "expression": "hasAuthority('report.read') and hasAnyAuthority('region.north', 'region.east')",
+      "x-egradx-authorities": {
+        "all": [
+          "report.read"
+        ],
+        "any": [
+          "region.east",
+          "region.north"
+        ]
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "&& without spaces",
+      "expression": "hasAuthority('a.read')&&hasAuthority('b.read')",
+      "x-egradx-authorities": {
+        "all": [
+          "a.read",
+          "b.read"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "or",
+      "expression": "hasAuthority('a.read') or hasAuthority('b.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "not",
+      "expression": "!hasAuthority('a.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "not as a word",
+      "expression": "not hasAuthority('a.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "hasRole",
+      "expression": "hasRole('ADMIN')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "permitAll",
+      "expression": "permitAll()",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "denyAll",
+      "expression": "denyAll()",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "non-literal authority",
+      "expression": "hasAuthority(authorityName)",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "double-quoted literal",
+      "expression": "hasAuthority(\"customer.read\")",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "another bean",
+      "expression": "@egradxAccessGuard.isMemberOf(#id) and hasAuthority('egradx.user.manage')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "parentheses",
+      "expression": "(hasAuthority('a.read'))",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "two any-of clauses",
+      "expression": "hasAnyAuthority('a.read', 'b.read') and hasAnyAuthority('c.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "record id from a property",
+      "expression": "@egradxAccess.can('order', #order.id, 'cancel')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "empty any-of",
+      "expression": "hasAnyAuthority()",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "dangling and",
+      "expression": "hasAuthority('a.read') and",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "and glued to a parenthesis",
+      "expression": "hasAuthority('a.read')and hasAuthority('b.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "wrong case",
+      "expression": "HasAuthority('a.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "blank",
+      "expression": "   ",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "authority with a space",
+      "expression": "hasAuthority('a read')",
+      "refused": "UNSUPPORTED"
+    }
+  ],
+  "precedence": [
+    {
+      "name": "class only",
+      "classGuard": "hasAuthority('order.read')",
+      "methodGuard": null,
+      "x-egradx-authorities": {
+        "all": [
+          "order.read"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "method replaces class",
+      "classGuard": "hasAuthority('order.read')",
+      "methodGuard": "hasAuthority('order.create')",
+      "x-egradx-authorities": {
+        "all": [
+          "order.create"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "neither",
+      "classGuard": null,
+      "methodGuard": null,
+      "refused": "NO_GUARD"
+    },
+    {
+      "name": "a refused class guard replaced by a readable method guard",
+      "classGuard": "hasRole('ADMIN')",
+      "methodGuard": "hasAuthority('order.create')",
+      "x-egradx-authorities": {
+        "all": [
+          "order.create"
+        ],
+        "any": []
+      },
+      "x-egradx-access": []
+    },
+    {
+      "name": "a readable class guard replaced by a refused method guard",
+      "classGuard": "hasAuthority('order.read')",
+      "methodGuard": "hasAuthority('a.read') or hasAuthority('b.read')",
+      "refused": "UNSUPPORTED"
+    },
+    {
+      "name": "method only",
+      "classGuard": null,
+      "methodGuard": "@egradxAccess.can('order', #id, 'cancel')",
+      "x-egradx-authorities": {
+        "all": [],
+        "any": []
+      },
+      "x-egradx-access": [
+        {
+          "type": "order",
+          "idParam": "id",
+          "action": "cancel",
+          "authority": "order.cancel"
+        }
+      ]
+    }
+  ]
+}

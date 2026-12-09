@@ -7,6 +7,7 @@ com.egradx.audit.spi
 com.egradx.audit.web
 com.egradx.audit.write
 com.egradx.auth
+com.egradx.auth.access
 com.egradx.auth.account
 com.egradx.auth.config
 com.egradx.auth.dto
@@ -19,6 +20,7 @@ com.egradx.auth.security
 com.egradx.auth.signin
 com.egradx.auth.support
 com.egradx.auth.token
+com.egradx.auth.twofactor
 com.egradx.auth.web
 com.egradx.autoconfigure.annotation
 com.egradx.autoconfigure.condition
@@ -28,6 +30,7 @@ com.egradx.core.control
 com.egradx.core.enums
 com.egradx.core.error
 com.egradx.core.exception
+com.egradx.core.json
 com.egradx.core.properties
 com.egradx.core.utils
 com.egradx.core.web
@@ -41,8 +44,6 @@ com.egradx.files.spi
 com.egradx.files.storage
 com.egradx.files.web
 com.egradx.grpc
-com.egradx.grpc.context
-com.egradx.grpc.interceptor
 com.egradx.grpcservice
 com.egradx.notification
 com.egradx.notification.auth
@@ -70,6 +71,15 @@ com.egradx.observability
 com.egradx.observability.config
 com.egradx.observability.logging
 com.egradx.observability.web
+com.egradx.probe
+com.egradx.probe.config
+com.egradx.probe.files
+com.egradx.probe.grpc
+com.egradx.probe.packs
+com.egradx.probe.protocol
+com.egradx.probe.protocol.pack
+com.egradx.probe.protocol.v1
+com.egradx.probe.web
 com.egradx.redis
 com.egradx.sdk.config
 com.egradx.sdk.logger

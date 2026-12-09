@@ -1,0 +1,421 @@
+{
+  "description": "The retrieval gate (contracts/assistant/README.md, section 10): after the framework's search, EGRADX re-checks every candidate chunk. 'corpus': the chunks. 'access': which files each user's file access policy lets them read, and which records can(type, id, 'read') allows (type/id). Each case: the caller (user, current organization, live authorities), the organization's retrieval switch and sources (null: every source), the candidates in the order the pipeline returned them (deliberately including other organizations' chunks), the limit, and 'kept': the exact chunk ids, in candidate order. 'fusion': reciprocal rank fusion of a full-text and a vector ranking, score sum of 1/(60 + rank) with ranks from 1, ties by id (byte order).",
+  "corpus": [
+    {
+      "id": "help-orders",
+      "organizationId": null,
+      "sourceKind": "help",
+      "sourceType": "page",
+      "sourceId": "orders.md",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "help-stock",
+      "organizationId": null,
+      "sourceKind": "help",
+      "sourceType": "page",
+      "sourceId": "stock.md",
+      "requiredAuthorities": [
+        "inventory.read"
+      ]
+    },
+    {
+      "id": "portal-errors",
+      "organizationId": null,
+      "sourceKind": "devportal",
+      "sourceType": "page",
+      "sourceId": "reference/errors.md",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "a-file-policy",
+      "organizationId": "11111111-2222-4333-8444-555555555555",
+      "sourceKind": "file",
+      "sourceType": "egradx_file",
+      "sourceId": "f-a-policy",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "a-file-hr",
+      "organizationId": "11111111-2222-4333-8444-555555555555",
+      "sourceKind": "file",
+      "sourceType": "egradx_file",
+      "sourceId": "f-a-hr",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "a-kb-returns",
+      "organizationId": "11111111-2222-4333-8444-555555555555",
+      "sourceKind": "record",
+      "sourceType": "kb_article",
+      "sourceId": "kb-a-1",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "a-kb-draft",
+      "organizationId": "11111111-2222-4333-8444-555555555555",
+      "sourceKind": "record",
+      "sourceType": "kb_article",
+      "sourceId": "kb-a-2",
+      "requiredAuthorities": [
+        "kb.edit"
+      ]
+    },
+    {
+      "id": "b-file-policy",
+      "organizationId": "99999999-8888-4777-8666-555555555555",
+      "sourceKind": "file",
+      "sourceType": "egradx_file",
+      "sourceId": "f-b-policy",
+      "requiredAuthorities": []
+    },
+    {
+      "id": "b-kb-returns",
+      "organizationId": "99999999-8888-4777-8666-555555555555",
+      "sourceKind": "record",
+      "sourceType": "kb_article",
+      "sourceId": "kb-b-1",
+      "requiredAuthorities": []
+    }
+  ],
+  "access": {
+    "files": {
+      "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11": [
+        "f-a-policy"
+      ],
+      "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22": [
+        "f-a-policy",
+        "f-a-hr"
+      ],
+      "u-b": [
+        "f-b-policy"
+      ],
+      "u-plat": []
+    },
+    "records": {
+      "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11": [
+        "kb_article/kb-a-1"
+      ],
+      "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22": [
+        "kb_article/kb-a-1",
+        "kb_article/kb-a-2"
+      ],
+      "u-b": [
+        "kb_article/kb-b-1"
+      ],
+      "u-plat": []
+    }
+  },
+  "cases": [
+    {
+      "name": "sales in A, every chunk offered (a broken pre-filter)",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": [
+        "help-orders",
+        "portal-errors",
+        "a-file-policy",
+        "a-kb-returns"
+      ]
+    },
+    {
+      "name": "manager in A, every chunk offered",
+      "caller": {
+        "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read",
+          "kb.edit",
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft"
+      ]
+    },
+    {
+      "name": "user in B, every chunk offered",
+      "caller": {
+        "userId": "u-b",
+        "organizationId": "99999999-8888-4777-8666-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "b-file-policy",
+        "b-kb-returns"
+      ]
+    },
+    {
+      "name": "a platform session sees its current organization only",
+      "caller": {
+        "userId": "u-plat",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read",
+          "kb.edit"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": [
+        "help-orders",
+        "help-stock",
+        "portal-errors"
+      ]
+    },
+    {
+      "name": "candidate order is kept, then the limit",
+      "caller": {
+        "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read",
+          "kb.edit",
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "b-kb-returns",
+        "b-file-policy",
+        "a-kb-draft",
+        "a-kb-returns",
+        "a-file-hr",
+        "a-file-policy",
+        "portal-errors",
+        "help-stock",
+        "help-orders"
+      ],
+      "limit": 3,
+      "kept": [
+        "a-kb-draft",
+        "a-kb-returns",
+        "a-file-hr"
+      ]
+    },
+    {
+      "name": "retrieval off for the organization",
+      "caller": {
+        "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read",
+          "kb.edit",
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": false,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": []
+    },
+    {
+      "name": "only help and file sources switched on",
+      "caller": {
+        "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "egradx.assistant.use",
+          "inventory.read",
+          "kb.edit",
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": [
+          "help",
+          "file"
+        ]
+      },
+      "candidates": [
+        "help-orders",
+        "help-stock",
+        "portal-errors",
+        "a-file-policy",
+        "a-file-hr",
+        "a-kb-returns",
+        "a-kb-draft",
+        "b-file-policy",
+        "b-kb-returns"
+      ],
+      "limit": 10,
+      "kept": [
+        "help-orders",
+        "help-stock",
+        "a-file-policy",
+        "a-file-hr"
+      ]
+    },
+    {
+      "name": "without egradx.assistant.use, no help",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "authorities": [
+          "order.read"
+        ]
+      },
+      "organization": {
+        "retrievalEnabled": true,
+        "sources": null
+      },
+      "candidates": [
+        "help-orders",
+        "a-file-policy"
+      ],
+      "limit": 10,
+      "kept": [
+        "a-file-policy"
+      ]
+    }
+  ],
+  "fusion": [
+    {
+      "name": "both rankings",
+      "fullText": [
+        "c3",
+        "c1",
+        "c2"
+      ],
+      "vector": [
+        "c1",
+        "c4",
+        "c3"
+      ],
+      "merged": [
+        "c1",
+        "c3",
+        "c4",
+        "c2"
+      ]
+    },
+    {
+      "name": "a tie is broken by id",
+      "fullText": [
+        "c9",
+        "c2"
+      ],
+      "vector": [
+        "c2",
+        "c9"
+      ],
+      "merged": [
+        "c2",
+        "c9"
+      ]
+    },
+    {
+      "name": "vector search unavailable: full text alone",
+      "fullText": [
+        "c5",
+        "c6"
+      ],
+      "vector": [],
+      "merged": [
+        "c5",
+        "c6"
+      ]
+    }
+  ]
+}

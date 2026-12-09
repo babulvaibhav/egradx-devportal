@@ -1,0 +1,12 @@
+{
+  "description": "The EGRADX publisher keys, the one place they are set (docs/probe/release-key.md). Every probe and every hub SDK builds this file in: probes/egradx-probe-core and sdks/java/egradx-probe-service copy it at build time; the Python and Node hub SDKs keep a copy that their tests check against this file (node scripts/sync-egradx-publishers.mjs writes them). 'keys' are the keys EGRADX packs (egradx.*) may be signed with, each exactly as egradx-pack keygen writes its .public.json; a probe and a hub trust them for every pack, and only they may sign an egradx.* pack. 'blocked' are EGRADX keys no probe or hub may trust, whatever an app says: a key moves here when it is retired for good, as the development key does for a release. THIS WORKSPACE'S KEY IS THE DEVELOPMENT KEY ('EGRADX development key', its private half in keys/dev/, git-ignored): packs signed with it are for development and tests only. A release build puts the EGRADX release key in 'keys' and moves the development key to 'blocked' (docs/probe/release-key.md); the packs' Maven step refuses to sign a release with a key whose name says development.",
+  "keys": [
+    {
+      "schema": "egradx-pack-publisher/1",
+      "keyId": "ZJiXworFM9e84yZSnpdZWdjp5Sx4MBY0_cW8YSmRKPY",
+      "name": "EGRADX development key",
+      "publicKey": "BhLmPO99nAF-InA6gF_ML1FcAy6CjxTVHKMV3AzIlqQ"
+    }
+  ],
+  "blocked": []
+}

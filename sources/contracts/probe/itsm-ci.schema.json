@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/itsm-ci.schema.json",
+  "title": "ITSM configuration items (egradx-itsm-ci/1)",
+  "description": "What the ITSM example pack's itsm.inventory() and itsm.discover() give, and so the result of a run of its inventory-this-machine and discover-subnet samples (probes/packs/egradx-pack-itsm/src/pack/README.md; contracts/probe/README.md, 'ITSM results'). One document per call. Record ids are stable across runs (type, machine and name), so an app can match a record to the configuration item it already has.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "scope", "records", "notes"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "egradx-itsm-ci/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "method", "host"],
+      "additionalProperties": false,
+      "properties": {
+        "pack": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "method": { "enum": ["inventory", "discovery"] },
+        "host": { "type": "string", "description": "The probe's machine." }
+      }
+    },
+    "scope": { "type": "string", "pattern": "^(this-machine|remote:.+|range:.+)$" },
+    "records": { "type": "array", "items": { "$ref": "#/$defs/record" } },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "What couldn't be read, in plain words." },
+    "stats": {
+      "description": "Discovery only.",
+      "type": "object",
+      "required": ["range", "addressesScanned", "devicesFound"],
+      "properties": {
+        "range": { "type": "string" },
+        "addressesScanned": { "type": "integer", "minimum": 0 },
+        "devicesFound": { "type": "integer", "minimum": 0 },
+        "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
+        "ratePerSecond": { "type": "integer", "minimum": 1 },
+        "durationMillis": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "required": ["id", "type", "name", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(computer|software|service|network-device):.+$" },
+        "type": { "enum": ["computer", "software", "service", "network-device"] },
+        "name": { "type": "string", "minLength": 1 },
+        "attributes": { "type": "object", "description": "Only the attributes that could be read; the pack's README lists them per type." },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "target"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["installed-on", "runs-on"] },
+              "target": { "type": "string", "description": "Another record's id." }
+            }
+          }
+        }
+      }
+    }
+  }
+}

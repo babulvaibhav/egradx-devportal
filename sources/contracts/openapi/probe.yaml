@@ -1,0 +1,2851 @@
+openapi: 3.1.0
+info:
+  title: EGRADX probe API
+  version: 1.0.0
+tags:
+- description: "Scripts probes run, work sent to a cluster's probes, and each work's\
+    \ runs, in the signed-in person's organization. `egradx.probe.view` to see, `egradx.probe.manage`\
+    \ to send and cancel work, `egradx.probe.script.manage` to register scripts."
+  name: Probe work
+- description: "Clusters of probes, the probes in them, the tokens and keys they enrol\
+    \ and sign in with, and their sessions, in the signed-in person's organization.\
+    \ `egradx.probe.view` to see, `egradx.probe.manage` to change."
+  name: Probes
+- description: "What probes reported, on its way to the application's result handlers,\
+    \ and each run's log, in the signed-in person's organization. `egradx.probe.view`\
+    \ to see, `egradx.probe.manage` to retry a parked or unhandled result or discard\
+    \ a parked one."
+  name: Probe results
+- description: "Capability packs: the catalogue, where they are assigned, what each\
+    \ probe installed, and requests from probe windows, in the signed-in person's\
+    \ organization. `egradx.probe.view` to see, `egradx.probe.pack.manage` to change.\
+    \ Publisher keys are set only in the app's settings."
+  name: Probe packs
+- description: "Live status of the signed-in person's organization's probes, as server-sent\
+    \ events. `egradx.probe.view` to watch."
+  name: Probe live
+paths:
+  /egradx/probe/capabilities:
+    get:
+      description: "The capability names EGRADX knows (contracts/probe/capabilities.json)\
+        \ with their words, then those the catalogue's packs add, each with the packs\
+        \ that provide it."
+      operationId: capabilities
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Capability"
+          description: OK
+      summary: List the capabilities
+      tags:
+      - Probe packs
+  /egradx/probe/clusters:
+    get:
+      description: "The organization's probe clusters, by name."
+      operationId: clusters
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Cluster"
+          description: OK
+      summary: List clusters
+      tags:
+      - Probes
+    post:
+      description: "`offlineWindowSeconds` (1 hour to 90 days, default 7 days): how\
+        \ long its probes may work offline. `heartbeatSeconds` (5 to 60, default 15).\
+        \ Refuses a name in use with `CONFLICT` (409)."
+      operationId: createCluster
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClusterRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Cluster"
+          description: Created
+      summary: Add a cluster
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}:
+    get:
+      operationId: cluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Cluster"
+          description: OK
+      summary: Get a cluster
+      tags:
+      - Probes
+    patch:
+      description: "Only what is given changes. A new heartbeat or offline window\
+        \ reaches each probe at its next sign-in. `localPackRequests` and `localPackFiles`,\
+        \ the switches that let local staff add capability packs from the catalogue\
+        \ or from a file, reach the probes at once."
+      operationId: updateCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateClusterRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Cluster"
+          description: OK
+      summary: Change a cluster
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}/disable:
+    post:
+      description: "Ends its probes' sessions and closes their streams with PROBE_DISABLED:\
+        \ they stop. Enabled again, each must enrol again with a new enrolment token."
+      operationId: disableCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Cluster"
+          description: OK
+      summary: Disable a cluster
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}/enable:
+    post:
+      description: "Its enrolled probes that were active become pending with reenrolRequired:\
+        \ each machine enrols again with a new enrolment token."
+      operationId: enableCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Cluster"
+          description: OK
+      summary: Enable a cluster
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}/packs:
+    get:
+      description: "The cluster's assignments, and each of its probes' install states\
+        \ (assigned until a probe first reports the pack)."
+      operationId: clusterPacks
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackAssignments"
+          description: OK
+      summary: List a cluster's packs
+      tags:
+      - Probe packs
+  /egradx/probe/clusters/{clusterId}/packs/{packId}:
+    delete:
+      description: "Its probes remove it, unless a probe has it assigned itself."
+      operationId: unassignFromCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Remove a pack from a cluster
+      tags:
+      - Probe packs
+    put:
+      description: "Every probe of the cluster installs it: the latest version, or\
+        \ `version`. An older version than a probe has is refused with PROBE_PACK_NOT_ALLOWED\
+        \ (403) unless `pinned`: then probes with a newer version go back to it."
+      operationId: assignToCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PackAssignmentRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackAssignment"
+          description: OK
+      summary: Assign a pack to a cluster
+      tags:
+      - Probe packs
+  /egradx/probe/clusters/{clusterId}/probes:
+    get:
+      operationId: probes
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Probe"
+          description: OK
+      summary: List a cluster's probes
+      tags:
+      - Probes
+    post:
+      description: "The probe waits to enrol, with the one-time `enrolmentToken.value`\
+        \ shown this once. `tokenLifetimeSeconds` (5 minutes to the maximum in `GET\
+        \ /limits`) defaults to 7 days: the deadline to use the token, not the probe's."
+      operationId: createProbe
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProbeRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CreatedProbe"
+          description: Created
+      summary: Add a probe
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}/tokens:
+    get:
+      description: Without their secrets.
+      operationId: tokens
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Token"
+          description: OK
+      summary: List a cluster's tokens and keys
+      tags:
+      - Probes
+    post:
+      description: "Up to `uses` (1 to 10000) new probes enrol into the cluster with\
+        \ it, such as containers started on demand. `lifetimeSeconds` (5 minutes to\
+        \ the maximum in `GET /limits`) defaults to 7 days. `value` is shown this\
+        \ once."
+      operationId: newClusterToken
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClusterTokenRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IssuedToken"
+          description: Created
+      summary: Issue a cluster enrolment token
+      tags:
+      - Probes
+  /egradx/probe/clusters/{clusterId}/work:
+    get:
+      description: "Newest first; `status` to filter, `limit` up to 500."
+      operationId: workInCluster
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkView"
+          description: OK
+      summary: List a cluster's work
+      tags:
+      - Probe work
+    post:
+      description: "To the cluster's least busy connected probe, or only to `probeId`.\
+        \ Standard work waits for a probe for `deliverWithinSeconds` (1 hour by default)\
+        \ and then expires; lightweight work is refused with `PROBE_NOT_ONLINE` (409)\
+        \ when no probe is connected. `secrets` are sealed at rest and never shown\
+        \ again; the script sees them with `parameters` as `serviceParameters`. `runOffline`\
+        \ (on by default for standard work, off for lightweight) lets runs go on while\
+        \ the probe is offline, within the cluster's offline window; otherwise they\
+        \ are counted as missed."
+      operationId: send
+      parameters:
+      - in: path
+        name: clusterId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendWork"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkView"
+          description: Created
+      summary: Send work
+      tags:
+      - Probe work
+  /egradx/probe/limits:
+    get:
+      description: "What the screens show and check before sending, in seconds: the\
+        \ range of a token's lifetime (5 minutes to `maxTokenLifetimeSeconds`, 90\
+        \ days unless the application raised it), the default, and how long an activation\
+        \ key works. A token's lifetime is only the deadline to use it."
+      operationId: limits
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Limits"
+          description: OK
+      summary: Get the limits
+      tags:
+      - Probes
+  /egradx/probe/live:
+    get:
+      description: "A server-sent event stream of the organization's probes, only\
+        \ `clusterId`'s or `probeId`'s when given. Events: `probe` (connect, disconnect,\
+        \ each heartbeat, enable or disable, session ended), `run` (started, finished)\
+        \ and `work` (delivered, accepted, finished, cancelled, expired); with `logs=true`,\
+        \ which needs `probeId` (`INVALID_REQUEST`, 400, without it), also `log` (each\
+        \ live line) and `log-dropped`. A `connected` comment comes at once, then\
+        \ a comment heartbeat. Nothing is replayed: load the REST views each time\
+        \ the stream opens. Without Redis, only the probes held by the instance answering\
+        \ are live. A cluster or probe outside the organization is `NOT_FOUND` (404)."
+      operationId: live
+      parameters:
+      - in: query
+        name: clusterId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: probeId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: logs
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: "The event stream: `event:<name>` and `data:<one-line JSON>`\
+            \ frames"
+      summary: Watch probes live
+      tags:
+      - Probe live
+  /egradx/probe/packs:
+    get:
+      description: "The packs the organization can assign: the app's (from its pack\
+        \ sources) and the organization's own (uploaded), each with its latest version,\
+        \ publisher, and the clusters it is assigned to."
+      operationId: catalogue
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pack"
+          description: OK
+      summary: List the catalogue
+      tags:
+      - Probe packs
+    post:
+      description: "An .egpack (multipart, `file`), checked as a probe checks it,\
+        \ then kept in the app's writable pack source (file storage) and added to\
+        \ the organization's catalogue. Refused with PROBE_PACK_INVALID or PROBE_PACK_UNTRUSTED\
+        \ (422) in the refusal's words; CONFLICT (409) when the same version is there\
+        \ with other bytes, or the app has no file storage for packs."
+      operationId: upload
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackVersion"
+          description: Created
+      summary: Upload a pack
+      tags:
+      - Probe packs
+  /egradx/probe/packs/problems:
+    get:
+      description: "Files in the app's pack sources that were refused, each with the\
+        \ refusal's reason, error code and words."
+      operationId: problems
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PackProblem"
+          description: OK
+      summary: List the packs the app couldn't use
+      tags:
+      - Probe packs
+  /egradx/probe/packs/publishers:
+    get:
+      description: "The keys the app trusts: EGRADX's and the app's own, their origin\
+        \ and status. Read-only: whoever runs the app sets them in its settings (`egradx.probe.packs.publishers`,\
+        \ `egradx.probe.packs.blocked-keys`)."
+      operationId: publishers
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PackPublisher"
+          description: OK
+      summary: List the publisher keys
+      tags:
+      - Probe packs
+  /egradx/probe/packs/requests:
+    get:
+      description: Newest first; `limit` up to 500.
+      operationId: requests
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PackRequest"
+          description: OK
+      summary: List the requests from probe windows
+      tags:
+      - Probe packs
+  /egradx/probe/packs/sync:
+    post:
+      description: "Reads the app's pack sources again (they are also read at start\
+        \ and every `egradx.probe.packs.sync-interval`): each new file is checked\
+        \ and added to the catalogue; a file the app can't use is listed in GET /packs/problems."
+      operationId: sync
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackSyncResult"
+          description: OK
+      summary: Sync the pack sources
+      tags:
+      - Probe packs
+  /egradx/probe/packs/{packId}:
+    get:
+      description: "The pack and every version, newest first."
+      operationId: pack
+      parameters:
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackDetail"
+          description: OK
+      summary: Get a pack
+      tags:
+      - Probe packs
+  /egradx/probe/packs/{packId}/versions/{version}:
+    get:
+      description: With its manifest.
+      operationId: version
+      parameters:
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackVersion"
+          description: OK
+      summary: Get a pack version
+      tags:
+      - Probe packs
+  /egradx/probe/packs/{packId}/versions/{version}/icon:
+    get:
+      description: SVG or PNG; NOT_FOUND (404) when it has none.
+      operationId: icon
+      parameters:
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            image/png:
+              schema:
+                type: string
+                format: byte
+            image/svg+xml:
+              schema:
+                type: string
+                format: byte
+          description: OK
+      summary: Get a pack's icon
+      tags:
+      - Probe packs
+  /egradx/probe/packs/{packId}/versions/{version}/withdraw:
+    post:
+      description: "No plan names it again; probes that have it remove it unless another\
+        \ version is planned. Only the organization's own (uploaded) versions: the\
+        \ app's own packs are withdrawn from their pack source by whoever runs the\
+        \ app (PROBE_PACK_NOT_ALLOWED, 403)."
+      operationId: withdraw
+      parameters:
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackVersion"
+          description: OK
+      summary: Withdraw a pack version
+      tags:
+      - Probe packs
+  /egradx/probe/probes:
+    get:
+      description: "Every probe in the organization, across its clusters, by name.\
+        \ `status` (pending, active or disabled) and `connected` to filter; `limit`\
+        \ up to 2000, 500 by default."
+      operationId: allProbes
+      parameters:
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: connected
+        required: false
+        schema:
+          type: boolean
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 500
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Probe"
+          description: OK
+      summary: List the organization's probes
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}:
+    delete:
+      description: "Ends its session and removes it, its tokens and keys."
+      operationId: deleteProbe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Delete a probe
+      tags:
+      - Probes
+    get:
+      operationId: probe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Probe"
+          description: OK
+      summary: Get a probe
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}/activation-key:
+    post:
+      description: "Lets an enrolled probe sign in from another device (its new fingerprint\
+        \ replaces the old one), or start a new session without its session id. Single\
+        \ use, for one day; the earlier key stops working. `value` is shown this once."
+      operationId: newActivationKey
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IssuedToken"
+          description: OK
+      summary: Issue an activation key
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}/disable:
+    post:
+      description: "Ends its session and closes its stream with PROBE_DISABLED: the\
+        \ probe stops. To use it again, enable it and enrol it again with a new enrolment\
+        \ token."
+      operationId: disableProbe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Probe"
+          description: OK
+      summary: Disable a probe
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}/enable:
+    post:
+      description: "A disabled probe becomes pending with reenrolRequired: its old\
+        \ keys no longer work, and its machine enrols again with a new enrolment token,\
+        \ staying the same probe."
+      operationId: enableProbe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Probe"
+          description: OK
+      summary: Enable a probe
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}/enrolment-token:
+    post:
+      description: "For a probe that has not enrolled yet, or must enrol again after\
+        \ it was enabled; the earlier token stops working. `value` is shown this once."
+      operationId: newEnrolmentToken
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenLifetimeRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IssuedToken"
+          description: OK
+      summary: Issue a new enrolment token
+      tags:
+      - Probes
+  /egradx/probe/probes/{probeId}/packs:
+    get:
+      description: "The probe's own assignments and excludes, and its install states."
+      operationId: probePacks
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackAssignments"
+          description: OK
+      summary: List a probe's packs
+      tags:
+      - Probe packs
+  /egradx/probe/probes/{probeId}/packs/{packId}:
+    delete:
+      description: Or its exclude.
+      operationId: unassignFromProbe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Remove a probe's own assignment
+      tags:
+      - Probe packs
+    put:
+      description: "As for a cluster, for this probe only; `exclude: true` keeps a\
+        \ pack its cluster has off this probe."
+      operationId: assignToProbe
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PackAssignmentRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PackAssignment"
+          description: OK
+      summary: Assign a pack to a probe
+      tags:
+      - Probe packs
+  /egradx/probe/probes/{probeId}/packs/{packId}/retry:
+    post:
+      description: "The probe tries the version that failed again, with its next plan.\
+        \ The hub never retries by itself. CONFLICT (409) when the pack hasn't failed\
+        \ on the probe."
+      operationId: retry_1
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Accepted
+      summary: Retry a failed pack
+      tags:
+      - Probe packs
+  /egradx/probe/probes/{probeId}/packs/{packId}/try:
+    post:
+      description: "Sends the pack's Try it sample (the script pack.<id>.<sample>)\
+        \ to the probe as lightweight work; follow it with GET /work/{workId}."
+      operationId: tryIt
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TryPackRequest"
+      responses:
+        "202":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TryPackResult"
+          description: Accepted
+      summary: Try a pack
+      tags:
+      - Probe packs
+  /egradx/probe/probes/{probeId}/restart:
+    post:
+      description: "The probe finishes its running work (at most its drain timeout,\
+        \ 10 minutes by default), then restarts, to install packs that need a restart.\
+        \ PROBE_NOT_ONLINE (409) when it isn't connected."
+      operationId: restart
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "202":
+          description: Accepted
+      summary: Restart a probe now
+      tags:
+      - Probe packs
+  /egradx/probe/probes/{probeId}/session:
+    delete:
+      description: "Closes its stream with PROBE_SESSION_ENDED: the probe stops and\
+        \ stays stopped until someone starts it again on its machine, which needs\
+        \ no token (a sign-in with the ended session's id is refused with PROBE_SESSION_ENDED,\
+        \ so a probe offline now stops when it comes back)."
+      operationId: endSession
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: End a probe's session
+      tags:
+      - Probes
+    get:
+      description: '`NOT_FOUND` (404) when it has none.'
+      operationId: session
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Session"
+          description: OK
+      summary: Get a probe's session
+      tags:
+      - Probes
+  /egradx/probe/results:
+    get:
+      description: "Results waiting for a handler or parked, oldest first, with each\
+        \ one's `lastError` and `payload`, the JSON object its handler gets (a partial's\
+        \ `data` among the run's ids). `status` (pending, delivered, parked or unhandled)\
+        \ to see only those; `clusterId` to see one cluster's; `limit` up to 500."
+      operationId: results
+      parameters:
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: clusterId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ResultView"
+          description: OK
+      summary: List results
+      tags:
+      - Probe results
+  /egradx/probe/results/{resultId}:
+    delete:
+      description: "Gives up on it: it is removed, and the later results of its run\
+        \ go on to the handler. Only a parked result can be discarded."
+      operationId: discard
+      parameters:
+      - in: path
+        name: resultId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Discard a parked result
+      tags:
+      - Probe results
+  /egradx/probe/results/{resultId}/retry:
+    post:
+      description: "It goes back to pending with its attempts reset, and is handed\
+        \ to its handler again at once. The later results of its run follow it. An\
+        \ unhandled result reaches a handler registered since; with still none for\
+        \ its script, it is unhandled again."
+      operationId: retry
+      parameters:
+      - in: path
+        name: resultId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ResultView"
+          description: OK
+      summary: Retry a parked or unhandled result
+      tags:
+      - Probe results
+  /egradx/probe/runs/{runId}/log:
+    get:
+      description: "The run's lines at INFO and above, at most 1,000 or 1 MiB, and\
+        \ `logDropped`, the lines past that. Empty once the log retention (30 days\
+        \ by default) has passed."
+      operationId: log
+      parameters:
+      - in: path
+        name: runId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RunLog"
+          description: OK
+      summary: Get a run's log
+      tags:
+      - Probe results
+  /egradx/probe/scripts:
+    get:
+      description: "The organization's probe scripts, by name."
+      operationId: scripts
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Script"
+          description: OK
+      summary: List scripts
+      tags:
+      - Probe work
+  /egradx/probe/scripts/sync-files:
+    post:
+      description: "Registers the scripts the application ships in its scripts folder\
+        \ into the organization: a new version only for a script whose files changed\
+        \ since it was last registered from them (`registered`), otherwise none (`unchanged`).\
+        \ An empty list when the application has no scripts folder. A folder that\
+        \ is wrong is refused with `INVALID_REQUEST` (400), naming the file."
+      operationId: syncFiles
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SyncedScript"
+          description: OK
+      summary: Sync the application's script files
+      tags:
+      - Probe work
+  /egradx/probe/scripts/{name}:
+    get:
+      description: "The current version, or `version` if given."
+      operationId: script
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ScriptVersion"
+          description: OK
+      summary: Get a script version
+      tags:
+      - Probe work
+  /egradx/probe/scripts/{name}/versions:
+    post:
+      description: "Makes the script if it is new. The version becomes the current\
+        \ one: each run started from now on uses it. At most 32 MiB with its files\
+        \ by default."
+      operationId: register
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewScriptVersion"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ScriptVersion"
+          description: Created
+      summary: Register a script version
+      tags:
+      - Probe work
+  /egradx/probe/scripts/{name}/versions/{version}:
+    get:
+      description: "Its content, stop script, language, SHA-256, `retainClassloader`\
+        \ and its files, without their bytes."
+      operationId: scriptVersion
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ScriptVersion"
+          description: OK
+      summary: Get one version of a script
+      tags:
+      - Probe work
+  /egradx/probe/tokens/{tokenId}:
+    delete:
+      operationId: revokeToken
+      parameters:
+      - in: path
+        name: tokenId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Revoke a token or key
+      tags:
+      - Probes
+  /egradx/probe/work/{workId}:
+    get:
+      operationId: work
+      parameters:
+      - in: path
+        name: workId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkView"
+          description: OK
+      summary: Get work
+      tags:
+      - Probe work
+  /egradx/probe/work/{workId}/cancel:
+    post:
+      description: "Waiting work ends at once. Work a probe holds becomes `cancelling`\
+        \ until the probe has stopped it, running its stop script first if it has\
+        \ one."
+      operationId: cancel
+      parameters:
+      - in: path
+        name: workId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelWork"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkView"
+          description: OK
+      summary: Cancel work
+      tags:
+      - Probe work
+  /egradx/probe/work/{workId}/runs:
+    get:
+      description: Newest first; `limit` up to 500.
+      operationId: runs
+      parameters:
+      - in: path
+        name: workId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+          description: OK
+      summary: List a work's runs
+      tags:
+      - Probe work
+components:
+  schemas:
+    CancelWork:
+      type: object
+      properties:
+        reason:
+          type:
+          - string
+          - "null"
+    Capability:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        packs:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        words:
+          type:
+          - string
+          - "null"
+    Cluster:
+      type: object
+      properties:
+        active:
+          type:
+          - boolean
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        description:
+          type:
+          - string
+          - "null"
+        heartbeatSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        localPackFiles:
+          type:
+          - boolean
+          - "null"
+          description: "Local staff may install packs from a file: people who can\
+            \ sign in to these probes' machines may bring a signed .egpack file, which\
+            \ the app checks, adds to the catalogue and assigns to that probe. Off\
+            \ by default, apart from localPackRequests."
+        localPackRequests:
+          type:
+          - boolean
+          - "null"
+          description: "Local staff may add packs from the catalogue: people who can\
+            \ sign in to these probes' machines may ask the app for a capability pack\
+            \ from the probe window or its command line. Off by default."
+        name:
+          type:
+          - string
+          - "null"
+        offlineWindowSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    ClusterTokenRequest:
+      type: object
+      properties:
+        lifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        uses:
+          type:
+          - integer
+          - "null"
+          format: int32
+    CreateClusterRequest:
+      type: object
+      properties:
+        description:
+          type:
+          - string
+          - "null"
+        heartbeatSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+        name:
+          type:
+          - string
+          - "null"
+        offlineWindowSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+    CreateProbeRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        tokenLifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+    CreatedProbe:
+      type: object
+      properties:
+        enrolmentToken:
+          anyOf:
+          - $ref: "#/components/schemas/IssuedToken"
+          - type: "null"
+        probe:
+          anyOf:
+          - $ref: "#/components/schemas/Probe"
+          - type: "null"
+    EgradxProbeRunFile:
+      type: object
+      properties:
+        contentType:
+          type:
+          - string
+          - "null"
+        error:
+          type:
+          - string
+          - "null"
+        fileId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        sha256:
+          type:
+          - string
+          - "null"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
+        storedFileId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    IssuedToken:
+      type: object
+      properties:
+        token:
+          anyOf:
+          - $ref: "#/components/schemas/Token"
+          - type: "null"
+        value:
+          type:
+          - string
+          - "null"
+    JsonNode: {}
+    Limits:
+      type: object
+      properties:
+        activationKeyLifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        defaultTokenLifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        maxTokenLifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        minTokenLifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+    LogLineView:
+      type: object
+      properties:
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        level:
+          type:
+          - string
+          - "null"
+        message:
+          type:
+          - string
+          - "null"
+    NewScriptFile:
+      type: object
+      properties:
+        data:
+          type:
+          - string
+          - "null"
+        kind:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+    NewScriptVersion:
+      type: object
+      properties:
+        content:
+          type:
+          - string
+          - "null"
+        description:
+          type:
+          - string
+          - "null"
+        files:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/NewScriptFile"
+        language:
+          type:
+          - string
+          - "null"
+        needs:
+          type:
+          - array
+          - "null"
+          description: "The capabilities the script declares it needs (capability\
+            \ packs: ssh, snmp, python, ...). Work goes only to probes that have every\
+            \ one, and is refused with PROBE_CAPABILITY_MISSING when no probe of the\
+            \ cluster has or is assigned one. Empty: none declared, and it may go\
+            \ to any probe. Nothing is guessed from the script's content; a Python\
+            \ script needs python by its language. Omitted, the current version's\
+            \ are kept; empty clears them."
+          items:
+            type: string
+        retainClassloader:
+          type:
+          - boolean
+          - "null"
+        stopScript:
+          type:
+          - string
+          - "null"
+        workDefaults:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+    Pack:
+      type: object
+      properties:
+        access:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        assignedTo:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        latestVersion:
+          type:
+          - string
+          - "null"
+        load:
+          type:
+          - string
+          - "null"
+          enum:
+          - hot
+          - restart
+        name:
+          type:
+          - string
+          - "null"
+        packId:
+          type:
+          - string
+          - "null"
+        provides:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        publisher:
+          type:
+          - string
+          - "null"
+        publisherKeyId:
+          type:
+          - string
+          - "null"
+        scope:
+          type:
+          - string
+          - "null"
+          enum:
+          - app
+          - organization
+        summary:
+          type:
+          - string
+          - "null"
+        verified:
+          type:
+          - boolean
+          - "null"
+    PackAssignment:
+      type: object
+      properties:
+        clusterId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+        exclude:
+          type:
+          - boolean
+          - "null"
+        hasSecrets:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        origin:
+          type:
+          - string
+          - "null"
+          enum:
+          - admin
+          - local_request
+          - local_file
+          - migration
+        packId:
+          type:
+          - string
+          - "null"
+        pinned:
+          type:
+          - boolean
+          - "null"
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        settings:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        version:
+          type:
+          - string
+          - "null"
+    PackAssignmentRequest:
+      type: object
+      properties:
+        exclude:
+          type:
+          - boolean
+          - "null"
+        pinned:
+          type:
+          - boolean
+          - "null"
+        settings:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        version:
+          type:
+          - string
+          - "null"
+    PackAssignments:
+      type: object
+      properties:
+        assignments:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/PackAssignment"
+        installs:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/PackInstall"
+    PackDetail:
+      type: object
+      properties:
+        pack:
+          anyOf:
+          - $ref: "#/components/schemas/Pack"
+          - type: "null"
+        versions:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/PackVersion"
+    PackInstall:
+      type: object
+      properties:
+        bytesDone:
+          type:
+          - integer
+          - "null"
+          format: int64
+        bytesTotal:
+          type:
+          - integer
+          - "null"
+          format: int64
+        error:
+          type:
+          - string
+          - "null"
+        errorCode:
+          type:
+          - string
+          - "null"
+        installedVersion:
+          type:
+          - string
+          - "null"
+        packId:
+          type:
+          - string
+          - "null"
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        rolledBackTo:
+          type:
+          - string
+          - "null"
+        state:
+          type:
+          - string
+          - "null"
+          enum:
+          - assigned
+          - downloading
+          - checking
+          - installing
+          - active
+          - pending_restart
+          - failed
+          - removing
+          - refused
+          - blocked
+          - built_in
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        wantedVersion:
+          type:
+          - string
+          - "null"
+    PackProblem:
+      type: object
+      properties:
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        errorCode:
+          type:
+          - string
+          - "null"
+        message:
+          type:
+          - string
+          - "null"
+        reason:
+          type:
+          - string
+          - "null"
+        source:
+          type:
+          - string
+          - "null"
+        sourceRef:
+          type:
+          - string
+          - "null"
+    PackPublisher:
+      type: object
+      properties:
+        keyId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        origin:
+          type:
+          - string
+          - "null"
+          enum:
+          - egradx
+          - app
+        reason:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - active
+          - retired
+          - blocked
+    PackRequest:
+      type: object
+      properties:
+        action:
+          type:
+          - string
+          - "null"
+          enum:
+          - add
+          - remove
+          - add_file
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        localUser:
+          type:
+          - string
+          - "null"
+        machine:
+          type:
+          - string
+          - "null"
+        packId:
+          type:
+          - string
+          - "null"
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        refusal:
+          type:
+          - string
+          - "null"
+        refusalCode:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - done
+          - refused
+        version:
+          type:
+          - string
+          - "null"
+    PackSyncResult:
+      type: object
+      properties:
+        added:
+          type:
+          - integer
+          - "null"
+          format: int32
+        problems:
+          type:
+          - integer
+          - "null"
+          format: int32
+    PackVersion:
+      type: object
+      properties:
+        checkedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        manifest:
+          anyOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        packId:
+          type:
+          - string
+          - "null"
+        publisherKeyId:
+          type:
+          - string
+          - "null"
+        sha256:
+          type:
+          - string
+          - "null"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
+        source:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - available
+          - withdrawn
+        version:
+          type:
+          - string
+          - "null"
+    Probe:
+      type: object
+      properties:
+        capabilities:
+          type:
+          - array
+          - "null"
+          description: "What the probe said it can do when it last reported (capability\
+            \ packs: javascript, ping, ssh, ...). Null when it reported nothing: it\
+            \ is older than packs, and is treated as having what the general probe\
+            \ had."
+          items:
+            type: string
+        clusterId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        connected:
+          type:
+          - boolean
+          - "null"
+        cpuUsedPercent:
+          type:
+          - integer
+          - "null"
+          format: int32
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        draining:
+          type:
+          - boolean
+          - "null"
+          description: "Whether the probe is finishing its running work before it\
+            \ restarts to install a pack: it takes no new work meanwhile."
+        enrolledAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        heapUsedPercent:
+          type:
+          - integer
+          - "null"
+          format: int32
+        hostName:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        keyFingerprint:
+          type:
+          - string
+          - "null"
+        lastSeenAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lastSignInAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        migratedFrom:
+          type:
+          - array
+          - "null"
+          description: "What the probe had built in before it was upgraded to the\
+            \ light probe (ssh, snmp, ...), as it said when it connected: the app\
+            \ assigned it the matching packs, where they are in the catalogue. Null\
+            \ when it never had more than the light probe."
+          items:
+            type: string
+        name:
+          type:
+          - string
+          - "null"
+        operatingSystem:
+          type:
+          - string
+          - "null"
+        outboxSize:
+          type:
+          - integer
+          - "null"
+          format: int64
+        packsSupported:
+          type:
+          - boolean
+          - "null"
+          description: Whether the probe understands capability packs; one that doesn't
+            gets none. Update it to use packs.
+        probeKind:
+          type:
+          - string
+          - "null"
+        probeVersion:
+          type:
+          - string
+          - "null"
+        reenrolRequired:
+          type:
+          - boolean
+          - "null"
+          description: "True when the probe enrolled before, was disabled (or its\
+            \ cluster was) and enabled again: its old keys no longer work, and its\
+            \ machine must enrol again with a new enrolment token, which re-attaches\
+            \ it to this probe. Its status is then pending."
+        restartOverdue:
+          type:
+          - boolean
+          - "null"
+          description: "True when the probe exited to restart (to install a restart\
+            \ pack, or after Restart now) and hasn't reconnected within the hub's\
+            \ grace period (egradx.probe.packs.restart-grace, 3 minutes by default):\
+            \ its service or tray didn't start it again. False again once it reconnects."
+        resumeCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        running:
+          type:
+          - integer
+          - "null"
+          format: int32
+        scriptLanguages:
+          type:
+          - array
+          - "null"
+          description: "The script languages the probe said it can run when it last\
+            \ connected, by the names scripts use (JavaScript, Python). Null when\
+            \ unknown: the probe has not connected since it was updated, or is older\
+            \ than this field. Python needs the Python scripts pack."
+          items:
+            type: string
+        signInCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        status:
+          type:
+          - string
+          - "null"
+        stoppedReason:
+          type:
+          - string
+          - "null"
+          description: "Why the probe stopped itself, as its status file says it:\
+            \ DISABLED while it or its cluster is disabled, or after it was enabled\
+            \ again until its machine enrols again with a new enrolment token; SESSION_ENDED\
+            \ when an administrator ended its session and it has not signed in since\
+            \ (someone starts it again on its machine, no token needed). Null otherwise."
+    ResultView:
+      type: object
+      properties:
+        attempts:
+          type:
+          - integer
+          - "null"
+          format: int32
+        clusterId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        deliveredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        kind:
+          type:
+          - string
+          - "null"
+        lastError:
+          type:
+          - string
+          - "null"
+        nextAttemptAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        payload:
+          anyOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        runId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        script:
+          type:
+          - string
+          - "null"
+        sequence:
+          type:
+          - integer
+          - "null"
+          format: int32
+        status:
+          type:
+          - string
+          - "null"
+        workId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    Run:
+      type: object
+      properties:
+        error:
+          type:
+          - string
+          - "null"
+        errorCode:
+          type:
+          - string
+          - "null"
+          description: "For a failed run, why in a form code can read: pack_missing\
+            \ (the script used a class of a pack the probe doesn't have; errorDetail\
+            \ is the pack's id) or capability_missing (the work's declared needs weren't\
+            \ all active on the probe; errorDetail lists them, comma-joined). Null\
+            \ for any other failure."
+        errorDetail:
+          type:
+          - string
+          - "null"
+          description: "With errorCode: the pack's id, or the missing capabilities,\
+            \ comma-joined."
+        files:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxProbeRunFile"
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        logDropped:
+          type:
+          - integer
+          - "null"
+          format: int32
+        partials:
+          type:
+          - integer
+          - "null"
+          format: int32
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        result:
+          type:
+          - string
+          - "null"
+        scriptVersion:
+          type:
+          - integer
+          - "null"
+          format: int32
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        status:
+          type:
+          - string
+          - "null"
+        workId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    RunLog:
+      type: object
+      properties:
+        lines:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/LogLineView"
+        logDropped:
+          type:
+          - integer
+          - "null"
+          format: int32
+        runId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    ScheduleSpec:
+      type: object
+      properties:
+        cron:
+          type:
+          - string
+          - "null"
+        endAt:
+          type:
+          - integer
+          - "null"
+          format: int64
+        interval:
+          type:
+          - integer
+          - "null"
+          format: int64
+        intervalUnit:
+          type:
+          - string
+          - "null"
+        repeatCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        startAt:
+          type:
+          - integer
+          - "null"
+          format: int64
+        timeZone:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    Script:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        currentVersion:
+          type:
+          - integer
+          - "null"
+          format: int32
+        fromFiles:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type:
+          - string
+          - "null"
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    ScriptFile:
+      type: object
+      properties:
+        kind:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        sha256:
+          type:
+          - string
+          - "null"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
+    ScriptVersion:
+      type: object
+      properties:
+        content:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        description:
+          type:
+          - string
+          - "null"
+        files:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/ScriptFile"
+        fromFiles:
+          type:
+          - boolean
+          - "null"
+        language:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        needs:
+          type:
+          - array
+          - "null"
+          description: "The capabilities the script declares it needs (capability\
+            \ packs: ssh, snmp, python, ...). Work goes only to probes that have every\
+            \ one, and is refused with PROBE_CAPABILITY_MISSING when no probe of the\
+            \ cluster has or is assigned one. Empty: none declared, and it may go\
+            \ to any probe. Nothing is guessed from the script's content; a Python\
+            \ script needs python by its language."
+          items:
+            type: string
+        retainClassloader:
+          type:
+          - boolean
+          - "null"
+        sha256:
+          type:
+          - string
+          - "null"
+        stopScript:
+          type:
+          - string
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+        workDefaults:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+    SendWork:
+      type: object
+      properties:
+        correlation:
+          type:
+          - string
+          - "null"
+        deliverWithinSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        kind:
+          type:
+          - string
+          - "null"
+        parameters:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        runOffline:
+          type:
+          - boolean
+          - "null"
+        runTimeoutSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        schedule:
+          anyOf:
+          - $ref: "#/components/schemas/ScheduleSpec"
+          - type: "null"
+        script:
+          type:
+          - string
+          - "null"
+        secrets:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+    Session:
+      type: object
+      properties:
+        confirmed:
+          type:
+          - boolean
+          - "null"
+        connectedHere:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        lastSeenAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    SyncedScript:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - string
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+    Token:
+      type: object
+      properties:
+        clusterId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        kind:
+          type:
+          - string
+          - "null"
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        revokedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        uses:
+          type:
+          - integer
+          - "null"
+          format: int32
+        usesAllowed:
+          type:
+          - integer
+          - "null"
+          format: int32
+    TokenLifetimeRequest:
+      type: object
+      properties:
+        lifetimeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+    TryPackRequest:
+      type: object
+      properties:
+        parameters:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+    TryPackResult:
+      type: object
+      properties:
+        workId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    UpdateClusterRequest:
+      type: object
+      properties:
+        description:
+          type:
+          - string
+          - "null"
+        heartbeatSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+        localPackFiles:
+          type:
+          - boolean
+          - "null"
+          description: "Local staff may install packs from a file: people who can\
+            \ sign in to these probes' machines may bring a signed .egpack file, which\
+            \ the app checks, adds to the catalogue and assigns to that probe. Off\
+            \ by default, apart from localPackRequests."
+        localPackRequests:
+          type:
+          - boolean
+          - "null"
+          description: "Local staff may add packs from the catalogue: people who can\
+            \ sign in to these probes' machines may ask the app for a capability pack\
+            \ from the probe window or its command line. Off by default."
+        name:
+          type:
+          - string
+          - "null"
+        offlineWindowSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+    WorkView:
+      type: object
+      properties:
+        acceptedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        clusterId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        correlation:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        deliverBy:
+          type:
+          - string
+          - "null"
+          format: date-time
+        deliveredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        endedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        hasSecrets:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        kind:
+          type:
+          - string
+          - "null"
+        missedRuns:
+          type:
+          - integer
+          - "null"
+          format: int32
+        parameters:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        runCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        runOffline:
+          type:
+          - boolean
+          - "null"
+        runTimeoutMs:
+          type:
+          - integer
+          - "null"
+          format: int64
+        schedule:
+          anyOf:
+          - $ref: "#/components/schemas/ScheduleSpec"
+          - type: "null"
+        script:
+          type:
+          - string
+          - "null"
+        scriptVersion:
+          type:
+          - integer
+          - "null"
+          format: int32
+        status:
+          type:
+          - string
+          - "null"
+        statusReason:
+          type:
+          - string
+          - "null"
+        targetProbeId:
+          type:
+          - string
+          - "null"
+          format: uuid

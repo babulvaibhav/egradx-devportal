@@ -9,4 +9,5 @@ there: OIM's code that pages cut excerpts from, `contracts/`, and the inputs of 
 - **In the portal's own repository** nothing is copied. The build checks that every file the pages need is here, and
   fails if one is missing.
 
-`files.txt` lists what is here.
+`files.txt` lists what is here. `sdk-catalog.json` is generated rather than copied: `scripts/sdk-catalog.mjs` reads every
+package and module from the SDK's and the probes' build files (POMs, `package.json`, `pyproject.toml`) into it.

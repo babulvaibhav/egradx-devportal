@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.assistant.knowledge.record.changed.v1.json",
+  "title": "egradx.assistant.knowledge.record.changed.v1 data",
+  "description": "A record of a type the application opted into knowledge (@EgradxAssistantKnowledge) was created or changed. Published by the application through the SDK's helper in the change's transaction. The indexer reads the record's declared fields itself; no text travels in the event.",
+  "type": "object",
+  "required": [
+    "organizationId",
+    "recordType",
+    "recordId",
+    "changedAt"
+  ],
+  "properties": {
+    "organizationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recordType": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "recordId": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "changedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

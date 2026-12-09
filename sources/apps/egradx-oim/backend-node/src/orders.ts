@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { egradxTransaction } from '@babulvaibhav/egradx-sdk';
-import { Prisma, type Order, type OrderItem } from './generated/prisma/client.js';
+import { assistantTool } from '@babulvaibhav/egradx-assistant/express';
+import { requireAccess, requireAuthority } from '@babulvaibhav/egradx-sdk/express';
+import { currentTransaction, egradxTransaction, isUuid, ownerRule, type EgradxAccessPolicy } from '@babulvaibhav/egradx-sdk';
+import { Prisma, type Order, type OrderItem, type PrismaClient } from './generated/prisma/client.js';
 import {
   accessDenied,
   bind,
   bindObject,
   caller,
+  checkedInHandler,
   conflict,
   insufficientInventory,
   invalidRequest,
@@ -21,6 +24,7 @@ import {
   route,
   rules,
   uuidParam,
+  uuidFirst,
   OimError,
   unreadableBody,
 } from './http.js';
@@ -39,7 +43,26 @@ export const orderResponse = (o: OrderWithItems) => ({
   createdAt: localDateTime(o.createdAt), updatedAt: localDateTime(o.updatedAt),
   items: o.items.map((i) => ({ id: i.id, productId: i.productId, quantity: i.quantity, unitPrice: money(i.unitPrice), totalPrice: money(i.totalPrice),
     warehouseId: i.warehouseId })),
+  createdBy: o.createdBy,
 });
+
+/**
+ * Who may do what to an order (docs/auth/access-control.md), by the SDK's owner rule: order.cancel cancels your own
+ * orders, order.cancel.any anyone's. An id that is not an order of the caller's organization has no owner, so it is
+ * refused. As Java's OrderAccess.
+ */
+export function orderAccessPolicy(prisma: PrismaClient): EgradxAccessPolicy {
+  return ownerRule('order', async (id, request) => {
+    if (!id || !isUuid(id)) {
+      return undefined;
+    }
+    // In the request's transaction, if there is one.
+    const reader = currentTransaction()?.tx ?? prisma;
+    const [row] = await reader.$queryRawUnsafe<{ created_by: string | null }[]>(
+      'SELECT created_by::text AS created_by FROM orders WHERE id = $1::uuid AND organization_id = $2::uuid', id, request.organizationId);
+    return row?.created_by;
+  });
+}
 
 /** The only moves an order may make. */
 function validTransition(current: string, next: string): boolean {
@@ -82,7 +105,8 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
     if (messages.length) {
       throw invalidRequest(messages.join(', '));
     }
-    const organizationId = organizationOf(caller(Permissions.ORDER_CREATE));
+    const me = caller(Permissions.ORDER_CREATE);
+    const organizationId = organizationOf(me);
     response.json(await inTx(async (tx) => {
       const customer = await tx.customer.findFirst({ where: { id: body.customerId as string, organizationId } });
       if (!customer) {
@@ -129,7 +153,7 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
       const now = localNow();
       const saved = await tx.order.create({
         data: { id: randomUUID(), organizationId, customerId: customer.id, status: 'PENDING', totalAmount: total, notes: body.notes as string | null,
-          createdAt: now, updatedAt: now, items: { create: orderItems } },
+          createdAt: now, updatedAt: now, createdBy: me.userId || null, items: { create: orderItems } },
         include: { items: true },
       });
       // In reservation order, as the Java backend returns the order it just made.
@@ -143,7 +167,8 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
     }));
   }));
 
-  router.get('/v1/orders/:id', route(async (request, response) => {
+  router.get('/v1/orders/:id', checkedInHandler(requireAuthority(Permissions.ORDER_READ)),
+    assistantTool({ name: 'get_order', summary: 'Get one order: its customer, status, total and items', freeText: ['notes'] }), route(async (request, response) => {
     caller();
     const id = uuidParam(request, 'id');
     const organizationId = organizationOf(caller(Permissions.ORDER_READ));
@@ -154,7 +179,8 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
     response.json(orderResponse(order));
   }));
 
-  router.get('/v1/orders', route(async (request, response) => {
+  router.get('/v1/orders', checkedInHandler(requireAuthority(Permissions.ORDER_READ)),
+    assistantTool({ name: 'search_orders', summary: "Search orders, by a customer's name or email, or by status", freeText: ['notes'] }), route(async (request, response) => {
     caller();
     const search = typeof request.query.search === 'string' ? request.query.search : null;
     const status = queryParam(request, 'status', `enum:${STATUSES}`);
@@ -180,10 +206,24 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
     caller();
     const id = uuidParam(request, 'id');
     const body = bind(request, { status: { kind: `enum:${STATUSES}`, rules: [rules.notNull('Status is required')] } });
-    const me = caller(Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL);
+    const me = caller(Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL, Permissions.ORDER_CANCEL_ANY);
+    response.json(await changeStatus(id, me, body.status as string));
+  }));
+
+  /**
+   * Cancels an order, as Java's OrderController.cancelOrder: the record rule (order.cancel for your own orders,
+   * order.cancel.any for anyone's) is the route's guard, so the assistant reads it; then the same change as /status to
+   * CANCELLED. The assistant's cancel_order tool.
+   */
+  router.patch('/v1/orders/:id/cancel', uuidFirst('id'), requireAccess('order', 'id', 'cancel'),
+    assistantTool({ name: 'cancel_order', mode: 'confirm', summary: 'Cancel an order', destructive: true }), route(async (request, response) => {
+      const id = uuidParam(request, 'id');
+      response.json(await changeStatus(id, caller(), 'CANCELLED'));
+    }));
+
+  async function changeStatus(id: string, me: ReturnType<typeof caller>, next: string) {
     const organizationId = organizationOf(me);
-    const next = body.status as string;
-    response.json(await inTx(async (tx) => {
+    return inTx(async (tx) => {
       const order = await tx.order.findFirst({ where: { id, organizationId }, include: { items: true } });
       if (!order) {
         throw notFound('Order not found');
@@ -192,9 +232,15 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
       if (!validTransition(current, next)) {
         throw invalidTransition(`Invalid status transition from ${current} to ${next}`);
       }
-      const required = next === 'CANCELLED' ? Permissions.ORDER_CANCEL : Permissions.ORDER_CREATE;
-      if (!me.authorities.has(required)) {
-        throw accessDenied(`Missing permission: ${required}`);
+      // Cancelling follows the owner rule (orderAccessPolicy): order.cancel for your own orders, order.cancel.any for anyone's.
+      // Every other forward transition only needs order.create (which Staff also hold).
+      if (next === 'CANCELLED') {
+        if (!(await oim.auth.access.can('order', id, 'cancel'))) {
+          throw accessDenied(me.authorities.has(Permissions.ORDER_CANCEL) ? 'You can cancel only your own orders'
+            : `Missing permission: ${Permissions.ORDER_CANCEL}`);
+        }
+      } else if (!me.authorities.has(Permissions.ORDER_CREATE)) {
+        throw accessDenied(`Missing permission: ${Permissions.ORDER_CREATE}`);
       }
       const before = orderResponse(order);
       // docs:region order-status-cas
@@ -225,8 +271,8 @@ export function orderRoutes(oim: Oim, inventory: InventoryOperations): Router {
       }
       dashboard.evict(organizationId);
       return result;
-    }));
-  }));
+    });
+  }
 
   return router;
 }

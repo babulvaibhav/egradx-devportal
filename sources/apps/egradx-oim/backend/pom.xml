@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Inherits the SDK's own root, which pins Spring Boot 4.2.0 and Java 21 — the
+         same versions egradx-auth itself is built against. -->
+    <parent>
+        <groupId>com.egradx</groupId>
+        <artifactId>egradx-sdk-root</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../../../sdks/java/pom.xml</relativePath>
+    </parent>
+
+    <groupId>com.egradx.oim</groupId>
+    <artifactId>egradx-oim</artifactId>
+    <version>1.0.0</version>
+    <name>Egradx Order and Inventory Management</name>
+    <description>Demo application showcasing egradx-sdk: a multi-tenant order and inventory
+        platform whose entire authentication and authorization layer is provided by
+        com.egradx:egradx-auth rather than hand-rolled.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <!-- The SDK: egradx-sdk is the one dependency. It brings sign-in and identity (egradx-auth), the audit
+             trail (egradx-audit), notifications (egradx-notification) and the bridges between them, request ids and
+             trace propagation (egradx-observability), and what they need: Flyway with PostgreSQL support, the
+             PostgreSQL driver and Spring's mail support for the email channel. Each library configures itself. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-sdk</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <!-- docs:region redis-dependency -->
+        <!-- Several instances acting as one through the Redis OIM already runs: sign-in attempts counted together, role
+             changes evicted everywhere, notifications and live probe events pushed on every instance, probe work nudged
+             to the instance holding the probe, the dashboard cache evicted on every instance. Fails open without Redis. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-redis</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <!-- docs:end -->
+        <!-- File storage: attachments and profile photos, on local disk by default (docs/files/design.md). The AWS S3
+             client lets EGRADX_FILES_BACKEND=s3 use a bucket instead. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-file-storage</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>2.31.0</version>
+        </dependency>
+        <!-- Probes (docs/probe/plan.md): clusters, probes, enrolment, sign-in and sessions, and the admin API under
+             /api/egradx/probe. Probes connect to its gRPC gateway on its own port, EGRADX_GRPC_PORT (9090). It migrates
+             its own tables and gives the organization's Admin role egradx.probe.view and egradx.probe.manage. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-probe-service</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <!-- Licensing (docs/licensing/licensing-design-proposal.md): the route gate, the Licence page's API under
+             /api/egradx/license, activation with a code from the EGRADX licensing portal, check-ins and the offline files.
+             egradx.license.* in application.yml (EGRADX_LICENSE_ENABLED=false turns it off only in development). -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-licensing</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <!-- The in-app assistant (docs/assistant/assistant-design-proposal.md): the operations marked @EgradxAssistantTool
+             become its tools; egradx.assistant.* in application.yml. Claude through the official Anthropic Java SDK. -->
+        <dependency>
+            <groupId>com.egradx</groupId>
+            <artifactId>egradx-assistant</artifactId>
+            <version>${egradx.sdk.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.3.0</version>
+            <!-- One OkHttp on the classpath: OpenTelemetry's exporter already brings OkHttp 5 (okhttp-jvm), which keeps
+                 OkHttp 4's API; the SDK's OkHttp 4 would put a second copy of the same classes beside it. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>com.squareup.okhttp3</groupId>
+                    <artifactId>okhttp</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- Spring Boot Starters. web/security/data-jpa/validation also arrive transitively
+             via egradx-sdk; declared here because this app uses them directly. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!--
+            Observability. egradx-sdk brings egradx-observability: every request has an id (logs, error
+            bodies, the X-Request-ID header) and traces are carried through the outbox. These three turn
+            Actuator's observations into Prometheus metrics (/api/actuator/prometheus) and OTLP traces
+            (Jaeger in docker-compose): the application's choice, as Actuator is. Versions are Spring Boot's.
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- Spring Boot 4 keeps its OpenTelemetry tracing set-up (and the management.opentelemetry.* keys) in its own module. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+
+        <!-- NOTE: jjwt and bouncycastle are gone. Token signing/verification and RSA key
+             management are now entirely the SDK's job (egradx-tls-provider generates and
+             owns the keypair; egradx-auth issues and verifies the tokens). -->
+
+        <!-- API Documentation. Pinned rather than using the root pom's ${swagger.version},
+             which tracks io.swagger's own artifacts and doesn't match springdoc's numbering. -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>3.2.1</version>
+        </dependency>
+
+        <!-- Testing -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,1 @@
+{{#if setUp}}Your two-factor set-up code: {{code}}{{else}}Your sign-in code: {{code}}{{/if}}

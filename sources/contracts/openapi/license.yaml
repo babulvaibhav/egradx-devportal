@@ -1,0 +1,268 @@
+openapi: 3.1.0
+info:
+  title: EGRADX licence API
+  version: 1.0.0
+tags:
+- description: "This deployment's licence: its state, installing one, activating with\
+    \ a code, checking in, and the offline files"
+  name: Licence
+paths:
+  /egradx/license:
+    get:
+      description: "For every signed-in user: the state, the edition, the features,\
+        \ banners from EGRADX and the message to show (with the administrator's next\
+        \ step for holders of egradx.license.manage)."
+      operationId: summary
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Get the licence's state
+      tags:
+      - Licence
+    put:
+      description: "The licence's text (or {\"license\": text}); with dryRun=true\
+        \ it is only checked and the change described. Refused with 400 LICENSE_INVALID\
+        \ and details.reason. Needs egradx.license.manage."
+      operationId: install
+      parameters:
+      - in: query
+        name: dryRun
+        required: false
+        schema:
+          type: boolean
+          default: false
+      requestBody:
+        content:
+          application/jose:
+            schema:
+              type: string
+          application/json:
+            schema:
+              type: string
+          application/octet-stream:
+            schema:
+              type: string
+          text/plain:
+            schema:
+              type: string
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Change"
+          description: OK
+      summary: Install a licence file
+      tags:
+      - Licence
+  /egradx/license/activate:
+    post:
+      description: Connects this deployment with an activation code from EGRADX (egla_...);
+        the portal answers with the first licence. Refused with 400 LICENSE_ACTIVATION_FAILED
+        and details.reason. Needs egradx.license.manage.
+      operationId: activate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Change"
+          description: OK
+      summary: Activate with a code
+      tags:
+      - Licence
+  /egradx/license/activation-request:
+    get:
+      description: "For a server that can't reach the internet: makes its key (once)\
+        \ and gives the signed request file to send to EGRADX. Needs egradx.license.manage."
+      operationId: activationRequest
+      parameters:
+      - in: query
+        name: name
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: byte
+          description: OK
+      summary: Download the activation request
+      tags:
+      - Licence
+  /egradx/license/catalog:
+    get:
+      description: "Every feature, limit and extra essential this app declares, as\
+        \ JSON for the licensing portal's catalogue import (egradx-license catalog).\
+        \ Needs egradx.license.manage."
+      operationId: catalogue
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Get the declared catalogue
+      tags:
+      - Licence
+  /egradx/license/check-in:
+    post:
+      description: "One check-in with the licensing portal, now. Needs egradx.license.manage."
+      operationId: checkIn
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Check in now
+      tags:
+      - Licence
+  /egradx/license/commands:
+    post:
+      description: A command file from EGRADX for an offline deployment; each command
+        is checked as any command is. Needs egradx.license.manage.
+      operationId: commands
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+          application/octet-stream:
+            schema:
+              type: string
+          text/plain:
+            schema:
+              type: string
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Import a command file
+      tags:
+      - Licence
+  /egradx/license/details:
+    get:
+      description: "Limits with usage, dates, customer, deployment, the portal connection,\
+        \ the history, the last commands and the last check-in exactly as sent. Needs\
+        \ egradx.license.read."
+      operationId: details
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Get the licence's details
+      tags:
+      - Licence
+  /egradx/license/usage-report:
+    get:
+      description: "For an offline deployment: what a check-in would send, signed,\
+        \ to read and then send to EGRADX. Needs egradx.license.manage."
+      operationId: usageReport
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: byte
+          description: OK
+      summary: Download a usage report
+      tags:
+      - Licence
+components:
+  schemas:
+    ActivateRequest:
+      type: object
+      properties:
+        code:
+          type:
+          - string
+          - "null"
+    Change:
+      type: object
+      properties:
+        customerName:
+          type:
+          - string
+          - "null"
+        deploymentName:
+          type:
+          - string
+          - "null"
+        edition:
+          type:
+          - string
+          - "null"
+        expiresAt:
+          type:
+          - string
+          - "null"
+        featuresAdded:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        featuresRemoved:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        installed:
+          type:
+          - boolean
+          - "null"
+        licenseId:
+          type:
+          - string
+          - "null"
+        limitsChanged:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: array
+            items: {}
+        mode:
+          type:
+          - string
+          - "null"
+        previousEdition:
+          type:
+          - string
+          - "null"
+        seq:
+          type:
+          - integer
+          - "null"
+          format: int32

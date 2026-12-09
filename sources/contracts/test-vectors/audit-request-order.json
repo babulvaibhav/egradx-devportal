@@ -1,0 +1,172 @@
+{
+  "description": "The order the audit endpoints (contracts/openapi/audit.yaml) check a request in, as Spring runs Java's EgradxAuditController and EgradxAuditPlatformController: first the request's values are bound, in the method's parameter order (the record id; the filter, cursor and size; entityType, entityId, cursor and size), so a malformed or missing one is 400 INVALID_REQUEST whoever asks, signed in or not; only then the method's own check of the caller (401 NOT_AUTHENTICATED when not signed in, 403 ACCESS_DENIED without egradx.audit.read, or egradx.audit.platform.read on /egradx/audit/platform). A path UUID is read as Spring converts it (contracts/test-vectors/uuid-parse.json); an int is Spring's (whitespace dropped, decimal or hex, within an int; empty is the default). Each case: the method and the path with its query, 'body' (absent: no body), 'contentType' (the Content-Type sent with the body; absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), and the expected status and error code, with the message for a 400 or 415 (Spring's words, as egradx-core's exception handling answers them; a Content-Type that names no charset is reported with Spring Boot's request encoding, ';charset=UTF-8', added). No case reaches the endpoint's own work, so none needs a database.",
+  "cases": [
+    {
+      "name": "a malformed record id, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/events/not-a-uuid",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': not-a-uuid"
+    },
+    {
+      "name": "a malformed record id, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/audit/events/not-a-uuid",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': not-a-uuid"
+    },
+    {
+      "name": "a well-formed record id, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/events/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "a well-formed record id, without the authority",
+      "method": "GET",
+      "path": "/egradx/audit/events/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a record id in a short form Java accepts",
+      "method": "GET",
+      "path": "/egradx/audit/events/1-1-1-1-1",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a search size that is not a number, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/events?size=abc",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': abc"
+    },
+    {
+      "name": "a search size that is not a whole number",
+      "method": "GET",
+      "path": "/egradx/audit/events?size=1.5",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': 1.5"
+    },
+    {
+      "name": "a search size beyond an int",
+      "method": "GET",
+      "path": "/egradx/audit/events?size=2147483648",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': 2147483648"
+    },
+    {
+      "name": "an empty search size is the default",
+      "method": "GET",
+      "path": "/egradx/audit/events?size=",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a search without the authority",
+      "method": "GET",
+      "path": "/egradx/audit/events",
+      "authorities": [
+        "egradx.audit.platform.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a timeline without entityType, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/timeline",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'entityType' for method parameter type String is not present"
+    },
+    {
+      "name": "a timeline without entityId",
+      "method": "GET",
+      "path": "/egradx/audit/timeline?entityType=order",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'entityId' for method parameter type String is not present"
+    },
+    {
+      "name": "a timeline: entityType is bound before size",
+      "method": "GET",
+      "path": "/egradx/audit/timeline?size=x",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'entityType' for method parameter type String is not present"
+    },
+    {
+      "name": "a timeline size that is not a number",
+      "method": "GET",
+      "path": "/egradx/audit/timeline?entityType=order&entityId=7&size=x",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': x"
+    },
+    {
+      "name": "a well-formed timeline, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/timeline?entityType=order&entityId=7",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "the actions, without the authority",
+      "method": "GET",
+      "path": "/egradx/audit/actions",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "platform: a malformed record id, not signed in",
+      "method": "GET",
+      "path": "/egradx/audit/platform/events/nope",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': nope"
+    },
+    {
+      "name": "platform: a search size that is not a number",
+      "method": "GET",
+      "path": "/egradx/audit/platform/events?size=ten",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': ten"
+    },
+    {
+      "name": "platform: the actions with only the organization's authority",
+      "method": "GET",
+      "path": "/egradx/audit/platform/actions",
+      "authorities": [
+        "egradx.audit.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    }
+  ]
+}

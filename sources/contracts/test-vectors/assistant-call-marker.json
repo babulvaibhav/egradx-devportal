@@ -1,0 +1,222 @@
+{
+  "description": "The assistant call marker (contracts/assistant/README.md, section 6). The key: HMAC-SHA256 with the UTF-8 of 'passphrase' (egradx.security.crypto.passphrase) as key over 'egradx-assistant-call-marker/1' ('derivedKeyHex'); or, when a case has 'secretHex', those bytes (egradx.assistant.call-marker.secret, hex-decoded). 'signingInput' shows the LF-joined lines for the first case; the marker is v1.<callId>.<issuedAt>.<base64url HMAC-SHA256 without padding>. Each case: the headers (via, viaRef, marker; null: absent), the signed-in caller, the request's method and target, the server's 'now' (Unix seconds), and whether via and viaRef are 'honoured'. Not honoured means ignored: the request runs as the user's own and is audited without via.",
+  "passphrase": "correct horse battery staple",
+  "derivedKeyHex": "0097b9420fca3aae72a25dd7709d23da0f184cb778d1f6ed55a88b78700b448f",
+  "conversationId": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+  "callId": "toolu_01AbCdEf",
+  "issuedAt": 1795860000,
+  "signingInput": "egradx-assistant-call/1\n3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11\n11111111-2222-4333-8444-555555555555\n4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8\ntoolu_01AbCdEf\nPATCH\n/api/orders/1042/cancel?notify=true\n1795860000",
+  "cases": [
+    {
+      "name": "verifies",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": true
+    },
+    {
+      "name": "120 seconds old still verifies",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860120,
+      "honoured": true
+    },
+    {
+      "name": "121 seconds old is ignored",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860121,
+      "honoured": false
+    },
+    {
+      "name": "30 seconds ahead verifies",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795859970,
+      "honoured": true
+    },
+    {
+      "name": "31 seconds ahead is ignored",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795859969,
+      "honoured": false
+    },
+    {
+      "name": "another signed-in user",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "another organization",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "99999999-8888-4777-8666-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "another method",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "POST",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "another query",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=false",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "another conversation in X-Egradx-Via-Ref",
+      "via": "assistant",
+      "viaRef": "00000000-0000-4000-8000-000000000000",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "a changed signature",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.AkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "an unknown marker version",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v2.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "X-Egradx-Via is not assistant",
+      "via": "assistant-job",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.GkU9aD7fmkZahwXY_KXgNBuUlYTiUkjYYRn2e_J-Rcs",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "no marker",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": null,
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "PATCH",
+      "target": "/api/orders/1042/cancel?notify=true",
+      "now": 1795860005,
+      "honoured": false
+    },
+    {
+      "name": "the configured secret instead of the derived key",
+      "via": "assistant",
+      "viaRef": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+      "marker": "v1.toolu_01AbCdEf.1795860000.mvtrYfV-Kra9aw0-pYfS7-mOsN-6eVIq1-NiGatVcxY",
+      "caller": {
+        "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+        "organizationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "method": "GET",
+      "target": "/api/customers?q=acme&page=0",
+      "now": 1795860005,
+      "honoured": true,
+      "secretHex": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+    }
+  ]
+}

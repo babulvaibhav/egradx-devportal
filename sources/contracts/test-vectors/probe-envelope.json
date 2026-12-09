@@ -1,0 +1,155 @@
+{
+  "description" : "The probe envelope (contracts/probe/README.md): X25519 + HKDF-SHA256 + AES-256-GCM, signed with Ed25519. hkdf, x25519 and ed25519 are the standards' own test values (RFC 5869 A.1, RFC 7748 6.1, RFC 8032 7.1 test 1), in hex. parties are two sides' keys, from fixed private keys. Each envelope fixes its one-time key and nonce, so every SDK must seal it byte for byte ('envelope' is the protobuf Envelope, base64) and open it to 'plaintext' (the inner message's protobuf bytes, base64). Each refusal alters one envelope as given, and every SDK must refuse it. Written on 2026-11-05 by the Java SDK (EgradxProbeEnvelopeContractTest.writeVectors).",
+  "hkdf" : [ {
+    "salt" : "000102030405060708090a0b0c",
+    "info" : "f0f1f2f3f4f5f6f7f8f9",
+    "name" : "RFC 5869 A.1",
+    "ikm" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "length" : 42,
+    "okm" : "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+  } ],
+  "x25519" : {
+    "bobPrivate" : "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+    "alicePublic" : "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "alicePrivate" : "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+    "bobPublic" : "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+    "shared" : "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+  },
+  "ed25519" : {
+    "message" : "",
+    "signature" : "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    "public" : "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "private" : "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+  },
+  "parties" : {
+    "probe" : {
+      "agreementPrivateKey" : "2+v+F2kqJ+TYe0aEYp92Z34KnEGqBmU27axxAhE01c4=",
+      "agreementPublicKey" : "TesIWJig/PtRd5wEUSC+6Q9avsdBhYfk4tVF7u9/eG8=",
+      "signingPrivateKey" : "OpXwDIvYlsjK8oVkdB/rqrFW44rdEfRA3GsXQP6xBxY=",
+      "signingPublicKey" : "crKvoQ/BHva0WFDrB+//lvWMihb/fVUk66pzTxP2q+E=",
+      "fingerprint" : "XwT7u-WLZJvkE7dBn7BWI9X9VY1s3x69Gr5muOB3DH0"
+    },
+    "hub" : {
+      "agreementPrivateKey" : "jb8cMf+lTKlaL+EGyCmRAZWVavtWmSNIhLkohgNB+TA=",
+      "agreementPublicKey" : "0TqCPvLxB1dKnwRKVMFKq3bGOtvywj+FlysOChvHJi4=",
+      "signingPrivateKey" : "+zwqnq1Vy4/h4k3SBslQgRtR9WEsbmRTUAYsvGnqpUI=",
+      "signingPublicKey" : "Yx/Ux+WgD2ylL0a7RgBd1FkHYJawb4Qgt5YgYO5E03c=",
+      "fingerprint" : "quf-krCTaAnGsnGEv6WAo09CEwjCm9SyLiKEkgUBcwc"
+    }
+  },
+  "envelopes" : [ {
+    "name" : "hub welcome",
+    "from" : "hub",
+    "to" : "probe",
+    "address" : {
+      "receiverId" : "0b6f5c1e-3a7d-4c2b-9e61-2f8a4d7c5b10",
+      "messageId" : "5f0c2a8e-1b4d-4e6f-8a9c-3d2e1f0a9b8c",
+      "kind" : "welcome",
+      "senderId" : "hub",
+      "sentAt" : 1793872800000
+    },
+    "ephemeralPrivateKey" : "rAOXLM98LCVLkDYpAUbbO/F7cmQQIcuxf03EBf7ofk0=",
+    "nonce" : "0Sb2XeT32Gk1Nmhl",
+    "plaintext" : "CgsKCQiYdRCAiLKgAg==",
+    "header" : "ZWdyYWR4LXByb2JlL3YxAAAAJDVmMGMyYThlLTFiNGQtNGU2Zi04YTljLTNkMmUxZjBhOWI4YwAAAANodWIAAAAkMGI2ZjVjMWUtM2E3ZC00YzJiLTllNjEtMmY4YTRkN2M1YjEwAAAAB3dlbGNvbWUAAAAIAAABoasmqQAAAAAgo4/KyjwSPCMw3DgPdC6lB5eYZUpgB4b0tr6hBzn9lVgAAAAM0Sb2XeT32Gk1Nmhl",
+    "ephemeralPublicKey" : "o4/KyjwSPCMw3DgPdC6lB5eYZUpgB4b0tr6hBzn9lVg=",
+    "ciphertext" : "MeOmOMgaYzxpdPwUh1wDolVHXf+hKMTTkuJMwRE=",
+    "signature" : "J1JsOrg/7sZqoEGJqkTha//3Jcv5n/DtXARZdvL3jYTsjyOZD9R9XhDsvBlNr/JCfCN/92hFUIqZ4X2j0u4OBA==",
+    "envelope" : "CAESJDVmMGMyYThlLTFiNGQtNGU2Zi04YTljLTNkMmUxZjBhOWI4YxoDaHViIiQwYjZmNWMxZS0zYTdkLTRjMmItOWU2MS0yZjhhNGQ3YzViMTAogNKa2Zo0Mgd3ZWxjb21lOiCjj8rKPBI8IzDcOA90LqUHl5hlSmAHhvS2vqEHOf2VWEIM0Sb2XeT32Gk1NmhlSh0x46Y4yBpjPGl0/BSHXAOiVUdd/6EoxNOS4kzBEVJAJ1JsOrg/7sZqoEGJqkTha//3Jcv5n/DtXARZdvL3jYTsjyOZD9R9XhDsvBlNr/JCfCN/92hFUIqZ4X2j0u4OBA=="
+  }, {
+    "name" : "probe heartbeat",
+    "from" : "probe",
+    "to" : "hub",
+    "address" : {
+      "receiverId" : "hub",
+      "messageId" : "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "kind" : "heartbeat",
+      "senderId" : "0b6f5c1e-3a7d-4c2b-9e61-2f8a4d7c5b10",
+      "sentAt" : 1793872815000
+    },
+    "ephemeralPrivateKey" : "m3VEn4uaESZswRhryc0Bw6Vj7br/TWJTkmvTuBdYOUw=",
+    "nonce" : "8DZ1hJ9TbWlh+0+f",
+    "plaintext" : "EgYIKRAHGAI=",
+    "header" : "ZWdyYWR4LXByb2JlL3YxAAAAJGExYjJjM2Q0LWU1ZjYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZAAAACQwYjZmNWMxZS0zYTdkLTRjMmItOWU2MS0yZjhhNGQ3YzViMTAAAAADaHViAAAACWhlYXJ0YmVhdAAAAAgAAAGhqybjmAAAACBo3wS3LhBBNoEzuegFY+T8gPRTxPd/axS2KFq81Fn3SgAAAAzwNnWEn1NtaWH7T58=",
+    "ephemeralPublicKey" : "aN8Ety4QQTaBM7noBWPk/ID0U8T3f2sUtihavNRZ90o=",
+    "ciphertext" : "tj7iuuF+IKfdHhAk5b9blLd7xrEdrrGm",
+    "signature" : "ExpZ5MYG0TbtdwJNz2sAfApF6sH1GvbpNOMPRvrYNatdjQ5uXcRU7cEoaYwr+p/hLg6JkZasYpF4H6IJ9UwIBQ==",
+    "envelope" : "CAESJGExYjJjM2Q0LWU1ZjYtNGE3Yi04YzlkLTBlMWYyYTNiNGM1ZBokMGI2ZjVjMWUtM2E3ZC00YzJiLTllNjEtMmY4YTRkN2M1YjEwIgNodWIomMeb2Zo0MgloZWFydGJlYXQ6IGjfBLcuEEE2gTO56AVj5PyA9FPE939rFLYoWrzUWfdKQgzwNnWEn1NtaWH7T59KGLY+4rrhfiCn3R4QJOW/W5S3e8axHa6xplJAExpZ5MYG0TbtdwJNz2sAfApF6sH1GvbpNOMPRvrYNatdjQ5uXcRU7cEoaYwr+p/hLg6JkZasYpF4H6IJ9UwIBQ=="
+  }, {
+    "name" : "enrol request, sender known by its fingerprint",
+    "from" : "probe",
+    "to" : "hub",
+    "address" : {
+      "receiverId" : "hub",
+      "messageId" : "c0ffee00-1234-4abc-9def-0123456789ab",
+      "kind" : "enrol_request",
+      "senderId" : "XwT7u-WLZJvkE7dBn7BWI9X9VY1s3x69Gr5muOB3DH0",
+      "sentAt" : 1793872700000
+    },
+    "ephemeralPrivateKey" : "qkKnrW+VHXP3/hnqqsze3OlWGLuKGDFYTAE16FuTKlU=",
+    "nonce" : "UczDR+1jzalDgco0",
+    "plaintext" : "ChJlbnJvbG1lbnQtdG9rZW4tw7wSRAogTesIWJig/PtRd5wEUSC+6Q9avsdBhYfk4tVF7u9/eG8SIHKyr6EPwR72tFhQ6wfv/5b1jIoW/31VJOuqc08T9qvhGg1sYWItc2VydmVyLTAxIkUKCmRldmljZS0xMjMSDWxhYi1zZXJ2ZXItMDEaDFVidW50dSAyNC4wNCIFMS4wLjAqE2VncmFkeC1wcm9iZS1jbGllbnQ=",
+    "header" : "ZWdyYWR4LXByb2JlL3YxAAAAJGMwZmZlZTAwLTEyMzQtNGFiYy05ZGVmLTAxMjM0NTY3ODlhYgAAACtYd1Q3dS1XTFpKdmtFN2RCbjdCV0k5WDlWWTFzM3g2OUdyNW11T0IzREgwAAAAA2h1YgAAAA1lbnJvbF9yZXF1ZXN0AAAACAAAAaGrJSJgAAAAIDYYnANJm55qHDv9u5pWxU0wg1cpwquoCldErm7lWZ4OAAAADFHMw0ftY82pQ4HKNA==",
+    "ephemeralPublicKey" : "NhicA0mbnmocO/27mlbFTTCDVynCq6gKV0SubuVZng4=",
+    "ciphertext" : "I20GrMt5pVU/114yPT+GyQtjB4AjGctnRTJQP2N41yl8NMg1ePcOqy2YDQbTlxo1XopTLGMZ1mwLg0IGvkSOcfRYI6btv39iCtO5o0escQkXrIU1Z2alQUD0ERmyw/6aUnp08zDrwv3bDGB6pGSsWHo8m+lNtU0SVbbnvNqe1tLFn133dXcxjsIy5TkBhiuYCUGzEK30D9kEG7p99C/aAegA5LAIFTkXCVYxXveBDM+6Ild3+uOJpyR+jPt4Cm6G",
+    "signature" : "DF/PipBqTlLJzN55GujKyRvsOsC01qbyku4msUOjlxp9qvthCEJtNa0C/5JLKO4muCScFmvDqB33uz5fKrHnBg==",
+    "envelope" : "CAESJGMwZmZlZTAwLTEyMzQtNGFiYy05ZGVmLTAxMjM0NTY3ODlhYhorWHdUN3UtV0xaSnZrRTdkQm43QldJOVg5VlkxczN4NjlHcjVtdU9CM0RIMCIDaHViKODElNmaNDINZW5yb2xfcmVxdWVzdDogNhicA0mbnmocO/27mlbFTTCDVynCq6gKV0SubuVZng5CDFHMw0ftY82pQ4HKNErAASNtBqzLeaVVP9deMj0/hskLYweAIxnLZ0UyUD9jeNcpfDTINXj3DqstmA0G05caNV6KUyxjGdZsC4NCBr5EjnH0WCOm7b9/YgrTuaNHrHEJF6yFNWdmpUFA9BEZssP+mlJ6dPMw68L92wxgeqRkrFh6PJvpTbVNElW257zantbSxZ9d93V3MY7CMuU5AYYrmAlBsxCt9A/ZBBu6ffQv2gHoAOSwCBU5FwlWMV73gQzPuiJXd/rjiackfoz7eApuhlJADF/PipBqTlLJzN55GujKyRvsOsC01qbyku4msUOjlxp9qvthCEJtNa0C/5JLKO4muCScFmvDqB33uz5fKrHnBg=="
+  } ],
+  "refusals" : [ {
+    "envelope" : "hub welcome",
+    "name" : "ciphertext altered",
+    "change" : {
+      "value" : "MOOmOMgaYzxpdPwUh1wDolVHXf+hKMTTkuJMwRE=",
+      "field" : "ciphertext"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "kind altered",
+    "change" : {
+      "value" : "close",
+      "field" : "kind"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "sent_at altered",
+    "change" : {
+      "value" : 1793872800001,
+      "field" : "sentAt"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "message_id altered",
+    "change" : {
+      "value" : "5f0c2a8e-1b4d-4e6f-8a9c-3d2e1f0a9b8d",
+      "field" : "messageId"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "another receiver",
+    "change" : {
+      "value" : "another-probe",
+      "field" : "receiverId"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "another version",
+    "change" : {
+      "value" : 2,
+      "field" : "version"
+    }
+  }, {
+    "envelope" : "hub welcome",
+    "name" : "signed by someone else",
+    "change" : {
+      "value" : "D2z2EjYxknJbdAYR8m1KGFAK8HruJfW2dLbxGmQK1RSCRIg4zSx07fJTA+4gpnGm/PdlL/mAPsP5hUT6w554DQ==",
+      "field" : "signature"
+    }
+  }, {
+    "envelope" : "probe heartbeat",
+    "name" : "one-time key replaced",
+    "change" : {
+      "value" : "HcV7KAISkAaMzYlvsLKAQ8bg+OhDLR9uMUwFXvlF2Ug=",
+      "field" : "ephemeralKey"
+    }
+  } ]
+}

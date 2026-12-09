@@ -1,0 +1,342 @@
+{
+  "description": "Scripts from an application's files (contracts/probe/README.md, 'Scripts from the application's files'). Each case is a scripts folder, given as its files (path relative to the folder, forward slashes, and the file's text, UTF-8). Write the files, read the folder as the SDK does, and expect 'scripts' (by name, in name order) or the exact 'error'. sourceSha256 is the source hash the SDK compares to decide whether a sync adds a version; sha256 of a file is of its bytes. workDefaults is the settings' 'work' as given, or null. Written by hand; the hashes by a reference script. A case's scripts list 'needs' (the settings' declared capabilities, repeats dropped) when it has any; a script without it declares none.",
+  "sourcePrefix": "egradx-probe-script-files/v1",
+  "cases": [
+    {
+      "name": "two scripts, settings, attachments and an ignored file",
+      "files": {
+        "device-info.js": "var host = java.net.InetAddress.getLocalHost().getHostName();\n({ host: host })\n",
+        "device-info.json": "{\n  \"description\": \"What the machine is.\",\n  \"work\": { \"kind\": \"standard\", \"runTimeoutSeconds\": 60, \"parameters\": { \"commandTimeoutSeconds\": 10 } }\n}\n",
+        "ping.py": "print('pong')\n",
+        "ping.json": "{\"stopScript\": \"stop/ping.py\", \"retainClassloader\": true, \"resources\": [\"data/hosts.txt\"], \"libraries\": [\"lib/util.jar\"]}",
+        "stop/ping.py": "print('stopping')\n",
+        "data/hosts.txt": "localhost\nexample.com\n",
+        "lib/util.jar": "not really a jar\n",
+        "README.md": "# not a script\n",
+        ".hidden.js": "ignored\n"
+      },
+      "scripts": [
+        {
+          "name": "device-info",
+          "language": "JavaScript",
+          "content": "var host = java.net.InetAddress.getLocalHost().getHostName();\n({ host: host })\n",
+          "stopScript": null,
+          "retainClassloader": false,
+          "description": "What the machine is.",
+          "workDefaults": {
+            "kind": "standard",
+            "runTimeoutSeconds": 60,
+            "parameters": {
+              "commandTimeoutSeconds": 10
+            }
+          },
+          "files": [],
+          "sourceSha256": "c4010328fb0252c8161d97d6d747bb400488e5c10c8fe63852c76d095c9a5222"
+        },
+        {
+          "name": "ping",
+          "language": "Python",
+          "content": "print('pong')\n",
+          "stopScript": "print('stopping')\n",
+          "retainClassloader": true,
+          "description": null,
+          "workDefaults": null,
+          "files": [
+            {
+              "kind": "resource",
+              "name": "hosts.txt",
+              "sha256": "98030f223ac1aa1a794c1a8e4fdc32e614295ebfe35cb9d6c2fde286782389a8"
+            },
+            {
+              "kind": "library",
+              "name": "util.jar",
+              "sha256": "a3827465d05e9dccb3c8b86ab5d9bc4f798a5699961eb448b9d29c987705f7e2"
+            }
+          ],
+          "sourceSha256": "31758b6fd41ed8267a5967c2ae6ed6fa8d2ac510492ddde92c75a06d71227d5e"
+        }
+      ]
+    },
+    {
+      "name": "no settings file",
+      "files": {
+        "plain.js": "1 + 1\n"
+      },
+      "scripts": [
+        {
+          "name": "plain",
+          "language": "JavaScript",
+          "content": "1 + 1\n",
+          "stopScript": null,
+          "retainClassloader": false,
+          "description": null,
+          "workDefaults": null,
+          "files": [],
+          "sourceSha256": "2da34b323f20a0e93f2b56ee62d3633b1fe556ddf864acdf194a2fa7692aaffe"
+        }
+      ]
+    },
+    {
+      "name": "the settings override the language",
+      "files": {
+        "x.js": "print('really python')\n",
+        "x.json": "{\"language\": \"Python\"}\n"
+      },
+      "scripts": [
+        {
+          "name": "x",
+          "language": "Python",
+          "content": "print('really python')\n",
+          "stopScript": null,
+          "retainClassloader": false,
+          "description": null,
+          "workDefaults": null,
+          "files": [],
+          "sourceSha256": "370e1d54d71873424dab4dd4630f2e4640f275de61fa5f2afa61608dd8ccd2eb"
+        }
+      ]
+    },
+    {
+      "name": "an empty folder",
+      "files": {},
+      "scripts": []
+    },
+    {
+      "name": "two scripts with one name",
+      "files": {
+        "a.js": "1\n",
+        "a.py": "1\n"
+      },
+      "error": "Two scripts are named a"
+    },
+    {
+      "name": "settings without a script",
+      "files": {
+        "b.json": "{}"
+      },
+      "error": "b.json has no script beside it (b.js or b.py)"
+    },
+    {
+      "name": "a name that is not plain",
+      "files": {
+        "bad name.js": "1\n"
+      },
+      "error": "bad name.js: a script's name is 1 to 128 letters, digits, dots, dashes or underscores"
+    },
+    {
+      "name": "an empty script",
+      "files": {
+        "e.js": ""
+      },
+      "error": "e.js is empty"
+    },
+    {
+      "name": "settings that are not JSON",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{"
+      },
+      "error": "c.json is not valid JSON"
+    },
+    {
+      "name": "settings that are not an object",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "[]"
+      },
+      "error": "c.json must hold a JSON object"
+    },
+    {
+      "name": "an unknown setting",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"colour\": \"red\"}"
+      },
+      "error": "c.json: unknown setting \"colour\""
+    },
+    {
+      "name": "a language that is not known",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"language\": \"Ruby\"}"
+      },
+      "error": "c.json: language is JavaScript or Python"
+    },
+    {
+      "name": "a description that is not text",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"description\": 5}"
+      },
+      "error": "c.json: description is text"
+    },
+    {
+      "name": "retainClassloader that is not a boolean",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"retainClassloader\": \"yes\"}"
+      },
+      "error": "c.json: retainClassloader is true or false"
+    },
+    {
+      "name": "a stop script that is not a path",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"stopScript\": 1}"
+      },
+      "error": "c.json: stopScript is a path"
+    },
+    {
+      "name": "resources that are not a list of paths",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"resources\": \"data/a.txt\"}"
+      },
+      "error": "c.json: resources is a list of paths"
+    },
+    {
+      "name": "libraries that are not a list of paths",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"libraries\": [1]}"
+      },
+      "error": "c.json: libraries is a list of paths"
+    },
+    {
+      "name": "a path that leaves the folder",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"resources\": [\"../secret.txt\"]}"
+      },
+      "error": "c.json: ../secret.txt must be a file in a subfolder of the scripts folder"
+    },
+    {
+      "name": "a path at the top of the folder",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"stopScript\": \"other.js\"}"
+      },
+      "error": "c.json: other.js must be a file in a subfolder of the scripts folder"
+    },
+    {
+      "name": "an absolute path",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"libraries\": [\"/etc/passwd\"]}"
+      },
+      "error": "c.json: /etc/passwd must be a file in a subfolder of the scripts folder"
+    },
+    {
+      "name": "a backslash path",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"resources\": [\"data\\\\a.txt\"]}"
+      },
+      "error": "c.json: data\\a.txt must be a file in a subfolder of the scripts folder"
+    },
+    {
+      "name": "a file that is not there",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"resources\": [\"data/none.txt\"]}"
+      },
+      "error": "c.json: data/none.txt was not found"
+    },
+    {
+      "name": "work that is not an object",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": []}"
+      },
+      "error": "c.json: work is an object"
+    },
+    {
+      "name": "an unknown work setting",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"retries\": 3}}"
+      },
+      "error": "c.json: unknown work setting \"retries\""
+    },
+    {
+      "name": "a work kind that is not known",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"kind\": \"urgent\"}}"
+      },
+      "error": "c.json: work.kind is standard or lightweight"
+    },
+    {
+      "name": "a run time limit below one second",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"runTimeoutSeconds\": 0}}"
+      },
+      "error": "c.json: work.runTimeoutSeconds is a whole number of seconds, at least 1"
+    },
+    {
+      "name": "a delivery wait that is not whole",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"deliverWithinSeconds\": 1.5}}"
+      },
+      "error": "c.json: work.deliverWithinSeconds is a whole number of seconds, at least 1"
+    },
+    {
+      "name": "runOffline that is not a boolean",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"runOffline\": 1}}"
+      },
+      "error": "c.json: work.runOffline is true or false"
+    },
+    {
+      "name": "parameters that are not an object",
+      "files": {
+        "c.js": "1\n",
+        "c.json": "{\"work\": {\"parameters\": [1]}}"
+      },
+      "error": "c.json: work.parameters is an object"
+    },
+    {
+      "name": "needs declared",
+      "files": {
+        "ssh-uptime.js": "ssh.run('uptime')\n",
+        "ssh-uptime.json": "{ \"description\": \"Uptime over SSH\", \"needs\": [\"ssh\", \"ssh\", \"snmp\"] }\n"
+      },
+      "scripts": [
+        {
+          "name": "ssh-uptime",
+          "language": "JavaScript",
+          "content": "ssh.run('uptime')\n",
+          "stopScript": null,
+          "retainClassloader": false,
+          "description": "Uptime over SSH",
+          "workDefaults": null,
+          "files": [],
+          "sourceSha256": "589058c6c7b7b069e83ac1ea6bcf9fb1f79e99ce6509f17b662c92caa733a707",
+          "needs": [
+            "ssh",
+            "snmp"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "needs that are not a list",
+      "files": {
+        "bad.js": "1\n",
+        "bad.json": "{ \"needs\": \"ssh\" }\n"
+      },
+      "error": "bad.json: needs is a list of capability names"
+    },
+    {
+      "name": "needs that are not capability names",
+      "files": {
+        "bad.js": "1\n",
+        "bad.json": "{ \"needs\": [\"SSH\"] }\n"
+      },
+      "error": "bad.json: needs lists capability names such as ssh, snmp or python (lower-case letters, digits, dashes and dots)"
+    }
+  ]
+}

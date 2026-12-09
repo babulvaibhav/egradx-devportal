@@ -27,6 +27,302 @@
       "description": "This application's version number, for the application to read."
     },
     {
+      "name": "egradx.assistant.app-key.models",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-assistant",
+      "description": "The models organizations may use on the application's key; empty: any."
+    },
+    {
+      "name": "egradx.assistant.app-key.monthly-budget",
+      "type": "java.lang.Long",
+      "module": "egradx-assistant",
+      "description": "The application key's monthly budget, every organization together; not set: no limit."
+    },
+    {
+      "name": "egradx.assistant.app-key.organization-budget",
+      "type": "java.lang.Long",
+      "module": "egradx-assistant",
+      "description": "Each organization's monthly budget on the application's key; not set: no limit."
+    },
+    {
+      "name": "egradx.assistant.app-key.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationBudget>",
+      "module": "egradx-assistant",
+      "description": "Overrides by organization id: {@code organizations.<id>.budget}."
+    },
+    {
+      "name": "egradx.assistant.app.links",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "module": "egradx-assistant",
+      "description": "The application's own route for a record type, {@code {id}} for its id: {@code links.order: /orders/{id}}. Used for the link on a confirmation card. Never an outside address."
+    },
+    {
+      "name": "egradx.assistant.app.name",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's name, for the model."
+    },
+    {
+      "name": "egradx.assistant.app.purpose",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "One paragraph on what the application is for."
+    },
+    {
+      "name": "egradx.assistant.call-marker.secret",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The marker's HMAC key; not set: derived from egradx.security.crypto.passphrase."
+    },
+    {
+      "name": "egradx.assistant.cost-unit.currency",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The ISO 4217 currency a cost unit is a fraction of (USD, EUR, INR); not set: plain units."
+    },
+    {
+      "name": "egradx.assistant.cost-unit.per-currency-unit",
+      "type": "java.lang.Long",
+      "module": "egradx-assistant",
+      "defaultValue": 1,
+      "description": "How many cost units make one unit of that currency (100: a cost unit is a cent)."
+    },
+    {
+      "name": "egradx.assistant.effort.chat",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "medium",
+      "description": "The chat model's effort (output_config.effort on Claude models)."
+    },
+    {
+      "name": "egradx.assistant.effort.light",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "low"
+    },
+    {
+      "name": "egradx.assistant.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant",
+      "defaultValue": true,
+      "description": "The assistant, for the whole application."
+    },
+    {
+      "name": "egradx.assistant.keep-alive",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant",
+      "defaultValue": "15s",
+      "description": "A comment line after this long without an event, so proxies keep the stream open."
+    },
+    {
+      "name": "egradx.assistant.keys.cache-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant",
+      "defaultValue": "5m",
+      "description": "How long an unsealed key stays in this instance's memory; a change clears it at once."
+    },
+    {
+      "name": "egradx.assistant.keys.encryption",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The passphrase organizations' keys are sealed with (the secret envelope's key). Not set: {@code egradx.security.crypto.passphrase}."
+    },
+    {
+      "name": "egradx.assistant.limits.action-expiry",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant",
+      "defaultValue": "600s",
+      "description": "How long a proposed action may be confirmed."
+    },
+    {
+      "name": "egradx.assistant.limits.result-max-bytes",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "description": "A tool result's size given to the model, in bytes of JSON."
+    },
+    {
+      "name": "egradx.assistant.limits.result-max-rows",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 50,
+      "description": "Rows of a list result given to the model."
+    },
+    {
+      "name": "egradx.assistant.limits.turn-max-output-tokens",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 4096,
+      "description": "Output tokens of one model step."
+    },
+    {
+      "name": "egradx.assistant.limits.turn-max-tool-calls",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 8,
+      "description": "Tool calls in one turn (design 7.4)."
+    },
+    {
+      "name": "egradx.assistant.limits.turn-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant",
+      "defaultValue": "5m",
+      "description": "The most a turn waits for the model between events, and the provider's own request timeout."
+    },
+    {
+      "name": "egradx.assistant.limits.user-concurrent-turns",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 2,
+      "description": "Turns one person may have running at once."
+    },
+    {
+      "name": "egradx.assistant.limits.user-messages-per-minute",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 10,
+      "description": "Messages one person may send per minute."
+    },
+    {
+      "name": "egradx.assistant.loopback.base-url",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Where the assistant reaches the application's own API as the user. Not set: {@code http://127.0.0.1:<the port the request came in on>}, plus the context path."
+    },
+    {
+      "name": "egradx.assistant.loopback.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "egradx.assistant.model.chat",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's chat model, optional. No model is ever chosen by default."
+    },
+    {
+      "name": "egradx.assistant.model.light",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "For titles, suggestions and short summaries; the chat model when not set."
+    },
+    {
+      "name": "egradx.assistant.model.provider",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own choice of provider, optional."
+    },
+    {
+      "name": "egradx.assistant.openapi.path",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's OpenAPI document, read by loopback; not set: springdoc's springdoc.api-docs.path."
+    },
+    {
+      "name": "egradx.assistant.prices",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$Price>",
+      "module": "egradx-assistant",
+      "description": "Cost units per million tokens, by model: {@code prices.<model>.input}, {@code .output}."
+    },
+    {
+      "name": "egradx.assistant.providers.anthropic.api-key",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own key for this provider, optional. Never logged, never returned."
+    },
+    {
+      "name": "egradx.assistant.providers.anthropic.endpoint",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "An endpoint (an Ollama base URL, an Azure resource). Application level only: an organization never sets one."
+    },
+    {
+      "name": "egradx.assistant.providers.azure-openai.api-key",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own key for this provider, optional. Never logged, never returned."
+    },
+    {
+      "name": "egradx.assistant.providers.azure-openai.endpoint",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "An endpoint (an Ollama base URL, an Azure resource). Application level only: an organization never sets one."
+    },
+    {
+      "name": "egradx.assistant.providers.enabled",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-assistant",
+      "description": "The providers organizations may choose from."
+    },
+    {
+      "name": "egradx.assistant.providers.ollama.api-key",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own key for this provider, optional. Never logged, never returned."
+    },
+    {
+      "name": "egradx.assistant.providers.ollama.endpoint",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "An endpoint (an Ollama base URL, an Azure resource). Application level only: an organization never sets one."
+    },
+    {
+      "name": "egradx.assistant.providers.openai.api-key",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own key for this provider, optional. Never logged, never returned."
+    },
+    {
+      "name": "egradx.assistant.providers.openai.endpoint",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "An endpoint (an Ollama base URL, an Azure resource). Application level only: an organization never sets one."
+    },
+    {
+      "name": "egradx.assistant.retention-days",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 90,
+      "description": "Conversations older than this many days (by their last message) are removed; an organization may choose its own."
+    },
+    {
+      "name": "egradx.assistant.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant",
+      "defaultValue": true
+    },
+    {
+      "name": "egradx.assistant.testing.scripted.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant",
+      "defaultValue": false
+    },
+    {
+      "name": "egradx.assistant.testing.scripted.providers",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-assistant",
+      "description": "The provider ids it stands in for."
+    },
+    {
+      "name": "egradx.assistant.testing.scripted.script",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The script: a Spring resource location of a JSON file."
+    },
+    {
+      "name": "egradx.assistant.tools.deny",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-assistant",
+      "description": "Tool names, or {@code tag:<tag>}, never offered to anyone."
+    },
+    {
+      "name": "egradx.assistant.tools.expose",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "marked",
+      "description": "{@code marked} (only operations with @EgradxAssistantTool) or {@code all-reads} (also every other readable GET)."
+    },
+    {
       "name": "egradx.audit.capture.client-address",
       "type": "java.lang.Boolean",
       "module": "egradx-audit",
@@ -513,6 +809,41 @@
       "description": "Off: create the tables yourself from {@code db/egradx-auth/postgresql/} in this jar."
     },
     {
+      "name": "egradx.auth.service-accounts.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": true,
+      "description": "Accept API keys and client-credentials tokens at all."
+    },
+    {
+      "name": "egradx.auth.service-accounts.token-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "15m",
+      "description": "How long a client-credentials access token lasts."
+    },
+    {
+      "name": "egradx.auth.signing-keys.auto-rotate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": true,
+      "description": "Rotate the current key on a schedule; off, only {@code POST /egradx/auth/platform/signing-keys/rotate} does."
+    },
+    {
+      "name": "egradx.auth.signing-keys.check-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "1h",
+      "description": "How often each instance checks whether the current key is due."
+    },
+    {
+      "name": "egradx.auth.signing-keys.rotation-period",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "90d",
+      "description": "How old the current key may get before it rotates."
+    },
+    {
       "name": "egradx.auth.signup.allowed-email-domains",
       "type": "java.util.List<java.lang.String>",
       "module": "egradx-auth",
@@ -531,6 +862,61 @@
       "module": "egradx-auth",
       "defaultValue": "invitation",
       "description": "{@code invitation}: accounts are made only by an administrator or by accepting an invitation. {@code organization}: anyone may also sign up, and becomes the administrator of a new organization of their own. Joining an existing organization always takes an invitation."
+    },
+    {
+      "name": "egradx.auth.two-factor.challenge-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "10m",
+      "description": "How long a sign-in waits for its second factor."
+    },
+    {
+      "name": "egradx.auth.two-factor.code-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "10m",
+      "description": "How long a sent code works."
+    },
+    {
+      "name": "egradx.auth.two-factor.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": true,
+      "description": "Offer two-factor at all."
+    },
+    {
+      "name": "egradx.auth.two-factor.issuer",
+      "type": "java.lang.String",
+      "module": "egradx-auth",
+      "defaultValue": "EGRADX",
+      "description": "The name an authenticator app shows."
+    },
+    {
+      "name": "egradx.auth.two-factor.max-attempts",
+      "type": "java.lang.Integer",
+      "module": "egradx-auth",
+      "defaultValue": 5,
+      "description": "Wrong codes allowed per challenge, or per method being set up."
+    },
+    {
+      "name": "egradx.auth.two-factor.methods",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-auth",
+      "description": "Which types may be set up: totp, email, sms, whatsapp."
+    },
+    {
+      "name": "egradx.auth.two-factor.remember-device",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "30d",
+      "description": "How long a remembered device skips the second factor; zero turns remembering off."
+    },
+    {
+      "name": "egradx.auth.two-factor.resend-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "60s",
+      "description": "How soon another code may be sent."
     },
     {
       "name": "egradx.errors.fallback.enabled",
@@ -758,6 +1144,34 @@
       "description": "The largest profile photo."
     },
     {
+      "name": "egradx.files.resumable.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-file-storage",
+      "defaultValue": true,
+      "description": "Offer resumable uploads at all."
+    },
+    {
+      "name": "egradx.files.resumable.max-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-file-storage",
+      "defaultValue": "5GB",
+      "description": "The largest file sent this way."
+    },
+    {
+      "name": "egradx.files.resumable.part-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-file-storage",
+      "defaultValue": "8MB",
+      "description": "The size of each part but the last; at least 5 MB, the smallest part S3 accepts."
+    },
+    {
+      "name": "egradx.files.resumable.ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-file-storage",
+      "defaultValue": "24h",
+      "description": "How long an upload waits for its next part before the clean-up abandons it."
+    },
+    {
       "name": "egradx.files.s3.access-key",
       "type": "java.lang.String",
       "module": "egradx-file-storage",
@@ -815,6 +1229,112 @@
       "module": "egradx-file-storage",
       "defaultValue": true,
       "description": "Off: create the table yourself from {@code db/egradx-file-storage/postgresql/} in this jar."
+    },
+    {
+      "name": "egradx.license.app-name",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "The app's name and version in check-ins; default the product and the jar's version."
+    },
+    {
+      "name": "egradx.license.app-version",
+      "type": "java.lang.String",
+      "module": "egradx-licensing"
+    },
+    {
+      "name": "egradx.license.development",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": false,
+      "description": "Trust the published TEST keys (and {@link #developmentKeys}). Everyone then sees \"Development licence: not for real use.\" and it is logged at every start. Never in production."
+    },
+    {
+      "name": "egradx.license.development-keys",
+      "type": "java.util.List<com.egradx.licensing.config.EgradxLicenseProperties$Key>",
+      "module": "egradx-licensing",
+      "description": "In development only: more keys to trust, such as a local licensing portal's own (its Keys page shows them)."
+    },
+    {
+      "name": "egradx.license.development-license",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": false,
+      "description": "In development only: install a development licence this app signs itself with the TEST licence key, listing every declared feature with every limit unlimited, renewed at start when missing or within 30 days of its end."
+    },
+    {
+      "name": "egradx.license.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": true,
+      "description": "Off: no gate, no tables, nothing licensed. Honoured only together with egradx.license.development=true (a workstation or a test); in a real deployment it is ignored with a warning, so a customer can't switch licensing off."
+    },
+    {
+      "name": "egradx.license.file",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "A licence file installed at start when newer than the installed one; EGRADX_LICENSE holds the text itself."
+    },
+    {
+      "name": "egradx.license.portal.check-in-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "15m",
+      "description": "The check-in interval until the portal sets one (default 15 minutes)."
+    },
+    {
+      "name": "egradx.license.portal.connect-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "10s"
+    },
+    {
+      "name": "egradx.license.portal.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": true,
+      "description": "Talk to the portal at all (off: no background calls; activation and Check in now still work)."
+    },
+    {
+      "name": "egradx.license.portal.proxy",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "An HTTPS proxy, host:port (or HTTPS_PROXY)."
+    },
+    {
+      "name": "egradx.license.portal.url",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "The licensing portal's address, such as https://licensing.egradx.example (activation uses it)."
+    },
+    {
+      "name": "egradx.license.portal.wait",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing"
+    },
+    {
+      "name": "egradx.license.product",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "The product this app is, as the licence names it ({@code oim}). Required."
+    },
+    {
+      "name": "egradx.license.refresh-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "60s",
+      "description": "How often each instance re-reads the tables (default 60 s)."
+    },
+    {
+      "name": "egradx.license.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": true
+    },
+    {
+      "name": "egradx.license.unmapped-routes",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "What an unmapped route does at start: fail (default in development) or log (default otherwise)."
     },
     {
       "name": "egradx.notification.bulk.max-recipients",
@@ -1151,6 +1671,291 @@
       "description": "Record egradx counters and gauges when the application has a MeterRegistry."
     },
     {
+      "name": "egradx.probe.defaults.heartbeat",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "15s",
+      "description": "How often a probe sends its heartbeat. Keep it well inside the proxy's stream timeouts."
+    },
+    {
+      "name": "egradx.probe.defaults.offline-window",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "7d",
+      "description": "How long the cluster's probes may work offline; their sessions last this long plus the margin."
+    },
+    {
+      "name": "egradx.probe.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "The probe service: its tables, gRPC gateway and admin API."
+    },
+    {
+      "name": "egradx.probe.live.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Turns live events and the live stream on."
+    },
+    {
+      "name": "egradx.probe.live.heartbeat",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "15s",
+      "description": "How often a live stream sends a comment, inside proxies' idle window."
+    },
+    {
+      "name": "egradx.probe.live.max-streams-per-user",
+      "type": "java.lang.Integer",
+      "module": "egradx-probe-service",
+      "defaultValue": 5,
+      "description": "The most live streams one person has open; the oldest closes when they open more."
+    },
+    {
+      "name": "egradx.probe.live.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "30m",
+      "description": "A live stream ends after this; the client reconnects."
+    },
+    {
+      "name": "egradx.probe.packs.blocked-keys",
+      "type": "java.util.List<com.egradx.probe.config.EgradxProbeProperties$Packs$BlockedKey>",
+      "module": "egradx-probe-service",
+      "description": "Key ids nobody's packs may use any more: the EGRADX key's or the app's. Their packs are turned off on every probe."
+    },
+    {
+      "name": "egradx.probe.packs.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Capability packs on this hub: the catalogue, plans sent to probes, FetchPack and the REST API."
+    },
+    {
+      "name": "egradx.probe.packs.file-storage.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Use the blob store as a pack source when the app has one."
+    },
+    {
+      "name": "egradx.probe.packs.file-storage.prefix",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "defaultValue": "probe-packs/",
+      "description": "Where in the store the packs are kept."
+    },
+    {
+      "name": "egradx.probe.packs.keys-file",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "description": "A JSON file the operator keeps the keys in, read at start: {@code {\"publishers\": [ <egradx-pack keygen's .public.json>, ... ], \"blocked\": [ {\"keyId\": \"...\", \"reason\": \"...\"} ]}}. Its keys join {@code publishers} and {@code blocked-keys}. Unset or missing: none."
+    },
+    {
+      "name": "egradx.probe.packs.location",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "defaultValue": "classpath:probe-packs/",
+      "description": "The folder pack source: {@code classpath:probe-packs/} (the default), {@code file:/srv/probe-packs/} or a plain path. Every {@code *.egpack} at its top is offered. Read only; a missing folder offers nothing."
+    },
+    {
+      "name": "egradx.probe.packs.maven.cache",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Keep a copy of each in the file-storage source, so probes' downloads don't depend on the repository."
+    },
+    {
+      "name": "egradx.probe.packs.maven.coordinates",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-probe-service",
+      "description": "The packs to offer, each {@code group:artifact:version} (type {@code egpack})."
+    },
+    {
+      "name": "egradx.probe.packs.maven.password",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "description": "Its password or token, by reference too."
+    },
+    {
+      "name": "egradx.probe.packs.maven.repository",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "description": "The repository's URL; unset: no Maven source."
+    },
+    {
+      "name": "egradx.probe.packs.maven.username",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "description": "Its user name, if it needs one: give it by reference (an environment variable), never in a file."
+    },
+    {
+      "name": "egradx.probe.packs.publishers",
+      "type": "java.util.List<com.egradx.probe.config.EgradxProbeProperties$Packs$Publisher>",
+      "module": "egradx-probe-service",
+      "description": "The app's own publisher keys, as {@code egradx-pack keygen} wrote them (key id, name, public key)."
+    },
+    {
+      "name": "egradx.probe.packs.restart-grace",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "3m",
+      "description": "How long a probe that exited to restart (to install a restart pack, or after Restart now: it reported it was draining, then went away) may stay away before the screens warn that it didn't come back: the probe's {@code restartOverdue}. 3 minutes by default: a restart normally takes under a minute (systemd waits 10 seconds, the Windows service and the tray start it at once, the Java start and sign-in take seconds), and 3 minutes still covers a slow machine's start plus the probe's longest wait between reconnect attempts (1 minute), yet a probe its service didn't start again is reported within minutes."
+    },
+    {
+      "name": "egradx.probe.packs.sync-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "1h",
+      "description": "How often the pack sources are read again (also at start and on {@code POST /egradx/probe/packs/sync})."
+    },
+    {
+      "name": "egradx.probe.packs.upload-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "24h",
+      "description": "How long a pack a probe uploads (to install from a file) is kept unused: past it, the sweep removes the upload and its parts, finished or not. As egradx-file-storage's {@code egradx.files.resumable.ttl}, 24 hours by default."
+    },
+    {
+      "name": "egradx.probe.results.events",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": false,
+      "description": "Also publish {@code egradx.probe.run.finished.v1} for every finished run, when egradx-platform-events is there."
+    },
+    {
+      "name": "egradx.probe.results.first-retry",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "5s",
+      "description": "The wait before a failed handler is tried again; it doubles with each attempt, up to {@code max-retry}."
+    },
+    {
+      "name": "egradx.probe.results.log-retention",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "30d",
+      "description": "How long a run's log is kept after the run finished."
+    },
+    {
+      "name": "egradx.probe.results.max-attempts",
+      "type": "java.lang.Integer",
+      "module": "egradx-probe-service",
+      "defaultValue": 10,
+      "description": "How many times a result is handed to a handler that throws before it is parked for an administrator."
+    },
+    {
+      "name": "egradx.probe.results.max-file-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-probe-service",
+      "defaultValue": "100MB",
+      "description": "The largest file a script may upload; the probe is told, and the hub refuses a larger one."
+    },
+    {
+      "name": "egradx.probe.results.max-retry",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "1h",
+      "description": "The longest wait between two attempts."
+    },
+    {
+      "name": "egradx.probe.results.retention",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "30d",
+      "description": "How long results handed over (or with no handler) are kept before the sweep removes them. Parked ones stay."
+    },
+    {
+      "name": "egradx.probe.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Apply the library's own migrations (contracts/db/postgresql/probe) on start."
+    },
+    {
+      "name": "egradx.probe.scripts.location",
+      "type": "java.lang.String",
+      "module": "egradx-probe-service",
+      "description": "The folder: {@code classpath:probe-scripts/}, {@code file:/srv/probe-scripts/} or a plain path. Each {@code <name>.js} or {@code <name>.py} at its top is a script, with optional {@code <name>.json} settings. Synced at startup into every organization with a probe cluster, into an organization when it adds a cluster, and on demand. Unset: none."
+    },
+    {
+      "name": "egradx.probe.sessions.margin",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "1d",
+      "description": "Added to the cluster's offline window before an unseen session ends."
+    },
+    {
+      "name": "egradx.probe.sessions.sweep-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "5m",
+      "description": "How often ended-by-time sessions and old challenges are swept."
+    },
+    {
+      "name": "egradx.probe.tokens.activation-lifetime",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "1d",
+      "description": "How long an activation key works."
+    },
+    {
+      "name": "egradx.probe.tokens.challenge-lifetime",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "2m",
+      "description": "How long a sign-in challenge works."
+    },
+    {
+      "name": "egradx.probe.tokens.enrolment-lifetime",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "7d",
+      "description": "How long an enrolment token works unless the administrator says otherwise."
+    },
+    {
+      "name": "egradx.probe.tokens.max-lifetime",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "90d",
+      "description": "The longest lifetime an enrolment token, cluster token or activation key may be given: whole days, at most 365. A lifetime is only the deadline to use the token; enrolled probes are unaffected when it passes."
+    },
+    {
+      "name": "egradx.probe.work.deliver-within",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "1h",
+      "description": "How long standard work waits for a probe unless the sender says otherwise; then it expires."
+    },
+    {
+      "name": "egradx.probe.work.max-run-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "24h",
+      "description": "The longest run time limit a sender may ask for."
+    },
+    {
+      "name": "egradx.probe.work.max-script-bytes",
+      "type": "java.lang.Long",
+      "module": "egradx-probe-service",
+      "description": "The most a script version may hold: its content, stop script, resources and libraries together."
+    },
+    {
+      "name": "egradx.probe.work.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "5s",
+      "description": "How often each instance looks for work for the probes it holds, when no nudge reached it."
+    },
+    {
+      "name": "egradx.probe.work.run-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-probe-service",
+      "defaultValue": "10m",
+      "description": "A run's time limit unless the sender says otherwise."
+    },
+    {
       "name": "egradx.redis.enabled",
       "type": "java.lang.Boolean",
       "module": "egradx-redis",
@@ -1206,13 +2011,13 @@
       "name": "egradx.security.crypto.keystorePath",
       "type": "java.lang.String",
       "module": "egradx-tls-provider",
-      "description": "The folder holding the signing and encryption keys; created with them on the first start. Every instance shares it. Written exactly so: it is read as written."
+      "description": "The folder of the first key pair, made on the first start. egradx-auth imports it as the first signing key when the database has none; the signing keys then live in the database. Written exactly so: it is read as written."
     },
     {
       "name": "egradx.security.crypto.passphrase",
       "type": "java.lang.String",
       "module": "egradx-tls-provider",
-      "description": "Encrypts the private keys in the keys folder. Required; keep it stable and secret."
+      "description": "Seals the private keys, in the keys folder and in the database, and the authenticator secrets of two-factor sign-in. Required, the same on every instance; keep it stable and secret."
     },
     {
       "name": "egradx.service.token.enabled",

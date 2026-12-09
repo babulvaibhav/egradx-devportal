@@ -1,0 +1,293 @@
+{
+  "description": "The order the Licence endpoints (contracts/openapi/license.yaml) check a request in, as Spring runs Java's EgradxLicenseController: the handler is chosen (installing and importing commands consume text/plain, application/json, application/jose (installing only) and application/octet-stream, which a body without a Content-Type counts as; any other is 415), then the method's arguments are bound in its parameter order (the body, then dryRun as Spring converts a boolean: true/on/yes/1 or false/off/no/0 in any case, empty is the default, anything else 400), and only then does the method check the caller (401 NOT_AUTHENTICATED, then 403 ACCESS_DENIED without the permission); nothing here reaches the licence. Installing reads its body as text, so a JSON body is not parsed while it is bound. Each case: the method and the path with its query, 'body' (absent: no body), 'contentType' (the Content-Type sent with the body; absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), and the expected status, error code and message. Two kinds of 415, as Spring answers them: a body read as JSON (a @RequestBody record) from a Content-Type Jackson does not read is refused when the body is bound, the Content-Type reported with Spring Boot's request encoding (';charset=UTF-8') added when it names no charset; an endpoint that declares what it consumes refuses any other Content-Type while the handler is chosen, before anything is bound, reporting the Content-Type as sent (type and subtype in lower case, parameters without spaces) and 'Content-Type is not supported' when there is none. A required body that is missing, empty, not JSON, JSON null or not the record's shape is 400 'The request body could not be read'.",
+  "cases": [
+    {
+      "name": "activating: a body that is not JSON, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{not json",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "activating: no body, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "activating: an empty body sent as JSON",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "activating: a body that is not an object",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "[1]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "activating: JSON null",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "null",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "activating: sent as text/plain, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{\"code\":\"egla_x\"}",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "activating: sent without a Content-Type, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{\"code\":\"egla_x\"}",
+      "contentType": null,
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "activating: a +json media type is JSON",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{\"code\":\"egla_x\"}",
+      "contentType": "application/vnd.egradx+json",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "activating: a well-formed request, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{\"code\":\"egla_x\"}",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "activating: a well-formed request, without the permission",
+      "method": "POST",
+      "path": "/egradx/license/activate",
+      "body": "{\"code\":\"egla_x\"}",
+      "authorities": [
+        "egradx.license.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED",
+      "message": "You do not have permission to manage the licence. Ask your platform administrator."
+    },
+    {
+      "name": "installing: no body, not signed in",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "installing: an empty body, not signed in",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "body": "",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "installing: the body is bound before dryRun",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=maybe",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "installing: a dryRun that is not a boolean, not signed in",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=maybe",
+      "body": "eyJ.x.y",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'dryRun': maybe"
+    },
+    {
+      "name": "installing: a dryRun of yes is a boolean",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=yes",
+      "body": "eyJ.x.y",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "installing: a dryRun in capitals is a boolean",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=TRUE",
+      "body": "eyJ.x.y",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "installing: an empty dryRun is the default",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=",
+      "body": "eyJ.x.y",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED",
+      "message": "You do not have permission to manage the licence. Ask your platform administrator."
+    },
+    {
+      "name": "installing: a JSON body is read as text, not parsed, before the guard",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "body": "{not json",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "installing: an application/jose body",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "body": "eyJ.x.y",
+      "contentType": "application/jose",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED",
+      "message": "You do not have permission to manage the licence. Ask your platform administrator."
+    },
+    {
+      "name": "installing: a body without a Content-Type is octet-stream, which it takes",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "body": "eyJ.x.y",
+      "contentType": null,
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "installing: a Content-Type it does not consume",
+      "method": "PUT",
+      "path": "/egradx/license",
+      "body": "eyJ.x.y",
+      "contentType": "text/html",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/html' is not supported"
+    },
+    {
+      "name": "installing: a Content-Type it does not consume, with a parameter",
+      "method": "PUT",
+      "path": "/egradx/license?dryRun=maybe",
+      "body": "eyJ.x.y",
+      "contentType": "TEXT/HTML; charset=UTF-8",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/html;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "importing commands: no body, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/commands",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "importing commands: a Content-Type it does not consume",
+      "method": "POST",
+      "path": "/egradx/license/commands",
+      "body": "x",
+      "contentType": "application/xml",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/xml' is not supported"
+    },
+    {
+      "name": "importing commands: a well-formed request, without the permission",
+      "method": "POST",
+      "path": "/egradx/license/commands",
+      "body": "{}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED",
+      "message": "You do not have permission to manage the licence. Ask your platform administrator."
+    },
+    {
+      "name": "the summary, not signed in",
+      "method": "GET",
+      "path": "/egradx/license",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "the details, without the permission",
+      "method": "GET",
+      "path": "/egradx/license/details",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED",
+      "message": "You do not have permission to manage the licence. Ask your platform administrator."
+    },
+    {
+      "name": "checking in, not signed in",
+      "method": "POST",
+      "path": "/egradx/license/check-in",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    }
+  ]
+}

@@ -8,6 +8,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import func, or_, select, text
 
+from egradx.assistant.fastapi import assistant_tool
+from egradx.auth.fastapi import require_authority, requires_access
+
 from .http import (
     Array,
     Enum,
@@ -42,6 +45,8 @@ from .http import (
     query_param,
     search_param,
     uuid_param,
+    uuid_path,
+    checked_in_handler,
 )
 from .inventory import InventoryOperations, fresh_inventory, java_uuid_key
 from .models import Customer, Inventory, Order, OrderItem, Product
@@ -57,7 +62,8 @@ def order_response(o: Order, items: list[OrderItem] | None = None) -> dict[str, 
     return {"id": o.id, "customerId": o.customer_id, "status": o.status, "totalAmount": money(o.total_amount), "notes": o.notes,
             "createdAt": local_date_time(o.created_at), "updatedAt": local_date_time(o.updated_at),
             "items": [{"id": i.id, "productId": i.product_id, "quantity": i.quantity, "unitPrice": money(i.unit_price), "totalPrice": money(i.total_price),
-                       "warehouseId": i.warehouse_id} for i in (o.items if items is None else items)]}
+                       "warehouseId": i.warehouse_id} for i in (o.items if items is None else items)],
+            "createdBy": o.created_by}
 
 
 def _valid_transition(current: str, next_status: str) -> bool:
@@ -104,7 +110,8 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
                 messages.append(error.message)
         if messages:
             raise invalid_request(", ".join(messages))
-        organization_id = organization_of(caller(Permissions.ORDER_CREATE))
+        me = caller(Permissions.ORDER_CREATE)
+        organization_id = organization_of(me)
         async with transaction(oim.engine) as session:
             customer = (await session.execute(select(Customer).where(Customer.id == body.customerId, Customer.organization_id == organization_id))).scalar()
             if customer is None:
@@ -143,7 +150,7 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
                 total += total_price
             now = local_now()
             saved = Order(id=str(uuid.uuid4()), organization_id=organization_id, customer_id=customer.id, status="PENDING", total_amount=total,
-                          notes=body.notes, created_at=now, updated_at=now, items=list(order_items))
+                          notes=body.notes, created_at=now, updated_at=now, created_by=me.user_id, items=list(order_items))
             session.add(saved)
             await session.flush()
             # In reservation order, as the Java backend returns the order it just made.
@@ -154,6 +161,7 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
             oim.dashboard.evict(organization_id)
         return ok(result)
 
+    @assistant_tool(name="get_order", summary="Get one order: its customer, status, total and items", free_text=["notes"])
     @business
     async def get(request: Request) -> Response:
         caller()
@@ -165,6 +173,7 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
                 raise not_found("Order not found")
             return ok(order_response(order))
 
+    @assistant_tool(name="search_orders", summary="Search orders, by a customer's name or email, or by status", free_text=["notes"])
     @business
     async def list_(request: Request) -> Response:
         caller()
@@ -191,9 +200,20 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
         caller()
         order_id = uuid_param(request, "id")
         body = await bind(request, StatusRequest)
-        me = caller(Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL)
+        me = caller(Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL, Permissions.ORDER_CANCEL_ANY)
+        return ok(await set_status(order_id, me, body.status))
+
+    @assistant_tool(name="cancel_order", mode="confirm", summary="Cancel an order", destructive=True)
+    @business
+    async def cancel(request: Request) -> Response:
+        """As Java's OrderController.cancelOrder: @egradxAccess.can('order', #id, 'cancel'), then the status change."""
+        caller()
+        order_id = uuid_param(request, "id")
+        return ok(await set_status(order_id, caller(), "CANCELLED"))
+
+    async def set_status(order_id: str, me: Any, next_status: str) -> dict[str, Any]:
+        """As Java's OrderService.updateOrderStatus."""
         organization_id = organization_of(me)
-        next_status = body.status
         async with transaction(oim.engine) as session:
             order = await find(session, order_id, organization_id)
             if order is None:
@@ -201,9 +221,14 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
             current = order.status
             if not _valid_transition(current, next_status):
                 raise invalid_transition(f"Invalid status transition from {current} to {next_status}")
-            required = Permissions.ORDER_CANCEL if next_status == "CANCELLED" else Permissions.ORDER_CREATE
-            if required not in me.authorities:
-                raise access_denied(f"Missing permission: {required}")
+            # Cancelling follows the owner rule (order_access_policy): order.cancel for your own orders, order.cancel.any for
+            # anyone's. Every other forward transition only needs order.create.
+            if next_status == "CANCELLED":
+                if not await oim.auth.access.can("order", order_id, "cancel"):
+                    raise access_denied("You can cancel only your own orders" if Permissions.ORDER_CANCEL in me.authorities
+                                        else f"Missing permission: {Permissions.ORDER_CANCEL}")
+            elif Permissions.ORDER_CREATE not in me.authorities:
+                raise access_denied(f"Missing permission: {Permissions.ORDER_CREATE}")
             before = order_response(order)
             # docs:region order-status-cas
             # A bulk update, as Java's: the status only if it is still what was read, and updated_at untouched.
@@ -229,13 +254,35 @@ def order_routes(oim: Oim, inventory: InventoryOperations, router: APIRouter) ->
             if next_status == "CANCELLED":
                 await inventory.notifications.order_cancelled(organization_id, saved.id, saved.customer_id, f"{saved.total_amount:.2f}")
             oim.dashboard.evict(organization_id)
-        return ok(result)
+        return result
 
     router.add_api_route("/v1/orders", create, methods=["POST"])
-    router.add_api_route("/v1/orders", list_, methods=["GET"])
-    router.add_api_route("/v1/orders/{id}", get, methods=["GET"])
+    router.add_api_route("/v1/orders", list_, methods=["GET"], dependencies=[checked_in_handler(require_authority(Permissions.ORDER_READ))])
+    router.add_api_route("/v1/orders/{id}", get, methods=["GET"], dependencies=[checked_in_handler(require_authority(Permissions.ORDER_READ))])
     router.add_api_route("/v1/orders/{id}/status", change_status, methods=["PATCH"])
+    # Guarded by the record rule, as Java's @egradxAccess.can('order', #id, 'cancel'): a malformed id is still a 400 first.
+    router.add_api_route("/v1/orders/{id}/cancel", cancel, methods=["PATCH"],
+                         dependencies=[uuid_path("id"), requires_access("order", "id", "cancel", oim.auth.access)])
 
+
+
+def order_access_policy(engine: Any) -> Any:
+    """Who may do what to an order (docs/auth/access-control.md), by the SDK's owner rule: order.cancel cancels your own
+    orders, order.cancel.any anyone's. An id that is not an order of the caller's organization has no owner, so it is
+    refused. As Java's OrderAccess."""
+    from egradx.auth import current_caller, owner_rule
+    from egradx.core import is_uuid
+
+    async def owner_of(order_id: str | None) -> str | None:
+        signed_in = current_caller()
+        if not is_uuid(order_id) or signed_in is None or signed_in.organization_id is None:
+            return None
+        async with engine.connect() as connection:
+            row = (await connection.execute(text("""SELECT created_by::text FROM orders WHERE id = CAST(:id AS uuid)
+                AND organization_id = CAST(:org AS uuid)"""), {"id": order_id, "org": signed_in.organization_id})).first()
+        return None if row is None else row[0]
+
+    return owner_rule("order", owner_of)
 
 
 def order_file_access(engine: Any) -> Any:

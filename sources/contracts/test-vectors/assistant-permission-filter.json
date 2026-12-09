@@ -1,0 +1,585 @@
+{
+  "description": "Which tools a caller sees on a turn (contracts/assistant/README.md, section 4): catalog × the caller's authorities × the app's expose switch × allow and deny lists × writes allowed. 'catalog' is built once; each case gives the app's settings (enabled, expose, denyTools), the organization's (enabled, allowTools: null for every tool, denyTools, writesAllowed) and the caller's live authorities, and 'visible': the tool names, sorted. An exposedBy all-reads tool counts only under expose all-reads. List entries are tool names or tag:<tag>.",
+  "catalog": [
+    {
+      "name": "search_customers",
+      "mode": "read",
+      "authorities": {
+        "all": [
+          "customer.read"
+        ],
+        "any": []
+      },
+      "access": [],
+      "tags": [
+        "customers"
+      ],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "create_customer",
+      "mode": "confirm",
+      "authorities": {
+        "all": [
+          "customer.write"
+        ],
+        "any": []
+      },
+      "access": [],
+      "tags": [
+        "customers"
+      ],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "search_orders",
+      "mode": "read",
+      "authorities": {
+        "all": [
+          "order.read"
+        ],
+        "any": []
+      },
+      "access": [],
+      "tags": [
+        "orders"
+      ],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "cancel_order",
+      "mode": "confirm",
+      "authorities": {
+        "all": [],
+        "any": []
+      },
+      "access": [
+        {
+          "type": "order",
+          "idParam": "id",
+          "action": "cancel",
+          "authority": "order.cancel"
+        }
+      ],
+      "tags": [
+        "orders"
+      ],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "adjust_stock",
+      "mode": "confirm",
+      "authorities": {
+        "all": [
+          "inventory.update"
+        ],
+        "any": []
+      },
+      "access": [],
+      "tags": [
+        "inventory"
+      ],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "list_warehouses",
+      "mode": "read",
+      "authorities": {
+        "all": [
+          "warehouse.read"
+        ],
+        "any": []
+      },
+      "access": [],
+      "tags": [
+        "inventory"
+      ],
+      "exposedBy": "all-reads"
+    },
+    {
+      "name": "list_products",
+      "mode": "read",
+      "authorities": {
+        "all": [],
+        "any": [
+          "product.read",
+          "product.write"
+        ]
+      },
+      "access": [],
+      "tags": [
+        "products"
+      ],
+      "exposedBy": "all-reads"
+    },
+    {
+      "name": "my_summary",
+      "mode": "read",
+      "authorities": {
+        "all": [],
+        "any": []
+      },
+      "access": [],
+      "tags": [],
+      "exposedBy": "marked"
+    },
+    {
+      "name": "sales_report",
+      "mode": "read",
+      "authorities": {
+        "all": [
+          "report.read"
+        ],
+        "any": [
+          "region.east",
+          "region.north"
+        ]
+      },
+      "access": [],
+      "tags": [
+        "reports"
+      ],
+      "exposedBy": "marked"
+    }
+  ],
+  "cases": [
+    {
+      "name": "sales user, opt-in",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "order.cancel",
+        "order.read",
+        "product.read"
+      ],
+      "visible": [
+        "cancel_order",
+        "create_customer",
+        "my_summary",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "sales user, all reads",
+      "app": {
+        "enabled": true,
+        "expose": "all-reads",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "order.cancel",
+        "order.read",
+        "product.read"
+      ],
+      "visible": [
+        "cancel_order",
+        "create_customer",
+        "list_products",
+        "my_summary",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "viewer never sees writes, opt-in",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "egradx.assistant.use",
+        "order.read",
+        "product.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "my_summary",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "viewer, all reads",
+      "app": {
+        "enabled": true,
+        "expose": "all-reads",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "egradx.assistant.use",
+        "order.read",
+        "product.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "list_products",
+        "list_warehouses",
+        "my_summary",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "administrator, all reads",
+      "app": {
+        "enabled": true,
+        "expose": "all-reads",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "adjust_stock",
+        "cancel_order",
+        "create_customer",
+        "list_products",
+        "list_warehouses",
+        "my_summary",
+        "sales_report",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "any-of not held: no sales report",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "egradx.assistant.use",
+        "region.south",
+        "report.read"
+      ],
+      "visible": [
+        "my_summary"
+      ]
+    },
+    {
+      "name": "without egradx.assistant.use: nothing",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": []
+    },
+    {
+      "name": "organization switched off: nothing",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": false,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": []
+    },
+    {
+      "name": "app switched off: nothing",
+      "app": {
+        "enabled": false,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": []
+    },
+    {
+      "name": "organization allow-list by name and tag",
+      "app": {
+        "enabled": true,
+        "expose": "all-reads",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": [
+          "search_customers",
+          "tag:inventory"
+        ],
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "adjust_stock",
+        "list_warehouses",
+        "search_customers"
+      ]
+    },
+    {
+      "name": "organization deny-list by tag",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [
+          "tag:orders"
+        ],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "adjust_stock",
+        "create_customer",
+        "my_summary",
+        "sales_report",
+        "search_customers"
+      ]
+    },
+    {
+      "name": "app deny-list wins over an allow-list",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": [
+          "cancel_order"
+        ]
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": [
+          "cancel_order",
+          "search_orders"
+        ],
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "search_orders"
+      ]
+    },
+    {
+      "name": "writes not allowed: read only",
+      "app": {
+        "enabled": true,
+        "expose": "all-reads",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": false
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": [
+        "list_products",
+        "list_warehouses",
+        "my_summary",
+        "sales_report",
+        "search_customers",
+        "search_orders"
+      ]
+    },
+    {
+      "name": "an empty allow-list allows nothing",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": [],
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "customer.read",
+        "customer.write",
+        "egradx.assistant.use",
+        "inventory.update",
+        "order.cancel",
+        "order.read",
+        "product.write",
+        "region.north",
+        "report.read",
+        "warehouse.read"
+      ],
+      "visible": []
+    },
+    {
+      "name": "record rule authority missing: no cancel_order",
+      "app": {
+        "enabled": true,
+        "expose": "opt-in",
+        "denyTools": []
+      },
+      "organization": {
+        "enabled": true,
+        "allowTools": null,
+        "denyTools": [],
+        "writesAllowed": true
+      },
+      "caller": [
+        "egradx.assistant.use",
+        "order.read"
+      ],
+      "visible": [
+        "my_summary",
+        "search_orders"
+      ]
+    }
+  ]
+}

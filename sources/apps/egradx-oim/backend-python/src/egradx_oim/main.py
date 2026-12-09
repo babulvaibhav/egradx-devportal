@@ -6,6 +6,7 @@ import logging
 import selectors
 import socket
 import sys
+from collections.abc import Awaitable
 from dataclasses import dataclass
 
 import psycopg
@@ -36,12 +37,27 @@ from egradx.sdk import (
     migrate_egradx,
 )
 
+from egradx.assistant import EgradxAssistant, migrate_assistant
 from egradx.files import EgradxFileAccessPolicy, FilesOptions, LocalSettings, S3Settings
+from egradx.grpc import EgradxGrpcServer, serve_beside
+from egradx.redis import EgradxRedisCoordination
+from egradx.probe_service import (
+    EgradxProbeService,
+    ProbeOptions,
+    ProbePackSettings,
+    ProbeResultsSettings,
+    migrate_probe,
+    probe_file_access_policy,
+)
+
+from egradx.licensing import migrate_licensing
 
 from .app import oim_app
+from .licensing import OimLicense, create_license
 from .config import Config, load_config
 from .telemetry import prometheus_text, start_telemetry
-from .orders import order_file_access
+from .orders import order_access_policy, order_file_access
+from .probe_demo import ProbeDemoResults
 from .oim import AUDIT_ACTIONS, DashboardCache, Oim, notification_types, organization_defaults, seed
 
 log = logging.getLogger("egradx.oim")
@@ -90,7 +106,7 @@ def _import_legacy_audit(database_url: str, configured_zone: str) -> None:
 async def migrate_database(config: Config, database_url: str | None = None) -> None:
     """OIM's database, migrated in the order the Java backend migrates it, into the same history tables, so any backend
     can start first: egradx-auth's tables, then OIM's own (the Java backend's Flyway files), then egradx-audit's (moving
-    the old audit_logs into it) and egradx-notification's."""
+    the old audit_logs into it), egradx-notification's, egradx-file-storage's and egradx-probe-service's."""
     say = log.info
 
     async def application(url: str) -> None:
@@ -102,15 +118,44 @@ async def migrate_database(config: Config, database_url: str | None = None) -> N
         # As the Java backend's OimLegacyAuditImport, an EgradxAuditSchemaCallback.
         await asyncio.to_thread(_import_legacy_audit, url, config.legacy_audit_import_zone)
 
-    await migrate_egradx(database_url or config.database_url, application=application, after_audit=import_legacy_audit, log=say)
+    url = database_url or config.database_url
+    await migrate_egradx(url, application=application, after_audit=import_legacy_audit, log=say)
+    # Into egradx_probe_schema_history, as Java's EgradxProbeSchemaMigrator.
+    await migrate_probe(url, log=say)
+    # Into egradx_assistant_schema_history, as Java's EgradxAssistantSchemaMigrator.
+    await migrate_assistant(url, log=say)
+    # Into egradx_license_schema_history, as Java's EgradxLicenseSchemaMigrator.
+    await migrate_licensing(url, log=say)
+
+
+# docs:region redis-wiring
+def redis_coordination(config: Config) -> EgradxRedisCoordination | None:
+    """Several instances acting as one through Redis (egradx-redis), as the Java backend's egradx-redis dependency with
+    spring.data.redis: sign-in attempts counted together, a role's change evicted from every instance's cache, in-app
+    notifications pushed live on every instance, probe work nudged to the instance holding the probe's stream, and live
+    probe events on every instance's live streams. Fail-open: with Redis down, each instance carries on alone. Off in the
+    local profile (EGRADX_REDIS_ENABLED=false), as Java's application-local.yml."""
+    if not config.redis_enabled:
+        log.info("Redis is off (EGRADX_REDIS_ENABLED=false or the local profile): this instance counts, caches and pushes on its own")
+        return None
+    log.info("Coordinating instances through Redis at %s:%d (key prefix %s)", config.redis_host, config.redis_port, config.redis_key_prefix)
+    return EgradxRedisCoordination(f"redis://{config.redis_host}:{config.redis_port}", key_prefix=config.redis_key_prefix)
+# docs:end
 
 
 @dataclass
 class RunningOim:
     oim: Oim
     sdk: EgradxSdk
+    probes: EgradxProbeService
+    licensing: OimLicense | None = None
 
     async def stop(self) -> None:
+        if self.oim.assistant is not None:
+            await self.oim.assistant.close()
+        if self.licensing is not None:
+            await self.licensing.link.stop()
+        self.probes.close()
         await self.sdk.close()
         await self.oim.engine.dispose()
 
@@ -132,6 +177,7 @@ async def create_oim(config: Config, database_url: str | None = None, platform_a
 
     # docs:region sdk-wiring
     # As the Java backend's application.yml configures egradx-sdk.
+    redis = redis_coordination(config)
     sdk = EgradxSdk(engine, SdkOptions(
         auth=AuthOptions(
             issuer=config.issuer, keystore_path=config.keystore_path, keystore_passphrase=config.key_passphrase,
@@ -143,26 +189,79 @@ async def create_oim(config: Config, database_url: str | None = None, platform_a
             oidc=OidcSettings(callback_base_url=config.oidc_callback_base_url,
                               providers={key: provider(value) for key, value in config.oidc_providers.items()}),
             profile=ProfileSettings(channels=("email", "sms", "whatsapp", "slack", "log")) if config.local else ProfileSettings(),
-            on_organization_created=[organization_defaults(lambda: holder["oim"])]),
+            on_organization_created=[organization_defaults(lambda: holder["oim"])],
+            # Record rules (docs/auth/access-control.md): cancelling an order by the owner rule, as Java's OrderAccess.
+            access_policies=[order_access_policy(engine)]),
         audit={"actions": AUDIT_ACTIONS, "retention": AuditRetentionSettings(default_period=config.audit_retention)},
         notifications=NotificationsOptions(
             types=notification_types(), template_directories=[config.templates], dispatcher=DispatcherSettings(enabled=dispatcher),
             # Stored channel secrets are encrypted with the key passphrase, as Java's egradx.security.crypto.passphrase does both.
             secrets_passphrase=config.key_passphrase,
             built_in_channels=BuiltInChannels(email=email, log=config.local, webhook_allow_http=config.local)),
-        # As the Java backend's egradx.files.*, with OrderFileAccess deciding for order attachments.
+        # As the Java backend's egradx.files.*, with OrderFileAccess deciding for order attachments and egradx-probe-service's
+        # policy for the files scripts upload (readable with egradx.probe.view).
         files=FilesOptions(
             backend=config.files_backend, max_size=config.files_max_size, local=LocalSettings(root=config.files_root),
             s3=S3Settings(bucket=config.files_s3_bucket or None, endpoint=config.files_s3_endpoint or None, path_style=config.files_s3_path_style,
                           access_key=config.files_s3_access_key or None, secret_key=config.files_s3_secret_key or None),
-            policies=[EgradxFileAccessPolicy("order", order_file_access(engine))]),
+            policies=[EgradxFileAccessPolicy("order", order_file_access(engine)), probe_file_access_policy(engine)]),
+        # Started and closed with the SDK; it wires auth's attempt limiter and role cache, and the notifications' live push.
+        redis=redis,
         logger=log))
-    oim = Oim(engine, sdk.auth, sdk.auditor, sdk.notifications, DashboardCache(), log, list(config.low_stock_channels), sdk.files)
+    # Probes, as the Java backend's EgradxProbeAutoConfiguration: made before auth starts, so the Admin role gets
+    # egradx.probe.view and .manage and a probe's token is recognised; the hub's keys sealed with the key passphrase,
+    # as Java's egradx.security.crypto.passphrase.
+    # The files scripts upload go to file storage; what probes report goes to OIM's showcase handler, the catch-all.
+    probes = EgradxProbeService(engine, sdk.auth, ProbeOptions(
+        passphrase=config.key_passphrase, logger=log, scripts_location=config.probe_scripts_location,
+        results=ProbeResultsSettings(max_attempts=config.probe_results_max_attempts, first_retry_seconds=config.probe_results_first_retry_seconds),
+        # Capability packs, as application.yml's egradx.probe.packs: OIM's probe-packs folder and the publisher keys file;
+        # uploaded packs and those installed from a probe's file go to file storage (sdk.files).
+        packs=ProbePackSettings(location=config.probe_packs_location or None, keys_file=config.probe_packs_keys_file or None,
+                                max_upload_bytes=config.multipart_max_file_size)),
+        files=sdk.files)
+    probe_demo = ProbeDemoResults()
+    probes.on_result("*", probe_demo)
+    if redis is not None:
+        # Probe work nudges the instance holding the probe's stream; live probe events reach every instance's live streams.
+        redis.connect(probe_work=probes.work, probe_live=probes.live)
+    oim = Oim(engine, sdk.auth, sdk.auditor, sdk.notifications, DashboardCache(redis.caches if redis is not None else None), log, list(config.low_stock_channels), sdk.files, probes,
+              probe_demo)
     holder["oim"] = oim
+    # The in-app assistant, as the Java backend's EgradxAssistantAutoConfiguration: made before auth starts, so the Admin
+    # role gets its permissions; organizations' keys sealed and its calls signed with the key passphrase, as Java's
+    # egradx.security.crypto.passphrase; an unsealed key's cache evicted on every instance through Redis when it is there.
+    if config.assistant is not None:
+        config.assistant.crypto_passphrase = config.key_passphrase
+        oim.assistant = EgradxAssistant(engine, sdk.auth, config.assistant, evictions=redis.caches if redis is not None else None)
+    # The licence, as the Java backend's egradx-licensing: made before auth starts, which seeds its permissions.
+    licensing = create_license(config, engine, sdk.auth, probes, redis, sdk.files is not None)
+    oim.license = licensing.license if licensing is not None else None
     await sdk.start()
+    await probes.start()
     await seed(oim, config.seed_admin_password)
+    if oim.assistant is not None:
+        oim.assistant.start()
+    if licensing is not None:
+        await licensing.license.start()
+        licensing.link.start()
     # docs:end
-    return RunningOim(oim, sdk)
+    return RunningOim(oim, sdk, probes, licensing)
+
+
+@dataclass
+class _OnSocket:
+    """uvicorn serving on a socket of ours, as serve_beside takes a REST server."""
+
+    server: uvicorn.Server
+    sock: socket.socket
+
+    @property
+    def started(self) -> bool:
+        return self.server.started
+
+    def serve(self) -> Awaitable[None]:
+        return self.server.serve(sockets=[self.sock])
 
 
 async def serve(config: Config) -> None:
@@ -171,14 +270,18 @@ async def serve(config: Config) -> None:
     running = await create_oim(config)
     # A span per request, as Spring Boot gives the Java backend's: outermost, so the egradx spans are its children.
     app = OpenTelemetryMiddleware(oim_app(running.oim, config, prometheus=prometheus_text))
-    # As server.forward-headers-strategy=native: the client's address from a proxy on the local network.
+    # As server.request.header.forwarded.strategy=web-server: the client's address from a proxy on the local network.
     server = uvicorn.Server(uvicorn.Config(app, loop="none", log_level="info", proxy_headers=True,
                                            forwarded_allow_ips=_LOCAL_NETWORKS))
     # IPv6 and IPv4 on one socket, as Tomcat and Node listen: a client on ::1 is recorded as Java writes it.
     sock = socket.create_server(("", config.port), family=socket.AF_INET6, dualstack_ipv6=True) if socket.has_dualstack_ipv6()         else socket.create_server(("0.0.0.0", config.port))
+    # The probes' gateway on its own port, as the Java backend's Spring gRPC server: started once uvicorn has, stopped
+    # once uvicorn has shut down, the probes' streams ended first (probes.serve has the server do it).
+    grpc_server = EgradxGrpcServer(config.grpc, authenticator=running.oim.auth.callers)
+    running.probes.serve(grpc_server)
     log.info("OIM (Python) listening on http://localhost:%d%s", config.port, config.context_path)
     try:
-        await server.serve(sockets=[sock])
+        await serve_beside(_OnSocket(server, sock), grpc_server)
     finally:
         await running.stop()
         telemetry.shutdown()

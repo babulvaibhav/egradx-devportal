@@ -3,15 +3,18 @@ info:
   title: EGRADX auth API
   version: 1.0.0
 tags:
-- description: "The signed-in person's own profile: details, contact addresses and\
-    \ communication preferences. Needs only a signed-in session. Contacts and preferences\
-    \ are those that apply everywhere plus those scoped to the organization the session\
-    \ is in."
-  name: Your profile
-- description: "What a sign-in page can offer, signing up with a new organization,\
-    \ signing in with an emailed code, and signing in with Google, Zoho or another\
-    \ OpenID Connect provider. All public."
-  name: Sign-up and other sign-in methods
+- description: "Set up and remove your own second factors (an authenticator app, or\
+    \ codes to a verified address), forget remembered devices; an organization's rule\
+    \ requiring two-factor (`egradx.security.manage`); and resetting a member's two-factor\
+    \ (`egradx.user.manage`)."
+  name: Two-factor settings
+- description: Machine callers of the organization.
+  name: Service accounts
+- description: "Finish a sign-in answered with `TWO_FACTOR_REQUIRED`: send a code\
+    \ to one of the challenge's methods, or set up an authenticator app when the organization\
+    \ requires two-factor, then verify the code to get the session. Public: the challenge\
+    \ is the proof of the first factor."
+  name: Two-factor sign-in
 - description: "The signed-in person's own account: password, sessions, organizations\
     \ and sign-in email. Needs only a signed-in session. Changing the password and\
     \ signing out everywhere end every session, this one included, and return a fresh\
@@ -31,6 +34,30 @@ tags:
     \ of that organization, or a platform session; export and erase need `egradx.organization.manage`,\
     \ since they span every organization the person belongs to."
   name: Member profiles (platform)
+- description: "Any organization by id: the organizations themselves, and their users,\
+    \ roles and invitations. The organization routes need `egradx.organization.read`\
+    \ or `egradx.organization.manage`, which only a role in the platform organization\
+    \ can hold. The users, roles and invitations routes need the usual user or role\
+    \ authority plus membership of that organization, or a platform session."
+  name: Organizations (platform)
+- description: "The public keys that verify this application's access tokens (JWKS),\
+    \ and rotating the signing key."
+  name: Signing keys
+- description: "A forgotten password: request a reset link by email, then set a new\
+    \ password with it. Public."
+  name: Password reset
+- description: "The signed-in person's own profile: details, contact addresses and\
+    \ communication preferences. Needs only a signed-in session. Contacts and preferences\
+    \ are those that apply everywhere plus those scoped to the organization the session\
+    \ is in."
+  name: Your profile
+- description: "What a sign-in page can offer, signing up with a new organization,\
+    \ signing in with an emailed code, and signing in with Google, Zoho or another\
+    \ OpenID Connect provider. All public."
+  name: Sign-up and other sign-in methods
+- description: "Machine callers of the organization: service accounts holding a role,\
+    \ and their keys, used as API keys or as client-credentials secrets. Needs `egradx.service-account.manage`."
+  name: Service accounts
 - description: "Register, sign in, renew and end a session, read the signed-in user,\
     \ and see which account flows this deployment offers. Public: none of these needs\
     \ a session, except reading the signed-in user, which reads the bearer token."
@@ -45,19 +72,47 @@ tags:
     \ someone outside the organization answers `NOT_FOUND` (404). Contacts scoped\
     \ to another organization the person belongs to are not visible here."
   name: Member profiles
-- description: "Any organization by id: the organizations themselves, and their users,\
-    \ roles and invitations. The organization routes need `egradx.organization.read`\
-    \ or `egradx.organization.manage`, which only a role in the platform organization\
-    \ can hold. The users, roles and invitations routes need the usual user or role\
-    \ authority plus membership of that organization, or a platform session."
-  name: Organizations (platform)
 - description: "The permission vocabulary roles are built from: global, the same for\
     \ every organization."
   name: Permissions
-- description: "A forgotten password: request a reset link by email, then set a new\
-    \ password with it. Public."
-  name: Password reset
 paths:
+  /.well-known/jwks.json:
+    get:
+      description: "Public. Every key that still verifies tokens, the current one\
+        \ first, each with its `kid`; another service verifies this application's\
+        \ access tokens against them. Cached for five minutes."
+      operationId: jwks
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: The public signing keys (JWKS)
+      tags:
+      - Signing keys
+  /.well-known/openid-configuration:
+    get:
+      description: "Public. OpenID-style discovery (RFC 8414 metadata): `issuer` is\
+        \ `egradx.auth.issuer-uri`, and `jwks_uri` and `token_endpoint` are under\
+        \ it, so a service that knows only the issuer finds the keys and, when service\
+        \ accounts are on, the client-credentials endpoint. For that to work, the\
+        \ issuer must be this application's public URL, context path included. Cached\
+        \ for five minutes."
+      operationId: discovery
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Where this application's keys and token endpoint are (discovery)
+      tags:
+      - Signing keys
   /egradx/auth/account-options:
     get:
       description: "Whether password reset, invitations and email change can deliver\
@@ -210,8 +265,8 @@ paths:
               $ref: "#/components/schemas/EgradxRefreshTokenRequest"
         required: true
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Sign out
       tags:
       - Sign-in and sessions
@@ -321,7 +376,9 @@ paths:
       description: "Emails an invitation link for the given role to the address, replacing\
         \ any pending invitation to it. Needs `egradx.user.manage`. Refuses with `INVITATION_ALREADY_MEMBER`\
         \ (409), `INVITATION_RATE_LIMITED` or `INVITATION_DELIVERY_UNAVAILABLE` (400),\
-        \ `ORG_SUSPENDED` (403), and an unknown role with `NOT_FOUND` (404)."
+        \ `ORG_SUSPENDED` (403), and an unknown role with `NOT_FOUND` (404). Refuses\
+        \ with `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
       operationId: invite_1
       requestBody:
         content:
@@ -353,8 +410,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Withdraw an invitation
       tags:
       - Invitations
@@ -363,7 +420,9 @@ paths:
       description: "Sends a pending invitation again with a new link and a fresh expiry;\
         \ the old link stops working. Needs `egradx.user.manage`. Refuses with `INVITATION_INVALID`\
         \ (404) when no pending invitation has that id, `INVITATION_RATE_LIMITED`\
-        \ or `INVITATION_DELIVERY_UNAVAILABLE` (400), and `ORG_SUSPENDED` (403)."
+        \ or `INVITATION_DELIVERY_UNAVAILABLE` (400), and `ORG_SUSPENDED` (403). Refuses\
+        \ with `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
       operationId: resendInvitation_1
       parameters:
       - in: path
@@ -397,6 +456,41 @@ paths:
       summary: Get the organization you are signed in to
       tags:
       - Your account
+  /egradx/auth/my/organization/security:
+    get:
+      description: "Whether two-factor is required, and whether SMS and WhatsApp codes\
+        \ may be a second factor. Needs `egradx.security.manage`."
+      operationId: security
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxOrganizationSecurityDto"
+          description: OK
+      summary: Get the organization's sign-in rules
+      tags:
+      - Two-factor settings
+    patch:
+      description: Only what is given changes. Requiring two-factor applies from each
+        member's next sign-in. Needs `egradx.security.manage`.
+      operationId: updateSecurity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxUpdateOrganizationSecurityRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxOrganizationSecurityDto"
+          description: OK
+      summary: Change the organization's sign-in rules
+      tags:
+      - Two-factor settings
   /egradx/auth/my/organizations:
     get:
       description: "Every organization the signed-in person belongs to, by name, with\
@@ -475,8 +569,8 @@ paths:
         \ pending codes and preferences) but not the account. Needs a signed-in session."
       operationId: erase_1
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Erase your profile
       tags:
       - Your profile
@@ -568,8 +662,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Remove a contact address
       tags:
       - Your profile
@@ -771,7 +865,9 @@ paths:
       description: "Needs `egradx.role.manage`. Refuses a name already used in the\
         \ organization with `CONFLICT` (409), an unknown permission with `NOT_FOUND`\
         \ (404), and a permission only the platform organization may grant with `INVALID_REQUEST`\
-        \ (400)."
+        \ (400). Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions\
+        \ in `details.missing`) when the caller is not within the permissions involved\
+        \ (docs/auth/access-control.md)."
       operationId: createRole_1
       requestBody:
         content:
@@ -792,7 +888,9 @@ paths:
   /egradx/auth/my/roles/{roleId}:
     delete:
       description: "Needs `egradx.role.manage`. Refuses a system role, or one still\
-        \ assigned to someone, with `INVALID_REQUEST` (400)."
+        \ assigned to someone, with `INVALID_REQUEST` (400). Refuses with `PERMISSION_NOT_HELD`\
+        \ (403, the missing permissions in `details.missing`) when the caller is not\
+        \ within the permissions involved (docs/auth/access-control.md)."
       operationId: deleteRole_1
       parameters:
       - in: path
@@ -802,14 +900,16 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a role in your organization
       tags:
       - "Your organization: roles"
     patch:
       description: "Needs `egradx.role.manage`. Refuses renaming a system role with\
-        \ `INVALID_REQUEST` (400), and a name already used with `CONFLICT` (409)."
+        \ `INVALID_REQUEST` (400), and a name already used with `CONFLICT` (409).\
+        \ Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
       operationId: renameRole_1
       parameters:
       - in: path
@@ -839,7 +939,9 @@ paths:
       description: "Sets the role's whole permission set to the ids sent; an empty\
         \ set grants nothing. Needs `egradx.role.manage`. Refuses an unknown role\
         \ or permission with `NOT_FOUND` (404), and a permission only the platform\
-        \ organization may grant with `INVALID_REQUEST` (400)."
+        \ organization may grant with `INVALID_REQUEST` (400). Refuses with `PERMISSION_NOT_HELD`\
+        \ (403, the missing permissions in `details.missing`) when the caller is not\
+        \ within the permissions involved (docs/auth/access-control.md)."
       operationId: replaceRolePermissions_1
       parameters:
       - in: path
@@ -864,6 +966,165 @@ paths:
       summary: Replace a role's permissions in your organization
       tags:
       - "Your organization: roles"
+  /egradx/auth/my/service-accounts:
+    get:
+      operationId: list
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxServiceAccountDto"
+          description: OK
+      summary: List service accounts
+      tags:
+      - Service accounts
+    post:
+      description: "Holds one of the organization's roles. Refuses with `SERVICE_ACCOUNT_NAME_IN_USE`\
+        \ (409) and `ROLE_NOT_FOUND` (400). Refuses with `PERMISSION_NOT_HELD` (403,\
+        \ the missing permissions in `details.missing`) when the caller is not within\
+        \ the permissions involved (docs/auth/access-control.md)."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxCreateServiceAccountRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxServiceAccountDto"
+          description: Created
+      summary: Create a service account
+      tags:
+      - Service accounts
+  /egradx/auth/my/service-accounts/{accountId}:
+    delete:
+      description: "With all its keys. Refuses with `PERMISSION_NOT_HELD` (403, the\
+        \ missing permissions in `details.missing`) when the caller is not within\
+        \ the permissions involved (docs/auth/access-control.md)."
+      operationId: delete
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Delete a service account
+      tags:
+      - Service accounts
+    patch:
+      description: "Only what is given changes; `active: false` stops its keys and\
+        \ tokens on their next request. Refuses with `PERMISSION_NOT_HELD` (403, the\
+        \ missing permissions in `details.missing`) when the caller is not within\
+        \ the permissions involved (docs/auth/access-control.md)."
+      operationId: update_3
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxUpdateServiceAccountRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxServiceAccountDto"
+          description: OK
+      summary: Change a service account
+      tags:
+      - Service accounts
+  /egradx/auth/my/service-accounts/{accountId}/keys:
+    get:
+      description: Never the secrets.
+      operationId: keys
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxServiceKeyDto"
+          description: OK
+      summary: List a service account's keys
+      tags:
+      - Service accounts
+    post:
+      description: "The answer's `secret` is the whole key, `egx_…`, shown this once.\
+        \ Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
+      operationId: createKey
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxCreateServiceKeyRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxServiceKeyDto"
+          description: Created
+      summary: Create a key
+      tags:
+      - Service accounts
+  /egradx/auth/my/service-accounts/{accountId}/keys/{keyId}:
+    delete:
+      description: "At once: the key, and tokens issued from it, stop working."
+      operationId: revokeKey
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: keyId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Revoke a key
+      tags:
+      - Service accounts
   /egradx/auth/my/sessions:
     get:
       description: "Where the signed-in person is signed in: every session still going,\
@@ -914,8 +1175,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: End one of your sessions
       tags:
       - Your account
@@ -980,6 +1241,115 @@ paths:
       summary: Link a provider
       tags:
       - Your account
+  /egradx/auth/my/two-factor:
+    get:
+      description: "Your methods, how many remembered devices skip the second factor,\
+        \ which of your organizations require it, and which types you may set up."
+      operationId: status
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTwoFactorStatusDto"
+          description: OK
+      summary: Get your two-factor sign-in
+      tags:
+      - Two-factor settings
+  /egradx/auth/my/two-factor/contacts:
+    post:
+      description: "A verified contact (`contactId`), or the sign-in email (`type:\
+        \ \"email\"`). A code is sent there; confirm with it. Refuses with `TWO_FACTOR_METHOD_UNAVAILABLE`\
+        \ and `TWO_FACTOR_RATE_LIMITED` (400), and `TWO_FACTOR_METHOD_EXISTS` (409)."
+      operationId: startCodeMethod
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxAddTwoFactorContactRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTwoFactorCodeSentDto"
+          description: Created
+      summary: Start setting up codes to an address
+      tags:
+      - Two-factor settings
+  /egradx/auth/my/two-factor/totp:
+    post:
+      description: "Answers the secret and the `otpauth://` link to show as a QR code,\
+        \ once; confirm with the app's first code. Refuses with `TWO_FACTOR_METHOD_EXISTS`\
+        \ (409) when one is set up already."
+      operationId: startTotp
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTotpSetupDto"
+          description: Created
+      summary: Start setting up an authenticator app
+      tags:
+      - Two-factor settings
+  /egradx/auth/my/two-factor/trusted-devices:
+    delete:
+      description: Sign-in asks for the second factor again everywhere.
+      operationId: forgetDevices
+      responses:
+        "204":
+          description: No Content
+      summary: Forget remembered devices
+      tags:
+      - Two-factor settings
+  /egradx/auth/my/two-factor/{methodId}:
+    delete:
+      description: Refuses with `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) for the
+        last one while an organization you belong to requires two-factor.
+      operationId: remove
+      parameters:
+      - in: path
+        name: methodId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Remove a method
+      tags:
+      - Two-factor settings
+  /egradx/auth/my/two-factor/{methodId}/confirm:
+    post:
+      description: With its first code. Refuses with `TWO_FACTOR_CODE_INVALID` and
+        `TWO_FACTOR_TOO_MANY_ATTEMPTS` (400; ask for a new code).
+      operationId: confirm
+      parameters:
+      - in: path
+        name: methodId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxConfirmTwoFactorRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTwoFactorMethodDto"
+          description: OK
+      summary: Turn a method on
+      tags:
+      - Two-factor settings
   /egradx/auth/my/users:
     get:
       description: "A page of the organization's members, each with their role, sortable\
@@ -1006,7 +1376,9 @@ paths:
         \ the username defaults to the email. Needs `egradx.user.manage`. Refuses\
         \ a username or email already in use with `CONFLICT` (409), an unknown role\
         \ with `NOT_FOUND` (404), and a password outside the rule with `PASSWORD_INVALID`\
-        \ (400)."
+        \ (400). Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions\
+        \ in `details.missing`) when the caller is not within the permissions involved\
+        \ (docs/auth/access-control.md)."
       operationId: createUser_1
       requestBody:
         content:
@@ -1028,7 +1400,9 @@ paths:
     delete:
       description: "The account keeps its membership and role but can no longer sign\
         \ in, and a live session ends on its next request. Needs `egradx.user.manage`.\
-        \ Deactivating yourself is refused with `INVALID_REQUEST` (400)."
+        \ Deactivating yourself is refused with `INVALID_REQUEST` (400). Refuses with\
+        \ `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
       operationId: deactivateUser_1
       parameters:
       - in: path
@@ -1038,8 +1412,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Deactivate a person in your organization
       tags:
       - "Your organization: users"
@@ -1068,7 +1442,9 @@ paths:
       description: "Changes only the fields sent: details, password, active flag or\
         \ role. Setting a password ends every session the person has. Needs `egradx.user.manage`.\
         \ Refuses a username or email already in use with `CONFLICT` (409), and someone\
-        \ who is not a member with `NOT_FOUND` (404)."
+        \ who is not a member with `NOT_FOUND` (404). Refuses with `PERMISSION_NOT_HELD`\
+        \ (403, the missing permissions in `details.missing`) when the caller is not\
+        \ within the permissions involved (docs/auth/access-control.md)."
       operationId: updateUser_1
       parameters:
       - in: path
@@ -1215,8 +1591,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Remove a member's contact address
       tags:
       - Member profiles
@@ -1391,6 +1767,70 @@ paths:
       summary: Replace a member's communication preferences
       tags:
       - Member profiles
+  /egradx/auth/my/users/{userId}/two-factor:
+    delete:
+      description: "Removes all their methods and remembered devices, for someone\
+        \ who lost their phone. Where two-factor is required, they set it up again\
+        \ at the next sign-in. Needs `egradx.user.manage`; `NOT_FOUND` (404) for someone\
+        \ not in the organization. Refuses with `PERMISSION_NOT_HELD` (403, the missing\
+        \ permissions in `details.missing`) when the caller is not within the permissions\
+        \ involved (docs/auth/access-control.md)."
+      operationId: reset_1
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Reset a member's two-factor
+      tags:
+      - Two-factor settings
+  /egradx/auth/oauth/token:
+    post:
+      description: "Public. `grant_type=client_credentials`, `client_id` = the service\
+        \ account's id, `client_secret` = one of its keys (or HTTP Basic). Answers\
+        \ `{access_token, token_type, expires_in}`; `invalid_client` (401) or `unsupported_grant_type`\
+        \ (400) otherwise."
+      operationId: tokenForm
+      parameters:
+      - in: header
+        name: Authorization
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                form:
+                  type: object
+                  additionalProperties:
+                    type: string
+              required:
+              - form
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Get an access token (client credentials)
+      tags:
+      - Service accounts
   /egradx/auth/oidc/exchange:
     post:
       description: "Trades the `code` from the callback for a session. An account\
@@ -1665,8 +2105,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Withdraw an organization's invitation
       tags:
       - Organizations (platform)
@@ -1775,8 +2215,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a role in an organization
       tags:
       - Organizations (platform)
@@ -1929,8 +2369,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Deactivate one of an organization's users
       tags:
       - Organizations (platform)
@@ -2016,8 +2456,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Erase a member's profile
       tags:
       - Member profiles (platform)
@@ -2175,8 +2615,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Remove a member's contact address in an organization
       tags:
       - Member profiles (platform)
@@ -2451,8 +2891,8 @@ paths:
               $ref: "#/components/schemas/EgradxResetPasswordRequest"
         required: true
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Set a new password from a reset link
       tags:
       - Password reset
@@ -2495,6 +2935,48 @@ paths:
       summary: Add a permission
       tags:
       - Permissions
+  /egradx/auth/platform/signing-keys:
+    get:
+      description: "Every key, current first, with when it stopped signing and when\
+        \ it stops verifying; never a private key. Needs `egradx.signing-key.manage`\
+        \ (platform only)."
+      operationId: list_1
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KeyInfo"
+          description: OK
+      summary: List the signing keys
+      tags:
+      - Signing keys
+  /egradx/auth/platform/signing-keys/rotate:
+    post:
+      description: "Makes a new current key. The earlier one keeps verifying the tokens\
+        \ it signed until they expire, or, with `retireNow`, stops at once: every\
+        \ access token it signed is refused, and clients renew. Needs `egradx.signing-key.manage`\
+        \ (platform only)."
+      operationId: rotate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KeyInfo"
+          description: OK
+      summary: Rotate the signing key
+      tags:
+      - Signing keys
   /egradx/auth/refresh:
     post:
       description: "Exchanges a refresh token for a new access token and a new refresh\
@@ -2611,6 +3093,75 @@ paths:
       summary: Complete a sign-up
       tags:
       - Sign-up and other sign-in methods
+  /egradx/auth/two-factor/send:
+    post:
+      description: "Sends a 6-digit code to one of the challenge's email, SMS or WhatsApp\
+        \ methods; verify with the `methodId` answered. Refuses with `TWO_FACTOR_CHALLENGE_INVALID`,\
+        \ `TWO_FACTOR_METHOD_UNAVAILABLE` and `TWO_FACTOR_RATE_LIMITED` (400)."
+      operationId: send
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxTwoFactorSendRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTwoFactorCodeSentDto"
+          description: OK
+      summary: Send a sign-in code
+      tags:
+      - Two-factor sign-in
+  /egradx/auth/two-factor/totp-setup:
+    post:
+      description: "Only for a challenge with `enrollment: true`. Answers the secret\
+        \ and the `otpauth://` link to show as a QR code; verify with the app's first\
+        \ code and the `methodId` answered. Refuses with `TWO_FACTOR_CHALLENGE_INVALID`\
+        \ and `TWO_FACTOR_METHOD_UNAVAILABLE` (400)."
+      operationId: totpSetup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxTwoFactorChallengeRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxTotpSetupDto"
+          description: OK
+      summary: Set up an authenticator app while signing in
+      tags:
+      - Two-factor sign-in
+  /egradx/auth/two-factor/verify:
+    post:
+      description: "Checks the code and answers the session, as sign-in does; with\
+        \ `rememberDevice`, it also carries `trustedDevice`, to send as `X-Egradx-Trusted-Device`\
+        \ on later sign-ins. Refuses with `TWO_FACTOR_CHALLENGE_INVALID`, `TWO_FACTOR_CODE_INVALID`,\
+        \ `TWO_FACTOR_TOO_MANY_ATTEMPTS` (the challenge is then used up) and `TWO_FACTOR_METHOD_UNAVAILABLE`\
+        \ (400)."
+      operationId: verify
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxTwoFactorVerifyRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAuthResult"
+          description: OK
+      summary: Finish signing in
+      tags:
+      - Two-factor sign-in
 components:
   schemas:
     Account:
@@ -2647,6 +3198,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           minLength: 1
         name:
           type: string
@@ -2714,6 +3266,18 @@ components:
           type:
           - boolean
           - "null"
+    EgradxAddTwoFactorContactRequest:
+      type: object
+      properties:
+        contactId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        type:
+          type:
+          - string
+          - "null"
     EgradxAuthResult:
       type: object
       properties:
@@ -2760,6 +3324,10 @@ components:
           - string
           - "null"
         tokenType:
+          type:
+          - string
+          - "null"
+        trustedDevice:
           type:
           - string
           - "null"
@@ -2859,11 +3427,20 @@ components:
           minLength: 0
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
       required:
       - code
       - email
+    EgradxConfirmTwoFactorRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+      required:
+      - code
     EgradxContactDto:
       type: object
       properties:
@@ -2991,6 +3568,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
         roleId:
@@ -3015,6 +3593,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           minLength: 1
         name:
           type: string
@@ -3055,6 +3634,39 @@ components:
           minLength: 1
       required:
       - name
+    EgradxCreateServiceAccountRequest:
+      type: object
+      properties:
+        description:
+          type:
+          - string
+          - "null"
+          maxLength: 500
+          minLength: 0
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+        roleId:
+          type: string
+          format: uuid
+      required:
+      - name
+      - roleId
+    EgradxCreateServiceKeyRequest:
+      type: object
+      properties:
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+      required:
+      - name
     EgradxEmailChangeStartedDto:
       type: object
       properties:
@@ -3077,6 +3689,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
       required:
@@ -3086,6 +3699,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
       required:
@@ -3309,6 +3923,17 @@ components:
           - string
           - "null"
           format: date-time
+    EgradxOrganizationSecurityDto:
+      type: object
+      properties:
+        twoFactorRequired:
+          type:
+          - boolean
+          - "null"
+        twoFactorTextCodes:
+          type:
+          - boolean
+          - "null"
     EgradxOrganizationUserDto:
       type: object
       properties:
@@ -3551,6 +4176,95 @@ components:
           - "null"
           items:
             $ref: "#/components/schemas/EgradxAuthorityDto"
+    EgradxServiceAccountDto:
+      type: object
+      properties:
+        active:
+          type:
+          - boolean
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        description:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type:
+          - string
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        roleName:
+          type:
+          - string
+          - "null"
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxServiceKeyDto:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        lastUsedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        name:
+          type:
+          - string
+          - "null"
+        prefix:
+          type:
+          - string
+          - "null"
+        revokedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        secret:
+          type:
+          - string
+          - "null"
+        serviceAccountId:
+          type:
+          - string
+          - "null"
+          format: uuid
     EgradxSessionDto:
       type: object
       properties:
@@ -3638,6 +4352,7 @@ components:
           - "null"
         email:
           type: string
+          format: email
           minLength: 1
         password:
           type: string
@@ -3678,6 +4393,7 @@ components:
           minLength: 0
         newEmail:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
       required:
@@ -3687,6 +4403,7 @@ components:
       properties:
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
         name:
@@ -3715,6 +4432,148 @@ components:
           type:
           - string
           - "null"
+    EgradxTotpSetupDto:
+      type: object
+      properties:
+        methodId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        secret:
+          type:
+          - string
+          - "null"
+        uri:
+          type:
+          - string
+          - "null"
+    EgradxTwoFactorChallengeRequest:
+      type: object
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+      required:
+      - challenge
+    EgradxTwoFactorCodeSentDto:
+      type: object
+      properties:
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        hint:
+          type:
+          - string
+          - "null"
+        methodId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        resendAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        type:
+          type:
+          - string
+          - "null"
+    EgradxTwoFactorMethodDto:
+      type: object
+      properties:
+        confirmed:
+          type:
+          - boolean
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        hint:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        lastUsedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        type:
+          type:
+          - string
+          - "null"
+    EgradxTwoFactorSendRequest:
+      type: object
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+        methodId:
+          type: string
+          minLength: 1
+      required:
+      - challenge
+      - methodId
+    EgradxTwoFactorStatusDto:
+      type: object
+      properties:
+        available:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        enabled:
+          type:
+          - boolean
+          - "null"
+        methods:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxTwoFactorMethodDto"
+        requiredBy:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        trustedDevices:
+          type:
+          - integer
+          - "null"
+          format: int64
+    EgradxTwoFactorVerifyRequest:
+      type: object
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          minLength: 1
+        methodId:
+          type: string
+          minLength: 1
+        rememberDevice:
+          type:
+          - boolean
+          - "null"
+      required:
+      - challenge
+      - code
+      - methodId
     EgradxUpdateContactRequest:
       type: object
       properties:
@@ -3744,6 +4603,17 @@ components:
       required:
       - name
       - status
+    EgradxUpdateOrganizationSecurityRequest:
+      type: object
+      properties:
+        twoFactorRequired:
+          type:
+          - boolean
+          - "null"
+        twoFactorTextCodes:
+          type:
+          - boolean
+          - "null"
     EgradxUpdateOrganizationUserRequest:
       type: object
       properties:
@@ -3755,6 +4625,7 @@ components:
           type:
           - string
           - "null"
+          format: email
         name:
           type:
           - string
@@ -3826,6 +4697,30 @@ components:
           - "null"
           maxLength: 64
           minLength: 0
+    EgradxUpdateServiceAccountRequest:
+      type: object
+      properties:
+        active:
+          type:
+          - boolean
+          - "null"
+        description:
+          type:
+          - string
+          - "null"
+          maxLength: 500
+          minLength: 0
+        name:
+          type:
+          - string
+          - "null"
+          maxLength: 100
+          minLength: 1
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid
     EgradxUserDto:
       type: object
       properties:
@@ -3928,6 +4823,7 @@ components:
           minLength: 0
         email:
           type: string
+          format: email
           maxLength: 255
           minLength: 0
         organizationId:
@@ -3968,6 +4864,40 @@ components:
           type:
           - string
           - "null"
+    KeyInfo:
+      type: object
+      properties:
+        algorithm:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        current:
+          type:
+          - boolean
+          - "null"
+        imported:
+          type:
+          - boolean
+          - "null"
+        kid:
+          type:
+          - string
+          - "null"
+        retiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        signingUntil:
+          type:
+          - string
+          - "null"
+          format: date-time
     Membership:
       type: object
       properties:
@@ -4178,6 +5108,13 @@ components:
         name:
           type:
           - string
+          - "null"
+    RotateRequest:
+      type: object
+      properties:
+        retireNow:
+          type:
+          - boolean
           - "null"
     SortObject:
       type: object

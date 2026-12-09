@@ -1,0 +1,212 @@
+openapi: 3.1.0
+info:
+  title: EGRADX licensing portal, deployment API
+  version: 1.0.0
+  description: "What a deployment calls on the EGRADX licensing portal (contracts/licensing/README.md,\
+    \ 'The link to the portal'). Phase L0: written by hand as the contract; phase L1's\
+    \ portal (apps/egradx-license-portal, Java only) serves it, and its contract test\
+    \ then checks the served API against this file. Every request body and every successful\
+    \ answer is one compact JWS (content type application/jose); the decoded payloads\
+    \ are defined in contracts/licensing/checkin.schema.json, named in each operation.\
+    \ Deployments only ever call out, over HTTPS ended at nginx. A refusal is the plain\
+    \ error envelope (contracts/schemas/error.json), never signed: a deployment treats\
+    \ it only as 'this call failed', never as a change of state."
+servers:
+- url: https://licensing.egradx.example
+  description: placeholder; the real address is set when the portal is deployed
+tags:
+- name: Deployment API
+  description: "Activation, check-in, the long-poll and rekeying. Public at nginx, under\
+    \ /portal/v1/**. The staff UI and its API are separate and not part of this contract."
+paths:
+  /portal/v1/activate:
+    post:
+      tags:
+      - Deployment API
+      summary: Activate with an activation code
+      description: "Body: typ egradx-activate+jws, kid = the new deployment key's fingerprint,\
+        \ signed by that key; payload $defs/activateRequest. Answer: typ egradx-portal+jws,\
+        \ kind activate, signed by the command key whose fingerprint the activation code\
+        \ carries; payload $defs/answer with deploymentId, the first licence and settings.\
+        \ The code is single-use and expires after 7 days. Refusal reasons: malformed,\
+        \ alg, typ, header, schema, kid, signature, clock, code_unknown, code_used, code_expired."
+      operationId: activate
+      requestBody:
+        required: true
+        content:
+          application/jose:
+            schema:
+              $ref: '#/components/schemas/Jws'
+      responses:
+        "200":
+          description: activated
+          content:
+            application/jose:
+              schema:
+                $ref: '#/components/schemas/Jws'
+        "400":
+          description: refused; details.reason says why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+  /portal/v1/check-in:
+    post:
+      tags:
+      - Deployment API
+      summary: Check in
+      description: "Every 15 minutes by default, by the instance holding the lease. Body:\
+        \ typ egradx-checkin+jws, kid = deploymentId, signed by the deployment's key; payload\
+        \ the root of checkin.schema.json (checkInSeq, sentAt, the installed licence, acks,\
+        \ stats). Answer: kind check-in, the commands after lastCommandSeq, portal time,\
+        \ nextCheckInSeconds. Refusal reasons: malformed, alg, typ, header, unknown_deployment,\
+        \ signature, schema, deployment, stale_seq (also marks the deployment 'possible\
+        \ copy'), clock."
+      operationId: checkIn
+      requestBody:
+        required: true
+        content:
+          application/jose:
+            schema:
+              $ref: '#/components/schemas/Jws'
+      responses:
+        "200":
+          description: accepted
+          content:
+            application/jose:
+              schema:
+                $ref: '#/components/schemas/Jws'
+        "400":
+          description: refused; details.reason says why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        "409":
+          description: "stale_seq: a checkInSeq lower than or equal to the last accepted"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+  /portal/v1/wait:
+    post:
+      tags:
+      - Deployment API
+      summary: Wait for commands (long-poll)
+      description: "Held open up to 55 s while the deployment is connected (nginx proxy_read_timeout\
+        \ above 60 s). Body: typ egradx-wait+jws, kid = deploymentId; payload $defs/waitRequest\
+        \ (after, sentAt, nonce). Answer: kind wait, as soon as a command after 'after'\
+        \ is queued, or with no commands after 55 s. The 15-minute check-in carries on\
+        \ regardless; this only speeds commands up. Refusal reasons: as check-in, plus\
+        \ nonce (seen in the last 15 minutes)."
+      operationId: wait
+      requestBody:
+        required: true
+        content:
+          application/jose:
+            schema:
+              $ref: '#/components/schemas/Jws'
+      responses:
+        "200":
+          description: commands, or none after 55 s
+          content:
+            application/jose:
+              schema:
+                $ref: '#/components/schemas/Jws'
+        "400":
+          description: refused; details.reason says why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+  /portal/v1/keys:
+    post:
+      tags:
+      - Deployment API
+      summary: Replace the deployment's key
+      description: "After a deployment.rekey command. Body: typ egradx-rekey+jws, kid =\
+        \ deploymentId, signed by the OLD key; payload $defs/rekeyRequest with the new\
+        \ key and the new key's own signature. Answer: kind keys. Both keys are active\
+        \ until the first check-in signed by the new one; then the old one is retired.\
+        \ Refusal reasons: malformed, alg, typ, header, unknown_deployment, signature,\
+        \ schema, deployment, clock, new_key_signature."
+      operationId: rekey
+      requestBody:
+        required: true
+        content:
+          application/jose:
+            schema:
+              $ref: '#/components/schemas/Jws'
+      responses:
+        "200":
+          description: the new key is enrolled
+          content:
+            application/jose:
+              schema:
+                $ref: '#/components/schemas/Jws'
+        "400":
+          description: refused; details.reason says why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+components:
+  schemas:
+    Jws:
+      type: string
+      description: "A compact JWS: base64url header, payload and signature without padding,\
+        \ separated by dots. Header exactly {alg: EdDSA, typ, kid}."
+      pattern: "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*$"
+    PortalError:
+      type: object
+      description: "The error envelope (contracts/schemas/error.json) with a generic code\
+        \ (INVALID_REQUEST, CONFLICT, NOT_AUTHENTICATED) and details.reason."
+      required:
+      - success
+      - error
+      properties:
+        success:
+          type: boolean
+        error:
+          $ref: '#/components/schemas/PortalErrorBody'
+    PortalErrorBody:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+        details:
+          $ref: '#/components/schemas/PortalErrorDetails'
+    PortalErrorDetails:
+      type: object
+      required:
+      - reason
+      properties:
+        reason:
+          $ref: '#/components/schemas/PortalRefusal'
+    PortalRefusal:
+      type: string
+      enum:
+      - malformed
+      - alg
+      - typ
+      - header
+      - schema
+      - kid
+      - signature
+      - unknown_deployment
+      - deployment
+      - stale_seq
+      - clock
+      - nonce
+      - new_key_signature
+      - code_unknown
+      - code_used
+      - code_expired

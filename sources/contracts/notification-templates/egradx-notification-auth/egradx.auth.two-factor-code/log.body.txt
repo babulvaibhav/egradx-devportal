@@ -1,0 +1,1 @@
+{{#if setUp}}Your code to turn on two-factor sign-in is {{code}}.{{else}}Your sign-in code is {{code}}.{{/if}} It expires in {{expiresInMinutes}} minutes. {{#if setUp}}If you did not ask for it, ignore this message.{{else}}If you are not signing in, someone has your password: change it.{{/if}}

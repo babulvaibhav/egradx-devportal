@@ -47,6 +47,13 @@ public class OrderService {
     private final EgradxAuditor auditor;
     private final DashboardCacheEvictor dashboardCacheEvictor;
     private final CurrentTenant currentTenant;
+    private com.egradx.auth.access.EgradxAccess access;
+
+    /** The record rules (docs/auth/access-control.md): who may cancel which order. */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAccess(com.egradx.auth.access.EgradxAccess access) {
+        this.access = access;
+    }
 
     public OrderService(OrderRepository orderRepository, CustomerRepository customerRepository,
                        ProductRepository productRepository, InventoryRepository inventoryRepository,
@@ -102,6 +109,7 @@ public class OrderService {
 
         BigDecimal totalAmount = BigDecimal.ZERO;
         Order order = new Order(organizationId, customer.getId(), BigDecimal.ZERO, request.notes());
+        order.setCreatedBy(currentTenant.userId());
         order.setStatus(Order.Status.PENDING);
 
         for (ReservationLine line : reservationLines) {
@@ -151,11 +159,15 @@ public class OrderService {
             throw new InvalidStatusTransitionException("Invalid status transition from " + currentStatus + " to " + newStatus);
         }
 
-        // Cancelling is gated by order.cancel; every other forward transition only needs order.create
-        // (which STAFF also holds, per the assignment's "Staff: process orders" role description).
-        String requiredPermission = newStatus == Order.Status.CANCELLED ? PermissionCodes.ORDER_CANCEL : PermissionCodes.ORDER_CREATE;
-        if (!currentTenant.hasAuthority(requiredPermission)) {
-            throw new AccessDeniedBusinessException("Missing permission: " + requiredPermission);
+        // Cancelling follows the owner rule (OrderAccess): order.cancel for your own orders, order.cancel.any for anyone's.
+        // Every other forward transition only needs order.create (which STAFF also holds).
+        if (newStatus == Order.Status.CANCELLED) {
+            if (!access.can("order", id, "cancel")) {
+                throw new AccessDeniedBusinessException(currentTenant.hasAuthority(PermissionCodes.ORDER_CANCEL)
+                    ? "You can cancel only your own orders" : "Missing permission: " + PermissionCodes.ORDER_CANCEL);
+            }
+        } else if (!currentTenant.hasAuthority(PermissionCodes.ORDER_CREATE)) {
+            throw new AccessDeniedBusinessException("Missing permission: " + PermissionCodes.ORDER_CREATE);
         }
 
         OrderResponse before = OrderResponse.from(order);

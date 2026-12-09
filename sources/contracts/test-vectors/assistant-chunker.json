@@ -1,0 +1,476 @@
+{
+  "description": "The EGRADX chunker, egradx-chunker/1 (contracts/assistant/README.md, section 10). Each case: a source (organizationId, null for app-wide; kind; type; id), 'text' (or 'pages', each chunked in turn with its number as the chunks' page; front matter is read from the first page only; the source hash is over the pages' normalized texts concatenated) and maxChars, giving the source's hash, its front-matter title and authorities (sorted), and the exact chunks: ordinal, id, headingPath, page (null for text), text, contentHash. A heading's text drops trailing spaces and a closing run of #; a skipped level leaves no empty entry in the path. Lengths are Unicode code points. Joined blocks are separated by one blank line; chunks never start or end with LF.",
+  "chunkerVersion": "egradx-chunker/1",
+  "cases": [
+    {
+      "name": "front matter, headings and their path",
+      "source": {
+        "organizationId": null,
+        "kind": "help",
+        "type": "page",
+        "id": "orders/cancel.md"
+      },
+      "text": "---\ntitle: Cancelling an order\nauthority: order.read, order.cancel\n---\n# Orders\n\nOrders move from open to shipped.\n\n## Cancelling\n\nOpen the order and choose **Cancel**.\nYou need `order.cancel`.\n\n### After shipping\n\nA shipped order can't be cancelled; return it instead.\n\n## Refunds\n\nRefunds follow cancellation.\n",
+      "maxChars": 1200,
+      "sourceHash": "3f079b64c9d145b92f442258adbfab47eeb49c3d1152bf4e9fb5e3cf1755abe7",
+      "title": "Cancelling an order",
+      "requiredAuthorities": [
+        "order.cancel",
+        "order.read"
+      ],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "7748aaf35b372b5405d6aa65f98404831d0884b6643fe16b4bf7e85a3d37e42e",
+          "headingPath": [
+            "Orders"
+          ],
+          "page": null,
+          "text": "Orders move from open to shipped.",
+          "contentHash": "38ec344b3f4aaa6bba019a94b2ec0be9807d7555ba5c5e7b40f0495858e60440"
+        },
+        {
+          "ordinal": 1,
+          "id": "0088db04158acdf4a988c7ae1963f197de2180544755a367380b19b1b30647dd",
+          "headingPath": [
+            "Orders",
+            "Cancelling"
+          ],
+          "page": null,
+          "text": "Open the order and choose **Cancel**.\nYou need `order.cancel`.",
+          "contentHash": "b9760a18c4c9622f09ff3da483c35ac62d1d26738553df7d74bb88eb8568d064"
+        },
+        {
+          "ordinal": 2,
+          "id": "ed75fcf420e2bee29db3eaba5684b7753066c562e322bb7ffea88b01ad80b9d7",
+          "headingPath": [
+            "Orders",
+            "Cancelling",
+            "After shipping"
+          ],
+          "page": null,
+          "text": "A shipped order can't be cancelled; return it instead.",
+          "contentHash": "aab0e68e88037404085a2d0ec8370147bb144168c721c518f4fc2a430b771cde"
+        },
+        {
+          "ordinal": 3,
+          "id": "275ffe381e15fbd0c084bc0bb5939af6cad04f3e4f4334924856c7341bd6c676",
+          "headingPath": [
+            "Orders",
+            "Refunds"
+          ],
+          "page": null,
+          "text": "Refunds follow cancellation.",
+          "contentHash": "793a8857f384416c991f9af65e7b10a0a9f7fcc6bbe19068ec049df29ae009f9"
+        }
+      ]
+    },
+    {
+      "name": "CR LF, a BOM, a heading with closing hashes and an empty section",
+      "source": {
+        "organizationId": null,
+        "kind": "help",
+        "type": "page",
+        "id": "orders/cancel.md"
+      },
+      "text": "﻿# Stock ##\r\n\r\n## Counting\r\n\r\nCount every shelf.\r\n\r\n## Empty\r\n\r\n## Adjusting\r\nUse an adjustment.\r\n",
+      "maxChars": 1200,
+      "sourceHash": "a7c5a69de33a30eff6bab4cfe93f62fe75cb793b4a2b81afdd3423fe1ada094f",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "7748aaf35b372b5405d6aa65f98404831d0884b6643fe16b4bf7e85a3d37e42e",
+          "headingPath": [
+            "Stock",
+            "Counting"
+          ],
+          "page": null,
+          "text": "Count every shelf.",
+          "contentHash": "0b7576e6d3f9a760109f51a900f601bdc942910f3771d9fa7e44d2c524b7a5ce"
+        },
+        {
+          "ordinal": 1,
+          "id": "0088db04158acdf4a988c7ae1963f197de2180544755a367380b19b1b30647dd",
+          "headingPath": [
+            "Stock",
+            "Adjusting"
+          ],
+          "page": null,
+          "text": "Use an adjustment.",
+          "contentHash": "e3e9909ad6d9117d880c8b6703bdf4840f9a38e4c3cc503916d02073040853f1"
+        }
+      ]
+    },
+    {
+      "name": "a heading inside a fenced code block is text",
+      "source": {
+        "organizationId": null,
+        "kind": "help",
+        "type": "page",
+        "id": "orders/cancel.md"
+      },
+      "text": "# Setup\n\nRun this:\n\n```bash\n# not a heading\necho ok\n```\n\nThen sign in.\n",
+      "maxChars": 1200,
+      "sourceHash": "df0833211f56c085f9b43ddda8c54b146f98038875ed5d380a216f9fb160dab9",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "7748aaf35b372b5405d6aa65f98404831d0884b6643fe16b4bf7e85a3d37e42e",
+          "headingPath": [
+            "Setup"
+          ],
+          "page": null,
+          "text": "Run this:\n\n```bash\n# not a heading\necho ok\n```\n\nThen sign in.",
+          "contentHash": "72a78b721cda93e5695260045739b16301934071e8ca85ac1b21bc69adc6c456"
+        }
+      ]
+    },
+    {
+      "name": "a skipped heading level",
+      "source": {
+        "organizationId": null,
+        "kind": "help",
+        "type": "page",
+        "id": "orders/cancel.md"
+      },
+      "text": "# Top\n\n### Deep\n\nDeep text.\n\n## Middle\n\nMiddle text.\n",
+      "maxChars": 1200,
+      "sourceHash": "da2aa8d6c78579ce544ebb029c2949fc1831f74850b2ab65345a02127cfcb960",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "7748aaf35b372b5405d6aa65f98404831d0884b6643fe16b4bf7e85a3d37e42e",
+          "headingPath": [
+            "Top",
+            "Deep"
+          ],
+          "page": null,
+          "text": "Deep text.",
+          "contentHash": "8478ceca7ad3f720a4c0d34fa944561c7068a5c43dd996b48e8303136f751d29"
+        },
+        {
+          "ordinal": 1,
+          "id": "0088db04158acdf4a988c7ae1963f197de2180544755a367380b19b1b30647dd",
+          "headingPath": [
+            "Top",
+            "Middle"
+          ],
+          "page": null,
+          "text": "Middle text.",
+          "contentHash": "ccae6f7bf9505b75eaa64c3a135397f671ddd299d588a8b3486fb01898519bad"
+        }
+      ]
+    },
+    {
+      "name": "text without headings",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "Plain text with no headings.\n\nA second paragraph.",
+      "maxChars": 1200,
+      "sourceHash": "6356d8699dd6a10e2589c1a38dc7bc5ffaf4c0678b7a4fbf330e494174ab7311",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [],
+          "page": null,
+          "text": "Plain text with no headings.\n\nA second paragraph.",
+          "contentHash": "6356d8699dd6a10e2589c1a38dc7bc5ffaf4c0678b7a4fbf330e494174ab7311"
+        }
+      ]
+    },
+    {
+      "name": "packing paragraphs up to maxChars",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "# Policy\n\nParagraph 1 says something about returns and refunds.\n\nParagraph 2 says something about returns and refunds.\n\nParagraph 3 says something about returns and refunds.\n\nParagraph 4 says something about returns and refunds.\n\nParagraph 5 says something about returns and refunds.\n\nParagraph 6 says something about returns and refunds.\n\nParagraph 7 says something about returns and refunds.",
+      "maxChars": 120,
+      "sourceHash": "7ba008f6956cf1390f22ac178c89fd4d358d51ef0381218252c0817d63aa736b",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [
+            "Policy"
+          ],
+          "page": null,
+          "text": "Paragraph 1 says something about returns and refunds.\n\nParagraph 2 says something about returns and refunds.",
+          "contentHash": "3b033f105979737babb18fa5f66ce7575b24b19af1654a6a1235ac4a9d928774"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [
+            "Policy"
+          ],
+          "page": null,
+          "text": "Paragraph 3 says something about returns and refunds.\n\nParagraph 4 says something about returns and refunds.",
+          "contentHash": "dbd81f8420521a9764aae00f7b5e233730edb80a4b5c99f5f332f4e2da656faa"
+        },
+        {
+          "ordinal": 2,
+          "id": "f64cb64af36000889bcac13c6b77cd4927acd9de1629942d875e367709dd0e09",
+          "headingPath": [
+            "Policy"
+          ],
+          "page": null,
+          "text": "Paragraph 5 says something about returns and refunds.\n\nParagraph 6 says something about returns and refunds.",
+          "contentHash": "480221283fc936f4812b49f79f4eb4ccc1ba7d5fddecd5964162d4f4fc6ee1f5"
+        },
+        {
+          "ordinal": 3,
+          "id": "7b0d8a841dcf1823f7baf88d65b6ae80665168e2f25fe7a8009bbff995cb2bfe",
+          "headingPath": [
+            "Policy"
+          ],
+          "page": null,
+          "text": "Paragraph 7 says something about returns and refunds.",
+          "contentHash": "5233bc7405751bf8c882f049c606cb3acaa4d5d7df387cb6cfdab6c34ef29a97"
+        }
+      ]
+    },
+    {
+      "name": "a paragraph longer than maxChars is cut at spaces",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "Word000 Word001 Word002 Word003 Word004 Word005 Word006 Word007 Word008 Word009 Word010 Word011 Word012 Word013 Word014 Word015 Word016 Word017 Word018 Word019 Word020 Word021 Word022 Word023 Word024 Word025 Word026 Word027 Word028 Word029 Word030 Word031 Word032 Word033 Word034 Word035 Word036 Word037 Word038 Word039 Word040 Word041 Word042 Word043 Word044 Word045 Word046 Word047 Word048 Word049 Word050 Word051 Word052 Word053 Word054 Word055 Word056 Word057 Word058 Word059",
+      "maxChars": 100,
+      "sourceHash": "507960026477f7ce88ed76666712ca06b6a9569b7359d97ceff5f3036c296723",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [],
+          "page": null,
+          "text": "Word000 Word001 Word002 Word003 Word004 Word005 Word006 Word007 Word008 Word009 Word010 Word011",
+          "contentHash": "edf6d11499409c854d9ed9a0036b74fa7dd38f61c3624f26690e81d0456fde67"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [],
+          "page": null,
+          "text": "Word012 Word013 Word014 Word015 Word016 Word017 Word018 Word019 Word020 Word021 Word022 Word023",
+          "contentHash": "7bedc1bd110ee963ac0874c8a887130909098f70bf1d230d514a5649892e842b"
+        },
+        {
+          "ordinal": 2,
+          "id": "f64cb64af36000889bcac13c6b77cd4927acd9de1629942d875e367709dd0e09",
+          "headingPath": [],
+          "page": null,
+          "text": "Word024 Word025 Word026 Word027 Word028 Word029 Word030 Word031 Word032 Word033 Word034 Word035",
+          "contentHash": "727cc8c75daa7fa3c1570600e51d63703d1ce25ced3c5c0d307e98da37617b16"
+        },
+        {
+          "ordinal": 3,
+          "id": "7b0d8a841dcf1823f7baf88d65b6ae80665168e2f25fe7a8009bbff995cb2bfe",
+          "headingPath": [],
+          "page": null,
+          "text": "Word036 Word037 Word038 Word039 Word040 Word041 Word042 Word043 Word044 Word045 Word046 Word047",
+          "contentHash": "0a306273ff94f04437559618d8d3ad77543b1006282e7c076ceb6fef39a2ca35"
+        },
+        {
+          "ordinal": 4,
+          "id": "28e2630879adf9ae12c7275def83394da506ba60f1220a0225643bcad3721d22",
+          "headingPath": [],
+          "page": null,
+          "text": "Word048 Word049 Word050 Word051 Word052 Word053 Word054 Word055 Word056 Word057 Word058 Word059",
+          "contentHash": "3daacf47d90de95a3dc6544312457ba978ecbc4b5907cdd5bcfb4b19377af9e2"
+        }
+      ]
+    },
+    {
+      "name": "no space to cut at",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "maxChars": 100,
+      "sourceHash": "086d4a1c293bde318dc1fec9a21b9d828ba7637bcbdc5cdb42662fd84b733e9f",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [],
+          "page": null,
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "contentHash": "09ecb6ebc8bcefc733f6f2ec44f791abeed6a99edf0cc31519637898aebd52d8"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [],
+          "page": null,
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "contentHash": "09ecb6ebc8bcefc733f6f2ec44f791abeed6a99edf0cc31519637898aebd52d8"
+        },
+        {
+          "ordinal": 2,
+          "id": "f64cb64af36000889bcac13c6b77cd4927acd9de1629942d875e367709dd0e09",
+          "headingPath": [],
+          "page": null,
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "contentHash": "77cf12060d47183ea8c40345e7389e7e05cb0753cab374a5e74f9329815b4cb5"
+        }
+      ]
+    },
+    {
+      "name": "a fenced block stays whole when it fits",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "Intro line.\n\n```\nline one\n\nline three\n```\n\nOutro line that is long enough to need a split here.",
+      "maxChars": 50,
+      "sourceHash": "83217d217ea12071595f0a85d37106ef1fc12aebbb6da1992e24b593cd8c84be",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [],
+          "page": null,
+          "text": "Intro line.\n\n```\nline one\n\nline three\n```",
+          "contentHash": "1d4a258366895b96d7135c94d11f5fe74291be988a390c273320e0900ba5e6d0"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [],
+          "page": null,
+          "text": "Outro line that is long enough to need a split",
+          "contentHash": "da738bdf5ba475295646b4b711191c3bcff526c43e11277b5192890d50d31b52"
+        },
+        {
+          "ordinal": 2,
+          "id": "f64cb64af36000889bcac13c6b77cd4927acd9de1629942d875e367709dd0e09",
+          "headingPath": [],
+          "page": null,
+          "text": "here.",
+          "contentHash": "dd1d122956efde29d2011224d59be74d13f0c13d18b7c82c66aa0bea294bf720"
+        }
+      ]
+    },
+    {
+      "name": "code points, not UTF-16 units",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "text": "# Émojis\n\n🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂 éééééééééééééééééééééééééééééé",
+      "maxChars": 40,
+      "sourceHash": "4ddbc310b7731ae266c3048f20920d76df7e74b359ba1746b38c1d1b83e6472b",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [
+            "Émojis"
+          ],
+          "page": null,
+          "text": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+          "contentHash": "109a42bbf8d1d6adafd5306932482ff0ebbeea4557682dc9592ad8a2edb43a6d"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [
+            "Émojis"
+          ],
+          "page": null,
+          "text": "éééééééééééééééééééééééééééééé",
+          "contentHash": "f96161c7582c75dfbae0062dd80f5447fad55546eea05fd785f982d194261aae"
+        }
+      ]
+    },
+    {
+      "name": "pages from an extractor: one run per page, ordinals continue",
+      "source": {
+        "organizationId": "11111111-2222-4333-8444-555555555555",
+        "kind": "file",
+        "type": "egradx_file",
+        "id": "5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "pages": [
+        {
+          "number": 1,
+          "text": "# Terms\n\nPayment within 30 days."
+        },
+        {
+          "number": 2,
+          "text": "Late payments carry interest.\n\n## Disputes\n\nWrite to us."
+        }
+      ],
+      "maxChars": 1200,
+      "sourceHash": "84a23b64dbb23b82874a4eb2bc07054ece652893007bd35ee12be906d726c0ea",
+      "title": null,
+      "requiredAuthorities": [],
+      "chunks": [
+        {
+          "ordinal": 0,
+          "id": "c1f3cfb0051e9e388a9b161e2a842df931781f420f17962c28b218040dcb6c3b",
+          "headingPath": [
+            "Terms"
+          ],
+          "page": 1,
+          "text": "Payment within 30 days.",
+          "contentHash": "ad35a01ffa700f97f87d7ab134e09a3ffd5fc95784bf5966d46d6cc0986f9a1a"
+        },
+        {
+          "ordinal": 1,
+          "id": "2ae2c6a77e8676528dfa318871151301a17ef47a4649b0cb0cda8004741f624e",
+          "headingPath": [],
+          "page": 2,
+          "text": "Late payments carry interest.",
+          "contentHash": "dec5f0ace595fd093f1d70c7992eb6167178c1cbc265c0ccb12aae8208ddc7d6"
+        },
+        {
+          "ordinal": 2,
+          "id": "f64cb64af36000889bcac13c6b77cd4927acd9de1629942d875e367709dd0e09",
+          "headingPath": [
+            "Disputes"
+          ],
+          "page": 2,
+          "text": "Write to us.",
+          "contentHash": "563ad3a29dd77db42ff1dbd0de65d7534076d27de5a7bcf7480a36561b4294c7"
+        }
+      ]
+    }
+  ]
+}

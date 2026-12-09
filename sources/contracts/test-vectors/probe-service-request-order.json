@@ -1,0 +1,243 @@
+{
+  "description": "The order egradx-probe-service's admin endpoints (contracts/openapi/probe.yaml) check a request in, as Spring runs Java's EgradxProbeController, EgradxProbeWorkController and EgradxProbeResultController: first the request's values are bound, in the method's parameter order (path, then query, then the JSON body, its fields bound as Jackson binds the request record), so a malformed one is 400 INVALID_REQUEST whoever asks, signed in or not; only then the endpoint's @PreAuthorize guard (401 NOT_AUTHENTICATED for no one signed in, 403 ACCESS_DENIED for a caller without the authority); then the method itself, whose own checks (such as a script file's base64) come after the guard. The case format is assistant-request-order.json's: 'body' (absent: no body), 'contentType' (absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), the expected status and code, and the message for a 400 or 415. A body that is missing, not JSON, not an object, or has a field of the wrong type is 'The request body could not be read'; a body sent as another type is 415 in Spring's words, a Content-Type naming no charset reported with Spring Boot's request encoding (';charset=UTF-8') added. Every case stops before the method.",
+  "cases": [
+    {
+      "name": "a malformed cluster id, not signed in",
+      "method": "GET",
+      "path": "/egradx/probe/clusters/not-a-uuid",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': not-a-uuid"
+    },
+    {
+      "name": "a malformed cluster id, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/probe/clusters/not-a-uuid",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': not-a-uuid"
+    },
+    {
+      "name": "a well-formed cluster id, not signed in",
+      "method": "GET",
+      "path": "/egradx/probe/clusters/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "a well-formed cluster id, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/probe/clusters/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a malformed probe id, not signed in",
+      "method": "DELETE",
+      "path": "/egradx/probe/probes/123",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'probeId': 123"
+    },
+    {
+      "name": "changing a cluster: the id is bound before the body",
+      "method": "PATCH",
+      "path": "/egradx/probe/clusters/nope",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': nope"
+    },
+    {
+      "name": "changing a cluster: a body that is not JSON",
+      "method": "PATCH",
+      "path": "/egradx/probe/clusters/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "creating a cluster: no body, not signed in",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "creating a cluster: a body that is not an object",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "body": "[1]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "creating a cluster: a field of the wrong type is bound before the guard",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "body": "{\"heartbeatSeconds\":\"often\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "creating a cluster: a well-formed request, without the authority",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "body": "{\"name\":\"Lab\"}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "creating a cluster: a JSON body sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "body": "{\"name\":\"Lab\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "creating a cluster: a JSON body without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/probe/clusters",
+      "body": "{\"name\":\"Lab\"}",
+      "contentType": null,
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "a cluster token: the id is bound before the Content-Type",
+      "method": "POST",
+      "path": "/egradx/probe/clusters/nope/tokens",
+      "body": "{\"uses\":1}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': nope"
+    },
+    {
+      "name": "a cluster token: no body",
+      "method": "POST",
+      "path": "/egradx/probe/clusters/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/tokens",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "an enrolment token: its body is optional",
+      "method": "POST",
+      "path": "/egradx/probe/probes/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/enrolment-token",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "an enrolment token: an optional body sent as text/plain is still 415",
+      "method": "POST",
+      "path": "/egradx/probe/probes/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/enrolment-token",
+      "body": "{}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "listing probes: a limit that is not a number",
+      "method": "GET",
+      "path": "/egradx/probe/probes?limit=abc",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'limit': abc"
+    },
+    {
+      "name": "listing results for a malformed cluster id",
+      "method": "GET",
+      "path": "/egradx/probe/results?clusterId=nope",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': nope"
+    },
+    {
+      "name": "a script version that is not a number",
+      "method": "GET",
+      "path": "/egradx/probe/scripts/hello/versions/x",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'version': x"
+    },
+    {
+      "name": "registering a script: a file's base64 is checked by the method, after the guard",
+      "method": "POST",
+      "path": "/egradx/probe/scripts/hello/versions",
+      "body": "{\"language\":\"JavaScript\",\"content\":\"1\",\"files\":[{\"kind\":\"resource\",\"name\":\"a.txt\",\"data\":\"!!\"}]}",
+      "authorities": [
+        "egradx.probe.view"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "sending work: the id is bound before the body",
+      "method": "POST",
+      "path": "/egradx/probe/clusters/nope/work",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'clusterId': nope"
+    },
+    {
+      "name": "sending work: a well-formed request, a viewer",
+      "method": "POST",
+      "path": "/egradx/probe/clusters/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/work",
+      "body": "{\"script\":\"hello\"}",
+      "authorities": [
+        "egradx.probe.view"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "cancelling work for a malformed id",
+      "method": "POST",
+      "path": "/egradx/probe/work/nope/cancel",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'workId': nope"
+    },
+    {
+      "name": "retrying a result for a malformed id, not signed in",
+      "method": "POST",
+      "path": "/egradx/probe/results/nope/retry",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'resultId': nope"
+    }
+  ]
+}

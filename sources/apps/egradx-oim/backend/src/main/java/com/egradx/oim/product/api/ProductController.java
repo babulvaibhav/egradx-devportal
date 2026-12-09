@@ -9,6 +9,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import com.egradx.assistant.EgradxAssistantTool;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -34,6 +36,7 @@ public class ProductController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('product.read')")
+    @EgradxAssistantTool(name = "get_product", summary = "Get one product")
     public ResponseEntity<ProductResponse> getProduct(@PathVariable UUID id) {
         ProductResponse response = productService.getProduct(id);
         return ResponseEntity.ok(response);
@@ -41,10 +44,11 @@ public class ProductController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('product.read')")
+    @EgradxAssistantTool(name = "search_products", summary = "Search products by name or SKU, or by status")
     public ResponseEntity<Page<ProductResponse>> getProducts(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Product.Status status,
-            Pageable pageable) {
+            @ParameterObject Pageable pageable) {
         
         Page<ProductResponse> response;
         if (search != null && !search.isEmpty()) {

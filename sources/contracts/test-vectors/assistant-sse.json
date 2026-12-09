@@ -1,0 +1,237 @@
+{
+  "description": "SSE framing of a turn (contracts/assistant/README.md, section 9; contracts/schemas/assistant-events.json). 'streams': the events a server sends and the exact text it writes for them: 'event: <name>' LF 'data: <RFC 8785 JSON of data>' LF LF, UTF-8, no id or retry lines. Every SDK's server writes 'text' byte for byte. 'parse': what a client reads from text (or from 'chunks' arriving one after another, cut anywhere, even inside a UTF-8 character's bytes when read as bytes): comments are skipped, CR LF is read as LF, unknown events are returned for the caller to ignore; data compared as JSON.",
+  "streams": [
+    {
+      "name": "a read turn",
+      "events": [
+        {
+          "event": "turn.started",
+          "data": {
+            "conversationId": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+            "turnId": "5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9"
+          }
+        },
+        {
+          "event": "tool.started",
+          "data": {
+            "callId": "toolu_01",
+            "tool": "search_orders",
+            "summary": "Looking up open orders for ACME"
+          }
+        },
+        {
+          "event": "tool.finished",
+          "data": {
+            "callId": "toolu_01",
+            "ok": true
+          }
+        },
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "ACME has **2** open orders over 10k:\n\n"
+          }
+        },
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "- [Order 1042](/orders/1042) — ₹12,40,000\n- Order \"1077\" \\ pending"
+          }
+        },
+        {
+          "event": "citation",
+          "data": {
+            "kind": "record",
+            "label": "Order 1042",
+            "href": "/orders/1042"
+          }
+        },
+        {
+          "event": "suggestions",
+          "data": {
+            "items": [
+              {
+                "label": "Cancel 1042",
+                "prompt": "Cancel order 1042"
+              }
+            ]
+          }
+        },
+        {
+          "event": "usage",
+          "data": {
+            "inputTokens": 5120,
+            "outputTokens": 214,
+            "costUnits": 2
+          }
+        },
+        {
+          "event": "turn.finished",
+          "data": {
+            "stopReason": "end_turn"
+          }
+        }
+      ],
+      "text": "event: turn.started\ndata: {\"conversationId\":\"4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8\",\"turnId\":\"5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9\"}\n\nevent: tool.started\ndata: {\"callId\":\"toolu_01\",\"summary\":\"Looking up open orders for ACME\",\"tool\":\"search_orders\"}\n\nevent: tool.finished\ndata: {\"callId\":\"toolu_01\",\"ok\":true}\n\nevent: text.delta\ndata: {\"text\":\"ACME has **2** open orders over 10k:\\n\\n\"}\n\nevent: text.delta\ndata: {\"text\":\"- [Order 1042](/orders/1042) — ₹12,40,000\\n- Order \\\"1077\\\" \\\\ pending\"}\n\nevent: citation\ndata: {\"href\":\"/orders/1042\",\"kind\":\"record\",\"label\":\"Order 1042\"}\n\nevent: suggestions\ndata: {\"items\":[{\"label\":\"Cancel 1042\",\"prompt\":\"Cancel order 1042\"}]}\n\nevent: usage\ndata: {\"costUnits\":2,\"inputTokens\":5120,\"outputTokens\":214}\n\nevent: turn.finished\ndata: {\"stopReason\":\"end_turn\"}\n\n"
+    },
+    {
+      "name": "a turn that proposes an action",
+      "events": [
+        {
+          "event": "turn.started",
+          "data": {
+            "conversationId": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+            "turnId": "5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9"
+          }
+        },
+        {
+          "event": "action.proposed",
+          "data": {
+            "actionId": "c0ffee00-1234-4abc-8def-001122334455",
+            "tool": "cancel_order",
+            "title": "Cancel an order",
+            "target": {
+              "type": "order",
+              "id": "1042",
+              "label": "Order 1042",
+              "href": "/orders/1042"
+            },
+            "changes": [
+              {
+                "field": "status",
+                "before": "open",
+                "after": "cancelled"
+              },
+              {
+                "field": "reason",
+                "after": "Wrong size"
+              }
+            ],
+            "destructive": false,
+            "tainted": "Suggested after reading the customer note on 1042.",
+            "expiresAt": "2026-11-28T10:10:00Z"
+          }
+        },
+        {
+          "event": "turn.finished",
+          "data": {
+            "stopReason": "action_proposed"
+          }
+        }
+      ],
+      "text": "event: turn.started\ndata: {\"conversationId\":\"4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8\",\"turnId\":\"5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9\"}\n\nevent: action.proposed\ndata: {\"actionId\":\"c0ffee00-1234-4abc-8def-001122334455\",\"changes\":[{\"after\":\"cancelled\",\"before\":\"open\",\"field\":\"status\"},{\"after\":\"Wrong size\",\"field\":\"reason\"}],\"destructive\":false,\"expiresAt\":\"2026-11-28T10:10:00Z\",\"tainted\":\"Suggested after reading the customer note on 1042.\",\"target\":{\"href\":\"/orders/1042\",\"id\":\"1042\",\"label\":\"Order 1042\",\"type\":\"order\"},\"title\":\"Cancel an order\",\"tool\":\"cancel_order\"}\n\nevent: turn.finished\ndata: {\"stopReason\":\"action_proposed\"}\n\n"
+    },
+    {
+      "name": "a turn that fails",
+      "events": [
+        {
+          "event": "turn.started",
+          "data": {
+            "conversationId": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+            "turnId": "5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9"
+          }
+        },
+        {
+          "event": "tool.started",
+          "data": {
+            "callId": "toolu_02",
+            "tool": "cancel_order",
+            "summary": "Cancelling order 1024"
+          }
+        },
+        {
+          "event": "tool.finished",
+          "data": {
+            "callId": "toolu_02",
+            "ok": false,
+            "errorCode": "ACCESS_DENIED"
+          }
+        },
+        {
+          "event": "error",
+          "data": {
+            "success": false,
+            "error": {
+              "code": "ASSISTANT_BUDGET_REACHED",
+              "message": "Your organization's monthly assistant budget is used up.",
+              "timestamp": "2026-11-28T10:00:05.000Z",
+              "requestId": "req-1",
+              "traceId": null,
+              "details": {
+                "budget": "organization-on-app-key"
+              }
+            }
+          }
+        }
+      ],
+      "text": "event: turn.started\ndata: {\"conversationId\":\"4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8\",\"turnId\":\"5f6a7b8c-9d0e-4f1a-b2c3-d4e5f6a7b8c9\"}\n\nevent: tool.started\ndata: {\"callId\":\"toolu_02\",\"summary\":\"Cancelling order 1024\",\"tool\":\"cancel_order\"}\n\nevent: tool.finished\ndata: {\"callId\":\"toolu_02\",\"errorCode\":\"ACCESS_DENIED\",\"ok\":false}\n\nevent: error\ndata: {\"error\":{\"code\":\"ASSISTANT_BUDGET_REACHED\",\"details\":{\"budget\":\"organization-on-app-key\"},\"message\":\"Your organization's monthly assistant budget is used up.\",\"requestId\":\"req-1\",\"timestamp\":\"2026-11-28T10:00:05.000Z\",\"traceId\":null},\"success\":false}\n\n"
+    }
+  ],
+  "parse": [
+    {
+      "name": "a keep-alive comment between events is skipped",
+      "text": "event: text.delta\ndata: {\"text\":\"a\"}\n\n: keep-alive\n\nevent: text.delta\ndata: {\"text\":\"b\"}\n\n",
+      "events": [
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "a"
+          }
+        },
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown event is passed on for the client to ignore",
+      "text": "event: future.thing\ndata: {\"x\":1}\n\nevent: turn.finished\ndata: {\"stopReason\":\"end_turn\"}\n\n",
+      "events": [
+        {
+          "event": "future.thing",
+          "data": {
+            "x": 1
+          }
+        },
+        {
+          "event": "turn.finished",
+          "data": {
+            "stopReason": "end_turn"
+          }
+        }
+      ]
+    },
+    {
+      "name": "CR LF line ends from a proxy are read alike",
+      "text": "event: text.delta\r\ndata: {\"text\":\"a\"}\r\n\r\n",
+      "events": [
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a frame split across reads",
+      "chunks": [
+        "event: text.de",
+        "lta\ndata: {\"te",
+        "xt\":\"é\"}\n",
+        "\n"
+      ],
+      "events": [
+        {
+          "event": "text.delta",
+          "data": {
+            "text": "é"
+          }
+        }
+      ]
+    }
+  ]
+}

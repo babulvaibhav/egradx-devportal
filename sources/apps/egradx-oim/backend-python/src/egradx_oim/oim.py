@@ -31,6 +31,8 @@ from egradx.sdk import (
     egradx_transaction,
 )
 
+from egradx.redis import EgradxCacheEvictions
+
 from .http import tenant_denied
 from .models import Product, Warehouse
 
@@ -46,6 +48,14 @@ class Oim:
     low_stock_channels: list[str]
     # egradx-file-storage: its endpoints join egradx_router(oim).
     files: Any = None
+    # egradx-probe-service: its admin API under /egradx/probe, its gateway on the gRPC server.
+    probes: Any = None
+    # OIM's showcase handler for what probes report: the catch-all, readable at /api/v1/probe-demo/results.
+    probe_demo: Any = None
+    # egradx-licensing: the gate and the Licence endpoints (None when licensing is off).
+    license: Any = None
+    # egradx-assistant: its endpoints under /egradx/assistant and the call-marker check (app.py).
+    assistant: Any = None
 
 
 @asynccontextmanager
@@ -82,6 +92,8 @@ class Permissions:
     ORDER_READ = "order.read"
     ORDER_CREATE = "order.create"
     ORDER_CANCEL = "order.cancel"
+    # Cancel anyone's orders; ORDER_CANCEL alone cancels only your own (the owner rule, orders.order_access_policy).
+    ORDER_CANCEL_ANY = "order.cancel.any"
     CUSTOMER_READ = "customer.read"
     CUSTOMER_WRITE = "customer.write"
 
@@ -91,7 +103,8 @@ PERMISSION_CATALOG = [EgradxAuthorityDefinition(name, description, category) for
     (Permissions.WAREHOUSE_READ, "View warehouses", "warehouse"), (Permissions.WAREHOUSE_WRITE, "Create, edit and disable warehouses", "warehouse"),
     (Permissions.INVENTORY_READ, "View inventory levels", "inventory"), (Permissions.INVENTORY_UPDATE, "Adjust, transfer and reserve inventory", "inventory"),
     (Permissions.ORDER_READ, "View orders", "order"), (Permissions.ORDER_CREATE, "Create orders and advance their status", "order"),
-    (Permissions.ORDER_CANCEL, "Cancel orders", "order"), (Permissions.CUSTOMER_READ, "View customers", "customer"),
+    (Permissions.ORDER_CANCEL, "Cancel your own orders", "order"),
+    (Permissions.ORDER_CANCEL_ANY, "Cancel anyone's orders, not only your own", "order"), (Permissions.CUSTOMER_READ, "View customers", "customer"),
     (Permissions.CUSTOMER_WRITE, "Create and edit customers", "customer"),
 )]
 
@@ -99,7 +112,7 @@ _ALL_BUSINESS = [definition.name for definition in PERMISSION_CATALOG]
 DEFAULT_ADMIN = _ALL_BUSINESS
 DEFAULT_MANAGER = [*_ALL_BUSINESS, "egradx.audit.read"]
 DEFAULT_STAFF = [Permissions.PRODUCT_READ, Permissions.WAREHOUSE_READ, Permissions.INVENTORY_READ, Permissions.ORDER_READ, Permissions.ORDER_CREATE,
-                 Permissions.CUSTOMER_READ]
+                 Permissions.ORDER_CANCEL, Permissions.CUSTOMER_READ]
 # docs:end
 
 
@@ -264,30 +277,37 @@ def _count_alert(channel_id: str, outcome: str) -> None:
 
 # docs:region dashboard-cache
 class DashboardCache:
-    """The dashboard summary, cached per organization for 60 seconds and evicted after a change commits. As Java's
-    dashboard cache."""
+    """The dashboard summary, cached in process per organization for 60 seconds, as Java's dashboard cache (CacheConfig),
+    under the same key, ``dashboard:<organizationId>:summary``, so a Java or Node instance's eviction reaches this one
+    too."""
 
-    def __init__(self) -> None:
+    NAME = "dashboard"
+
+    def __init__(self, evictions: EgradxCacheEvictions | None = None) -> None:
+        """``evictions``: egradx-redis's ``redis.caches``, which evicts on every instance; without Redis, this instance's
+        only."""
         self._entries: dict[str, tuple[Any, float]] = {}
+        self._evictions = evictions or EgradxCacheEvictions()
+        self._evictions.register(self.NAME, self._entries)
+
+    @staticmethod
+    def key(organization_id: str) -> str:
+        return f"dashboard:{organization_id}:summary"
 
     def get(self, organization_id: str) -> Any | None:
-        entry = self._entries.get(organization_id)
+        entry = self._entries.get(self.key(organization_id))
         return entry[0] if entry and entry[1] > time.monotonic() else None
 
     def put(self, organization_id: str, value: Any) -> None:
-        self._entries[organization_id] = (value, time.monotonic() + 60)
-
-    def evict(self, organization_id: str) -> None:
-        """After the surrounding transaction commits, as Java's DashboardCacheEvictor."""
-        def drop() -> None:
-            self._entries.pop(organization_id, None)
-
-        surrounding = current_transaction()
-        if surrounding is not None:
-            surrounding.after_commit(drop)
-        else:
-            drop()
+        self._entries[self.key(organization_id)] = (value, time.monotonic() + 60)
 # docs:end
+
+    # docs:region dashboard-evict
+    def evict(self, organization_id: str) -> None:
+        """Evicts the organization's summary here at once, and again once the surrounding transaction commits; then,
+        through Redis, on every other instance. As Java's DashboardCacheEvictor."""
+        self._evictions.evict(self.NAME, self.key(organization_id))
+    # docs:end
 
 
 # ---- organizations --------------------------------------------------------------------------------

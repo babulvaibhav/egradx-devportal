@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/licensing/command.schema.json",
+  "title": "EgradxLicenseCommand",
+  "description": "The payload of a command from the portal: the JSON inside a compact JWS whose header is exactly {\"alg\":\"EdDSA\",\"typ\":\"egradx-command+jws\",\"kid\":<key>} (contracts/licensing/README.md, 'Commands'). The key must be trusted for the purpose 'command', except for keys.add, which must be signed by a key trusted for 'license'. The envelope (everything but 'body') is checked first: a command whose envelope breaks this schema is refused and does not advance commandSeq. Its body is checked against the definition for its type afterwards: a body that breaks it, or a type this SDK does not know, makes the command 'failed' (commandSeq advances and the failure is acknowledged), so a newer portal never blocks an older app's queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "deploymentId", "commandSeq", "type", "issuedAt", "expiresAt", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^cmd_[a-z0-9]{6,32}$" },
+    "deploymentId": { "$ref": "license.schema.json#/$defs/deploymentId" },
+    "commandSeq": {
+      "description": "The deployment's own sequence, from 1. A deployment applies a command only when it is exactly one more than the last it applied; a higher one is held until the gap is filled, a lower or equal one is ignored.",
+      "type": "integer", "minimum": 1, "maximum": 9007199254740991
+    },
+    "type": {
+      "description": "One of the types in $defs/bodies. Other names are allowed here so a newer portal's command fails cleanly ('unknown_type') rather than being refused.",
+      "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$"
+    },
+    "issuedAt": { "$ref": "license.schema.json#/$defs/instant" },
+    "expiresAt": {
+      "description": "7 days after issuedAt by default. Not applied at or after this instant.",
+      "$ref": "license.schema.json#/$defs/instant"
+    },
+    "body": { "type": "object" }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "message": { "type": ["string", "null"], "maxLength": 2000 },
+    "bodies": {
+      "description": "The body of each known command type. Checked after the envelope.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "license.install": {
+          "description": "A new, renewed or changed licence: a licence JWS, itself signed by a 'license' key. Installed if it verifies for this deployment and has a higher seq.",
+          "type": "object", "additionalProperties": false, "required": ["license"],
+          "properties": { "license": { "$ref": "#/$defs/jws" } }
+        },
+        "license.suspend": {
+          "description": "SUSPENDED until a license.resume; the reason is shown to administrators, the message too when set.",
+          "type": "object", "additionalProperties": false, "required": ["reason", "message"],
+          "properties": { "reason": { "$ref": "#/$defs/text" }, "message": { "$ref": "#/$defs/message" } }
+        },
+        "license.resume": {
+          "description": "Back to the licence's own state. Lifts a suspension; never a revocation.",
+          "type": "object", "additionalProperties": false, "properties": {}
+        },
+        "license.revoke": {
+          "description": "REVOKED for that licence id, permanently: only a licence with a new id brings the app back.",
+          "type": "object", "additionalProperties": false, "required": ["licenseId", "reason", "message"],
+          "properties": {
+            "licenseId": { "type": "string", "pattern": "^lic_[a-z0-9]{8,32}$" },
+            "reason": { "$ref": "#/$defs/text" },
+            "message": { "$ref": "#/$defs/message" }
+          }
+        },
+        "stats.refresh": {
+          "description": "Check in now.",
+          "type": "object", "additionalProperties": false, "properties": {}
+        },
+        "banner.set": {
+          "description": "Show a banner (or replace the one with this id) until 'until', or until banner.clear.",
+          "type": "object", "additionalProperties": false, "required": ["id", "level", "text", "until", "audience"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+            "level": { "enum": ["info", "warning"] },
+            "text": { "$ref": "#/$defs/text" },
+            "until": { "anyOf": [{ "$ref": "license.schema.json#/$defs/instant" }, { "type": "null" }] },
+            "audience": { "enum": ["administrators", "everyone"] }
+          }
+        },
+        "banner.clear": {
+          "type": "object", "additionalProperties": false, "required": ["id"],
+          "properties": { "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" } }
+        },
+        "deployment.rekey": {
+          "description": "Make a new deployment key and send it with POST /portal/v1/keys.",
+          "type": "object", "additionalProperties": false, "properties": {}
+        },
+        "keys.add": {
+          "description": "Trust one more 'command' key. Only valid when the command is signed by a 'license' key. A kid already trusted is refused as 'kid_in_use'. A 'license' key can never be added this way.",
+          "type": "object", "additionalProperties": false, "required": ["kid", "purpose", "publicKey"],
+          "properties": {
+            "kid": { "type": "string", "pattern": "^egradx-cmd-[a-z0-9-]{1,48}$" },
+            "purpose": { "const": "command" },
+            "publicKey": { "$ref": "#/$defs/publicKey" }
+          }
+        },
+        "settings.update": {
+          "description": "How the deployment checks in.",
+          "type": "object", "additionalProperties": false, "required": ["checkInMinutes", "wait"],
+          "properties": {
+            "checkInMinutes": { "type": "integer", "minimum": 5, "maximum": 1440 },
+            "wait": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "jws": {
+      "description": "A compact JWS: three base64url parts without padding, separated by dots.",
+      "type": "string", "maxLength": 65536, "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*$"
+    },
+    "publicKey": {
+      "description": "A raw 32-byte Ed25519 public key, base64url without padding.",
+      "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"
+    }
+  }
+}

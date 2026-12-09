@@ -3,6 +3,10 @@ info:
   title: EGRADX files API
   version: 1.0.0
 tags:
+- description: "Send a large file in parts: start, send each part (in any order, and\
+    \ again if one fails), see which have arrived, then finish. Needs a signed-in\
+    \ session in an organization; an upload is its starter's alone."
+  name: Resumable uploads
 - description: "Upload, list, download and delete files in the signed-in person's\
     \ organization. Needs a signed-in session in an organization. Files of another\
     \ organization answer 404."
@@ -118,6 +122,130 @@ paths:
       summary: Upload a file
       tags:
       - Files
+  /egradx/files/uploads:
+    post:
+      description: "Says what the file will be: `name`, `contentType`, `size`, and\
+        \ optionally `purpose`, `attachedType` and `attachedId`, as for a single upload.\
+        \ Answers how to cut it: `partSize` and `partCount`. Checked as a single upload\
+        \ is, against `egradx.files.resumable.max-size`; refuses with `FILE_EMPTY`\
+        \ (400), `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415) and `FILE_STORAGE_UNAVAILABLE`\
+        \ (503)."
+      operationId: start
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartUpload"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxFileUploadDto"
+          description: Created
+      summary: Start a resumable upload
+      tags:
+      - Resumable uploads
+  /egradx/files/uploads/{uploadId}:
+    delete:
+      description: Its parts are removed. Refuses with `NOT_FOUND` (404).
+      operationId: abort
+      parameters:
+      - in: path
+        name: uploadId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Abandon a resumable upload
+      tags:
+      - Resumable uploads
+    get:
+      description: "To resume: send the parts not in `receivedParts`. Refuses with\
+        \ `NOT_FOUND` (404) and `FILE_UPLOAD_EXPIRED` (410)."
+      operationId: get_1
+      parameters:
+      - in: path
+        name: uploadId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxFileUploadDto"
+          description: OK
+      summary: See which parts have arrived
+      tags:
+      - Resumable uploads
+  /egradx/files/uploads/{uploadId}/complete:
+    post:
+      description: "Joins the parts into the file and answers it, as a single upload\
+        \ does. Refuses with `FILE_UPLOAD_INCOMPLETE` (409, the missing parts in `details.missingParts`),\
+        \ `NOT_FOUND` (404), `FILE_UPLOAD_EXPIRED` (410), `FILE_REJECTED` (422) and\
+        \ `FILE_STORAGE_UNAVAILABLE` (503)."
+      operationId: complete
+      parameters:
+      - in: path
+        name: uploadId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxFileDto"
+          description: Created
+      summary: Finish a resumable upload
+      tags:
+      - Resumable uploads
+  /egradx/files/uploads/{uploadId}/parts/{partNumber}:
+    put:
+      description: "The part's bytes as the body (any content type), numbered from\
+        \ 1; every part is `partSize` but the last, which holds the rest. Send its\
+        \ SHA-256 in `X-Egradx-Part-Sha256` to have it checked. Sending a part again\
+        \ replaces it. Refuses with `FILE_PART_INVALID` and `FILE_PART_CHECKSUM_MISMATCH`\
+        \ (400), `NOT_FOUND` (404), `FILE_UPLOAD_EXPIRED` (410) and `FILE_STORAGE_UNAVAILABLE`\
+        \ (503)."
+      operationId: putPart
+      parameters:
+      - in: path
+        name: uploadId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: partNumber
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: header
+        name: X-Egradx-Part-Sha256
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxFilePartDto"
+          description: OK
+      summary: Send a part
+      tags:
+      - Resumable uploads
   /egradx/files/{fileId}:
     delete:
       description: The uploader may always delete their own; others need `egradx.file.delete`
@@ -293,6 +421,66 @@ components:
           - string
           - "null"
           format: uuid
+    EgradxFilePartDto:
+      type: object
+      properties:
+        partNumber:
+          type:
+          - integer
+          - "null"
+          format: int32
+        sha256:
+          type:
+          - string
+          - "null"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
+    EgradxFileUploadDto:
+      type: object
+      properties:
+        contentType:
+          type:
+          - string
+          - "null"
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type:
+          - string
+          - "null"
+        partCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        partSize:
+          type:
+          - integer
+          - "null"
+          format: int64
+        receivedParts:
+          type:
+          - array
+          - "null"
+          items:
+            type: integer
+            format: int32
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
     EgradxPostalAddressDto:
       type: object
       properties:
@@ -396,3 +584,31 @@ components:
           type:
           - string
           - "null"
+    StartUpload:
+      type: object
+      properties:
+        attachedId:
+          type:
+          - string
+          - "null"
+        attachedType:
+          type:
+          - string
+          - "null"
+        contentType:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        purpose:
+          type:
+          - string
+          - "null"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64

@@ -1,0 +1,439 @@
+{
+  "description": "The confirmation protocol (contracts/assistant/README.md, section 5). 'hashes': requestHash = sha256 (lower-case hex) of the RFC 8785 JSON of {method, path, query, body}, query being an object of name to list of values ('canonical' is that JSON). 'action': one pending action, proposed at proposedAt, expiring 600 seconds later. Each sequence starts from that action, pending; each step is confirm or reject at 'at' by 'caller' (organization, user, session), optionally for another 'actionId', with the stored row's request changed by 'tamper' first, or with the API answering 'apiAnswers' when the request runs. 'expect': the HTTP status, then either the outcome (with 'runs': exactly the request sent, sent once) or the error code, and 'becomes' when the refusal also changes the action's status. Checks run in this order: binding (NOT_FOUND), still pending (ASSISTANT_ACTION_USED), not expired (ASSISTANT_ACTION_EXPIRED: now >= expiresAt), hash (ASSISTANT_ACTION_CHANGED).",
+  "hashes": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+        "query": {},
+        "body": {
+          "reason": "Customer asked by phone — wrong size",
+          "notifyCustomer": true
+        }
+      },
+      "canonical": "{\"body\":{\"notifyCustomer\":true,\"reason\":\"Customer asked by phone — wrong size\"},\"method\":\"PATCH\",\"path\":\"/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel\",\"query\":{}}",
+      "requestHash": "ea9fd2913ede25e6144c579f4a4f6dcdb5b41cb79688ea763c54a4fd0cf2cc91"
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/inventory/adjustments",
+        "query": {
+          "dryRun": [
+            "false"
+          ],
+          "warehouse": [
+            "pune",
+            "mumbai"
+          ]
+        },
+        "body": [
+          {
+            "sku": "SKU-1",
+            "delta": -3
+          }
+        ]
+      },
+      "canonical": "{\"body\":[{\"delta\":-3,\"sku\":\"SKU-1\"}],\"method\":\"POST\",\"path\":\"/api/inventory/adjustments\",\"query\":{\"dryRun\":[\"false\"],\"warehouse\":[\"pune\",\"mumbai\"]}}",
+      "requestHash": "ef9eef1f3e52922079d64e2f04810d46eedb27e45c6704ec26f38eda5c3c725b"
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/customers/5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a",
+        "query": {},
+        "body": null
+      },
+      "canonical": "{\"body\":null,\"method\":\"DELETE\",\"path\":\"/api/customers/5d7e9f1a-2b3c-4d5e-8f6a-7b8c9d0e1f2a\",\"query\":{}}",
+      "requestHash": "47895d73c8a5194e4ecd04742f8384b3c3fa7f7c77a8ba4a3074a193ee0fcab6"
+    }
+  ],
+  "action": {
+    "actionId": "c0ffee00-1234-4abc-8def-001122334455",
+    "organizationId": "11111111-2222-4333-8444-555555555555",
+    "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+    "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    "request": {
+      "method": "PATCH",
+      "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+      "query": {},
+      "body": {
+        "reason": "Customer asked by phone — wrong size",
+        "notifyCustomer": true
+      }
+    },
+    "requestHash": "ea9fd2913ede25e6144c579f4a4f6dcdb5b41cb79688ea763c54a4fd0cf2cc91",
+    "proposedAt": "2026-11-28T10:00:00Z",
+    "expiresAt": "2026-11-28T10:10:00Z"
+  },
+  "sequences": [
+    {
+      "name": "confirm in time runs the stored request once",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "confirmed",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "confirm twice: the second is refused",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "confirmed",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        },
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:01Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 409,
+            "errorCode": "ASSISTANT_ACTION_USED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reject, then confirm is refused",
+      "steps": [
+        {
+          "op": "reject",
+          "at": "2026-11-28T10:01:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "rejected"
+          }
+        },
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:02:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 409,
+            "errorCode": "ASSISTANT_ACTION_USED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "one second before expiry still runs",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:09:59Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "confirmed",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "at expiresAt it has expired",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:10:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 410,
+            "errorCode": "ASSISTANT_ACTION_EXPIRED",
+            "becomes": "expired"
+          }
+        },
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:10:01Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 409,
+            "errorCode": "ASSISTANT_ACTION_USED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reject after expiry",
+      "steps": [
+        {
+          "op": "reject",
+          "at": "2026-11-28T11:00:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 410,
+            "errorCode": "ASSISTANT_ACTION_EXPIRED",
+            "becomes": "expired"
+          }
+        }
+      ]
+    },
+    {
+      "name": "another user of the same organization",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "7a9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c22",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 404,
+            "errorCode": "NOT_FOUND"
+          }
+        },
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:04:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "confirmed",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "the same user in another organization",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "99999999-8888-4777-8666-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 404,
+            "errorCode": "NOT_FOUND"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the same user in another session",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+          },
+          "expect": {
+            "status": 404,
+            "errorCode": "NOT_FOUND"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown action id",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "actionId": "00000000-0000-4000-8000-000000000000",
+          "expect": {
+            "status": 404,
+            "errorCode": "NOT_FOUND"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the stored request was changed",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "tamper": {
+            "body": {
+              "reason": "Customer asked by phone — wrong size",
+              "notifyCustomer": false
+            }
+          },
+          "expect": {
+            "status": 409,
+            "errorCode": "ASSISTANT_ACTION_CHANGED",
+            "becomes": "failed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "used beats expired",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:05:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "confirmed",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        },
+        {
+          "op": "reject",
+          "at": "2026-11-28T10:20:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "expect": {
+            "status": 409,
+            "errorCode": "ASSISTANT_ACTION_USED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the API refuses the stored request",
+      "steps": [
+        {
+          "op": "confirm",
+          "at": "2026-11-28T10:03:00Z",
+          "caller": {
+            "organizationId": "11111111-2222-4333-8444-555555555555",
+            "userId": "3f2c8a51-6d0e-4b7a-9c1f-2a4b6c8d0e11",
+            "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+          },
+          "apiAnswers": {
+            "status": 403,
+            "errorCode": "ACCESS_DENIED"
+          },
+          "expect": {
+            "status": 200,
+            "outcome": "failed",
+            "errorCode": "ACCESS_DENIED",
+            "runs": {
+              "method": "PATCH",
+              "path": "/api/orders/0b9e1c2a-1042-4f3e-9a7b-5c6d7e8f9a01/cancel",
+              "query": {},
+              "body": {
+                "reason": "Customer asked by phone — wrong size",
+                "notifyCustomer": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

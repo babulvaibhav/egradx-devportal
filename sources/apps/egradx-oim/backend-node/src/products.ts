@@ -1,8 +1,10 @@
+import { assistantTool } from '@babulvaibhav/egradx-assistant/express';
+import { requireAuthority } from '@babulvaibhav/egradx-sdk/express';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { egradxTransaction } from '@babulvaibhav/egradx-sdk';
 import { Prisma, type Product } from './generated/prisma/client.js';
-import { bind, caller, conflict, money, notFound, orderBy, page, pageable, plain, queryParam, route, rules, uuidParam } from './http.js';
+import { bind, caller, checkedInHandler, conflict, money, notFound, orderBy, page, pageable, plain, queryParam, route, rules, uuidParam } from './http.js';
 import { AuditActions, Permissions, audit, organizationOf, type Oim } from './oim.js';
 import { localDateTime, localNow } from './time.js';
 
@@ -50,7 +52,8 @@ export function productRoutes(oim: Oim): Router {
   }));
   // docs:end
 
-  router.get('/v1/products/:id', route(async (request, response) => {
+  router.get('/v1/products/:id', checkedInHandler(requireAuthority(Permissions.PRODUCT_READ)),
+    assistantTool({ name: 'get_product', summary: 'Get one product' }), route(async (request, response) => {
     caller();
     const id = uuidParam(request, 'id');
     const organizationId = organizationOf(caller(Permissions.PRODUCT_READ));
@@ -61,7 +64,8 @@ export function productRoutes(oim: Oim): Router {
     response.json(productResponse(product));
   }));
 
-  router.get('/v1/products', route(async (request, response) => {
+  router.get('/v1/products', checkedInHandler(requireAuthority(Permissions.PRODUCT_READ)),
+    assistantTool({ name: 'search_products', summary: 'Search products by name or SKU, or by status' }), route(async (request, response) => {
     caller();
     const search = typeof request.query.search === 'string' ? request.query.search : null;
     const status = queryParam(request, 'status', 'enum:ACTIVE|DISABLED');

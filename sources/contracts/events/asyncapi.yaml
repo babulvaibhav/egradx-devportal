@@ -43,6 +43,42 @@ channels:
     messages:
       logRecord:
         $ref: '#/components/messages/LogRecord'
+  probeRunsFinished:
+    address: egradx.probe.run.finished.v1
+    description: A probe run ended, when egradx.probe.results.events is true (docs/probe/phase-5-design.md).
+    messages:
+      probeRunFinished:
+        $ref: '#/components/messages/ProbeRunFinished'
+  filesStored:
+    address: egradx.files.file.stored.v1
+    description: "A file was stored. Not published yet: egradx-file-storage publishes it from the assistant's phase 3a (contracts/assistant/README.md, section 12)."
+    messages:
+      fileStored:
+        $ref: '#/components/messages/FileStored'
+  filesDeleted:
+    address: egradx.files.file.deleted.v1
+    description: "A file was deleted. Not published yet (the assistant's phase 3a)."
+    messages:
+      fileDeleted:
+        $ref: '#/components/messages/FileDeleted'
+  knowledgeRecordsChanged:
+    address: egradx.assistant.knowledge.record.changed.v1
+    description: "An opted-in knowledge record was created or changed (the assistant's phase 3a)."
+    messages:
+      knowledgeRecordChanged:
+        $ref: '#/components/messages/KnowledgeRecordChanged'
+  knowledgeRecordsDeleted:
+    address: egradx.assistant.knowledge.record.deleted.v1
+    description: "An opted-in knowledge record was deleted (the assistant's phase 3a)."
+    messages:
+      knowledgeRecordDeleted:
+        $ref: '#/components/messages/KnowledgeRecordDeleted'
+  knowledgeReindex:
+    address: egradx.assistant.knowledge.reindex.v1
+    description: "Re-index a knowledge source (the assistant's phase 3a)."
+    messages:
+      knowledgeReindex:
+        $ref: '#/components/messages/KnowledgeReindex'
 
 operations:
   shipLogs:
@@ -52,6 +88,49 @@ operations:
     description: |
       Each SDK's log shipper, at or above the minimum level (INFO by default). The subject is the
       logger's name; organizationid is the signed-in person's organization, when there is one.
+
+  publishProbeRunsFinished:
+    action: send
+    channel:
+      $ref: '#/channels/probeRunsFinished'
+    description: |
+      egradx-probe-service, in the transaction that records the run's end, through the events outbox.
+      The subject is the run's id; organizationid is the work's organization.
+
+  publishFileStored:
+    action: send
+    channel:
+      $ref: '#/channels/filesStored'
+    description: |
+      egradx-file-storage, through the events outbox, in the transaction that stores the file. The subject is the file's id; organizationid is the file's organization.
+
+  publishFileDeleted:
+    action: send
+    channel:
+      $ref: '#/channels/filesDeleted'
+    description: |
+      egradx-file-storage, through the events outbox, in the transaction that deletes the file. The subject is the file's id.
+
+  publishKnowledgeRecordChanged:
+    action: send
+    channel:
+      $ref: '#/channels/knowledgeRecordsChanged'
+    description: |
+      The application, through the assistant's helper and the events outbox. The subject is recordType/recordId.
+
+  publishKnowledgeRecordDeleted:
+    action: send
+    channel:
+      $ref: '#/channels/knowledgeRecordsDeleted'
+    description: |
+      The application, through the assistant's helper and the events outbox. The subject is recordType/recordId.
+
+  publishKnowledgeReindex:
+    action: send
+    channel:
+      $ref: '#/channels/knowledgeReindex'
+    description: |
+      egradx-assistant-knowledge at startup or deploy, and on an administrator's request. The subject is the scope.
 
 components:
   messages:
@@ -66,3 +145,69 @@ components:
                 const: egradx.log.record.v1
               data:
                 $ref: './schemas/egradx.log.record.v1.json'
+    ProbeRunFinished:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.probe.run.finished.v1
+              data:
+                $ref: './schemas/egradx.probe.run.finished.v1.json'
+    FileStored:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.files.file.stored.v1
+              data:
+                $ref: './schemas/egradx.files.file.stored.v1.json'
+    FileDeleted:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.files.file.deleted.v1
+              data:
+                $ref: './schemas/egradx.files.file.deleted.v1.json'
+    KnowledgeRecordChanged:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.assistant.knowledge.record.changed.v1
+              data:
+                $ref: './schemas/egradx.assistant.knowledge.record.changed.v1.json'
+    KnowledgeRecordDeleted:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.assistant.knowledge.record.deleted.v1
+              data:
+                $ref: './schemas/egradx.assistant.knowledge.record.deleted.v1.json'
+    KnowledgeReindex:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.assistant.knowledge.reindex.v1
+              data:
+                $ref: './schemas/egradx.assistant.knowledge.reindex.v1.json'

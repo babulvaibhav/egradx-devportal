@@ -3,7 +3,10 @@
 // only the portal can't make them — so run this after an SDK change and commit content/docs/reference/{node,web,python}
 // and public/reference/java.
 //
-//   node scripts/build-api-reference.mjs [node] [web] [python] [java]
+//   node scripts/build-api-reference.mjs [node] [web] [python] [java] [java-config]
+//
+// java-config rewrites only data/java-configuration.json, from the configuration metadata the modules' last build left
+// in target/classes (no Maven run); java builds them first, then does the same.
 //
 // Needs: tools/reference installed (cd tools/reference && npm install); the SDK's JavaScript packages installed (pnpm
 // install at the monorepo root); uv (the monorepo's .tools/uv, or on the PATH); Maven for java.
@@ -18,7 +21,7 @@ const monorepo = path.resolve(app, '..', '..');
 const windows = process.platform === 'win32';
 const tools = path.join(app, 'tools', 'reference');
 const wanted = process.argv.slice(2);
-const want = (name) => wanted.length === 0 || wanted.includes(name);
+const want = (name) => (wanted.length === 0 && name !== 'java-config') || wanted.includes(name);
 
 if (!existsSync(path.join(monorepo, 'sdks'))) {
   console.error('Run this in the monorepo (egradx-v1-workspace): it reads the SDK source in sdks/.');
@@ -148,8 +151,10 @@ function describe(packageDir) {
 
 if (want('node')) {
   const root = path.join(monorepo, 'sdks', 'node', 'packages');
-  const order = ['sdk', 'core', 'auth', 'audit', 'notification', 'events', 'observability', 'express', 'security', 'migrations', 'tls-provider', 'audit-auth', 'notification-auth', 'redis', 'file-storage'];
-  const packages = order.filter((name) => existsSync(path.join(root, name, 'src', 'index.ts'))).map((name) => path.join(root, name));
+  // The usual reading order first; any package not named here (a new one) follows, so none is ever left out.
+  const order = ['sdk', 'core', 'auth', 'audit', 'notification', 'events', 'observability', 'express', 'security', 'migrations', 'tls-provider', 'audit-auth', 'notification-auth', 'redis', 'file-storage', 'grpc', 'probe-service'];
+  const all = readdirSync(root).filter((name) => existsSync(path.join(root, name, 'src', 'index.ts')));
+  const packages = [...order.filter((name) => all.includes(name)), ...all.filter((name) => !order.includes(name)).sort()].map((name) => path.join(root, name));
   const pages = typedoc(packages, 'node', 'Node');
   fixLinks('node');
   indexPage('node', 'Node API', 'The Node SDK, package by package. Most applications need only @babulvaibhav/egradx-sdk, which re-exports the others it wires, and @babulvaibhav/egradx-events when they publish events.',
@@ -191,6 +196,8 @@ if (want('java')) {
   javaConfiguration(reactor);
 }
 
+if (wanted.includes('java-config')) javaConfiguration(path.join(monorepo, 'sdks', 'java'));
+
 /**
  * Every egradx.* key the Java modules declare, from the metadata spring-boot-configuration-processor writes, into
  * data/java-configuration.json — which scripts/build-reference.mjs turns into the configuration page.
@@ -198,8 +205,8 @@ if (want('java')) {
 function javaConfiguration(reactor) {
   // Keys read with @Value or @ConditionalOnProperty alone, which the processor can't see.
   const extra = [
-    { name: 'egradx.security.crypto.keystorePath', type: 'java.lang.String', module: 'egradx-tls-provider', description: 'The folder holding the signing and encryption keys; created with them on the first start. Every instance shares it. Written exactly so: it is read as written.' },
-    { name: 'egradx.security.crypto.passphrase', type: 'java.lang.String', module: 'egradx-tls-provider', description: 'Encrypts the private keys in the keys folder. Required; keep it stable and secret.' },
+    { name: 'egradx.security.crypto.keystorePath', type: 'java.lang.String', module: 'egradx-tls-provider', description: 'The folder of the first key pair, made on the first start. egradx-auth imports it as the first signing key when the database has none; the signing keys then live in the database. Written exactly so: it is read as written.' },
+    { name: 'egradx.security.crypto.passphrase', type: 'java.lang.String', module: 'egradx-tls-provider', description: 'Seals the private keys, in the keys folder and in the database, and the authenticator secrets of two-factor sign-in. Required, the same on every instance; keep it stable and secret.' },
     { name: 'egradx.service.token.enabled', type: 'java.lang.Boolean', module: 'egradx-web-security', defaultValue: false, description: 'Creates the EgradxServiceTokenManager, which gets client-credentials tokens from an outside OAuth server (egradx.security.client.*).' },
     // A map's values have no metadata of their own: each provider's keys, as EgradxAuthProperties.OidcProvider declares them.
     ...[

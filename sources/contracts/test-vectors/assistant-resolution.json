@@ -1,0 +1,429 @@
+{
+  "description": "Provider, model and key resolution on every turn (contracts/assistant/README.md, section 7; design 7.5). 'app': providers.enabled, the providers with an app key (providers.<p>.api-key set; never the key), model.provider/chat/light, app-key.models (null: any), endpoints (providers.<p>.endpoint). 'organization': its provider, chatModel and lightModel (set together), and its own keys by provider with their status (active or refused). 'expect': state ready (provider, chatModel, lightModel falling back to chatModel, keySource organization, app or none), key_refused (ASSISTANT_KEY_REFUSED with its exact message; never retried on the app's key), or not_configured with the reason, ASSISTANT_NOT_CONFIGURED and the exact messages: userMessage for everyone, adminMessage for holders of egradx.assistant.manage or egradx.assistant.keys.manage.",
+  "cases": [
+    {
+      "name": "nothing chosen anywhere",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {},
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-model",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "the app's model on the app's key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {},
+      "expect": {
+        "state": "ready",
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-sonnet-5-5",
+        "keySource": "app"
+      }
+    },
+    {
+      "name": "the organization's model on the app's key, its light model",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-haiku-5-5"
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-haiku-5-5",
+        "keySource": "app"
+      }
+    },
+    {
+      "name": "the organization's own key wins over the app's",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "keys": {
+          "anthropic": "active"
+        }
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-sonnet-5-5",
+        "keySource": "organization"
+      }
+    },
+    {
+      "name": "a refused organization key does not fall back to the app's",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "keys": {
+          "anthropic": "refused"
+        }
+      },
+      "expect": {
+        "state": "key_refused",
+        "provider": "anthropic",
+        "errorCode": "ASSISTANT_KEY_REFUSED",
+        "message": "Your organization's Anthropic key was refused (invalid or revoked). An administrator can replace it under Administration → Assistant."
+      }
+    },
+    {
+      "name": "no app key, the organization's own key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-opus-5-5",
+        "keys": {
+          "anthropic": "active"
+        }
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "anthropic",
+        "chatModel": "claude-opus-5-5",
+        "lightModel": "claude-opus-5-5",
+        "keySource": "organization"
+      }
+    },
+    {
+      "name": "a model chosen, no key at all",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-key",
+        "provider": "anthropic",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "the organization's key for another provider doesn't count",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "openai",
+        "chatModel": "a-chat-model",
+        "keys": {
+          "anthropic": "active"
+        }
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-key",
+        "provider": "openai",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "a provider the app doesn't enable",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "azure-openai",
+        "chatModel": "a-deployment",
+        "keys": {
+          "azure-openai": "active"
+        }
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "provider-not-enabled",
+        "provider": "azure-openai",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "a model not allowed on the app's key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": [
+          "claude-haiku-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-opus-5-5"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "model-not-allowed-on-app-key",
+        "provider": "anthropic",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "the light model must also be allowed on the app's key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": [
+          "claude-sonnet-5-5"
+        ],
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-haiku-5-5"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "model-not-allowed-on-app-key",
+        "provider": "anthropic",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "models outside the app-key list are fine on the organization's key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": [
+          "claude-haiku-5-5"
+        ],
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "anthropic",
+        "chatModel": "claude-opus-5-5",
+        "keys": {
+          "anthropic": "active"
+        }
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "anthropic",
+        "chatModel": "claude-opus-5-5",
+        "lightModel": "claude-opus-5-5",
+        "keySource": "organization"
+      }
+    },
+    {
+      "name": "ollama needs its endpoint, not a key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {
+          "ollama": "http://ollama.internal:11434"
+        }
+      },
+      "organization": {
+        "provider": "ollama",
+        "chatModel": "a-local-model"
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "ollama",
+        "chatModel": "a-local-model",
+        "lightModel": "a-local-model",
+        "keySource": "none"
+      }
+    },
+    {
+      "name": "ollama without an endpoint",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "openai",
+          "ollama"
+        ],
+        "appKeys": [
+          "anthropic"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "ollama",
+        "chatModel": "a-local-model"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-endpoint",
+        "provider": "ollama",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    }
+  ]
+}

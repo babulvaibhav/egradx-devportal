@@ -1,0 +1,321 @@
+{
+  "description": "The order the file endpoints (contracts/openapi/files.yaml) check a request in, as Spring runs Java's EgradxFileController, EgradxFileUploadController and EgradxProfilePhotoController: the handler is chosen (a multipart endpoint refuses another Content-Type, 415), then the method's arguments are bound in its parameter order (path, query, multipart part, JSON body; 400 INVALID_REQUEST in Spring's words), and only then does the method ask who is signed in (401 NOT_AUTHENTICATED); nothing here reaches the file service. A path UUID is read as contracts/test-vectors/uuid-parse.json says; an int path value as Integer.parseInt; a required String query value may be empty. Each case: the method and the path with its query, 'body' (absent: no body), 'contentType' (the Content-Type sent with the body; absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), and the expected status, error code and message. Two kinds of 415, as Spring answers them: a body read as JSON (a @RequestBody record) from a Content-Type Jackson does not read is refused when the body is bound, the Content-Type reported with Spring Boot's request encoding (';charset=UTF-8') added when it names no charset; an endpoint that declares what it consumes refuses any other Content-Type while the handler is chosen, before anything is bound, reporting the Content-Type as sent (type and subtype in lower case, parameters without spaces) and 'Content-Type is not supported' when there is none. A required body that is missing, empty, not JSON, JSON null or not the record's shape is 400 'The request body could not be read'.",
+  "cases": [
+    {
+      "name": "a malformed file id, not signed in",
+      "method": "GET",
+      "path": "/egradx/files/not-a-uuid",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'fileId': not-a-uuid"
+    },
+    {
+      "name": "a well-formed file id, not signed in",
+      "method": "GET",
+      "path": "/egradx/files/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "a file id in a short form Java accepts, not signed in",
+      "method": "GET",
+      "path": "/egradx/files/1-1-1-1-1",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "downloading a malformed file id",
+      "method": "GET",
+      "path": "/egradx/files/xyz/content",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'fileId': xyz"
+    },
+    {
+      "name": "deleting a malformed file id",
+      "method": "DELETE",
+      "path": "/egradx/files/123",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'fileId': 123"
+    },
+    {
+      "name": "listing without attachedType",
+      "method": "GET",
+      "path": "/egradx/files",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'attachedType' for method parameter type String is not present"
+    },
+    {
+      "name": "listing without attachedId",
+      "method": "GET",
+      "path": "/egradx/files?attachedType=order",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'attachedId' for method parameter type String is not present"
+    },
+    {
+      "name": "listing with both, not signed in",
+      "method": "GET",
+      "path": "/egradx/files?attachedType=order&attachedId=7",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "listing with both empty is still both, not signed in",
+      "method": "GET",
+      "path": "/egradx/files?attachedType=&attachedId=",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "uploading as JSON: the endpoint consumes multipart only",
+      "method": "POST",
+      "path": "/egradx/files",
+      "body": "{}",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/json' is not supported"
+    },
+    {
+      "name": "uploading with a Content-Type in capitals and parameters",
+      "method": "POST",
+      "path": "/egradx/files",
+      "body": "x",
+      "contentType": "Text/Plain ; charset=latin1",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=latin1' is not supported"
+    },
+    {
+      "name": "uploading without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/files",
+      "body": "x",
+      "contentType": null,
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type is not supported"
+    },
+    {
+      "name": "uploading without the file part, not signed in",
+      "method": "POST",
+      "path": "/egradx/files",
+      "body": "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\ndocument\r\n--b--\r\n",
+      "contentType": "multipart/form-data; boundary=b",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Send the file as the multipart part 'file'"
+    },
+    {
+      "name": "a profile photo without the file part, not signed in",
+      "method": "PUT",
+      "path": "/egradx/auth/my/profile/photo",
+      "body": "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\ndocument\r\n--b--\r\n",
+      "contentType": "multipart/form-data; boundary=b",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Send the file as the multipart part 'file'"
+    },
+    {
+      "name": "a profile photo as JSON",
+      "method": "PUT",
+      "path": "/egradx/auth/my/profile/photo",
+      "body": "{}",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/json' is not supported"
+    },
+    {
+      "name": "starting an upload: no body, not signed in",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: a body that is not JSON",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{not json",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: a body that is not an object",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "[1]",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: JSON null",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "null",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: a size that is not a number",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{\"name\":\"a.txt\",\"size\":\"abc\"}",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: a name that is an object",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{\"name\":{}}",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "starting an upload: sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{\"name\":\"a.txt\"}",
+      "contentType": "text/plain",
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "starting an upload: sent without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{\"name\":\"a.txt\"}",
+      "contentType": null,
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "starting an upload: a well-formed request, not signed in",
+      "method": "POST",
+      "path": "/egradx/files/uploads",
+      "body": "{\"name\":\"a.txt\",\"contentType\":\"text/plain\",\"size\":\"3\"}",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "an upload's state: a malformed upload id",
+      "method": "GET",
+      "path": "/egradx/files/uploads/nope",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'uploadId': nope"
+    },
+    {
+      "name": "a part: the upload id before the part number",
+      "method": "PUT",
+      "path": "/egradx/files/uploads/nope/parts/x",
+      "body": "abc",
+      "contentType": "application/octet-stream",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'uploadId': nope"
+    },
+    {
+      "name": "a part: a part number that is not a number",
+      "method": "PUT",
+      "path": "/egradx/files/uploads/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/parts/x",
+      "body": "abc",
+      "contentType": "application/octet-stream",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'partNumber': x"
+    },
+    {
+      "name": "a part: a part number past an int",
+      "method": "PUT",
+      "path": "/egradx/files/uploads/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/parts/2147483648",
+      "body": "abc",
+      "contentType": "application/octet-stream",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'partNumber': 2147483648"
+    },
+    {
+      "name": "a part: a well-formed request, not signed in",
+      "method": "PUT",
+      "path": "/egradx/files/uploads/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/parts/1",
+      "body": "abc",
+      "contentType": "application/octet-stream",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    },
+    {
+      "name": "completing a malformed upload id",
+      "method": "POST",
+      "path": "/egradx/files/uploads/nope/complete",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'uploadId': nope"
+    },
+    {
+      "name": "abandoning a malformed upload id",
+      "method": "DELETE",
+      "path": "/egradx/files/uploads/nope",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'uploadId': nope"
+    },
+    {
+      "name": "abandoning an upload, not signed in",
+      "method": "DELETE",
+      "path": "/egradx/files/uploads/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED",
+      "message": "Sign in to continue"
+    }
+  ]
+}

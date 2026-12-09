@@ -1,0 +1,48 @@
+{
+  "description": "Capability names and access ids for capability packs (docs/probe/capability-packs-design.md; contracts/probe/README.md, 'Capabilities'). A capability is something a probe can do and a script can need (a script's declared 'needs'); a pack's manifest 'provides' some. Names outside this list are allowed (an application's own packs add theirs); these are the ones EGRADX knows, with the words the screens use ('This probe can: run JavaScript, ping, connect over SSH'; 'No probe in Branch office can connect over SSH'). 'base' are what every probe can do without a pack. 'generalProbe' is what a probe that reports no capabilities (one older than packs) is treated as having, plus 'python' when its script languages list Python. An access id is what a pack's manifest 'access' entries may use, with the words EGRADX suggests; the manifest carries the publisher's own words. Needs are only ever declared: there is no table for guessing them from a script's content. 'packs' are the EGRADX packs by id, with their shown names and the script package prefixes their helpers live under: a hub puts these in every plan's script_packages (with its catalogue's own), so a probe can name the pack a script without needs reached for, even before that pack is in the app's catalogue.",
+  "schema": "egradx-probe-capabilities/1",
+  "base": ["javascript", "ping"],
+  "generalProbe": ["javascript", "ping", "ssh", "windows-remote", "snmp", "browser", "desktop", "extension-servers"],
+  "capabilities": [
+    { "name": "javascript", "words": "run JavaScript", "packs": [] },
+    { "name": "ping", "words": "ping", "packs": [] },
+    { "name": "ssh", "words": "connect over SSH", "packs": ["egradx.ssh"] },
+    { "name": "windows-remote", "words": "run commands on Windows machines over WinRM and WMI", "packs": ["egradx.windows"] },
+    { "name": "snmp", "words": "read SNMP", "packs": ["egradx.snmp"] },
+    { "name": "browser", "words": "control web browsers", "packs": ["egradx.browser"] },
+    { "name": "desktop", "words": "control the desktop", "packs": ["egradx.desktop"] },
+    { "name": "extension-servers", "words": "run extension servers", "packs": ["egradx.extension-servers"] },
+    { "name": "python", "words": "run Python scripts", "packs": ["egradx.python"] },
+    { "name": "itsm.inventory", "words": "read this machine's hardware and software", "packs": ["egradx.itsm"] },
+    { "name": "itsm.discovery", "words": "discover devices on the network", "packs": ["egradx.itsm"] },
+    { "name": "itsm.checks", "words": "run service checks", "packs": ["egradx.itsm"] }
+  ],
+  "packs": [
+    { "id": "egradx.ssh", "name": "SSH", "scriptPackages": ["com.egradx.probe.helpers.ssh."] },
+    { "id": "egradx.windows", "name": "Windows remote (WinRM and WMI)", "scriptPackages": ["com.egradx.probe.helpers.windows."] },
+    { "id": "egradx.snmp", "name": "SNMP", "scriptPackages": ["com.egradx.probe.helpers.snmp.", "org.snmp4j."] },
+    { "id": "egradx.browser", "name": "Web browsers", "scriptPackages": ["com.egradx.probe.helpers.browser.", "org.openqa.selenium."] },
+    { "id": "egradx.desktop", "name": "Desktop automation", "scriptPackages": ["com.egradx.probe.helpers.robotics."] },
+    { "id": "egradx.extension-servers", "name": "Extension servers", "scriptPackages": ["com.egradx.probe.helpers.ext."] },
+    { "id": "egradx.python", "name": "Python scripts", "scriptPackages": [] },
+    { "id": "egradx.itsm", "name": "IT service management", "scriptPackages": [] }
+  ],
+  "access": [
+    { "id": "network.ssh", "words": "Connects to other machines over SSH" },
+    { "id": "network.windows-remote", "words": "Runs commands and queries on Windows machines over WinRM and WMI" },
+    { "id": "network.snmp", "words": "Reads and changes network devices over SNMP" },
+    { "id": "network.http", "words": "Calls web addresses over HTTP and HTTPS" },
+    { "id": "network.scan", "words": "Scans the network ranges you set" },
+    { "id": "network.listen", "words": "Opens a network port on this machine for other programs to call" },
+    { "id": "network.download", "words": "Downloads files from the internet" },
+    { "id": "browser.control", "words": "Starts and controls web browsers on this machine" },
+    { "id": "desktop.control", "words": "Controls this machine's desktop: mouse, keyboard and windows" },
+    { "id": "machine.inventory", "words": "Reads this machine's hardware and installed software" },
+    { "id": "machine.programs", "words": "Runs programs on this machine" },
+    { "id": "files.data", "words": "Keeps its own data in the probe's data folder" },
+    { "id": "files.read", "words": "Reads files on this machine" },
+    { "id": "files.write", "words": "Changes files on this machine" },
+    { "id": "scripts.language", "words": "Runs scripts in another language that the app sends" },
+    { "id": "native.libraries", "words": "Loads native libraries into the probe" }
+  ]
+}

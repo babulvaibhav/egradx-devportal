@@ -1,0 +1,19 @@
+{
+  "description": "Migrations of this folder whose text changed after release without changing what they do (comments only). Each SDK's migrator accepts an applied migration whose recorded checksum is 'previous' while the file's checksum is 'current', and updates the recorded checksum to 'current' once, logging one INFO line. Any other difference is still refused. Checksums are Flyway's (CRC32 over each line's UTF-8 bytes, signed 32-bit). When a listed file changes again, add an entry for its new previous value and set every 'current' of that version to the new checksum.",
+  "changes": [
+    {
+      "version": "2",
+      "script": "V2__probe_work.sql",
+      "previous": -243853751,
+      "current": 196729827,
+      "reason": "A comment reworded; no SQL changed."
+    },
+    {
+      "version": "5",
+      "script": "V5__probe_script_languages.sql",
+      "previous": 835227583,
+      "current": 913422024,
+      "reason": "A comment reworded; no SQL changed."
+    }
+  ]
+}

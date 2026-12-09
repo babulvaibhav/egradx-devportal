@@ -13,10 +13,16 @@ import griffe
 
 MONOREPO = Path(__file__).resolve().parents[4]
 PACKAGES = MONOREPO / "sdks" / "python" / "packages"
-ORDER = ["sdk", "core", "auth", "audit", "notification", "events", "observability", "fastapi", "security", "migrations",
-         "tls_provider", "audit_auth", "notification_auth", "redis", "files"]
-# A distribution named otherwise than its module: egradx-file-storage is imported as egradx.files.
-DISTRIBUTIONS = {"files": "file-storage"}
+PREFERRED = ["sdk", "core", "auth", "audit", "notification", "events", "observability", "fastapi", "security", "migrations",
+             "tls_provider", "audit_auth", "notification_auth", "redis", "files", "grpc", "probe_service"]
+# Every module of every distribution, found on disk: egradx-file-storage is imported as egradx.files. A package not in
+# PREFERRED (a new one) follows the others, so none is ever left out.
+DISTRIBUTIONS = {
+    module.name: package.name.removeprefix("egradx-")
+    for package in sorted(PACKAGES.iterdir()) if (package / "src" / "egradx").is_dir()
+    for module in sorted((package / "src" / "egradx").iterdir()) if module.is_dir() and not module.name.startswith("_")
+}
+ORDER = [m for m in PREFERRED if m in DISTRIBUTIONS] + sorted(m for m in DISTRIBUTIONS if m not in PREFERRED)
 
 
 def distribution(module: str) -> Path:

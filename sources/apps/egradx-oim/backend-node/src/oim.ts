@@ -1,4 +1,9 @@
 import { type Auditor, type Auth, type EgradxFileStorage, currentTransaction, EgradxAuditEvent, type EgradxCaller, EgradxMessageRequest, EgradxNotificationType, EgradxObservations, type Notifications, otelMetrics, type SqlClient } from '@babulvaibhav/egradx-sdk';
+import type { EgradxAssistant } from '@babulvaibhav/egradx-assistant';
+import type { ProbeService } from '@babulvaibhav/egradx-probe-service';
+import type { EgradxLicense } from '@babulvaibhav/egradx-licensing';
+import { createLocalCacheEvictions, type EgradxCacheEvictions } from '@babulvaibhav/egradx-redis';
+import type { ProbeDemoResults } from './probeDemo.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { tenantDenied } from './http.js';
 
@@ -10,9 +15,17 @@ export interface Oim {
   notifications: Notifications;
   /** Uploaded files: order attachments and profile photos. */
   files?: EgradxFileStorage;
+  /** Probe clusters, probes and their sessions: the admin API here, the gateway on the gRPC server. */
+  probes: ProbeService;
+  /** The in-app assistant (egradx-assistant): its endpoints under /egradx/assistant, and OIM's ten marked operations as its tools. */
+  assistant: EgradxAssistant;
+  /** OIM's showcase handler for what probes report: the catch-all, readable at /api/v1/probe-demo/results. */
+  probeDemo: ProbeDemoResults;
   dashboard: DashboardCache;
   log: { info(message: string): void; warn(message: string): void; error(message: string, error?: unknown): void };
   lowStockChannels: readonly string[];
+  /** This deployment's licence (egradx-licensing); undefined only when licensing is switched off in development. */
+  license?: EgradxLicense;
 }
 
 /** OIM's business permissions, as Java's PermissionCodes. The identity ones (egradx.*) are the SDK's. */
@@ -26,7 +39,9 @@ export const Permissions = {
   INVENTORY_UPDATE: 'inventory.update',
   ORDER_READ: 'order.read',
   ORDER_CREATE: 'order.create',
+  /** Cancel your own orders; ORDER_CANCEL_ANY cancels anyone's (orderAccessPolicy). */
   ORDER_CANCEL: 'order.cancel',
+  ORDER_CANCEL_ANY: 'order.cancel.any',
   CUSTOMER_READ: 'customer.read',
   CUSTOMER_WRITE: 'customer.write',
 } as const;
@@ -36,7 +51,8 @@ export const PERMISSION_CATALOG = [
   [Permissions.WAREHOUSE_READ, 'View warehouses', 'warehouse'], [Permissions.WAREHOUSE_WRITE, 'Create, edit and disable warehouses', 'warehouse'],
   [Permissions.INVENTORY_READ, 'View inventory levels', 'inventory'], [Permissions.INVENTORY_UPDATE, 'Adjust, transfer and reserve inventory', 'inventory'],
   [Permissions.ORDER_READ, 'View orders', 'order'], [Permissions.ORDER_CREATE, 'Create orders and advance their status', 'order'],
-  [Permissions.ORDER_CANCEL, 'Cancel orders', 'order'], [Permissions.CUSTOMER_READ, 'View customers', 'customer'],
+  [Permissions.ORDER_CANCEL, 'Cancel your own orders', 'order'],
+  [Permissions.ORDER_CANCEL_ANY, "Cancel anyone's orders, not only your own", 'order'], [Permissions.CUSTOMER_READ, 'View customers', 'customer'],
   [Permissions.CUSTOMER_WRITE, 'Create and edit customers', 'customer'],
 ].map(([name, description, category]) => ({ name: name!, description: description!, category: category! }));
 
@@ -44,7 +60,7 @@ const ALL_BUSINESS = Object.values(Permissions);
 export const DEFAULT_ADMIN = ALL_BUSINESS;
 export const DEFAULT_MANAGER = [...ALL_BUSINESS, 'egradx.audit.read'];
 export const DEFAULT_STAFF = [Permissions.PRODUCT_READ, Permissions.WAREHOUSE_READ, Permissions.INVENTORY_READ, Permissions.ORDER_READ,
-  Permissions.ORDER_CREATE, Permissions.CUSTOMER_READ];
+  Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL, Permissions.CUSTOMER_READ];
 // docs:end
 
 /** OIM's audit actions, as Java's OimAuditActions. */
@@ -212,33 +228,43 @@ function countAlert(channelId: string, outcome: string): void {
 }
 
 // docs:region dashboard-cache
-/** The dashboard summary, cached per organization for 60 seconds and evicted after a change commits. As Java's dashboard cache. */
+/**
+ * The dashboard summary, cached in process per organization for 60 seconds, as Java's dashboard cache (CacheConfig), under
+ * the same key, `dashboard:<organizationId>:summary`, so a Java or Python instance's eviction reaches this one too.
+ */
 export class DashboardCache {
+  static readonly NAME = 'dashboard';
   readonly #entries = new Map<string, { value: unknown; until: number }>();
 
+  /** `evictions`: egradx-redis's `redis.caches`, which evicts on every instance; without Redis, this instance's only. */
+  constructor(private readonly evictions: EgradxCacheEvictions = createLocalCacheEvictions()) {
+    evictions.register(DashboardCache.NAME, this.#entries);
+  }
+
+  static key(organizationId: string): string {
+    return `dashboard:${organizationId}:summary`;
+  }
+
   get<T>(organizationId: string): T | undefined {
-    const entry = this.#entries.get(organizationId);
+    const entry = this.#entries.get(DashboardCache.key(organizationId));
     return entry && entry.until > Date.now() ? entry.value as T : undefined;
   }
 
   put(organizationId: string, value: unknown): void {
-    this.#entries.set(organizationId, { value, until: Date.now() + 60_000 });
+    this.#entries.set(DashboardCache.key(organizationId), { value, until: Date.now() + 60_000 });
   }
-
-  /** After the surrounding transaction commits, as Java's DashboardCacheEvictor. */
-  evict(organizationId: string): void {
-    const evict = () => {
-      this.#entries.delete(organizationId);
-    };
-    const surrounding = currentTransaction();
-    if (surrounding) {
-      surrounding.afterCommit(evict);
-    } else {
-      evict();
-    }
-  }
-}
 // docs:end
+
+  // docs:region dashboard-evict
+  /**
+   * Evicts the organization's summary here at once, and again once the surrounding transaction commits; then, through
+   * Redis, on every other instance. As Java's DashboardCacheEvictor.
+   */
+  evict(organizationId: string): void {
+    this.evictions.evict(DashboardCache.NAME, DashboardCache.key(organizationId));
+  }
+  // docs:end
+}
 
 // --- organizations ----------------------------------------------------------------------------
 

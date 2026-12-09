@@ -1,0 +1,29 @@
+{
+  "description": "Re-attaching a machine to its probe when it enrols again (contracts/probe/egradx/probe/v1/gateway.proto, PreviousIdentity; docs/probe/stop-and-reenrol-design.md). The machine signs, with its OLD Ed25519 signing key, the UTF-8 bytes of \"egradx-probe-reattach/1\" LF probe_id LF the fingerprint of its NEW keys. Ed25519 signatures are deterministic, so every SDK must make 'signature' from 'oldSigningPrivate' and 'message', and accept it with 'oldSigningPublic'. Each refusal must not verify. The key is RFC 8032 7.1 test 2's. Hex throughout, except the texts.",
+  "oldSigningPrivate": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+  "oldSigningPublic": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+  "probeId": "6f1d2c3b-4a59-4e68-9d7c-0b1a2f3e4d5c",
+  "newKeyFingerprint": "q3vY0Jk1n8mH2bT9cLwXr5ZsAe4uPdGf7iKpNj6RtUc",
+  "message": "6567726164782d70726f62652d72656174746163682f310a36663164326333622d346135392d346536382d396437632d3062316132663365346435630a71337659304a6b316e386d4832625439634c775872355a73416534755064476637694b704e6a3652745563",
+  "signature": "d1e30e6c590a8ba5f31cce2507212e3f65ec5cdefe3c8c7f52d249d7816c257130b85dc5ff2e9f877148c9e2eff1ba3c5dae91eef3d8a28b8cc713f52047ff06",
+  "refusals": [
+    {
+      "name": "another probe id",
+      "probeId": "00000000-0000-4000-8000-000000000000",
+      "newKeyFingerprint": "q3vY0Jk1n8mH2bT9cLwXr5ZsAe4uPdGf7iKpNj6RtUc",
+      "signature": "d1e30e6c590a8ba5f31cce2507212e3f65ec5cdefe3c8c7f52d249d7816c257130b85dc5ff2e9f877148c9e2eff1ba3c5dae91eef3d8a28b8cc713f52047ff06"
+    },
+    {
+      "name": "another new key fingerprint",
+      "probeId": "6f1d2c3b-4a59-4e68-9d7c-0b1a2f3e4d5c",
+      "newKeyFingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "signature": "d1e30e6c590a8ba5f31cce2507212e3f65ec5cdefe3c8c7f52d249d7816c257130b85dc5ff2e9f877148c9e2eff1ba3c5dae91eef3d8a28b8cc713f52047ff06"
+    },
+    {
+      "name": "a flipped signature byte",
+      "probeId": "6f1d2c3b-4a59-4e68-9d7c-0b1a2f3e4d5c",
+      "newKeyFingerprint": "q3vY0Jk1n8mH2bT9cLwXr5ZsAe4uPdGf7iKpNj6RtUc",
+      "signature": "d0e30e6c590a8ba5f31cce2507212e3f65ec5cdefe3c8c7f52d249d7816c257130b85dc5ff2e9f877148c9e2eff1ba3c5dae91eef3d8a28b8cc713f52047ff06"
+    }
+  ]
+}

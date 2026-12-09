@@ -36,6 +36,50 @@ export function oimErrorBody(code: string, message: string) {
   return errorBody(code, message, currentContext()?.requestId ?? null, undefined, currentTraceId() ?? null);
 }
 
+/** What the SDK's guards say when they refuse. */
+const SDK_ACCESS_DENIED = 'You do not have permission to perform this action';
+
+/**
+ * A route's readable guard (requireAuthority(...)), checked by its handler with caller(...) after it has bound the
+ * request, where Java's method security checks @PreAuthorize: so the assistant reads the route's authorities from it,
+ * and a refusal still comes after a 400 for a malformed request, as in Java. The guard itself does not run.
+ */
+export function checkedInHandler(guard: RequestHandler): RequestHandler {
+  const declared: RequestHandler = (_request, _response, next) => next();
+  Object.defineProperty(declared, 'egradx', { value: (guard as { egradx?: unknown }).egradx, enumerable: false });
+  return declared;
+}
+
+/**
+ * The assistant's own endpoints (/egradx/assistant/**) answer a refused guard as Java's GlobalExceptionHandler answers a
+ * raw @PreAuthorize refusal there: the generic message, not the SDK's. Every other answer is left as it is.
+ */
+export function assistantRefusals(): RequestHandler {
+  return (_request, response, next) => {
+    const json = response.json.bind(response);
+    response.json = (body: unknown) => {
+      const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+      if (response.statusCode === 403 && error?.code === 'ACCESS_DENIED' && error.message === SDK_ACCESS_DENIED) {
+        error.message = 'You do not have permission to access this resource';
+      }
+      return json(body);
+    };
+    next();
+  };
+}
+
+/** A path id checked before the route's guard, as Spring binds a @PathVariable UUID before @PreAuthorize: malformed is 400. */
+export function uuidFirst(name: string): RequestHandler {
+  return (request, _response, next) => {
+    try {
+      uuidParam(request, name);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
 /** Business routes' error handler; SDK errors from inside them keep their own codes, as Java's handler maps them. */
 export function oimErrors() {
   return (error: unknown, _request: Request, response: Response, next: NextFunction) => {
@@ -45,11 +89,10 @@ export function oimErrors() {
     }
     const sdk = error as { status?: number; code?: string; message?: string } | undefined;
     if (sdk && typeof sdk.status === 'number' && sdk.status < 500 && typeof sdk.code === 'string') {
-      response.status(sdk.status).json(oimErrorBody(sdk.code, sdk.message ?? ''));
-      return;
-    }
-    if ((error as { type?: string } | undefined)?.type === 'entity.parse.failed') {
-      response.status(400).json(oimErrorBody('INVALID_REQUEST', 'The request body could not be read'));
+      // A guard's refusal (requireAccess on PATCH /v1/orders/{id}/cancel) answers as Java's GlobalExceptionHandler answers a
+      // raw @PreAuthorize refusal: the generic message, not the SDK's.
+      const refusedGuard = sdk.status === 403 && sdk.code === 'ACCESS_DENIED' && sdk.message === SDK_ACCESS_DENIED;
+      response.status(sdk.status).json(oimErrorBody(sdk.code, refusedGuard ? 'You do not have permission to access this resource' : sdk.message ?? ''));
       return;
     }
     next(error);
@@ -91,11 +134,12 @@ export function entryPoint() {
 
 /**
  * The Java backend's security chain, before any routing: only /egradx/auth/** (which checks each of its
- * own endpoints) and the open actuator endpoints are served to an anonymous caller. Everything else,
- * including a path that doesn't exist, is the entry point's 401.
+ * own endpoints), the public signing keys (/.well-known/jwks.json, which Java leaves outside security) and the
+ * open actuator endpoints are served to an anonymous caller. Everything else, including a path that doesn't
+ * exist, is the entry point's 401.
  */
 export function signedInOrOpen(): RequestHandler {
-  const open = [/^\/egradx\/auth(\/|$)/, /^\/actuator\/(health|info|metrics|prometheus)(\/|$)/];
+  const open = [/^\/egradx\/auth(\/|$)/, /^\/\.well-known\/(jwks\.json|openid-configuration)$/, /^\/actuator\/(health|info|metrics|prometheus)(\/|$)/];
   return (request, response, next) => {
     if (currentCaller() || open.some((path) => path.test(request.path))) {
       next();
@@ -183,12 +227,8 @@ export type FieldKind = 'string' | 'uuid' | 'integer' | 'decimal' | 'array' | 'o
  * handler's 500), then validates it, joining the messages with ", " as the Java handler does.
  */
 export function bind(request: Request, fields: Record<string, { kind: FieldKind; rules?: Rule[] }>): Body {
-  // As Spring reads an @RequestBody: a body that isn't JSON is 415; no type and no body is "missing" below.
-  const type = request.get('Content-Type');
-  const hasBody = Number(request.get('Content-Length') ?? 0) > 0 || request.get('Transfer-Encoding') !== undefined;
-  if (type ? !request.is(['application/json', 'application/*+json']) : hasBody) {
-    throw new OimError(415, 'INVALID_REQUEST', `Content-Type '${mediaType(type ?? 'application/octet-stream')}' is not supported`);
-  }
+  // As Spring reads an @RequestBody: the SDK's jsonBody() (mounted on /v1) refuses here, when the body is read, a body
+  // that isn't sent as JSON (415) or doesn't parse (400); no type and no body is "missing" below.
   const raw: unknown = request.body;
   if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw unreadableBody();
@@ -199,19 +239,6 @@ export function bind(request: Request, fields: Record<string, { kind: FieldKind;
     throw invalidRequest(messages.join(', '));
   }
   return body;
-}
-
-/**
- * A Content-Type as Spring reports it: type and subtype lower-cased, no spaces around parameters, and
- * `charset=UTF-8` added when the request named none (Spring Boot's encoding filter sets the request's).
- */
-function mediaType(header: string): string {
-  const [essence = '', ...parameters] = header.split(';').map((part) => part.trim()).filter(Boolean);
-  const written = parameters.map((parameter) => parameter.replace(/\s*=\s*/, '='));
-  if (!written.some((parameter) => /^charset=/i.test(parameter))) {
-    written.push('charset=UTF-8');
-  }
-  return [essence.toLowerCase(), ...written].join(';');
 }
 
 export function bindObject(raw: Body, fields: Record<string, { kind: FieldKind; rules?: Rule[] }>): Body {

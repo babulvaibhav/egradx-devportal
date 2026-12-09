@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.files.file.stored.v1.json",
+  "title": "egradx.files.file.stored.v1 data",
+  "description": "A file was stored by egradx-file-storage (phase 3a of the assistant: contracts/assistant/README.md, section 12). Not published yet; the name and data are fixed now. The assistant's indexer re-indexes it when its purpose is one the application indexes and its sha256 changed. No file content travels in the event.",
+  "type": "object",
+  "required": [
+    "organizationId",
+    "fileId",
+    "purpose",
+    "name",
+    "contentType",
+    "sizeBytes",
+    "sha256",
+    "storedAt"
+  ],
+  "properties": {
+    "organizationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fileId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "attachedType": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attachedId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "contentType": {
+      "type": "string"
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "storedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

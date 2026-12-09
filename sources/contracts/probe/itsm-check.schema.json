@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/itsm-check.schema.json",
+  "title": "ITSM check result (egradx-itsm-check/1)",
+  "description": "What the ITSM example pack's itsm.check() gives for one check (a list of these for a list of checks), and so the result of its check-service sample (probes/packs/egradx-pack-itsm/src/pack/README.md; contracts/probe/README.md, 'ITSM results'). The ticket is a suggestion: the app decides whether to open one; the probe never talks to an ITSM tool.",
+  "type": "object",
+  "required": ["schema", "check", "target", "host", "status", "summary", "measured", "ticket", "checkedAt"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "egradx-itsm-check/1" },
+    "check": { "enum": ["url", "tcp", "service", "disk", "certificate"] },
+    "target": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "description": "The probe's machine." },
+    "status": { "enum": ["ok", "warning", "failed"] },
+    "summary": { "type": "string", "minLength": 1 },
+    "measured": { "type": "object" },
+    "ticket": {
+      "description": "Null when the status is ok.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["summary", "priority", "description"],
+          "additionalProperties": false,
+          "properties": {
+            "summary": { "type": "string", "minLength": 1 },
+            "priority": { "enum": ["critical", "high", "medium", "low"] },
+            "description": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "checkedAt": { "type": "string", "format": "date-time" }
+  }
+}

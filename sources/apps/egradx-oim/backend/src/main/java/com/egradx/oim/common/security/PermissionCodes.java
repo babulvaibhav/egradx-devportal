@@ -33,6 +33,8 @@ public final class PermissionCodes {
     public static final String ORDER_READ = "order.read";
     public static final String ORDER_CREATE = "order.create";
     public static final String ORDER_CANCEL = "order.cancel";
+    /** Cancel anyone's orders; {@link #ORDER_CANCEL} alone cancels only your own (OrderAccess). */
+    public static final String ORDER_CANCEL_ANY = "order.cancel.any";
     public static final String CUSTOMER_READ = "customer.read";
     public static final String CUSTOMER_WRITE = "customer.write";
 
@@ -50,7 +52,8 @@ public final class PermissionCodes {
         new Authority(INVENTORY_UPDATE, "Adjust, transfer and reserve inventory", "inventory"),
         new Authority(ORDER_READ, "View orders", "order"),
         new Authority(ORDER_CREATE, "Create orders and advance their status", "order"),
-        new Authority(ORDER_CANCEL, "Cancel orders", "order"),
+        new Authority(ORDER_CANCEL, "Cancel your own orders", "order"),
+        new Authority(ORDER_CANCEL_ANY, "Cancel anyone's orders, not only your own", "order"),
         new Authority(CUSTOMER_READ, "View customers", "customer"),
         new Authority(CUSTOMER_WRITE, "Create and edit customers", "customer")
     );
@@ -65,7 +68,7 @@ public final class PermissionCodes {
         PRODUCT_READ, PRODUCT_WRITE,
         WAREHOUSE_READ, WAREHOUSE_WRITE,
         INVENTORY_READ, INVENTORY_UPDATE,
-        ORDER_READ, ORDER_CREATE, ORDER_CANCEL,
+        ORDER_READ, ORDER_CREATE, ORDER_CANCEL, ORDER_CANCEL_ANY,
         CUSTOMER_READ, CUSTOMER_WRITE
     );
 
@@ -77,7 +80,7 @@ public final class PermissionCodes {
         PRODUCT_READ, PRODUCT_WRITE,
         WAREHOUSE_READ, WAREHOUSE_WRITE,
         INVENTORY_READ, INVENTORY_UPDATE,
-        ORDER_READ, ORDER_CREATE, ORDER_CANCEL,
+        ORDER_READ, ORDER_CREATE, ORDER_CANCEL, ORDER_CANCEL_ANY,
         CUSTOMER_READ, CUSTOMER_WRITE,
         EgradxAuditAuthorities.READ
     );
@@ -87,7 +90,7 @@ public final class PermissionCodes {
         PRODUCT_READ,
         WAREHOUSE_READ,
         INVENTORY_READ,
-        ORDER_READ, ORDER_CREATE,
+        ORDER_READ, ORDER_CREATE, ORDER_CANCEL,
         CUSTOMER_READ
     );
 

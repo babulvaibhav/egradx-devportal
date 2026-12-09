@@ -1,0 +1,374 @@
+{
+  "description": "The order the notification endpoints (contracts/openapi/notification.yaml) check a request in, as Spring runs Java's EgradxInboxController and EgradxNotificationAdminEndpoints: first the request's values are bound, in the method's parameter order (path, query, then the JSON body as Jackson reads the request record), so a malformed one is 400 INVALID_REQUEST whoever asks, signed in or not; only then the method's own check of the caller (401 NOT_AUTHENTICATED when not signed in; on the admin routes 403 ACCESS_DENIED without egradx.notification.read for looking, .manage for changing or sending, .broadcast on /admin/platform); then the method's own checks (a required field such as notificationKey). A path UUID is read as Spring converts it (contracts/test-vectors/uuid-parse.json); an int, a boolean (true/on/yes/1, false/off/no/0) and an enum query value are Spring's, empty being the default; a required JSON body is read only from application/json or application/*+json (a body sent without a Content-Type or as another type is 415), and a missing one, one that is not JSON or not an object, or a field Jackson cannot read as its type (an object for text, text for an object, a UUID or an enum that is not one, a boolean that is not one) is 400 'The request body could not be read' Each case: the method and the path with its query, 'body' (absent: no body), 'contentType' (the Content-Type sent with the body; absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), and the expected status and error code, with the message for a 400 or 415 (Spring's words, as egradx-core's exception handling answers them; a Content-Type that names no charset is reported with Spring Boot's request encoding, ';charset=UTF-8', added). No case reaches the endpoint's own work, so none needs a database.",
+  "cases": [
+    {
+      "name": "inbox: a page that is not a number, not signed in",
+      "method": "GET",
+      "path": "/egradx/notifications?page=x",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'page': x"
+    },
+    {
+      "name": "inbox: a size that is not a number",
+      "method": "GET",
+      "path": "/egradx/notifications?size=1.5",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': 1.5"
+    },
+    {
+      "name": "inbox: unreadOnly that is not a boolean",
+      "method": "GET",
+      "path": "/egradx/notifications?unreadOnly=maybe",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'unreadOnly': maybe"
+    },
+    {
+      "name": "inbox: unreadOnly=yes is true, then the guard",
+      "method": "GET",
+      "path": "/egradx/notifications?unreadOnly=yes&page=&size=",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "inbox: marking a malformed id read, not signed in",
+      "method": "POST",
+      "path": "/egradx/notifications/not-a-uuid/read",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': not-a-uuid"
+    },
+    {
+      "name": "inbox: marking a well-formed id read, not signed in",
+      "method": "POST",
+      "path": "/egradx/notifications/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/read",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "inbox: the count, not signed in",
+      "method": "GET",
+      "path": "/egradx/notifications/unread-count",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "admin: a malformed delivery id, not signed in",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/deliveries/not-a-uuid",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'deliveryId': not-a-uuid"
+    },
+    {
+      "name": "admin: requeueing a malformed delivery id",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/deliveries/xyz/requeue",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'deliveryId': xyz"
+    },
+    {
+      "name": "admin: a malformed bulk send id",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/bulk-sends/123",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'bulkSendId': 123"
+    },
+    {
+      "name": "admin: a well-formed delivery id, without the authority",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/deliveries/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: a delivery status that is not one, not signed in",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/deliveries?status=GONE",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'status': GONE"
+    },
+    {
+      "name": "admin: a delivery page that is not a number",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/deliveries?status=DEAD&page=one",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'page': one"
+    },
+    {
+      "name": "admin: a well-formed delivery search, without the authority",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/deliveries?status=DEAD&size=5",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: deleting a template without notificationKey, not signed in",
+      "method": "DELETE",
+      "path": "/egradx/notifications/admin/templates?channel=email",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'notificationKey' for method parameter type String is not present"
+    },
+    {
+      "name": "admin: deleting a template without channel",
+      "method": "DELETE",
+      "path": "/egradx/notifications/admin/templates?notificationKey=order.shipped",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'channel' for method parameter type String is not present"
+    },
+    {
+      "name": "admin: deleting a template, without the authority",
+      "method": "DELETE",
+      "path": "/egradx/notifications/admin/templates?notificationKey=order.shipped&channel=email",
+      "authorities": [
+        "egradx.notification.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: saving a template with no body, not signed in",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: saving a template with a body that is not JSON",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: saving a template with a body that is not an object",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "[1]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: saving a template with an empty JSON body",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: saving a template in a format that is not one",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "{\"body\":\"x\",\"format\":\"PDF\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: saving a template with text that is an object",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "{\"body\":{\"text\":\"x\"}}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: a template's required fields are the method's, after the guard",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/templates",
+      "body": "{\"notificationKey\":\"order.shipped\"}",
+      "authorities": [
+        "egradx.notification.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: a preview sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/templates/preview",
+      "body": "{\"notificationKey\":\"order.shipped\",\"channel\":\"email\",\"body\":\"Shipped\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "admin: a preview sent without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/templates/preview",
+      "body": "{\"notificationKey\":\"order.shipped\",\"channel\":\"email\",\"body\":\"Shipped\"}",
+      "contentType": null,
+      "authorities": null,
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "admin: a preview sent as application/*+json, without the authority",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/templates/preview",
+      "body": "{\"notificationKey\":\"order.shipped\",\"channel\":\"email\",\"body\":\"Shipped\"}",
+      "contentType": "application/vnd.egradx+json",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: a preview whose model is not an object",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/templates/preview",
+      "body": "{\"model\":[1]}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: a channel's settings whose enabled is not a boolean",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/channels/log",
+      "body": "{\"enabled\":\"maybe\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: a channel's settings whose settings are not an object",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/channels/log",
+      "body": "{\"settings\":\"x\"}",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: a channel's settings, without the authority",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/channels/log",
+      "body": "{\"enabled\":true,\"settings\":{}}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "admin: testing a channel with no body",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/channels/log/test",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: testing a channel, not signed in",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/channels/log/test",
+      "body": "{\"address\":\"me@example.com\"}",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "admin: a bulk send whose model is text",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/bulk-sends",
+      "body": "{\"channel\":\"email\",\"model\":\"x\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: an in-app notice for a user id that is not a UUID",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/in-app",
+      "body": "{\"audience\":\"USER\",\"userId\":\"nope\",\"title\":\"Hi\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "admin: an in-app notice, without the authority",
+      "method": "POST",
+      "path": "/egradx/notifications/admin/in-app",
+      "body": "{\"audience\":\"USER\",\"userId\":\"6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90\",\"title\":\"Hi\"}",
+      "authorities": [
+        "egradx.notification.read"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "platform: a malformed delivery id, not signed in",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/platform/deliveries/nope",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'deliveryId': nope"
+    },
+    {
+      "name": "platform: saving a template with no body",
+      "method": "PUT",
+      "path": "/egradx/notifications/admin/platform/templates",
+      "authorities": [
+        "egradx.notification.manage"
+      ],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "platform: the types, with only the organization's authority",
+      "method": "GET",
+      "path": "/egradx/notifications/admin/platform/types",
+      "authorities": [
+        "egradx.notification.manage"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    }
+  ]
+}

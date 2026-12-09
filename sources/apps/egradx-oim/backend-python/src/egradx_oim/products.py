@@ -6,9 +6,13 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
+
+from egradx.assistant.fastapi import assistant_tool
+from egradx.auth.fastapi import require_authority
 from sqlalchemy import func, or_, select
 
 from .http import (
+    checked_in_handler,
     Enum,
     Number,
     RequestRecord,
@@ -94,6 +98,7 @@ def product_routes(oim: Oim, router: APIRouter) -> None:
         return ok(result)
     # docs:end
 
+    @assistant_tool(name="get_product", summary="Get one product")
     @business
     async def get(request: Request) -> Response:
         caller()
@@ -105,6 +110,7 @@ def product_routes(oim: Oim, router: APIRouter) -> None:
             raise not_found("Product not found")
         return ok(product_response(product))
 
+    @assistant_tool(name="search_products", summary="Search products by name or SKU, or by status")
     @business
     async def list_(request: Request) -> Response:
         caller()
@@ -167,7 +173,8 @@ def product_routes(oim: Oim, router: APIRouter) -> None:
         return empty()
 
     router.add_api_route("/v1/products", create, methods=["POST"])
-    router.add_api_route("/v1/products", list_, methods=["GET"])
-    router.add_api_route("/v1/products/{id}", get, methods=["GET"])
+    router.add_api_route("/v1/products", list_, methods=["GET"], dependencies=[checked_in_handler(require_authority(Permissions.PRODUCT_READ))])
+    router.add_api_route("/v1/products/{id}", get, methods=["GET"],
+                         dependencies=[checked_in_handler(require_authority(Permissions.PRODUCT_READ))])
     router.add_api_route("/v1/products/{id}", update, methods=["PATCH"])
     router.add_api_route("/v1/products/{id}/disable", disable, methods=["PATCH"])

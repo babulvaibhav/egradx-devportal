@@ -9,7 +9,10 @@ contracts/
 ├── openapi/              the HTTP API each SDK serves under /egradx/**
 │   ├── auth.yaml
 │   ├── audit.yaml
-│   └── notification.yaml
+│   ├── notification.yaml
+│   ├── probe.yaml        the probe service's admin API (clusters, probes, tokens, sessions)
+│   ├── assistant.yaml    the assistant's API: contract only, written by hand until phase 1 generates it
+│   └── license-portal.yaml  the licensing portal's deployment API, /portal/v1/** (served by the portal, not by an SDK; phase L0)
 ├── events/
 │   ├── asyncapi.yaml     event types, the CloudEvents envelope, and how each transport carries them
 │   └── schemas/          cloudevent.json (the envelope) and <type>.json (each type's data)
@@ -17,23 +20,40 @@ contracts/
 │   ├── auth/             V1–V5
 │   ├── audit/            V1
 │   ├── notification/     V1–V8
-│   └── events/           V1: the event outbox and inbox
+│   ├── events/           V1: the event outbox and inbox
+│   ├── assistant/        V1–V3: conversations, actions, usage, settings, provider keys; the chunk table; optional pgvector
+│   ├── probe/            V1: probe clusters, probes, tokens, sessions, challenges, the hub's keys;
+│   │                     checksum-history.json: earlier checksums of migrations reworded after release
+│   └── licensing/        V1: the licence, the deployment's identity, commands, banners, usage (phase L0: contract only)
 ├── notification-templates/  the libraries' own message templates
 │   ├── egradx-notification/       the channel test
 │   ├── egradx-notification-auth/  password reset, invitation, email change, contact verification
 │   └── rendering-test-vectors.json  what every SDK's template renderer must produce
+├── assistant/            the assistant's contract (phase 0, not built): rules, tool manifest, x-egradx-* extensions,
+│                         audit via (assistant/README.md); generate-vectors.py writes test-vectors/assistant-*.json
+├── core/generate-uuid-vectors.py  writes test-vectors/uuid-parse.json
+├── grpc/README.md        how every SDK serves gRPC: port, TLS, metadata, errors and status codes
+├── probe/                the gRPC contract between a probe and egradx-probe-service (see probe/README.md)
+│   └── egradx/probe/v1/gateway.proto
+├── licensing/            licences, commands, check-ins, stats and the built-in keys (see licensing/README.md; phase L0)
 ├── test-vectors/         values every SDK must read or produce alike
 │   ├── secret-envelope.json   a sealed secret to open, as an envelope and as text
 │   ├── core-utils.json        gzip to unzip, the random-string alphabet
+│   ├── uuid-parse.json        a path or query UUID as Spring reads it (UUID.fromString's forms, canonical output)
 │   ├── argon2-password.json   a password hash to accept
 │   ├── tls-keystore.json      a key in both PEM formats, its certificate and JWKs
 │   ├── observability.json     the stored trace context written and read; metric names and tags accepted
 │   ├── events.json            CloudEvents to read and write back the same; event types to refuse
-│   └── refresh-token.json     how a refresh token is stored: its SHA-256
+│   ├── refresh-token.json     how a refresh token is stored: its SHA-256
+│   ├── probe-envelope.json    probe envelopes to seal byte for byte, open, and refuse once altered
+│   ├── assistant-*.json       the assistant's guards, tool schema, filter, confirmation, call marker, resolution,
+│   │                          budgets, SSE, chunker and retrieval gate (assistant/README.md, section 13)
+│   └── licensing.json         licences, states, routes, commands, check-ins and answers, each with its outcome
 └── schemas/
     ├── error.json        the error envelope on every non-2xx response
     ├── error-codes.json  known error.code values, per module
     ├── jwt-claims.json   access-token payload
+    ├── assistant-events.json  the assistant's SSE events
     ├── enums.json        shared enums
     └── headers.md        request, response and webhook headers
 ```
@@ -47,8 +67,10 @@ contracts/
 | `db/postgresql/auth/`, `audit/`, `notification/` | copied into the jars at `db/egradx-<module>/postgresql/`, where each library's migrator reads them. egradx-auth's runs before the application's own migrations; the others run after. | the auth, audit and notification test suites, which migrate a real PostgreSQL. Auth's also validates every entity against the result. |
 | `notification-templates/` | each folder copied into its library's jar (`egradx-notification`, `egradx-notification-auth`) at `egradx-notification/templates/`, the classpath location templates are read from. Node packages the same files into `@babulvaibhav/egradx-notification` and `@babulvaibhav/egradx-notification-auth`. | each SDK's startup check, which compiles every template file against its notification type |
 | `notification-templates/rendering-test-vectors.json` | `EgradxRenderingContractTest` renders every case with Java's renderer | each SDK's own renderer test, case by case: Java, Node (`templates.test.ts`), Python (`test_handlebars.py`) |
-| `test-vectors/` | `EncryptionUtilTest` opens the envelope and the sealed text; `EgradxCoreUtilsContractTest` unzips the gzip cases and checks the alphabet; `EgradxPasswordContractTest` checks the hash with the encoder egradx-auth registers; `EgradxTlsContractTest` reads the keystore and makes its JWKs; `EgradxObservabilityContractTest` writes and reads the trace context and checks the names and tags | the same checks in each SDK: Node core, auth, tls-provider and observability; Python core, auth, tls-provider and observability. The tls-provider tests also reproduce Java's certificate byte for byte |
-| `openapi/` | generated from the libraries' controllers | `Egradx{Auth,Audit,Notification}OpenApiContractTest`, which fail when the served API differs |
+| `test-vectors/` | `EncryptionUtilTest` opens the envelope and the sealed text; `EgradxCoreUtilsContractTest` unzips the gzip cases and checks the alphabet; `EgradxUuidParseContractTest` checks `uuid-parse.json` against `UUID.fromString` and Spring's converter; `EgradxPasswordContractTest` checks the hash with the encoder egradx-auth registers; `EgradxTlsContractTest` reads the keystore and makes its JWKs; `EgradxObservabilityContractTest` writes and reads the trace context and checks the names and tags | the same checks in each SDK (`uuid-parse.json`: Node core `web.test.ts`, Python core `test_web.py`): Node core, auth, tls-provider and observability; Python core, auth, tls-provider and observability. The tls-provider tests also reproduce Java's certificate byte for byte |
+| `probe/` | `egradx-probe-protocol` generates its messages and stubs from it (`io.github.ascopes:protobuf-maven-plugin`) and seals and opens the envelope (`EgradxProbeEnvelopes`) | each SDK's envelope test with `test-vectors/probe-envelope.json`: Java `EgradxProbeEnvelopeContractTest`, Node and Python `egradx-probe-service` |
+| `openapi/` | generated from the libraries' controllers | `Egradx{Auth,Audit,Notification,Files,Probe,License}OpenApiContractTest`, which fail when the served API differs (`assistant.yaml` and `license-portal.yaml` are written by hand) |
+| `licensing/`, `test-vectors/licensing.json` | phase L0: no library yet. `sdks/java/egradx-licensing`'s `EgradxLicensingContractTest` (outside the reactor until L1) writes `licensing/keys.json` and the vectors with `-Degradx.contracts.write=true`, and checks them against a step-by-step reference of `licensing/README.md` and the schemas | each SDK's own licensing library, from L1 (Java) and L2 (Node, Python) |
 | `schemas/` | written from the code: see the `description` in each file for the Java classes it mirrors | review |
 
 The Java modules find this folder through the `egradx.contracts.dir` property in `sdks/java/pom.xml`.
@@ -73,11 +95,11 @@ Then record the change in each SDK that implements it. A capability is only at p
 Run this from the workspace root:
 
 ```bash
-mvn -pl sdks/java/egradx-auth,sdks/java/egradx-audit,sdks/java/egradx-notification -am test \
+mvn -pl sdks/java/egradx-auth,sdks/java/egradx-audit,sdks/java/egradx-notification,sdks/java/egradx-file-storage,sdks/java/egradx-probe-service,sdks/java/egradx-licensing -am clean test \
     -Dtest='*OpenApiContractTest' -Dsurefire.failIfNoSpecifiedTests=false -Degradx.contracts.write=true
 ```
 
-Without `-Degradx.contracts.write=true`, the same command checks the files instead of writing them. The audit and notification tests need the local PostgreSQL that their other tests use (`EGRADX_TEST_PG_*`, default `localhost:5432`, `postgres`/`postgres`).
+Without `-Degradx.contracts.write=true`, the same command checks the files instead of writing them. The audit, notification, file-storage and probe tests need the local PostgreSQL that their other tests use (`EGRADX_TEST_PG_*`, default `localhost:5432`, `postgres`/`postgres`); the licence one needs no database.
 
 ## Format rules
 

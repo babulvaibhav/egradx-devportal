@@ -3,7 +3,9 @@
 // committed:
 //   - every file a page cuts code from (<RepoSnippet file="…"/> outside this app: OIM's backends, SDK sources);
 //   - contracts/ (the AI context pack and the references are built from it);
-//   - the inputs of the generated references (see scripts/build-reference.mjs).
+//   - the inputs of the generated references (see scripts/build-reference.mjs);
+//   - sdk-catalog.json: every package and module of the SDK and the probes, read from their POMs, package.json and
+//     pyproject.toml files by scripts/sdk-catalog.mjs (which also writes initializr/sdk.json).
 //
 // Run by `npm run build` first. In the monorepo it refreshes sources/ (and removes what is no longer used). Elsewhere
 // it only checks that every file the pages need is there, and fails the build if one is missing.
@@ -13,6 +15,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CATALOG_FILE, INITIALIZR_SDK_FILE, writeCatalog } from './sdk-catalog.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sources = path.join(app, 'sources');
@@ -63,6 +66,7 @@ const check = process.argv.includes('--check') || !inMonorepo;
 
 if (check) {
   const missing = [...needed, ...FOLDERS].filter((file) => !existsSync(path.join(sources, file)));
+  for (const generated of [CATALOG_FILE, INITIALIZR_SDK_FILE]) if (!existsSync(generated)) missing.push(path.relative(app, generated).split(path.sep).join('/'));
   if (missing.length > 0) {
     console.error(
       `sources/ lacks ${missing.length} file(s) the pages need:\n  ${missing.join('\n  ')}\n` +
@@ -87,6 +91,8 @@ if (check) {
   for (const folder of FOLDERS) {
     cpSync(path.join(monorepo, folder), path.join(sources, folder), { recursive: true });
   }
+  const catalog = writeCatalog();
+  console.log(`sources/sdk-catalog.json: ${catalog.packages.length} packages and modules; initializr/sdk.json written`);
   const count = listFiles(sources).filter((file) => path.basename(file) !== 'README.md').length;
   const bytes = listFiles(sources).reduce((sum, file) => sum + statSync(file).size, 0);
   writeFileSync(

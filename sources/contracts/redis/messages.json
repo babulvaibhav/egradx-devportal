@@ -41,5 +41,41 @@
         "recipientUserId": null
       }
     }
+  ],
+  "probe-nudge": [
+    {
+      "name": "a probe with work to receive",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "probeId": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7" }
+    }
+  ],
+  "probe-live": [
+    {
+      "name": "a probe's heartbeat",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "organizationId": "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "clusterId": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9", "probeId": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "event": "probe", "data": { "probeId": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "clusterId": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9", "connected": true, "lastSeenAt": "2026-11-10T09:15:00Z", "running": 1, "heapUsedPercent": 42, "cpuUsedPercent": 7, "outboxSize": 0, "status": "active" } }
+    },
+    {
+      "name": "a script's live log line",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "organizationId": "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "clusterId": "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9", "probeId": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "event": "log", "data": { "probeId": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "workId": "6c5b4a39-2817-4f06-9e5d-4c3b2a190807", "runId": "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d", "at": "2026-11-10T09:15:01.250Z", "level": "INFO", "source": "script", "logger": "egradx.probe.script.router-poll", "message": "polled 10.0.0.5" } }
+    }
+  ],
+  "cache-evict": [
+    {
+      "name": "one entry of a cache",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "cache": "dashboard", "key": "dashboard:7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d:summary" }
+    },
+    {
+      "name": "the whole cache",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "cache": "dashboard", "key": null }
+    }
+  ],
+  "license-changed": [
+    {
+      "name": "a licence installed",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "deploymentId": "dep_5d1e9a40", "reason": "license_installed" }
+    },
+    {
+      "name": "a portal command applied",
+      "message": { "instanceId": "5d0c2b1e-8f47-4a39-b6e2-1c9d8a7f6e54", "deploymentId": "dep_5d1e9a40", "reason": "command_applied" }
+    }
   ]
 }

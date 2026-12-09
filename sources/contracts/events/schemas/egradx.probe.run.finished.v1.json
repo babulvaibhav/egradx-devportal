@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.probe.run.finished.v1.json",
+  "title": "egradx.probe.run.finished.v1 data",
+  "description": "A probe run ended (docs/probe/phase-5-design.md): what a result handler's finished() gets, without the log. Fields with no value are null.",
+  "type": "object",
+  "required": ["organizationId", "clusterId", "workId", "runId", "script", "scriptVersion", "status", "files", "startedAt", "finishedAt"],
+  "properties": {
+    "organizationId": { "type": "string", "format": "uuid" },
+    "clusterId": { "type": "string", "format": "uuid" },
+    "workId": { "type": "string", "format": "uuid" },
+    "runId": { "type": "string", "format": "uuid" },
+    "probeId": { "type": ["string", "null"], "format": "uuid" },
+    "script": { "type": "string" },
+    "scriptVersion": { "type": "integer" },
+    "correlation": { "type": ["string", "null"], "description": "The sender's own value from the work." },
+    "status": { "enum": ["succeeded", "failed", "cancelled", "timed_out"] },
+    "result": { "description": "The script's return value, any JSON; null when it returned none." },
+    "error": { "type": ["string", "null"], "description": "For failed: what went wrong." },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["fileId", "name", "size"],
+        "properties": {
+          "fileId": { "type": "string", "description": "The probe's id for the file." },
+          "name": { "type": "string" },
+          "contentType": { "type": ["string", "null"] },
+          "size": { "type": "integer" },
+          "sha256": { "type": ["string", "null"] },
+          "storedFileId": { "type": ["string", "null"], "format": "uuid", "description": "The file in egradx-file-storage; null when it was not stored." },
+          "error": { "type": ["string", "null"], "description": "Why it was not stored." }
+        }
+      }
+    },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "finishedAt": { "type": "string", "format": "date-time" }
+  }
+}

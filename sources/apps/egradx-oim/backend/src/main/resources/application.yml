@@ -28,15 +28,34 @@ spring:
     ignore-migration-patterns: "*:missing"
 
   data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
     web:
       pageable:
         # No cap here previously meant a client could request size=100000 and force one query to
         # load the whole table. See KNOWN_LIMITATIONS.md "Addressed in this pass".
         max-page-size: 100
         default-page-size: 20
+    # docs:region redis-wiring
+    # spring.data.redis: the Redis egradx-redis (pom.xml) makes the instances act as one through — sign-in
+    # attempts counted together, role changes evicted everywhere, notifications and live probe events pushed on
+    # every instance, probe work nudged to the instance holding the probe. Fail-open: with Redis down, each
+    # instance carries on alone. The local profile turns it off (egradx.redis.enabled: false).
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+    # docs:end
+
+  # Uploaded capability packs (POST /api/egradx/probe/packs) may be large: a pack is at most 512 MiB unpacked.
+  servlet:
+    multipart:
+      max-file-size: ${EGRADX_MULTIPART_MAX_FILE_SIZE:520MB}
+      max-request-size: ${EGRADX_MULTIPART_MAX_FILE_SIZE:520MB}
+
+  # The gRPC server probes connect to, on its own port beside the web server (contracts/grpc/README.md). Plain text:
+  # TLS ends at the proxy in front, as for REST. EGRADX_GRPC_HOST names one address to listen on; all by default.
+  grpc:
+    server:
+      address: ${EGRADX_GRPC_HOST:}   # Spring Boot 4: an IP address or host name; empty means every address
+      port: ${EGRADX_GRPC_PORT:9090}
 
   # No spring.mail.* here on purpose. Setting spring.mail.host — even to an empty value — makes Boot
   # create a mail sender, and without a reachable server the application would have one that can
@@ -54,6 +73,16 @@ management:
     mail:
       # An SMTP outage delays email (deliveries retry); it must not mark the application DOWN.
       enabled: false
+    redis:
+      # Nor a Redis outage: egradx-redis fails open and the caches are in process (CacheConfig), so the
+      # instance serves on without it, as the Node and Python backends do.
+      enabled: false
+  endpoint:
+    health:
+      probes:
+        # Spring Boot 4 turns the liveness and readiness groups on everywhere; off, /actuator/health answers as
+        # before (and as the Node and Python backends do).
+        enabled: false
   endpoints:
     web:
       exposure:
@@ -66,9 +95,11 @@ management:
     sampling:
       # Every request, for the demo. A busy production service samples a fraction, e.g. 0.1.
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
+  opentelemetry:
     tracing:
-      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 # docs:end
 
 # ======================================================================================
@@ -150,6 +181,84 @@ egradx:
       # SRS §6.5: audit records are kept for seven years, then purged (the library's default is to
       # keep them forever). A Spring period: 7y, 18m, 90d.
       default-period: ${AUDIT_RETENTION:7y}
+  probe:
+    # What probes report goes to OIM's showcase handler (com.egradx.oim.probe.ProbeDemoResults). A handler that throws
+    # is tried again after first-retry, doubling, and parked after max-attempts (docs/probe/phase-5-design.md).
+    results:
+      max-attempts: ${EGRADX_PROBE_RESULTS_MAX_ATTEMPTS:10}
+      first-retry: ${EGRADX_PROBE_RESULTS_FIRST_RETRY:5s}
+    # The scripts OIM ships (src/main/resources/probe-scripts, shared with the Node and Python backends), registered at
+    # startup into every organization with a probe cluster, and when one adds a cluster; a version only when a file
+    # changed (docs/probe/scripts-from-files-design.md).
+    scripts:
+      location: ${EGRADX_PROBE_SCRIPTS_LOCATION:classpath:probe-scripts/}
+    # Capability packs (docs/probe/capability-packs-design.md): the packs OIM offers come from its probe-packs folder
+    # (src/main/resources/probe-packs, shared with the Node and Python backends; it holds no packs until the EGRADX
+    # packs ship) and from those administrators upload or probes bring from a file (kept in file storage, egradx.files).
+    # Only whoever runs OIM decides which publishers every probe trusts: their keys (egradx-pack keygen's .public.json)
+    # and the blocked ones go in the keys file, {"publishers": [...], "blocked": [{"keyId": ..., "reason": ...}]}, read
+    # at start. By default OIM's own keys file, src/main/resources/probe-pack-keys.json (OIM's example app key, which signs
+    # the ITSM example pack); the Node and Python backends read the same file.
+    packs:
+      location: ${EGRADX_PROBE_PACKS_LOCATION:classpath:probe-packs/}
+      keys-file: ${EGRADX_PROBE_PACKS_KEYS_FILE:classpath:probe-pack-keys.json}
+  # Licensing (docs/licensing/licensing-design-proposal.md): with no licence only sign-in and the Licence page work,
+  # and every other screen says "Licence not found". The platform administrator opens Administration → Licence and
+  # pastes the activation code from the EGRADX licensing portal (portal.url), or installs a licence file (or sets
+  # EGRADX_LICENSE_FILE / EGRADX_LICENSE). EGRADX_LICENSE_ENABLED=false switches licensing off entirely, but only
+  # together with EGRADX_LICENSE_DEVELOPMENT=true (a workstation or a test run); elsewhere it is ignored with a warning.
+  license:
+    enabled: ${EGRADX_LICENSE_ENABLED:true}
+    product: oim
+    file: ${EGRADX_LICENSE_FILE:}
+    # Trust the published TEST keys and show everyone "Development licence: not for real use." Never in production.
+    development: ${EGRADX_LICENSE_DEVELOPMENT:false}
+    # In development only: a licence this app signs itself with the TEST key (every feature, no limits).
+    development-license: ${EGRADX_LICENSE_DEVELOPMENT_LICENSE:false}
+    portal:
+      url: ${EGRADX_LICENSE_PORTAL_URL:}
+  # The in-app assistant (docs/assistant/assistant-design-proposal.md, section 7.5). There is no default model: until a
+  # provider, a model and a key are chosen (here, or by an organization under Administration → Assistant) it says it
+  # isn't set up. The application's own Anthropic key is optional (EGRADX_ASSISTANT_ANTHROPIC_API_KEY); an
+  # organization may bring its own, sealed in the database and never shown again. Prices are cost units (US cents)
+  # per million tokens, for the budgets.
+  assistant:
+    app:
+      name: OIM, order and inventory management
+      purpose: >-
+        Products, warehouses and their stock, customers, and orders that reserve stock and move through PENDING,
+        CONFIRMED, PROCESSING and COMPLETED, or are CANCELLED.
+      links:
+        order: /orders/{id}
+        product: /products/{id}
+        customer: /customers
+        inventory: /inventory
+    providers:
+      enabled: ${EGRADX_ASSISTANT_PROVIDERS:anthropic}
+      anthropic:
+        api-key: ${EGRADX_ASSISTANT_ANTHROPIC_API_KEY:}
+    model:
+      provider: ${EGRADX_ASSISTANT_MODEL_PROVIDER:}
+      chat: ${EGRADX_ASSISTANT_MODEL_CHAT:}
+      light: ${EGRADX_ASSISTANT_MODEL_LIGHT:}
+    app-key:
+      monthly-budget: ${EGRADX_ASSISTANT_APP_KEY_MONTHLY_BUDGET:}
+      organization-budget: ${EGRADX_ASSISTANT_APP_KEY_ORGANIZATION_BUDGET:}
+    # In OIM a cost unit is a US cent: the prices below are US cents per million tokens, and the screens show money.
+    cost-unit:
+      currency: ${EGRADX_ASSISTANT_COST_UNIT_CURRENCY:USD}
+      per-currency-unit: ${EGRADX_ASSISTANT_COST_UNIT_PER_CURRENCY_UNIT:100}
+    prices:
+      claude-sonnet-5-5: { input: 200, output: 1000 }
+      claude-haiku-5-5: { input: 10, output: 50 }
+      claude-opus-5-5: { input: 400, output: 2000 }
+    # Tests only (conformance, browser tests): the scripted fake provider answers from a script, with no network and
+    # no key, for the providers it lists. Never on in real use.
+    testing:
+      scripted:
+        enabled: ${EGRADX_ASSISTANT_SCRIPTED:false}
+        script: ${EGRADX_ASSISTANT_SCRIPT:classpath:assistant/scripted-provider.json}
+        providers: ${EGRADX_ASSISTANT_SCRIPTED_PROVIDERS:anthropic}
 # docs:end
 
 app:
@@ -182,7 +291,10 @@ server:
   # the client's from X-Forwarded-For — but only when the request came from a private-network proxy,
   # so a caller cannot pick its own address by sending the header. egradx-auth's limit on password
   # guesses counts per client address, and without this everyone would share nginx's.
-  forward-headers-strategy: native
+  request:
+    header:
+      forwarded:
+        strategy: web-server
 
 springdoc:
   api-docs:
@@ -204,3 +316,7 @@ logging:
     org.springframework.security: INFO
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql.BasicBinder: WARN
+    # While Redis is down, Lettuce warns at every reconnect attempt (every 5 s at most, as egradx-redis
+    # sets it); egradx-redis reports the outage itself, at most once a minute per operation
+    # ("Redis failed (...)"), as the Node and Python backends do.
+    io.lettuce.core.protocol.ConnectionWatchdog: ERROR

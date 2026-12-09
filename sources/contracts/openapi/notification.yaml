@@ -137,8 +137,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a channel's stored settings
       tags:
       - Notification administration
@@ -181,8 +181,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Clear a channel's secret
       tags:
       - Notification administration
@@ -414,8 +414,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a channel's stored settings
       tags:
       - Notification administration (platform)
@@ -458,8 +458,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Clear a channel's secret
       tags:
       - Notification administration (platform)
@@ -636,8 +636,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a stored template
       tags:
       - Notification administration (platform)
@@ -745,8 +745,8 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Delete a stored template
       tags:
       - Notification administration
@@ -911,8 +911,8 @@ paths:
           type: string
           format: uuid
       responses:
-        "200":
-          description: OK
+        "204":
+          description: No Content
       summary: Mark a notification read
       tags:
       - Notifications inbox

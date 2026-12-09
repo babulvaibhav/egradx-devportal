@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/script-settings.schema.json",
+  "title": "Probe script settings",
+  "description": "The optional <name>.json beside a script <name>.js or <name>.py in an application's scripts folder (contracts/probe/README.md, 'Scripts from the application's files'). Every key is optional; an unknown key is refused. Paths are relative to the folder, with forward slashes, inside a subfolder of it (never the folder itself, never '..').",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "language": {
+      "description": "Overrides the language the file's extension gives (.js JavaScript, .py Python).",
+      "enum": ["JavaScript", "Python"]
+    },
+    "description": {
+      "description": "What the script does, shown in the admin screens.",
+      "type": "string"
+    },
+    "stopScript": {
+      "description": "The file run when the work is cancelled while running, in the script's language.",
+      "type": "string"
+    },
+    "retainClassloader": {
+      "description": "Keep the libraries' class loader between runs.",
+      "type": "boolean"
+    },
+    "resources": {
+      "description": "Files the script reads, attached under their file names, in this order.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "libraries": {
+      "description": "Jars put on the script's class loader, attached under their file names, in this order.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "needs": {
+      "description": "The capabilities the script needs (contracts/probe/capabilities.json: ssh, snmp, python, or an application's own). Work runs only on probes that have every one; it is refused with PROBE_CAPABILITY_MISSING when no probe of the cluster has or is assigned one. Nothing is guessed from the script's content: a script without needs may go to any probe. Repeats are dropped, in order.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$" }
+    },
+    "work": {
+      "description": "The work options used when work names this script and leaves them out (from code or from the screens).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["standard", "lightweight"] },
+        "runTimeoutSeconds": { "type": "integer", "minimum": 1 },
+        "deliverWithinSeconds": { "type": "integer", "minimum": 1 },
+        "runOffline": { "type": "boolean" },
+        "parameters": {
+          "description": "Merged under the work's own parameters: a key the work gives wins.",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

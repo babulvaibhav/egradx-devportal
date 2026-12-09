@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/assistant/tool-manifest.schema.json",
+  "title": "EgradxAssistantTool",
+  "description": "One tool in the assistant's catalog, as each SDK builds it at startup from an opted-in operation (or a business tool in code) and as GET /egradx/assistant/tools lists the caller's own (contracts/assistant/README.md, section 3). Pinned by contracts/test-vectors/assistant-tool-schema.json and assistant-permission-filter.json. Unknown fields are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "description", "mode", "destructive", "source", "inputSchema", "authorities", "access", "tags"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$" },
+    "description": { "description": "The summary, then a blank line and the operation's description when it has a different one.", "type": "string", "minLength": 1 },
+    "mode": { "enum": ["read", "confirm"] },
+    "destructive": { "type": "boolean" },
+    "source": { "description": "openapi: an operation, run by loopback HTTP as the user. code: a business tool, run in process after its authorities are checked.", "enum": ["openapi", "code"] },
+    "exposedBy": { "description": "marked: x-egradx-assistant. all-reads: an unmarked GET, under egradx.assistant.tools.expose=all-reads. curated: an SDK's own tool under /egradx/**.", "enum": ["marked", "all-reads", "curated"] },
+    "operationId": { "description": "source openapi only.", "type": "string" },
+    "method": { "description": "source openapi only.", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+    "path": { "description": "source openapi only: the path template, e.g. /api/orders/{id}/cancel.", "type": "string", "pattern": "^/" },
+    "inputSchema": {
+      "description": "One strict object: path and query parameters as top-level properties, the body as 'body'. Only type, properties, required, items, enum, const, description, format and additionalProperties appear; every object has additionalProperties false.",
+      "type": "object",
+      "required": ["type", "properties", "required", "additionalProperties"],
+      "properties": {
+        "type": { "const": "object" },
+        "properties": { "type": "object" },
+        "required": { "type": "array", "items": { "type": "string" } },
+        "additionalProperties": { "const": false }
+      }
+    },
+    "authorities": { "$ref": "openapi-extensions.schema.json#/$defs/Authorities" },
+    "access": { "$ref": "openapi-extensions.schema.json#/$defs/Access" },
+    "tags": { "description": "The operation's OpenAPI tags, for tag:<tag> entries in allow and deny lists.", "type": "array", "items": { "type": "string" } },
+    "freeText": { "description": "From x-egradx-assistant.freeText: the result fields that hold text people typed. Present only when declared.", "type": "array", "items": { "type": "string" } }
+  }
+}

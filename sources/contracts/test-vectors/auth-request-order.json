@@ -1,0 +1,244 @@
+{
+  "description": "The order egradx-auth's endpoints (contracts/openapi/auth.yaml) check a request in, as Spring runs Java's controllers: first the request's values are bound in the method's parameter order (path ids, then the JSON body, which @Valid also validates), so a malformed one is 400 INVALID_REQUEST whoever asks, signed in or not; only then the guard (@PreAuthorize: 401 NOT_AUTHENTICATED for no one signed in, 403 ACCESS_DENIED for a person without the authority). A required body that is missing, not JSON or not an object is 400 'The request body could not be read'; one sent without a Content-Type or as another type is 415 in Spring's words, with Spring Boot's request encoding (';charset=UTF-8') added to a Content-Type that names no charset. Same case format as assistant-request-order.json: 'body' (absent: no body), 'contentType' (absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), the expected status and code, and the message for a 400 or 415.",
+  "cases": [
+    {
+      "name": "a member's profile: a malformed user id, not signed in",
+      "method": "GET",
+      "path": "/egradx/auth/my/users/not-a-uuid/profile",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'userId': not-a-uuid"
+    },
+    {
+      "name": "a member's profile: a well-formed request, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a member's profile: a well-formed request, not signed in",
+      "method": "GET",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "changing a member's profile: the user id is bound before the body",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/nope/profile",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'userId': nope"
+    },
+    {
+      "name": "changing a member's profile: a body that is not JSON",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "changing a member's profile: no body",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "changing a member's profile: a body that is not an object",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "[1]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "changing a member's profile: the body is validated before the guard",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "{\"firstName\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "firstName size must be between 0 and 100"
+    },
+    {
+      "name": "changing a member's profile: a well-formed request, without the authority",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "{\"firstName\":\"Ada\"}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "changing a member's profile: a JSON body sent as text/plain",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "{\"firstName\":\"Ada\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "changing a member's profile: a JSON body without a Content-Type",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "body": "{\"firstName\":\"Ada\"}",
+      "contentType": null,
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "changing a member's profile: the user id is bound before the Content-Type",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/nope/profile",
+      "body": "{\"firstName\":\"Ada\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'userId': nope"
+    },
+    {
+      "name": "updating a member's contact: the user id before the contact id",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/nope/profile/contacts/also-bad",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'userId': nope"
+    },
+    {
+      "name": "updating a member's contact: the contact id before the body",
+      "method": "PUT",
+      "path": "/egradx/auth/my/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile/contacts/also-bad",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'contactId': also-bad"
+    },
+    {
+      "name": "a member's profile across organizations: the organization id first",
+      "method": "PUT",
+      "path": "/egradx/auth/organizations/org-1/users/nope/profile/contacts/x",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'organizationId': org-1"
+    },
+    {
+      "name": "a member's profile across organizations: then the user id",
+      "method": "PUT",
+      "path": "/egradx/auth/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/users/nope/profile",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'userId': nope"
+    },
+    {
+      "name": "a member's profile across organizations: a well-formed request, without the authority",
+      "method": "GET",
+      "path": "/egradx/auth/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/users/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/profile",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "your own profile: no body, not signed in",
+      "method": "PUT",
+      "path": "/egradx/auth/my/profile",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "your own profile: a well-formed request, not signed in",
+      "method": "PUT",
+      "path": "/egradx/auth/my/profile",
+      "body": "{}",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    },
+    {
+      "name": "a new member of an organization: the organization id before the body",
+      "method": "POST",
+      "path": "/egradx/auth/organizations/org-1/users",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'organizationId': org-1"
+    },
+    {
+      "name": "a new member of an organization: no body",
+      "method": "POST",
+      "path": "/egradx/auth/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/users",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "confirming a second factor: a malformed method id, not signed in",
+      "method": "POST",
+      "path": "/egradx/auth/my/two-factor/xyz/confirm",
+      "body": "{\"code\":\"123456\"}",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'methodId': xyz"
+    },
+    {
+      "name": "confirming a second factor: no body, not signed in",
+      "method": "POST",
+      "path": "/egradx/auth/my/two-factor/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/confirm",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "confirming a second factor: a blank code is validated before the guard",
+      "method": "POST",
+      "path": "/egradx/auth/my/two-factor/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/confirm",
+      "body": "{\"code\":\"\"}",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "code must not be blank"
+    },
+    {
+      "name": "confirming a second factor: a well-formed request, not signed in",
+      "method": "POST",
+      "path": "/egradx/auth/my/two-factor/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/confirm",
+      "body": "{\"code\":\"123456\"}",
+      "authorities": null,
+      "status": 401,
+      "code": "NOT_AUTHENTICATED"
+    }
+  ]
+}

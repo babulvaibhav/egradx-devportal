@@ -1,0 +1,30 @@
+{
+  "description": "The licence and command keys every SDK builds in, as a map from kid to purpose and raw 32-byte Ed25519 public key (base64url, no padding); contracts/licensing/README.md, 'Keys'. 'keys' are trusted always. 'developmentKeys' are TEST KEYS whose private halves are published in contracts/test-vectors/licensing.json: an app trusts them only when started with egradx.license.development=true, and then shows everyone a 'development licence, not for real use' banner and logs it at every start. 'keys' is empty until phase L1, when the portal makes the first real keys; their private halves never leave the portal. Written by sdks/java/egradx-licensing's EgradxLicensingContractTest (-Degradx.contracts.write=true); do not edit by hand.",
+  "keys": [],
+  "developmentKeys": [
+    {
+      "kid": "egradx-lic-test-1",
+      "purpose": "license",
+      "publicKey": "YBJFPNF8pBla0wCLdh7HJXRUq88SgjqJCo-jshHHyvA",
+      "name": "EGRADX licence test key 1 (TEST ONLY, not for real use)"
+    },
+    {
+      "kid": "egradx-lic-test-2",
+      "purpose": "license",
+      "publicKey": "LgNI9LPoiEIKR4NCRjs2qLW0z5o9HS6ZUQqBeiNJ0OY",
+      "name": "EGRADX licence test key 2 (TEST ONLY, not for real use)"
+    },
+    {
+      "kid": "egradx-cmd-test-1",
+      "purpose": "command",
+      "publicKey": "jfMrWUOF0X8xp6ZCFi4mWnn2U0jbrUKdWztEM6EYYHY",
+      "name": "EGRADX command test key 1 (TEST ONLY, not for real use)"
+    },
+    {
+      "kid": "egradx-cmd-test-2",
+      "purpose": "command",
+      "publicKey": "ESIETavz_CFmo2ypMd6b5BpF7SsGAYPtDUvMoJrGbX0",
+      "name": "EGRADX command test key 2 (TEST ONLY, not for real use)"
+    }
+  ]
+}

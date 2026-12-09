@@ -1,0 +1,501 @@
+{
+  "description": "The order the assistant's endpoints (contracts/openapi/assistant.yaml) check a request in, as Spring runs Java's EgradxAssistantController: first the request's values are bound, in the method's parameter order (path, then query, then the JSON body), so a malformed one is 400 INVALID_REQUEST whoever asks, signed in or not; only then the endpoint's guard (403 ACCESS_DENIED for a caller without the authority); then the method itself, whose own checks (such as monthlyBudget's type) come after the guard. Each case: the method and the path with its query, 'body' (absent: no body), 'contentType' (the Content-Type sent with the body; absent: application/json; null: none), 'authorities' (null: not signed in; else a person signed into an organization with these authorities), and the expected status and error code, with the message for a 400 (Spring's words, as egradx-core's exception handling answers them). A path or query UUID is read as Spring converts it (contracts/test-vectors/uuid-parse.json: trimmed, then java.util.UUID.fromString, which also takes forms such as 1-1-1-1-1; without text it is 'converted to null'); a JSON body is read only from application/json or application/*+json (any case, any parameters, any charset): a body sent without a Content-Type or as another type on POST, PUT or PATCH is 415 INVALID_REQUEST in Spring's words (as egradx-sdk's fallback advice answers it; a Content-Type that names no charset is reported with Spring Boot's request encoding, ';charset=UTF-8', added), at the point the body is bound, while no body and no Content-Type is no body; a date is ISO yyyy-mm-dd; an empty optional value is absent, an empty int with a default is the default, an empty required date is 'present but converted to null'.",
+  "cases": [
+    {
+      "name": "a malformed conversation id, not signed in",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/not-a-uuid",
+      "authorities": null,
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': not-a-uuid"
+    },
+    {
+      "name": "a malformed conversation id, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/not-a-uuid",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': not-a-uuid"
+    },
+    {
+      "name": "a well-formed conversation id, signed in without the authority",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "deleting a malformed conversation id",
+      "method": "DELETE",
+      "path": "/egradx/assistant/conversations/123",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': 123"
+    },
+    {
+      "name": "confirming a malformed action id",
+      "method": "POST",
+      "path": "/egradx/assistant/actions/xyz/confirm",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': xyz"
+    },
+    {
+      "name": "rejecting a malformed action id",
+      "method": "POST",
+      "path": "/egradx/assistant/actions/xyz/reject",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': xyz"
+    },
+    {
+      "name": "a turn: the id is bound before the body",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/nope/messages",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': nope"
+    },
+    {
+      "name": "a turn: a body that is not JSON",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "a turn: no body",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "a turn: a body that is not an object",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "[1]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "a turn: a well-formed request, without the authority",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a list size that is not a number",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations?size=abc",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'size': abc"
+    },
+    {
+      "name": "an empty list size is the default",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations?size=",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "settings for a malformed organization id",
+      "method": "GET",
+      "path": "/egradx/assistant/organizations/org-1/settings",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'orgId': org-1"
+    },
+    {
+      "name": "changing settings: the organization id before the body",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/org-1/settings",
+      "body": "{not json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'orgId': org-1"
+    },
+    {
+      "name": "changing settings: a body that is not an object",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/settings",
+      "body": "[]",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "changing settings: a well-formed request, without the authority",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/settings",
+      "body": "{}",
+      "authorities": [
+        "egradx.assistant.use"
+      ],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "setting a key for a malformed organization id",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/org-1/keys/anthropic",
+      "body": "{\"apiKey\":\"placeholder\"}",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'orgId': org-1"
+    },
+    {
+      "name": "setting a key: no body",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/keys/anthropic",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "setting a key: the budget is checked by the method, after the guard",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/keys/anthropic",
+      "body": "{\"monthlyBudget\":\"lots\"}",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "removing a key for a malformed organization id",
+      "method": "DELETE",
+      "path": "/egradx/assistant/organizations/org-1/keys/anthropic",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'orgId': org-1"
+    },
+    {
+      "name": "testing a key for a malformed organization id",
+      "method": "POST",
+      "path": "/egradx/assistant/organizations/org-1/keys/anthropic/test",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'orgId': org-1"
+    },
+    {
+      "name": "usage without from",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?to=2026-11-30",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'from' for method parameter type LocalDate is not present"
+    },
+    {
+      "name": "usage with an empty from",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=&to=2026-11-30",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'from' for method parameter type LocalDate is present but converted to null"
+    },
+    {
+      "name": "usage: from is bound before to and organizationId",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-13-01&to=x&organizationId=nope",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'from': 2026-13-01"
+    },
+    {
+      "name": "usage: a date that is not ISO",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=20261101&to=2026-11-30",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'from': 20261101"
+    },
+    {
+      "name": "usage without to",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-11-01",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required request parameter 'to' for method parameter type LocalDate is not present"
+    },
+    {
+      "name": "usage for a malformed organization id",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-11-01&to=2026-11-30&organizationId=nope",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'organizationId': nope"
+    },
+    {
+      "name": "usage: a well-formed request, without the authority",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-11-01&to=2026-11-30",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a conversation id in a short form Java accepts",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/1-1-1-1-1",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a conversation id in capitals",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/6F1C2A4E-9B0D-4C7E-8A35-2D4F6B8E1C90",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a conversation id with spaces around it",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/%206f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90%20",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a conversation id with a part too large",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/1-1-1-1-8000000000000000",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': 1-1-1-1-8000000000000000"
+    },
+    {
+      "name": "a conversation id longer than 36 characters",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/06f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': 06f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90"
+    },
+    {
+      "name": "a conversation id of spaces",
+      "method": "GET",
+      "path": "/egradx/assistant/conversations/%20%20",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Required URI template variable 'id' for method parameter type UUID is present but converted to null"
+    },
+    {
+      "name": "usage for an organization id in a short form",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-11-01&to=2026-11-30&organizationId=a-b-c-d-e",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "usage for an organization id of spaces: absent",
+      "method": "GET",
+      "path": "/egradx/assistant/usage?from=2026-11-01&to=2026-11-30&organizationId=%20",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a turn: a JSON body without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": null,
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "a turn: a JSON body sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "a turn: text/plain with a charset",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "text/plain; charset=UTF-8",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "a turn: a body that is not JSON, sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{not json",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "a turn: an empty body sent as text/plain",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    },
+    {
+      "name": "a turn: an empty body without a Content-Type",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "",
+      "contentType": null,
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "a turn: the id is bound before the Content-Type",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/nope/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid value for 'id': nope"
+    },
+    {
+      "name": "a turn: application/json with a charset",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "application/json; charset=utf-8",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a turn: a JSON media type in capitals",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "Application/JSON",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a turn: a +json media type",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "application/vnd.acme+json",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a turn: JSON in another charset",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "application/json; charset=ISO-8859-1",
+      "authorities": [],
+      "status": 403,
+      "code": "ACCESS_DENIED"
+    },
+    {
+      "name": "a turn: a Content-Type without a slash",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "{\"text\":\"hi\"}",
+      "contentType": "json",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Invalid mime type \"json\": does not contain '/'"
+    },
+    {
+      "name": "a turn: an empty body sent as JSON",
+      "method": "POST",
+      "path": "/egradx/assistant/conversations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/messages",
+      "body": "",
+      "contentType": "application/json",
+      "authorities": [],
+      "status": 400,
+      "code": "INVALID_REQUEST",
+      "message": "The request body could not be read"
+    },
+    {
+      "name": "changing settings: a JSON body without a Content-Type",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/settings",
+      "body": "{}",
+      "contentType": null,
+      "authorities": [
+        "egradx.assistant.use"
+      ],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'application/octet-stream' is not supported"
+    },
+    {
+      "name": "setting a key: a JSON body sent as text/plain",
+      "method": "PUT",
+      "path": "/egradx/assistant/organizations/6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90/keys/anthropic",
+      "body": "{\"apiKey\":\"placeholder\"}",
+      "contentType": "text/plain",
+      "authorities": [],
+      "status": 415,
+      "code": "INVALID_REQUEST",
+      "message": "Content-Type 'text/plain;charset=UTF-8' is not supported"
+    }
+  ]
+}

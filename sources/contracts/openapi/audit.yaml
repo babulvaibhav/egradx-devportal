@@ -330,6 +330,14 @@ components:
           - ANONYMOUS
           - SYSTEM
           - UNKNOWN
+        via:
+          type:
+          - string
+          - "null"
+        viaRef:
+          type:
+          - string
+          - "null"
     EgradxAuditFilter:
       type: object
       properties:
@@ -416,6 +424,12 @@ components:
           - string
           - "null"
           format: date-time
+        via:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
     EgradxAuditPage:
       type: object
       properties:

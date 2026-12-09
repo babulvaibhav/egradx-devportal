@@ -220,16 +220,18 @@
       "name": "sign-in",
       "type": "registry:block",
       "title": "Sign in",
-      "description": "The sign-in page: a card around the sign-in methods picker (a button per provider, email and password, \"email me a code\", choosing an organization when the person belongs to several) and a link to sign up when anyone may. Takes every picker prop: methods, order, labels, layout, icons, defaultEmail, invitationToken, onBeforeNavigate, renderLink.",
+      "description": "The sign-in page: a card around the sign-in methods picker (a button per provider, email and password, \"email me a code\", choosing an organization when the person belongs to several, and the second step of two-factor sign-in: a code, or setting up an authenticator app from its QR code, with \"remember this device\") and a link to sign up when anyone may. Takes every picker prop: methods, order, labels, layout, icons, defaultEmail, invitationToken, onBeforeNavigate, renderLink.",
       "dependencies": [
         "@babulvaibhav/egradx-client",
         "@babulvaibhav/egradx-react",
-        "lucide-react"
+        "lucide-react",
+        "qrcode@1.5.4"
       ],
       "registryDependencies": [
         "alert-dialog",
         "button",
         "card",
+        "checkbox",
         "input",
         "label",
         "skeleton"
@@ -249,6 +251,16 @@
           "path": "registry/egradx/auth/auth-shared.tsx",
           "type": "registry:component",
           "target": "components/egradx/auth/auth-shared.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/qr-code.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/qr-code.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/two-factor-step.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/two-factor-step.tsx"
         },
         {
           "path": "registry/egradx/auth/sign-in-methods-picker.tsx",
@@ -260,21 +272,26 @@
           "type": "registry:component",
           "target": "components/egradx/auth/sign-in.tsx"
         }
+      ],
+      "devDependencies": [
+        "@types/qrcode@1.5.5"
       ]
     },
     {
       "name": "sign-in-methods-picker",
       "type": "registry:component",
       "title": "Sign-in methods picker",
-      "description": "The sign-in methods, drop-in, for a sign-in page of your own: choose which appear (methods, order, labels) among those the server enabled, lay them out as buttons, a list or compact icons, and theme them by slot. Handles the emailed code and the organization picker. Built on useSignInMethodList.",
+      "description": "The sign-in methods, drop-in, for a sign-in page of your own: choose which appear (methods, order, labels) among those the server enabled, lay them out as buttons, a list or compact icons, and theme them by slot. Handles the emailed code, the organization picker and the second step of two-factor sign-in. Built on useSignInMethodList.",
       "dependencies": [
         "@babulvaibhav/egradx-client",
         "@babulvaibhav/egradx-react",
-        "lucide-react"
+        "lucide-react",
+        "qrcode@1.5.4"
       ],
       "registryDependencies": [
         "alert-dialog",
         "button",
+        "checkbox",
         "input",
         "label",
         "skeleton"
@@ -296,10 +313,23 @@
           "target": "components/egradx/auth/auth-shared.tsx"
         },
         {
+          "path": "registry/egradx/auth/qr-code.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/qr-code.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/two-factor-step.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/two-factor-step.tsx"
+        },
+        {
           "path": "registry/egradx/auth/sign-in-methods-picker.tsx",
           "type": "registry:component",
           "target": "components/egradx/auth/sign-in-methods-picker.tsx"
         }
+      ],
+      "devDependencies": [
+        "@types/qrcode@1.5.5"
       ]
     },
     {
@@ -421,10 +451,110 @@
       ]
     },
     {
+      "name": "two-factor-settings",
+      "type": "registry:block",
+      "title": "Two-factor settings",
+      "description": "A person's two-factor sign-in, for their profile: the second steps they have, adding an authenticator app from its QR code or codes to a verified email, SMS or WhatsApp address (each confirmed by a first code), removing one, forgetting remembered devices, and the organizations that require it.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react",
+        "qrcode@1.5.4"
+      ],
+      "devDependencies": [
+        "@types/qrcode@1.5.5"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "card",
+        "checkbox",
+        "dialog",
+        "input",
+        "label",
+        "skeleton"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/auth-shared.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/auth-shared.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/qr-code.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/qr-code.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/two-factor-step.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/two-factor-step.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/two-factor-card.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/two-factor-card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "organization-security",
+      "type": "registry:block",
+      "title": "Organization sign-in rules",
+      "description": "An administrator's card for the organization's sign-in rules: requiring two-factor sign-in of every member, and allowing codes by SMS and WhatsApp. Needs egradx.security.manage.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "button",
+        "card",
+        "checkbox",
+        "input",
+        "label",
+        "skeleton"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/auth-shared.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/auth-shared.tsx"
+        },
+        {
+          "path": "registry/egradx/auth/organization-security-card.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/auth/organization-security-card.tsx"
+        }
+      ]
+    },
+    {
       "name": "file-upload",
       "type": "registry:component",
       "title": "File upload",
-      "description": "A drop zone and a button that upload a file (or several) with progress and cancel, check accept and maxSize before sending, and word each refusal by its code (too large, type not allowed, empty, refused, storage unavailable). Optionally attached to a record.",
+      "description": "A drop zone and a button that upload a file (or several) with progress and cancel, check accept and maxSize before sending, and word each refusal by its code (too large, type not allowed, empty, refused, storage unavailable). Files over 8 MB go as a resumable upload, in parts: pause and resume, and after a dropped connection try again (or choose the same file again) to pick up where it stopped. Optionally attached to a record.",
       "dependencies": [
         "@babulvaibhav/egradx-client",
         "@babulvaibhav/egradx-react",
@@ -462,7 +592,7 @@
       "name": "attachments",
       "type": "registry:block",
       "title": "Attachments",
-      "description": "A record's files (an order's, a ticket's): name, size and date, download with the session, delete with a confirmation, and an upload with progress above the list.",
+      "description": "A record's files (an order's, a ticket's): name, size and date, download with the session, delete with a confirmation, and an upload with progress above the list, large files in resumable parts with pause and resume.",
       "dependencies": [
         "@babulvaibhav/egradx-client",
         "@babulvaibhav/egradx-react",
@@ -538,6 +668,295 @@
           "path": "registry/egradx/files/avatar-upload.tsx",
           "type": "registry:component",
           "target": "components/egradx/files/avatar-upload.tsx"
+        }
+      ]
+    },
+    {
+      "name": "probe-admin",
+      "type": "registry:block",
+      "title": "Probe administration",
+      "description": "Probe administration screens with live status: ProbeClusters (list, add, edit, enable, disable), ProbeCluster (its probes live, enrolment tokens shown once, its work, send work), ProbeDetail (live status, device, session, enable, disable, delete, enrolment token or activation key shown once, the live log), ProbeScripts (versions, content, register), ProbeWorkDetail (status, schedule, parameters but never secrets, cancel, runs with their stored log, files and result) and ProbeResults (pending, parked, unhandled; retry, discard) and ProbeCapabilities (capability packs: the catalogue with assign, details, upload and sync, the packs the app couldn't use, each cluster's probes by pack live with progress, Retry and Restart now and its two local switches, requests from probe windows, the read-only publisher keys). ProbeDetail shows the probe's capabilities (Try it, keep a pack off it) and ProbeScripts each version's needs. They talk only to the application backend: its REST API under /egradx/probe, its live stream, and file storage for run files.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "card",
+        "checkbox",
+        "dialog",
+        "input",
+        "label",
+        "select",
+        "skeleton",
+        "table",
+        "tabs",
+        "textarea"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/files/file-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/files/file-format.ts"
+        },
+        {
+          "path": "registry/egradx/probes/probe-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/probes/probe-format.ts"
+        },
+        {
+          "path": "registry/egradx/probes/probe-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-common.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-clusters.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-clusters.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/send-work-dialog.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/send-work-dialog.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-work.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-work.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-live-log.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-live-log.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-cluster.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-cluster.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-pack-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/probes/probe-pack-format.ts"
+        },
+        {
+          "path": "registry/egradx/probes/probe-pack-parts.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-pack-parts.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-pack-panel.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-pack-panel.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-packs.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-packs.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-detail.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-detail.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-scripts.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-scripts.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-results.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-results.tsx"
+        },
+        {
+          "path": "registry/egradx/probes/probe-admin.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/probes/probe-admin.tsx"
+        }
+      ]
+    },
+    {
+      "name": "assistant-action-card",
+      "type": "registry:block",
+      "title": "Assistant action card",
+      "description": "The confirmation card for something the in-app assistant proposes: title, target (linked through onNavigate), the field changes, destructive style with the record named, the tainted note, an expiry countdown, Confirm and Reject, and the outcome.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "input"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/assistant/assistant-format.ts"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-action-card.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/assistant/assistant-action-card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "assistant-panel",
+      "type": "registry:block",
+      "title": "Assistant panel",
+      "description": "The in-app assistant as a slide-over panel with its own header button (shown only when the assistant is on and the person may use it): the setup message when it is not set up, answers streamed as safe Markdown (no images, links only to app routes through onNavigate), tool status lines, action cards inline, citations, stop, a new conversation and the history.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "input",
+        "sheet",
+        "skeleton",
+        "textarea"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/assistant/assistant-format.ts"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-markdown.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/assistant/assistant-markdown.tsx"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-action-card.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/assistant/assistant-action-card.tsx"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-panel.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/assistant/assistant-panel.tsx"
+        }
+      ]
+    },
+    {
+      "name": "assistant-settings",
+      "type": "registry:block",
+      "title": "Assistant settings",
+      "description": "The organization's assistant setup, as a short guide: choose a provider, use the application's key or paste the organization's own (write-only; Replace, Remove, Test) with an optional monthly budget, choose a chat model (suggested models with why) and a light one, save, and send a test question. Shows the setup state, the key in use and the budgets.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "card",
+        "input",
+        "label",
+        "select",
+        "skeleton"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-format.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/assistant/assistant-format.ts"
+        },
+        {
+          "path": "registry/egradx/assistant/assistant-settings.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/assistant/assistant-settings.tsx"
+        }
+      ]
+    },
+    {
+      "name": "license-page",
+      "type": "registry:block",
+      "title": "Licence page",
+      "description": "Administration → Licence (contracts/licensing): with nothing installed, a large \"Licence not found\" card with Connect with an activation code, Install a licence file (paste or choose, checked and described before it is installed) and, for a server that can't reach the internet, its activation request; once installed, the state, customer, deployment and dates, features as chips, limits as used-of-max bars, the link to the EGRADX licensing portal with Check in now, messages from EGRADX, What we send to EGRADX (the last check-in as sent), the history, and for an offline licence the usage report and command file import. Reading needs egradx.license.read; changing needs egradx.license.manage. Pair it with <LicenseGate> and <LicenseBanner> from @babulvaibhav/egradx-react.",
+      "dependencies": [
+        "@babulvaibhav/egradx-client",
+        "@babulvaibhav/egradx-react",
+        "lucide-react"
+      ],
+      "registryDependencies": [
+        "badge",
+        "button",
+        "card",
+        "input",
+        "label",
+        "skeleton",
+        "textarea"
+      ],
+      "files": [
+        {
+          "path": "registry/egradx/egradx-ui.ts",
+          "type": "registry:lib",
+          "target": "components/egradx/egradx-ui.ts"
+        },
+        {
+          "path": "registry/egradx/egradx-common.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/egradx-common.tsx"
+        },
+        {
+          "path": "registry/egradx/license/license-page.tsx",
+          "type": "registry:component",
+          "target": "components/egradx/license/license-page.tsx"
         }
       ]
     }

@@ -1,0 +1,557 @@
+{
+  "description": "Reading a UUID from a path or query value, as Java's Spring MVC does (@PathVariable UUID, @RequestParam UUID). 'fromString': java.util.UUID.fromString (Java 21): at most 36 UTF-16 code units; exactly four '-', so five parts; each part Long.parseLong(part, 16): one optional leading '+', then at least one digit, a digit being any UTF-16 code unit in 'digits' (Character.digit(c, 16) >= 0: ASCII and fullwidth 0-9 a-f A-F and the other Unicode decimal digits of the BMP), the value at most 2^63-1; then each part keeps its low 32, 16, 16, 16 and 48 bits. 'uuid' is the canonical lower-case 8-4-4-4-12 form, null where Java refuses it. 'convert': Spring's StringToUUIDConverter before that: a value with no character outside 'whitespace' (Character.isWhitespace) is null (a required value is then 'present but converted to null', an optional one absent), else it is String.trim()med (every code unit up to U+0020 at either end) and read by fromString: outcome 'uuid', 'null' or 'invalid' (400 \"Invalid value for '<name>': <value as sent>\"). 'digits': [first, last, value of first] code points; 'whitespace': [first, last].",
+  "digits": [
+    [
+      48,
+      57,
+      0
+    ],
+    [
+      65,
+      70,
+      10
+    ],
+    [
+      97,
+      102,
+      10
+    ],
+    [
+      1632,
+      1641,
+      0
+    ],
+    [
+      1776,
+      1785,
+      0
+    ],
+    [
+      1984,
+      1993,
+      0
+    ],
+    [
+      2406,
+      2415,
+      0
+    ],
+    [
+      2534,
+      2543,
+      0
+    ],
+    [
+      2662,
+      2671,
+      0
+    ],
+    [
+      2790,
+      2799,
+      0
+    ],
+    [
+      2918,
+      2927,
+      0
+    ],
+    [
+      3046,
+      3055,
+      0
+    ],
+    [
+      3174,
+      3183,
+      0
+    ],
+    [
+      3302,
+      3311,
+      0
+    ],
+    [
+      3430,
+      3439,
+      0
+    ],
+    [
+      3558,
+      3567,
+      0
+    ],
+    [
+      3664,
+      3673,
+      0
+    ],
+    [
+      3792,
+      3801,
+      0
+    ],
+    [
+      3872,
+      3881,
+      0
+    ],
+    [
+      4160,
+      4169,
+      0
+    ],
+    [
+      4240,
+      4249,
+      0
+    ],
+    [
+      6112,
+      6121,
+      0
+    ],
+    [
+      6160,
+      6169,
+      0
+    ],
+    [
+      6470,
+      6479,
+      0
+    ],
+    [
+      6608,
+      6617,
+      0
+    ],
+    [
+      6784,
+      6793,
+      0
+    ],
+    [
+      6800,
+      6809,
+      0
+    ],
+    [
+      6992,
+      7001,
+      0
+    ],
+    [
+      7088,
+      7097,
+      0
+    ],
+    [
+      7232,
+      7241,
+      0
+    ],
+    [
+      7248,
+      7257,
+      0
+    ],
+    [
+      42528,
+      42537,
+      0
+    ],
+    [
+      43216,
+      43225,
+      0
+    ],
+    [
+      43264,
+      43273,
+      0
+    ],
+    [
+      43472,
+      43481,
+      0
+    ],
+    [
+      43504,
+      43513,
+      0
+    ],
+    [
+      43600,
+      43609,
+      0
+    ],
+    [
+      44016,
+      44025,
+      0
+    ],
+    [
+      65296,
+      65305,
+      0
+    ],
+    [
+      65313,
+      65318,
+      10
+    ],
+    [
+      65345,
+      65350,
+      10
+    ]
+  ],
+  "whitespace": [
+    [
+      9,
+      13
+    ],
+    [
+      28,
+      32
+    ],
+    [
+      5760,
+      5760
+    ],
+    [
+      8192,
+      8198
+    ],
+    [
+      8200,
+      8202
+    ],
+    [
+      8232,
+      8233
+    ],
+    [
+      8287,
+      8287
+    ],
+    [
+      12288,
+      12288
+    ]
+  ],
+  "fromString": [
+    {
+      "name": "canonical",
+      "input": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "uuid": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90"
+    },
+    {
+      "name": "capitals are read and written lower case",
+      "input": "6F1C2A4E-9B0D-4C7E-8A35-2D4F6B8E1C90",
+      "uuid": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90"
+    },
+    {
+      "name": "mixed case",
+      "input": "6f1C2a4E-9B0d-4c7e-8A35-2d4F6b8e1C90",
+      "uuid": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90"
+    },
+    {
+      "name": "all ones in the 8-4-4-4-12 form",
+      "input": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "uuid": "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    },
+    {
+      "name": "short parts are padded",
+      "input": "1-1-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "zeros",
+      "input": "0-0-0-0-0",
+      "uuid": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "name": "letters",
+      "input": "a-b-c-d-e",
+      "uuid": "0000000a-000b-000c-000d-00000000000e"
+    },
+    {
+      "name": "capital letters",
+      "input": "A-B-C-D-E",
+      "uuid": "0000000a-000b-000c-000d-00000000000e"
+    },
+    {
+      "name": "a leading plus",
+      "input": "+1-1-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "leading pluses on several parts",
+      "input": "1-+1-1-1-+1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "a plus in the 36-character form",
+      "input": "+0000000-0000-0000-0000-000000000000",
+      "uuid": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "name": "a last part one digit short",
+      "input": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c9",
+      "uuid": "6f1c2a4e-9b0d-4c7e-8a35-02d4f6b8e1c9"
+    },
+    {
+      "name": "a first part too long keeps its low 32 bits",
+      "input": "123456789-1-1-1-1",
+      "uuid": "23456789-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "a middle part too long keeps its low 16 bits",
+      "input": "1-12345-1-1-1",
+      "uuid": "00000001-2345-0001-0001-000000000001"
+    },
+    {
+      "name": "a last part too long keeps its low 48 bits",
+      "input": "1-1-1-1-1234567890123",
+      "uuid": "00000001-0001-0001-0001-234567890123"
+    },
+    {
+      "name": "the largest long in a part",
+      "input": "7fffffffffffffff-1-1-1-1",
+      "uuid": "ffffffff-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "leading zeros beyond a long",
+      "input": "00000000000000000000001-1-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "Arabic-Indic digit one",
+      "input": "\u0661-1-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "Devanagari and Thai digits",
+      "input": "\u0966\u0967-\u0e51-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "Tibetan digit zero",
+      "input": "\u0f20-1-1-1-1",
+      "uuid": "00000000-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "fullwidth digit one",
+      "input": "\uff11-1-1-1-1",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "fullwidth capital A",
+      "input": "\uff21-1-1-1-1",
+      "uuid": "0000000a-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "fullwidth small a",
+      "input": "\uff41-1-1-1-1",
+      "uuid": "0000000a-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "a part beyond a long",
+      "input": "8000000000000000-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "sixteen f's in the last part",
+      "input": "1-1-1-1-ffffffffffffffff",
+      "uuid": null
+    },
+    {
+      "name": "more than 36 characters",
+      "input": "06f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "uuid": null
+    },
+    {
+      "name": "braces",
+      "input": "{6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90}",
+      "uuid": null
+    },
+    {
+      "name": "no dashes",
+      "input": "6f1c2a4e9b0d4c7e8a352d4f6b8e1c90",
+      "uuid": null
+    },
+    {
+      "name": "four parts",
+      "input": "1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "six parts",
+      "input": "1-1-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "an empty part",
+      "input": "1--1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "an empty last part",
+      "input": "1-1-1-1-",
+      "uuid": null
+    },
+    {
+      "name": "an empty first part",
+      "input": "-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a leading dash",
+      "input": "-1-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "uuid": null
+    },
+    {
+      "name": "a lone plus",
+      "input": "+-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a lone plus last",
+      "input": "1-1-1-1-+",
+      "uuid": null
+    },
+    {
+      "name": "two pluses",
+      "input": "++1-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a space before",
+      "input": " 1-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a space after",
+      "input": "1-1-1-1-1 ",
+      "uuid": null
+    },
+    {
+      "name": "g is not hex",
+      "input": "g-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a hex prefix",
+      "input": "0x1-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a bad last character",
+      "input": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c9g",
+      "uuid": null
+    },
+    {
+      "name": "a control character",
+      "input": "1-1-1-1-1\u0000",
+      "uuid": null
+    },
+    {
+      "name": "fullwidth capital G",
+      "input": "\uff27-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "superscript two",
+      "input": "\u00b2-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "circled digit one",
+      "input": "\u2460-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "a digit outside the BMP",
+      "input": "\ud835\udfce-1-1-1-1",
+      "uuid": null
+    },
+    {
+      "name": "not a UUID",
+      "input": "not-a-uuid",
+      "uuid": null
+    },
+    {
+      "name": "x",
+      "input": "x",
+      "uuid": null
+    }
+  ],
+  "convert": [
+    {
+      "name": "canonical",
+      "input": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90",
+      "outcome": "uuid",
+      "uuid": "6f1c2a4e-9b0d-4c7e-8a35-2d4f6b8e1c90"
+    },
+    {
+      "name": "spaces around",
+      "input": " 1-1-1-1-1 ",
+      "outcome": "uuid",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "tab and newline around",
+      "input": "\t1-1-1-1-1\n",
+      "outcome": "uuid",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "control characters around",
+      "input": "\u00001-1-1-1-1\u001f",
+      "outcome": "uuid",
+      "uuid": "00000001-0001-0001-0001-000000000001"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "outcome": "null"
+    },
+    {
+      "name": "spaces",
+      "input": "   ",
+      "outcome": "null"
+    },
+    {
+      "name": "an em space alone is no text",
+      "input": "\u2003",
+      "outcome": "null"
+    },
+    {
+      "name": "an em space is not trimmed",
+      "input": "\u2003 1-1-1-1-1",
+      "outcome": "invalid"
+    },
+    {
+      "name": "a no-break space is text",
+      "input": "\u00a0",
+      "outcome": "invalid"
+    },
+    {
+      "name": "a no-break space is not trimmed",
+      "input": "\u00a01-1-1-1-1",
+      "outcome": "invalid"
+    },
+    {
+      "name": "malformed",
+      "input": "not-a-uuid",
+      "outcome": "invalid"
+    }
+  ]
+}

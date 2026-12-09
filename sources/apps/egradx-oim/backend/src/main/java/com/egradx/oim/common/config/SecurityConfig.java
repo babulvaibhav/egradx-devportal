@@ -3,7 +3,7 @@ package com.egradx.oim.common.config;
 import com.egradx.auth.security.EgradxAuthenticationFilter;
 import com.egradx.auth.security.EgradxAuthenticationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;

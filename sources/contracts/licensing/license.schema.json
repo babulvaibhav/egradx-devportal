@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/licensing/license.schema.json",
+  "title": "EgradxLicense",
+  "description": "The payload of a licence file: the JSON inside a compact JWS whose header is exactly {\"alg\":\"EdDSA\",\"typ\":\"egradx-license+jws\",\"kid\":<a key trusted for the purpose 'license'>} (contracts/licensing/README.md, 'The licence'; docs/licensing/licensing-design-proposal.md section 4). Unknown fields are refused at every level, so a new field is a deliberate 'v': 2. Beyond this schema every SDK also checks that expiresAt, when set, is after notBefore. notBefore may be before issuedAt (a renewal issued mid-term keeps the first notBefore). A feature not listed is off; a limit not listed is 0; -1 means unlimited and is written explicitly. Timestamps are UTC with a Z and compared as instants.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "seq", "product", "customer", "deployment", "edition", "trial", "features", "limits", "issuedAt", "notBefore", "expiresAt", "graceDays", "checkIn", "notes"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": {
+      "description": "The deployment's one licence across its life. A renewal, upgrade or downgrade keeps it and raises seq; a new id is issued only after a revocation.",
+      "type": "string", "pattern": "^lic_[a-z0-9]{8,32}$"
+    },
+    "seq": {
+      "description": "The version of this licence. An app refuses a seq lower than or equal to one it has installed for the same id.",
+      "type": "integer", "minimum": 1, "maximum": 2147483647
+    },
+    "product": {
+      "description": "The app type the licence is for (oim). An app refuses a licence for another product.",
+      "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    },
+    "customer": {
+      "description": "Shown on the Licence page. Organizations inside the app are never named.",
+      "type": "object", "additionalProperties": false, "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^cus_[a-z0-9_-]{2,40}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "deployment": {
+      "description": "Required (O-2): the app refuses a licence whose deployment.id is not its own.",
+      "type": "object", "additionalProperties": false, "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/deploymentId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "edition": {
+      "description": "A label (free, standard, professional, enterprise). The file lists every feature and limit itself; the app needs no catalogue of editions.",
+      "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    },
+    "trial": { "type": "boolean" },
+    "features": {
+      "description": "The allow-list (O-4). What is not listed is off.",
+      "type": "array", "maxItems": 256, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "limits": {
+      "description": "A whole number per limit name. A limit not listed is 0; -1 is unlimited.",
+      "type": "object", "maxProperties": 256,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "type": "integer", "minimum": -1, "maximum": 9007199254740991 }
+    },
+    "issuedAt": { "$ref": "#/$defs/instant" },
+    "notBefore": { "$ref": "#/$defs/instant" },
+    "expiresAt": {
+      "description": "null means perpetual, which the portal allows only for the owner's own internal deployments.",
+      "anyOf": [{ "$ref": "#/$defs/instant" }, { "type": "null" }]
+    },
+    "graceDays": {
+      "description": "Days the licence keeps working after expiresAt. Default 0 (O-5).",
+      "type": "integer", "minimum": 0, "maximum": 365
+    },
+    "checkIn": {
+      "description": "connected: the deployment must check in, and goes to CHECK_IN_OVERDUE after blockAfterDays without one. offline: licence files only, never blocks on check-ins (both thresholds are then ignored). Defaults set by the portal: 72 hours, 30 days (O-6).",
+      "type": "object", "additionalProperties": false, "required": ["mode", "warnAfterHours", "blockAfterDays"],
+      "properties": {
+        "mode": { "enum": ["connected", "offline"] },
+        "warnAfterHours": { "type": "integer", "minimum": 1, "maximum": 8760 },
+        "blockAfterDays": { "type": "integer", "minimum": 1, "maximum": 3650 }
+      }
+    },
+    "notes": {
+      "description": "Free text for people, never read by code.",
+      "type": ["string", "null"], "maxLength": 1000
+    }
+  },
+  "$defs": {
+    "name": {
+      "description": "A feature or limit name: lower case, dot-separated, at least two parts (oim.narcotics, egradx.files.gb).",
+      "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+    },
+    "deploymentId": { "type": "string", "pattern": "^dep_[a-z0-9]{8,32}$" },
+    "instant": {
+      "description": "UTC, RFC 3339 with a Z; fractions of a second allowed.",
+      "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    }
+  }
+}

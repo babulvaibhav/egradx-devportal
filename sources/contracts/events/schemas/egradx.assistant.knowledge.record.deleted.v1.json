@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.assistant.knowledge.record.deleted.v1.json",
+  "title": "egradx.assistant.knowledge.record.deleted.v1 data",
+  "description": "An opted-in record was deleted. The indexer deletes its chunks.",
+  "type": "object",
+  "required": [
+    "organizationId",
+    "recordType",
+    "recordId",
+    "deletedAt"
+  ],
+  "properties": {
+    "organizationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recordType": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "recordId": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "deletedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

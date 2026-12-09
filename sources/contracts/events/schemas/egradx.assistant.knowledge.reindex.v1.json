@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.assistant.knowledge.reindex.v1.json",
+  "title": "egradx.assistant.knowledge.reindex.v1 data",
+  "description": "Re-index a knowledge source: help and portal pages at startup or deploy, or an administrator's POST /egradx/assistant/knowledge/reindex. Only content whose hash changed is embedded again.",
+  "type": "object",
+  "required": [
+    "scope",
+    "requestedAt"
+  ],
+  "properties": {
+    "scope": {
+      "enum": [
+        "help",
+        "devportal",
+        "files",
+        "records",
+        "all"
+      ]
+    },
+    "organizationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Null: the app-wide sources (help, devportal) or every organization."
+    },
+    "requestedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "The administrator; null at startup or deploy."
+    },
+    "requestedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

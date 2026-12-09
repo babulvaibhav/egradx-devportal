@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/assistant/openapi-extensions.schema.json",
+  "title": "EgradxOpenApiExtensions",
+  "description": "The x-egradx-* extensions on an OpenAPI operation (design 4.2; contracts/assistant/README.md, sections 2 and 3). Each server SDK writes x-egradx-authorities and x-egradx-access from the operation's readable guard (Java: @PreAuthorize; Node: requireAuthority, requireAccess, requireSignedIn; Python: require_authority, requires_access), and x-egradx-assistant from the tool marker (@EgradxAssistantTool, assistantTool(...), @assistant_tool). An operation whose guard cannot be read has no x-egradx-authorities and can never be a tool. Pinned by contracts/test-vectors/assistant-guards.json and assistant-tool-schema.json.",
+  "type": "object",
+  "properties": {
+    "x-egradx-authorities": { "$ref": "#/$defs/Authorities" },
+    "x-egradx-access": { "$ref": "#/$defs/Access" },
+    "x-egradx-assistant": { "$ref": "#/$defs/Assistant" }
+  },
+  "$defs": {
+    "Authorities": {
+      "description": "What the caller must hold. Present means signed in is required. all: every one is needed; any: at least one is needed when not empty. Both sorted (byte order) and without duplicates. {all: [], any: []} is isAuthenticated().",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all", "any"],
+      "properties": {
+        "all": { "type": "array", "items": { "$ref": "#/$defs/AuthorityName" }, "uniqueItems": true },
+        "any": { "type": "array", "items": { "$ref": "#/$defs/AuthorityName" }, "uniqueItems": true }
+      }
+    },
+    "Access": {
+      "description": "The record rules the operation checks (@egradxAccess.can(type, #idParam, action), requireAccess, requires_access), in written order. Each is checked by the API on the call; for visibility, the caller must hold its authority, the rule's default permission type.action.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "idParam", "action", "authority"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+          "idParam": { "description": "The path or query parameter holding the record id.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+          "action": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+          "authority": { "description": "type + '.' + action.", "$ref": "#/$defs/AuthorityName" }
+        }
+      }
+    },
+    "Assistant": {
+      "description": "The tool marker. read runs without asking and is valid only on GET or with safe: true; confirm (the default for a non-GET) needs the user's click on a server-built card; never blocks the operation even under 'all reads'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["read", "confirm", "never"] },
+        "name": { "description": "The tool name, instead of the one derived from operationId.", "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$" },
+        "summary": { "description": "One plain sentence. Shown on the confirmation card, so it comes from the developer, never the model.", "type": "string", "minLength": 1, "maxLength": 200 },
+        "destructive": { "description": "The stronger card. DELETE is destructive without saying so.", "type": "boolean", "default": false },
+        "safe": { "description": "A non-GET operation that changes nothing (a search by POST), so read is allowed.", "type": "boolean", "default": false },
+        "freeText": { "description": "The fields of the result that hold text people typed (at any depth): a proposal after reading one carries the taint flag. Absent: the SDK's heuristic (named fields such as notes or description, or long strings with spaces).", "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$" } }
+      }
+    },
+    "AuthorityName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" }
+  }
+}

@@ -1,0 +1,1541 @@
+{
+  "description": "Building the tool catalog from an OpenAPI document carrying the x-egradx-* extensions (contracts/assistant/README.md, section 3; tool-manifest.schema.json). Each case: 'expose' (egradx.assistant.tools.expose: opt-in or all-reads) and 'openapi' (paths and components only) give 'tools' (sorted by name, compared as JSON) and 'refused' (sorted by operationId; the SDK reports each at startup). Refusal reasons: GUARD_UNREADABLE (no x-egradx-authorities), NO_SUMMARY, MODE_INVALID (read on a non-GET without safe), SDK_PATH (marked, under /egradx/; unmarked ones there are never candidates, even under all-reads), HEADER_PARAMETER (a required header or cookie parameter), NAME_CLASH, RECURSIVE_SCHEMA, UNSUPPORTED_SCHEMA (oneOf, allOf, an anyOf other than one schema and null, an object without properties), NAME_TAKEN (both operations). Formats kept: date-time, date, time, duration, email, hostname, uri, uuid, ipv4, ipv6; others (int32, int64) are dropped like minLength, maxLength, minimum, pattern, default, title, example, readOnly and writeOnly. readOnly properties are left out of the input. Parameter and request body descriptions become the property's description when its schema has none.",
+  "cases": [
+    {
+      "name": "a read tool from GET with query parameters",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/customers": {
+            "get": {
+              "operationId": "searchCustomers",
+              "summary": "Search customers",
+              "tags": [
+                "customers"
+              ],
+              "x-egradx-assistant": {
+                "mode": "read",
+                "summary": "Search customers by name or email"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "customer.read"
+                ],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "query",
+                  "name": "q",
+                  "required": true,
+                  "description": "Part of a name or an email",
+                  "schema": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                {
+                  "in": "query",
+                  "name": "page",
+                  "schema": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0,
+                    "default": 0
+                  }
+                },
+                {
+                  "in": "query",
+                  "name": "createdAfter",
+                  "schema": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                {
+                  "in": "header",
+                  "name": "X-Request-ID",
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "search_customers",
+          "description": "Search customers by name or email",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "searchCustomers",
+          "method": "GET",
+          "path": "/api/customers",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Part of a name or an email"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "createdAfter": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "q"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "customer.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": [
+            "customers"
+          ]
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "a confirm tool: path, body by $ref, the record rule",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/orders/{id}/cancel": {
+            "patch": {
+              "operationId": "cancelOrder",
+              "summary": "Cancel order",
+              "description": "Cancels an order that has not shipped.",
+              "tags": [
+                "orders"
+              ],
+              "x-egradx-assistant": {
+                "mode": "confirm",
+                "summary": "Cancel an order"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "x-egradx-access": [
+                {
+                  "type": "order",
+                  "idParam": "id",
+                  "action": "cancel",
+                  "authority": "order.cancel"
+                }
+              ],
+              "parameters": [
+                {
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              ],
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CancelRequest"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "schemas": {
+            "CancelRequest": {
+              "type": "object",
+              "required": [
+                "reason"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "notifyCustomer": {
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "cancel_order",
+          "description": "Cancel an order\n\nCancels an order that has not shipped.",
+          "mode": "confirm",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "cancelOrder",
+          "method": "PATCH",
+          "path": "/api/orders/{id}/cancel",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "notifyCustomer": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [],
+            "any": []
+          },
+          "access": [
+            {
+              "type": "order",
+              "idParam": "id",
+              "action": "cancel",
+              "authority": "order.cancel"
+            }
+          ],
+          "tags": [
+            "orders"
+          ]
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "a body with readOnly, nullable $ref, enum and dropped constraints",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/customers": {
+            "post": {
+              "operationId": "createCustomer",
+              "summary": "Create a customer",
+              "tags": [
+                "customers"
+              ],
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "customer.write"
+                ],
+                "any": []
+              },
+              "requestBody": {
+                "required": true,
+                "description": "The new customer",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/Customer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "schemas": {
+            "Customer": {
+              "type": "object",
+              "required": [
+                "name",
+                "email"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "readOnly": true
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The customer's name"
+                },
+                "email": {
+                  "type": "string",
+                  "format": "email"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[+0-9 ]+$"
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "standard",
+                    "gold"
+                  ],
+                  "default": "standard"
+                },
+                "address": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Address"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "Address": {
+              "type": "object",
+              "required": [
+                "city"
+              ],
+              "properties": {
+                "line1": {
+                  "type": "string",
+                  "title": "Line 1"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "postcode": {
+                  "type": "string",
+                  "example": "411001"
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "create_customer",
+          "description": "Create a customer",
+          "mode": "confirm",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "createCustomer",
+          "method": "POST",
+          "path": "/api/customers",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The customer's name"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tier": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "gold"
+                    ]
+                  },
+                  "address": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "line1": {
+                        "type": "string"
+                      },
+                      "city": {
+                        "type": "string"
+                      },
+                      "postcode": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "name",
+                  "email"
+                ],
+                "additionalProperties": false,
+                "description": "The new customer"
+              }
+            },
+            "required": [
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "customer.write"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": [
+            "customers"
+          ]
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "DELETE is destructive",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/customers/{id}": {
+            "delete": {
+              "operationId": "deleteCustomer",
+              "summary": "Delete a customer",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "customer.delete"
+                ],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "delete_customer",
+          "description": "Delete a customer",
+          "mode": "confirm",
+          "destructive": true,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "deleteCustomer",
+          "method": "DELETE",
+          "path": "/api/customers/{id}",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "customer.delete"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "a name from the marker, destructive marked, an array body",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/inventory/adjustments": {
+            "post": {
+              "operationId": "postAdjustments",
+              "summary": "Adjust stock",
+              "tags": [
+                "inventory"
+              ],
+              "x-egradx-assistant": {
+                "mode": "confirm",
+                "name": "adjust_stock",
+                "destructive": true
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "inventory.update"
+                ],
+                "any": []
+              },
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "sku",
+                          "delta"
+                        ],
+                        "properties": {
+                          "sku": {
+                            "type": "string"
+                          },
+                          "delta": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "warehouseId": {
+                            "type": "string",
+                            "format": "uuid"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "adjust_stock",
+          "description": "Adjust stock",
+          "mode": "confirm",
+          "destructive": true,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "postAdjustments",
+          "method": "POST",
+          "path": "/api/inventory/adjustments",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "body": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    },
+                    "delta": {
+                      "type": "integer"
+                    },
+                    "warehouseId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "sku",
+                    "delta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "inventory.update"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": [
+            "inventory"
+          ]
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "snake case: acronyms, digits, other characters",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/orders/{id}/status": {
+            "get": {
+              "operationId": "getHTTPStatusForOrder",
+              "summary": "The order's delivery status",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.read"
+                ],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "/api/audit/actions": {
+            "get": {
+              "operationId": "actions_1",
+              "summary": "List the actions",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              }
+            }
+          },
+          "/api/orders/v2": {
+            "get": {
+              "operationId": "list.orders v2",
+              "summary": "List orders",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.read"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/sku": {
+            "get": {
+              "operationId": "findSKU2ByEANCode",
+              "summary": "Find a product by EAN",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "product.read"
+                ],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "actions_1",
+          "description": "List the actions",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "actions_1",
+          "method": "GET",
+          "path": "/api/audit/actions",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        },
+        {
+          "name": "find_sku2_by_ean_code",
+          "description": "Find a product by EAN",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "findSKU2ByEANCode",
+          "method": "GET",
+          "path": "/api/sku",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "product.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        },
+        {
+          "name": "get_http_status_for_order",
+          "description": "The order's delivery status",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "getHTTPStatusForOrder",
+          "method": "GET",
+          "path": "/api/orders/{id}/status",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "order.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        },
+        {
+          "name": "list_orders_v2",
+          "description": "List orders",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "list.orders v2",
+          "method": "GET",
+          "path": "/api/orders/v2",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "order.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "a name over 64 characters",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/reports/x": {
+            "get": {
+              "operationId": "listEveryOpenOrderForTheCustomerAndTheWarehouseAndTheRegionOfTheCurrentQuarter",
+              "summary": "A long report",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "report.read"
+                ],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "list_every_open_order_for_the_customer_and_the_warehous_d3b10927",
+          "description": "A long report",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "listEveryOpenOrderForTheCustomerAndTheWarehouseAndTheRegionOfTheCurrentQuarter",
+          "method": "GET",
+          "path": "/api/reports/x",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "report.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        }
+      ],
+      "refused": []
+    },
+    {
+      "name": "read on POST needs safe",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/orders/search": {
+            "post": {
+              "operationId": "searchOrders",
+              "summary": "Search orders",
+              "x-egradx-assistant": {
+                "mode": "read",
+                "safe": true
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.read"
+                ],
+                "any": []
+              },
+              "requestBody": {
+                "required": false,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "customer": {
+                          "type": "string"
+                        },
+                        "minTotal": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "/api/orders/recalculate": {
+            "post": {
+              "operationId": "recalculateOrders",
+              "summary": "Recalculate totals",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.manage"
+                ],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "search_orders",
+          "description": "Search orders",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "searchOrders",
+          "method": "POST",
+          "path": "/api/orders/search",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "customer": {
+                    "type": "string"
+                  },
+                  "minTotal": {
+                    "type": "number"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "order.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        }
+      ],
+      "refused": [
+        {
+          "operationId": "recalculateOrders",
+          "reason": "MODE_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "refusals: no summary, unreadable guard, SDK path, required header",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/a": {
+            "get": {
+              "operationId": "noSummary",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              }
+            }
+          },
+          "/api/b": {
+            "get": {
+              "operationId": "unreadableGuard",
+              "summary": "B",
+              "x-egradx-assistant": {
+                "mode": "read"
+              }
+            }
+          },
+          "/egradx/notifications": {
+            "get": {
+              "operationId": "myNotifications",
+              "summary": "My notifications",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              }
+            }
+          },
+          "/api/c": {
+            "post": {
+              "operationId": "needsHeader",
+              "summary": "C",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "header",
+                  "name": "Idempotency-Key",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "/api/d": {
+            "delete": {
+              "operationId": "neverDelete",
+              "summary": "D",
+              "x-egradx-assistant": {
+                "mode": "never"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [],
+      "refused": [
+        {
+          "operationId": "myNotifications",
+          "reason": "SDK_PATH"
+        },
+        {
+          "operationId": "needsHeader",
+          "reason": "HEADER_PARAMETER"
+        },
+        {
+          "operationId": "noSummary",
+          "reason": "NO_SUMMARY"
+        },
+        {
+          "operationId": "unreadableGuard",
+          "reason": "GUARD_UNREADABLE"
+        }
+      ]
+    },
+    {
+      "name": "refusals: recursive, oneOf, allOf, free-form object, name clashes",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/tree": {
+            "post": {
+              "operationId": "saveTree",
+              "summary": "Save a tree",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/Node"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "/api/pay": {
+            "post": {
+              "operationId": "pay",
+              "summary": "Pay",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Card"
+                        },
+                        {
+                          "$ref": "#/components/schemas/Bank"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "/api/merge": {
+            "post": {
+              "operationId": "mergeThings",
+              "summary": "Merge",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Card"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "/api/notes/{id}": {
+            "put": {
+              "operationId": "putNoteJson",
+              "summary": "Store any JSON",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "requestBody": {
+                "required": true,
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "/api/things/{id}": {
+            "get": {
+              "operationId": "clash",
+              "summary": "Clash",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "in": "query",
+                  "name": "id",
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "/api/boxes": {
+            "post": {
+              "operationId": "bodyClash",
+              "summary": "Body clash",
+              "x-egradx-assistant": {
+                "mode": "confirm"
+              },
+              "x-egradx-authorities": {
+                "all": [],
+                "any": []
+              },
+              "parameters": [
+                {
+                  "in": "query",
+                  "name": "body",
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "size": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "schemas": {
+            "Node": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Node"
+                  }
+                }
+              }
+            },
+            "Card": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "string"
+                }
+              }
+            },
+            "Bank": {
+              "type": "object",
+              "properties": {
+                "iban": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [],
+      "refused": [
+        {
+          "operationId": "bodyClash",
+          "reason": "NAME_CLASH"
+        },
+        {
+          "operationId": "clash",
+          "reason": "NAME_CLASH"
+        },
+        {
+          "operationId": "mergeThings",
+          "reason": "UNSUPPORTED_SCHEMA"
+        },
+        {
+          "operationId": "pay",
+          "reason": "UNSUPPORTED_SCHEMA"
+        },
+        {
+          "operationId": "putNoteJson",
+          "reason": "UNSUPPORTED_SCHEMA"
+        },
+        {
+          "operationId": "saveTree",
+          "reason": "RECURSIVE_SCHEMA"
+        }
+      ]
+    },
+    {
+      "name": "two operations with the same name are both refused",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/orders": {
+            "get": {
+              "operationId": "listOrders",
+              "summary": "List orders",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.read"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/v2/orders": {
+            "get": {
+              "operationId": "listOrders_1",
+              "summary": "List orders (v2)",
+              "x-egradx-assistant": {
+                "mode": "read",
+                "name": "list_orders"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "order.read"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/products": {
+            "get": {
+              "operationId": "listProducts",
+              "summary": "List products",
+              "x-egradx-assistant": {
+                "mode": "read"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "product.read"
+                ],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "list_products",
+          "description": "List products",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "marked",
+          "operationId": "listProducts",
+          "method": "GET",
+          "path": "/api/products",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "product.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": []
+        }
+      ],
+      "refused": [
+        {
+          "operationId": "listOrders",
+          "reason": "NAME_TAKEN"
+        },
+        {
+          "operationId": "listOrders_1",
+          "reason": "NAME_TAKEN"
+        }
+      ]
+    },
+    {
+      "name": "all reads: unmarked GETs become read tools; never and unreadable guards don't",
+      "expose": "all-reads",
+      "openapi": {
+        "paths": {
+          "/api/warehouses": {
+            "get": {
+              "operationId": "listWarehouses",
+              "summary": "List warehouses",
+              "tags": [
+                "inventory"
+              ],
+              "x-egradx-authorities": {
+                "all": [
+                  "warehouse.read"
+                ],
+                "any": []
+              }
+            },
+            "post": {
+              "operationId": "createWarehouse",
+              "summary": "Create a warehouse",
+              "x-egradx-authorities": {
+                "all": [
+                  "warehouse.write"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/secrets": {
+            "get": {
+              "operationId": "listSecrets",
+              "summary": "List secrets",
+              "x-egradx-assistant": {
+                "mode": "never"
+              },
+              "x-egradx-authorities": {
+                "all": [
+                  "secret.read"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/health": {
+            "get": {
+              "operationId": "health",
+              "summary": "Health"
+            }
+          },
+          "/egradx/audit/events": {
+            "get": {
+              "operationId": "events_1",
+              "summary": "Audit records",
+              "x-egradx-authorities": {
+                "all": [
+                  "egradx.audit.read"
+                ],
+                "any": []
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        {
+          "name": "list_warehouses",
+          "description": "List warehouses",
+          "mode": "read",
+          "destructive": false,
+          "source": "openapi",
+          "exposedBy": "all-reads",
+          "operationId": "listWarehouses",
+          "method": "GET",
+          "path": "/api/warehouses",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "authorities": {
+            "all": [
+              "warehouse.read"
+            ],
+            "any": []
+          },
+          "access": [],
+          "tags": [
+            "inventory"
+          ]
+        }
+      ],
+      "refused": [
+        {
+          "operationId": "health",
+          "reason": "GUARD_UNREADABLE"
+        }
+      ]
+    },
+    {
+      "name": "the same document without all reads",
+      "expose": "opt-in",
+      "openapi": {
+        "paths": {
+          "/api/warehouses": {
+            "get": {
+              "operationId": "listWarehouses",
+              "summary": "List warehouses",
+              "tags": [
+                "inventory"
+              ],
+              "x-egradx-authorities": {
+                "all": [
+                  "warehouse.read"
+                ],
+                "any": []
+              }
+            },
+            "post": {
+              "operationId": "createWarehouse",
+              "summary": "Create a warehouse",
+              "x-egradx-authorities": {
+                "all": [
+                  "warehouse.write"
+                ],
+                "any": []
+              }
+            }
+          },
+          "/api/health": {
+            "get": {
+              "operationId": "health",
+              "summary": "Health"
+            }
+          }
+        }
+      },
+      "tools": [],
+      "refused": []
+    }
+  ]
+}

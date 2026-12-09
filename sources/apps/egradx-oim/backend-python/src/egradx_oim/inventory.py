@@ -6,10 +6,14 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
+
+from egradx.assistant.fastapi import assistant_tool
+from egradx.auth.fastapi import require_authority
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .http import (
+    checked_in_handler,
     Integer,
     RequestRecord,
     Text,
@@ -208,6 +212,7 @@ def inventory_routes(oim: Oim, operations: InventoryOperations, router: APIRoute
         async with reading(oim.engine) as session:
             return ok(inventory_response(await require(session, inventory_id, organization_id)))
 
+    @assistant_tool(name="search_inventory", summary="Look up stock levels, by warehouse or by product")
     @business
     async def list_(request: Request) -> Response:
         caller()
@@ -227,6 +232,7 @@ def inventory_routes(oim: Oim, operations: InventoryOperations, router: APIRoute
             total = (await session.execute(select(func.count()).select_from(Inventory).where(*where))).scalar_one()
         return ok(page(content, total, paging))
 
+    @assistant_tool(name="adjust_stock", mode="confirm", summary="Adjust the stock of a product in a warehouse, up or down, with a reason")
     @business
     async def adjust(request: Request) -> Response:
         caller()
@@ -325,8 +331,8 @@ def inventory_routes(oim: Oim, operations: InventoryOperations, router: APIRoute
         return empty()
 
     router.add_api_route("/v1/inventory", create, methods=["POST"])
-    router.add_api_route("/v1/inventory", list_, methods=["GET"])
-    router.add_api_route("/v1/inventory/adjust", adjust, methods=["POST"])
+    router.add_api_route("/v1/inventory", list_, methods=["GET"], dependencies=[checked_in_handler(require_authority(Permissions.INVENTORY_READ))])
+    router.add_api_route("/v1/inventory/adjust", adjust, methods=["POST"], dependencies=[checked_in_handler(require_authority(Permissions.INVENTORY_UPDATE))])
     router.add_api_route("/v1/inventory/transfer", transfer, methods=["POST"])
     router.add_api_route("/v1/inventory/reserve", reserve, methods=["POST"])
     router.add_api_route("/v1/inventory/release", release, methods=["POST"])
