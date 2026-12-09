@@ -1,0 +1,42 @@
+{
+  "note": "What is published in a package registry and what is only built in the repository. scripts/check-freshness.mjs fails when a page (content/docs, except whats-new.mdx, which is history) or the AI pack says something published 'arrives with the next republish' or is 'not yet in the published packages', unless the same line names a date after the entry's date (a newer change). Add an entry when a republish ships something; move nothing here from builtOnly until it is really in a registry.",
+  "published": [
+    {
+      "what": "gRPC beside REST",
+      "date": "2026-11-29",
+      "names": ["egradx-grpc-service", "@babulvaibhav/egradx-grpc", "egradx-grpc", "/docs/guides/grpc", "serve gRPC", "gRPC"]
+    },
+    {
+      "what": "the probe service: hub, work, results, live status, admin screens, capability packs",
+      "date": "2026-11-29",
+      "names": ["egradx-probe-service", "@babulvaibhav/egradx-probe-service", "/docs/guides/probes", "/docs/guides/probe-work", "/docs/guides/probe-results", "/docs/guides/probe-admin-screens", "/docs/reference/http/probe", "probe service", "sending work to probes", "probe results", "live status", "probe admin screens"]
+    },
+    {
+      "what": "sign-in sessions",
+      "date": "2026-11-29",
+      "names": ["egradx-auth", "@babulvaibhav/egradx-next", "sessions"]
+    },
+    {
+      "what": "the error fallback in egradx-sdk",
+      "date": "2026-11-29",
+      "names": ["fallback"]
+    },
+    {
+      "what": "licensing",
+      "date": "2026-11-29",
+      "names": ["egradx-licensing", "@babulvaibhav/egradx-licensing", "/docs/guides/licensing"]
+    },
+    {
+      "what": "the assistant",
+      "date": "2026-11-29",
+      "names": ["egradx-assistant", "@babulvaibhav/egradx-assistant", "/docs/guides/assistant"]
+    }
+  ],
+  "builtOnly": [
+    {
+      "what": "the probe program, its installers, its tray and the pack tool",
+      "names": ["egradx-probe-client", "egradx-probe-tray", "egradx-pack-tool", "egradx-pack", "/docs/guides/probe-program", "the probe program", "installer"],
+      "say": "built in the repository, distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer))"
+    }
+  ]
+}

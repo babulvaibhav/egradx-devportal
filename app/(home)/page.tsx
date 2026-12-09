@@ -1,8 +1,12 @@
 import Link from 'next/link';
 import { aiContextZip, edition } from '@/lib/shared';
+// The platform versions, generated from the SDK's own build files (scripts/sdk-catalog.mjs), so they can't go stale.
+import sdk from '@/initializr/sdk.json';
+
+const springBoot = sdk.platform.springBoot.split('.').slice(0, 2).join('.');
 
 const LANGUAGES = [
-  { name: 'Java', stack: 'Spring Boot 3.4 · Maven', href: '/docs/get-started/quickstart-java' },
+  { name: 'Java', stack: `Java ${sdk.platform.java} · Spring Boot ${springBoot} · Maven`, href: '/docs/get-started/quickstart-java' },
   { name: 'Node', stack: 'Express 5 · TypeScript · Prisma', href: '/docs/get-started/quickstart-node' },
   { name: 'Python', stack: 'FastAPI · SQLAlchemy · uv', href: '/docs/get-started/quickstart-python' },
 ];
@@ -14,6 +18,7 @@ const CAPABILITIES = [
   ['Events', 'CloudEvents through a transactional outbox; in-process, RabbitMQ or Kafka by configuration.'],
   ['Observability', 'Request ids, traces, metrics and log shipping, the same names in every language.'],
   ['Web', 'Client, React hooks, a Next.js backend-for-frontend, and copy-in screens.'],
+  ['Files, gRPC & probes', 'File storage, gRPC beside REST, several instances through Redis, and probes with signed capability packs.'],
 ];
 
 export default function HomePage() {

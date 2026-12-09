@@ -50,6 +50,9 @@ keys/
 /content/docs/reference/http/auth.mdx
 /content/docs/reference/http/audit.mdx
 /content/docs/reference/http/notification.mdx
+/content/docs/reference/http/files.mdx
+/content/docs/reference/http/probe.mdx
+/content/docs/reference/packages.mdx
 /content/docs/reference/errors.mdx
 /content/docs/reference/headers-and-tokens.mdx
 /content/docs/reference/events.mdx
