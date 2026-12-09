@@ -14,12 +14,32 @@ The runner writes the same history tables, with Flyway's rows, descriptions and 
 | `migrate(database, location, table, baseline_version=None, baseline_description=None, log=None)` | Applies what `table` doesn't list yet, each migration in its own transaction. Instances starting together are serialised by an advisory lock. A schema with tables but no history is baselined at 0, or at the version `baseline_version` detects. `database` is a `postgresql://` URL or a psycopg connection. |
 | `migrate_async(...)` | The same, off the event loop, for an application's startup. |
 | `read_migrations(location)`, `flyway_checksum(text)` | The migrations in a folder, in version order, and Flyway's checksum. |
+| `read_checksum_history(location)` | The folder's `checksum-history.json`, when there is one (as in `contracts/db/postgresql/probe/`): migrations whose comments changed after release, with their earlier checksum. `migrate` accepts one applied with that earlier checksum and updates its recorded checksum once, with one log line; any other difference is still refused. Java's and Node's migrators read the same file. |
 
 The capability packages (audit, notification, auth) will each have a `migrate_<capability>()` that applies their `contracts/db/postgresql/<capability>` migrations into the history table the Java library uses.
 
 Import from `egradx.migrations`.
 
 ## Classes
+
+### `ChecksumChange`
+
+```python
+class ChecksumChange
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `version` | `str` |  |
+| `script` | `str` |  |
+| `previous` | `int` |  |
+| `current` | `int` |  |
+
+#### Constructor
+
+```python
+def __init__(version: str, script: str, previous: int, current: int) -> None
+```
 
 ### `MigrateResult`
 
@@ -81,7 +101,7 @@ Flyway's checksum: CRC32 over each line's UTF-8 bytes, without line terminators,
 ### `migrate`
 
 ```python
-def migrate(database: str | psycopg.Connection, location: str | Path, table: str, baseline_version: Callable[[psycopg.Connection], int] | None = None, baseline_description: str | Callable[[int], str] | None = None, log: Log | None = None) -> MigrateResult
+def migrate(database: str | psycopg.Connection, location: str | Path, table: str, baseline_version: Callable[[psycopg.Connection], int] | None = None, baseline_description: str | Callable[[int], str] | None = None, log: Log | None = None, include: Callable[[Migration], bool] | None = None) -> MigrateResult
 ```
 
 Applies the migrations in `location` that `table` doesn't list yet, in version order.
@@ -92,6 +112,8 @@ Applies the migrations in `location` that `table` doesn't list yet, in version o
 are at, so only later migrations run. Default 0 (apply everything). A capability whose tables
 applications once created themselves (egradx-auth) passes a function that detects the version.
 `baseline_description`: what the baseline row says; may depend on the version detected.
+`include`: which of the folder's migrations this library owns (all by default), when it shares a contract folder
+with another library, as egradx-assistant takes only V1 of contracts/db/postgresql/assistant.
 
 ### `migrate_async`
 
@@ -100,6 +122,16 @@ async def migrate_async(args: object = (), kwargs: object = {}) -> MigrateResult
 ```
 
 migrate(), off the event loop: for an application's startup (FastAPI's lifespan).
+
+### `read_checksum_history`
+
+```python
+def read_checksum_history(location: str | Path) -> list[ChecksumChange]
+```
+
+Reads `checksum-history.json` in a migrations folder, when there is one: the known earlier checksums of its
+files. An applied migration recorded with one of them, whose file now has the matching current checksum, is
+accepted and its recorded checksum updated, as Java's and Node's migrators do.
 
 ### `read_migrations`
 

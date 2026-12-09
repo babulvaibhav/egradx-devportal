@@ -11,6 +11,10 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 |---|---|
 | [Protect an endpoint with a permission](/docs/recipes/protect-an-endpoint) | 401, 403, and the check on each endpoint |
 | [Add a permission and give it to a role](/docs/recipes/add-a-permission) | your authorities in the catalog, on every new organization's roles |
+| [Let people act only on their own records](/docs/recipes/act-only-on-own-records) | the owner rule: `order.cancel` for yours, `.any` for anyone's |
+| [Write a rule of your own for a record type](/docs/recipes/write-an-access-rule) | an access policy: allow, deny, or leave it to the permission |
+| [Delegate managing people](/docs/recipes/delegate-managing-people) | a team lead who manages Staff and can't make an Admin |
+| [Show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant) | role editors and pickers that grey out the rest |
 | [Get the current user and organization](/docs/recipes/current-user-and-organization) | in a request, and in work that outlives it |
 | [Invite a user into an organization](/docs/recipes/invite-a-user) | the invite form and the page the link opens |
 | [Let people sign up](/docs/recipes/let-people-sign-up) | an account and an organization of their own, confirmed by code |
@@ -18,11 +22,18 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Add another sign-in provider](/docs/recipes/add-a-sign-in-provider) | GitHub, or any provider not built in: one class |
 | [Sign in with an emailed code](/docs/recipes/sign-in-with-an-emailed-code) | "email me a code", no password needed |
 | [Link a provider from the profile](/docs/recipes/link-a-provider) | link, unlink, set a first password |
+| [Turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) | the settings card, and the second step at sign-in |
+| [Require two-factor for an organization](/docs/recipes/require-two-factor) | the administrator's switches, and what members see |
+| [Reset a member's two-factor](/docs/recipes/reset-two-factor) | for someone who lost their phone |
 | [Build a password-reset screen](/docs/recipes/password-reset) | "forgot your password?" and the reset page |
 | [Switch organization in the UI](/docs/recipes/switch-organization) | at sign-in, and from a menu |
 | [Handle SESSION_REVOKED in the frontend](/docs/recipes/handle-session-revoked) | when a session ends elsewhere |
 | [List and end sessions](/docs/recipes/list-and-end-sessions) | where you're signed in; sign one device out |
-| [Call another service](/docs/recipes/service-token) | forwarding the user's token, or client credentials |
+| [Call another service](/docs/recipes/service-token) | forwarding the user's token, a service account, or an outside OAuth server |
+| [Call an API with a service account key](/docs/recipes/call-with-a-service-account) | an API key, or client credentials |
+| [Run a scheduled job as a system caller](/docs/recipes/run-a-job-as-a-system-caller) | permission checks and audit for jobs, with no key |
+| [Verify tokens from another service with the JWKS](/docs/recipes/verify-tokens-with-the-jwks) | no shared keys folder or database |
+| [Rotate the signing keys](/docs/recipes/rotate-signing-keys) | on a schedule, now, or after a leak |
 
 ## Audit
 
@@ -63,9 +74,63 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | Recipe | |
 |---|---|
 | [Attach files to your records](/docs/recipes/attach-files-to-records) | an access policy, and the Attachments screen |
+| [Upload large files](/docs/recipes/upload-large-files) | up to 5 GB in parts, with progress, pause and resume |
+| [Resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload) | after a dropped connection, a closed tab or a reload |
+| [Call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api) | from a script or a service: curl, Java, Node, Python |
 | [Let people set a profile photo](/docs/recipes/set-a-profile-photo) | upload, preview, replace, show it in the header |
 | [Store files in S3 or MinIO](/docs/recipes/store-files-in-s3) | a bucket instead of local disk, pre-signed downloads |
 | [Scan uploads](/docs/recipes/scan-uploads) | refuse a file before it is kept |
+
+## gRPC
+
+| Recipe | |
+|---|---|
+| [Require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method) | the same check and refusals as REST |
+| [Put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx) | nginx ends TLS; timeouts for long-lived streams; optional TLS at the application |
+
+## Probes
+
+| Recipe | |
+|---|---|
+| [Try a probe on your own machine with OIM](/docs/recipes/try-a-probe-with-oim) | the whole journey on one laptop: OIM started by one script, the portable probe or the MSI, two sample scripts, the live log, the run and its file |
+| [Hand out the probe installer to your team](/docs/recipes/hand-out-the-probe-installer) | what the MSI and Linux packages hold, what a machine needs, the unsigned-MSI warning, development-key packs, checking a SHA-256 |
+| [Enrol a probe](/docs/recipes/enrol-a-probe) | a cluster, a probe, its one-time enrolment token |
+| [Let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) | a cluster token with a number of uses and an expiry |
+| [Move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) | an activation key, for `PROBE_DEVICE_CHANGED` or a lost session |
+| [End a probe's session](/docs/recipes/end-a-probes-session) | see it, end it, or disable the probe or its cluster |
+| [Send work to a cluster](/docs/recipes/send-work-to-a-cluster) | register a script, send it with parameters and a sealed secret, read its run |
+| [Run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule) | a cron schedule in a time zone, an interval, a start and an end |
+| [Cancel work](/docs/recipes/cancel-probe-work) | the stop script first, then the running script is stopped |
+| [Update a script without resending work](/docs/recipes/update-a-probe-script) | a new version, picked up from each work's next run |
+| [Keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach) | host access `helpers`, languages, no server-sent jars |
+| [Add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe) | the Python scripts pack (`egradx.python`) assigned in the app, `doctor` or **Check** to see it, and what happens to the old add-on |
+| [Handle probe results in your app](/docs/recipes/handle-probe-results) | a handler per script, each finished run saved once, parts and missed runs |
+| [Retry a parked result](/docs/recipes/retry-a-parked-probe-result) | find results a handler failed, read why, retry or discard |
+| [Send work that keeps running offline](/docs/recipes/send-work-that-runs-offline) | `runOffline`, the cluster's offline window, missed runs after reconnecting |
+| [Collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) | `uploadFile`, file storage on the hub, the stored id in your handler |
+| [Read a run's log](/docs/recipes/read-a-probe-runs-log) | a script's `log` lines at INFO and above, kept with the run |
+| [Add the probe admin screens to your app](/docs/recipes/add-the-probe-admin-screens) | the `probe-admin` block with shadcn, routes, `<Can>` gating, the live stream through the proxy |
+| [Watch a probe live](/docs/recipes/watch-a-probe-live) | its status on each heartbeat, its runs and work, its scripts' log lines as they happen |
+| [Build your own live probe view](/docs/recipes/build-a-live-probe-view) | `useProbeLive`, or `createProbeLive` and `openProbeLiveStream` without React; reload on open, no polling |
+| [Live status across instances](/docs/recipes/share-probe-live-status-across-instances) | `egradx-redis` carries live events on `probe:live`; what a screen sees without it |
+| [Turn off live logs on a probe](/docs/recipes/turn-off-live-logs-on-a-probe) | `EGRADX_PROBE_CLIENT_LIVE_ENABLED=false`, or fewer lines a second |
+| [Poll an SNMP device](/docs/recipes/poll-an-snmp-device) | v2c or v3, a table of interfaces, the community as a secret |
+| [Run a command over SSH](/docs/recipes/run-a-command-over-ssh) | a password or a key, sudo, exit status, host keys checked |
+| [Query WMI on a Windows server](/docs/recipes/query-wmi-on-a-windows-server) | WinRM over HTTPS, then WMI queries as rows |
+| [Take a screenshot with headless Chrome](/docs/recipes/take-a-screenshot-with-headless-chrome) | `chromeDriverFactory`, the browser always quit, drivers offline |
+| [Move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx) | change the package, check what changed, credentials into secrets |
+| [Write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack) | a key, a manifest, build, sign and verify with `egradx-pack` |
+| [Sign a pack with your app's key](/docs/recipes/sign-a-pack-with-your-apps-key) | your own publisher key in your app's settings or keys file, then retire or block it |
+| [Read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack) | inventory as configuration items, discovery over allowed ranges, checks with a suggested ticket |
+
+## Licensing
+
+| Recipe | |
+|---|---|
+| [Activate an app with a code from the licensing portal](/docs/recipes/activate-an-app-with-a-code) | issue in the portal, paste on the Licence page, see it check in |
+| [License an offline server with files](/docs/recipes/license-an-offline-server) | activation request out, licence file in, usage reports and command files |
+| [Declare a licence feature and a limit](/docs/recipes/declare-a-licence-feature-and-limit) | routes under features, a counted limit checked before a route, `@EgradxFeature` |
+| [Run a development licensing portal](/docs/recipes/run-a-development-licensing-portal) | the portal with the TEST keys, OIM without its development licence, end to end |
 
 ## Data
 
@@ -83,3 +148,4 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Check an audit record or an email in a test](/docs/recipes/assert-audit-and-email) | ask the SDK what it did |
 | [Deploy with Docker Compose](/docs/recipes/deploy-with-docker-compose) | the image, the keys volume, the database |
 | [Run two instances behind a load balancer](/docs/recipes/two-instances) | what is shared, what is per instance |
+| [Clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance) | an in-process cache, evicted everywhere through `egradx-redis`; carries on without Redis |

@@ -1,0 +1,113 @@
+---
+title: Require a permission on a gRPC method
+description: Let a gRPC method run only for a signed-in caller holding a permission — the same check, the same refusals and the same error codes as a REST endpoint.
+---
+
+<Parity id="grpc.serve" />
+
+A gRPC method is checked like a REST endpoint: the SDK finds the caller from `authorization`, and your method says what it needs. You write no interceptor and no token code ([serve gRPC](/docs/guides/grpc)).
+
+## 1. Have the permission
+
+Use a permission your application already has, such as `note.read`, or [add one](/docs/recipes/add-a-permission). gRPC and REST share it: a role that may read notes over REST may read them over gRPC.
+
+## 2. Check it in the method
+
+<Languages>
+<Tab value="Java">
+
+Put `@PreAuthorize` on the service bean your gRPC class calls, as you do for a controller:
+
+```java title="note/application/NoteService.java"
+@Service
+public class NoteService {
+  @PreAuthorize("hasAuthority('note.read')")
+  public List<NoteView> list(UUID organizationId) {
+    …
+  }
+}
+```
+
+```java title="note/infrastructure/NotesGrpcService.java"
+@Service
+class NotesGrpcService extends NotesGrpc.NotesImplBase {
+  private final NoteService notes;
+
+  NotesGrpcService(NoteService notes) {
+    this.notes = notes;
+  }
+
+  @Override
+  public void listNotes(ListNotesRequest request, StreamObserver<ListNotesReply> response) {
+    UUID organizationId = EgradxGrpcCaller.principal().organizationId();   // UNAUTHENTICATED if anonymous
+    response.onNext(toReply(notes.list(organizationId)));                  // PERMISSION_DENIED without note.read
+    response.onCompleted();
+  }
+}
+```
+
+`EgradxGrpcCaller` is in `com.egradx.grpcservice`. A refused `@PreAuthorize` answers `PERMISSION_DENIED` with `ACCESS_DENIED` for a signed-in caller, and `UNAUTHENTICATED` with `NOT_AUTHENTICATED` for an anonymous one.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/note/grpc.ts"
+import { requireAuthorities } from '@babulvaibhav/egradx-sdk';
+
+export const notesGrpc = {
+  async listNotes(_call, callback) {
+    const caller = requireAuthorities('note.read');   // the same function REST routes use
+    callback(null, { notes: await notes.list(caller.organizationId!) });
+  },
+};
+```
+
+`requireAuthorities` throws, and the server answers `UNAUTHENTICATED` (`NOT_AUTHENTICATED`) with no caller, or `PERMISSION_DENIED` (`ACCESS_DENIED`) without the permission. `requireCaller()` asks only for a signed-in caller.
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/note/grpc.py"
+from egradx.grpc import require_authorities
+
+
+class Notes(notes_pb2_grpc.NotesServicer):
+    async def ListNotes(self, request, context):
+        caller = require_authorities("note.read")
+        rows = await self.repository.list(caller.organization_id)
+        return notes_pb2.ListNotesReply(notes=[to_message(row) for row in rows])
+```
+
+`require_authorities` raises, and the server answers `UNAUTHENTICATED` (`NOT_AUTHENTICATED`) with no caller, or `PERMISSION_DENIED` (`ACCESS_DENIED`) without the permission. `require_caller()` asks only for a signed-in caller.
+
+</Tab>
+</Languages>
+
+Filter by the caller's organization in your query, as on REST ([multi-tenancy](/docs/guides/multi-tenancy)).
+
+## 3. Call it
+
+Send the same token a REST call sends, a person's access token or a service account's key, in the `authorization` metadata:
+
+```sh
+grpcurl -plaintext -proto proto/notes.proto \
+  -H "authorization: Bearer $ACCESS_TOKEN" -H "x-request-id: list-1" \
+  localhost:9090 notes.v1.Notes/ListNotes
+```
+
+(`-proto` because reflection is off. Through nginx, drop `-plaintext` and call its TLS address: [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx).)
+
+## What callers get
+
+| Caller | Status | `egradx-error-code` |
+|---|---|---|
+| No `authorization` | `UNAUTHENTICATED` | `NOT_AUTHENTICATED` |
+| A token refused: expired, or its session ended | `UNAUTHENTICATED` | `SESSION_EXPIRED` (renew the token) |
+| Signed in, without `note.read` | `PERMISSION_DENIED` | `ACCESS_DENIED` |
+| Signed in, with `note.read` | `OK` | — |
+
+The trailer `egradx-error-bin` holds the whole error envelope, with the request id. A role change applies to the very next call: the caller's permissions are read again on every call.
+
+## See also
+
+- [Serve gRPC](/docs/guides/grpc) · [Protect an endpoint with a permission](/docs/recipes/protect-an-endpoint) · [Authorization](/docs/guides/authorization)

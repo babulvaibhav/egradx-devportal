@@ -1,0 +1,302 @@
+---
+title: Access control within an organization
+description: No escalation for roles, members, invitations and service accounts ("you can't give what you don't have"), and record rules — an access policy per kind of record, with a ready-made owner rule.
+---
+
+<Parity id="authz.record-rules" />
+
+## What it is
+
+[Authorization](/docs/guides/authorization) answers "may this person do this kind of thing?" with a permission. This page adds two answers on top:
+
+- **No escalation.** A person gives out only permissions they hold. They assign only roles within their own, and change only members and service accounts whose role is within theirs. The SDK does this on its own endpoints. You write nothing.
+- **Record rules.** "May this person do this **to this record**?" You register an **access policy** for a kind of record (`order`, `ticket`), and endpoints ask it. The **owner rule** is ready-made: `order.cancel` lets people cancel their own orders, `order.cancel.any` anyone's.
+
+A person still holds **one role** per organization. To give someone two sets of permissions, give one role both.
+
+## No escalation
+
+A person is **within** a set of permissions when they hold every one of them. The SDK refuses each change below unless the caller is within the permissions named:
+
+| Action | Refused unless the caller is within… |
+|---|---|
+| Create a role | its permissions |
+| Change a role's permissions | the role's permissions before **and** after |
+| Rename or delete a role | the role's permissions |
+| Create a user, or invite one, with a role | that role's permissions |
+| Change a member at all (details, password, status, role) | the member's role's permissions, and a new role's |
+| Deactivate a member, or reset their two-factor | that member's role's permissions |
+| Resend an invitation | its role's permissions |
+| Create, change or delete a service account, or make it a key | its role's permissions (and a new role's) |
+
+A key acts with its account's role, so a key for a stronger account would hand over its powers. Changing a stronger member's email or password would hand over their account. So:
+
+- **An administrator** whose role holds every permission of the organization can manage everyone.
+- **A "Team lead"** holding `egradx.user.manage` and a few business permissions manages the people whose roles are inside theirs. They cannot make anyone an Admin (themselves included), and cannot change an Admin.
+
+**Who is exempt:**
+
+- a **platform session** (the platform organization's administrators);
+- code with **no caller**: the application's start-up and seeding code, and provisioning a new organization. Your `onOrganizationCreated` listener can still create roles with any permissions.
+
+A [system caller](/docs/recipes/run-a-job-as-a-system-caller) (`runAs.system`) is **not** exempt: it is checked against the authorities it runs with.
+
+**The refusal** is 403 `PERMISSION_NOT_HELD`. `details.missing` names the permissions the caller lacks, at most 20:
+
+```json
+{ "success": false,
+  "error": { "code": "PERMISSION_NOT_HELD", "message": "You can only give permissions you hold yourself",
+             "timestamp": "…", "requestId": "…",
+             "details": { "missing": ["egradx.role.manage", "order.cancel.any"] } } }
+```
+
+It is recorded as `auth.grant.denied`, with what was attempted (`role.create`, `user.update`, `invitation.create`…), the target and the missing permissions.
+
+Giving a platform-only permission from an ordinary organization is refused by this rule too: 403 `PERMISSION_NOT_HELD`, not 400.
+
+## Record rules
+
+### The policy and its decision
+
+An access policy is a function of the caller, the action and the record's id. It answers a **decision**:
+
+| Decision | Then |
+|---|---|
+| `ALLOW` | allowed |
+| `DENY` | refused |
+| `DEFAULT` | the permission `<type>.<action>` decides (`order.cancel`) |
+
+**Without a policy** for the type, the permission alone decides. So `@egradxAccess.can('order', #id, 'read')` with no `order` policy is `hasAuthority('order.read')`.
+
+The request a policy receives has `resourceType`, `action`, `resourceId` (a string, as the endpoint has it), `userId`, `organizationId`, `authorities` (with `has(...)`) and `systemLabel` (set for a service account or a system caller). Python spells them `resource_type`, `resource_id`, `user_id`, `organization_id`, `system_label`.
+
+**The record's id comes from the browser.** A policy that reads the record must look for it in the caller's organization, and treat an id it can't find as no record.
+
+### Asking it
+
+<Languages>
+<Tab value="Java">
+
+Policies are beans. The bean `egradxAccess` asks them, in `@PreAuthorize` or in code:
+
+```java title="order/api/OrderController.java"
+@PostMapping("/{id}/cancel")
+@PreAuthorize("@egradxAccess.can('order', #id, 'cancel')")
+public OrderResponse cancel(@PathVariable UUID id) {
+    return orders.cancel(id);
+}
+```
+
+```java title="order/application/OrderService.java"
+private final EgradxAccess access;      // com.egradx.auth.access.EgradxAccess
+
+public OrderResponse cancel(UUID id) {
+    access.require("order", id, "cancel");          // or: if (!access.can("order", id, "cancel")) …
+    …
+}
+```
+
+`require` throws Spring Security's `AccessDeniedException`, so the security chain answers it as a refused `@PreAuthorize`, whatever error handling you have. Two policies for the same type stop the application at start-up.
+
+</Tab>
+<Tab value="Node">
+
+Give the policies to `createEgradx`, or add one later with `egradx.auth.access.register(policy)`. Ask with `requireAccess` on a route, or `auth.access.can` / `require` in code:
+
+```ts title="src/app.ts"
+const egradx = createEgradx({ prisma, auth: { issuer, keys, accessPolicies: [orderAccess(prisma)] } });
+```
+
+```ts title="src/order/routes.ts"
+import { requireAccess } from '@babulvaibhav/egradx-sdk/express';
+
+router.post('/:id/cancel', requireAccess('order', (req) => req.params.id, 'cancel'), async (req, res) => {
+  res.json(await cancel(req.params.id));
+});
+
+// or in code
+if (!(await egradx.auth.access.can('order', id, 'cancel'))) { /* … */ }
+await egradx.auth.access.require('order', id, 'cancel');
+```
+
+`requireAccess` uses the record rules of the auth that `egradxMiddleware` (`authenticateWith`) installed; pass `auth.access` as a fourth argument to choose another.
+
+</Tab>
+<Tab value="Python">
+
+Give the policies to `AuthOptions`, or add one later with `sdk.auth.access.register(policy)`. Ask with the `requires_access` dependency, or `auth.access.can` / `require` in code:
+
+```python title="src/<module>/app.py"
+sdk = EgradxSdk(engine, SdkOptions(auth=AuthOptions(issuer=..., keystore_path=..., keystore_passphrase=...,
+                                                    access_policies=[order_access(engine)])))
+```
+
+```python title="src/<module>/order/routes.py"
+from egradx.sdk.fastapi import requires_access
+
+@router.post("/{id}/cancel", dependencies=[requires_access("order", "id", "cancel")])
+async def cancel(id: str) -> OrderResponse:
+    ...
+
+# or in code
+if not await sdk.auth.access.can("order", order_id, "cancel"): ...
+await sdk.auth.access.require("order", order_id, "cancel")
+```
+
+`requires_access(type, path_param, action)` reads the id from the path parameter named. It asks the auth created last; pass `access=` to choose another.
+
+</Tab>
+</Languages>
+
+### What callers get
+
+| Situation | Answer |
+|---|---|
+| Not signed in | 401 `NOT_AUTHENTICATED` (`SESSION_EXPIRED` for a refused token) |
+| Signed in, but in no organization | 403 `ACCESS_DENIED`: a record rule needs one |
+| The policy answers `DENY`, or `DEFAULT` and the permission is missing | 403 `ACCESS_DENIED` |
+| The policy throws | 403 `ACCESS_DENIED`; the error is logged |
+
+Every denial is recorded as `auth.access.denied`, with the type, id and action, throttled like other refused attempts. `can` records it too: ask it only when you mean to act on the answer.
+
+### The owner rule
+
+`EgradxAccessRules.owner(type, ownerOf)` (Java), `ownerRule(type, ownerOf)` (Node), `owner_rule(type, owner_of)` (Python). `ownerOf` finds who created the record, in the caller's organization; nothing when there is no such record. For action `a`:
+
+1. holding `<type>.<a>.any` allows it, for any record of the organization;
+2. else holding `<type>.<a>` allows it **for the caller's own records only**;
+3. anything else is denied.
+
+So a record type needs two permissions per action: `order.cancel` (your own) and `order.cancel.any` (anyone's). Seed both, and give them to roles as usual ([add a permission](/docs/recipes/add-a-permission)).
+
+<Languages>
+<Tab value="Java">
+
+OIM's policy for orders:
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/order/infrastructure/OrderAccess.java" title="order/infrastructure/OrderAccess.java" />
+
+`ownerOf` gets the id and returns `Optional<UUID>`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/order/access.ts"
+import { isUuid, ownerRule } from '@babulvaibhav/egradx-sdk';
+
+export const orderAccess = (prisma: PrismaClient) =>
+  ownerRule('order', async (id, request) => {
+    if (!id || !isUuid(id)) return undefined;              // no such order: denied
+    const order = await prisma.order.findFirst({
+      where: { id, organizationId: request.organizationId }, select: { createdBy: true } });
+    return order?.createdBy;
+  });
+```
+
+`ownerOf` gets the id **and the request**, so `request.organizationId` is at hand.
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/order/access.py"
+from sqlalchemy import text
+
+from egradx.core import is_uuid
+from egradx.sdk import current_caller, owner_rule
+
+
+def order_access(engine):
+    async def owner_of(order_id: str | None) -> str | None:
+        caller = current_caller()
+        if not is_uuid(order_id) or caller is None or caller.organization_id is None:
+            return None                                     # no such order: denied
+        async with engine.connect() as connection:
+            row = (await connection.execute(
+                text("SELECT created_by::text FROM orders WHERE id = CAST(:id AS uuid) AND organization_id = CAST(:org AS uuid)"),
+                {"id": order_id, "org": caller.organization_id})).first()
+        return None if row is None else row[0]
+
+    return owner_rule("order", owner_of)
+```
+
+`owner_of` gets the id only (it may be async); the organization comes from `current_caller()`.
+
+</Tab>
+</Languages>
+
+The owner is whoever **created** the record: store the creator's user id on it when it is made (`createdBy`, from the current caller). A service account or a system caller owns nothing, so the owner rule allows it only with `.any`.
+
+### A rule of your own
+
+Any rule that fits "this caller, this action, this record" is a policy. Answer `DEFAULT` wherever the permission should decide. For example, nobody approves their own expense claim:
+
+```java
+@Bean
+EgradxAccessPolicy expenseAccessPolicy(ExpenseRepository expenses) {
+    return EgradxAccessPolicy.of("expense", request -> {
+        if (!request.action().equals("approve")) {
+            return Decision.DEFAULT;                        // expense.<action> decides
+        }
+        return expenses.findSubmitterId(request.resourceId(), request.organizationId())
+            .map(submitter -> submitter.equals(request.userId()) ? Decision.DENY : Decision.DEFAULT)
+            .orElse(Decision.DENY);                         // no such expense here
+    });
+}
+```
+
+Node writes `accessPolicy('expense', async (request) => …)`, Python `EgradxAccessPolicy("expense", decide)`, with the same three answers. The [recipe](/docs/recipes/write-an-access-rule) has all three languages.
+
+### Lists
+
+A policy decides about **one** record. "Only my orders" or "only my region's tickets" in a list is your query's job: the SDK does not filter queries. Keep the rule in one function that both the policy and the query use, so they can't drift apart.
+
+## The browser
+
+`@babulvaibhav/egradx-client` reads what the session already holds, so a screen offers only what the server will allow. The server stays the authority.
+
+| | |
+|---|---|
+| `accessOf(session)`, React `useAccess()` | the signed-in person's `Access`: `holds(p)`, `missing(ps)`, `within(ps)`, `canGrant(p)`, `withinRole(role)`, `ownerRuleAllows(type, action, ownerId)`, `platform`, `userId` |
+| `rolePermissions(role)` | a role's permission names, as `GET /egradx/auth/my/roles` lists them |
+| `holdsAll(held, required)`, `missingPermissions(held, required)` | the same checks on plain lists |
+| `permissionsNotHeld(error)` | the permissions a `PERMISSION_NOT_HELD` refusal names; `undefined` for any other error |
+| `PERMISSION_NOT_HELD` | the code, as a constant |
+
+- **`canGrant(p)`** for each permission in a role editor; **`withinRole(role)`** for a role picker, and for member and invitation actions. A role not known here (`undefined`) answers true and leaves it to the server.
+- **`ownerRuleAllows('order', 'cancel', order.createdBy)`** for a Cancel button. Your answers must carry the creator for it.
+- A platform session is within everything for no escalation, but not for the owner rule.
+- **The copy-in screens** word the refusal: `errorText(error)` in `egradx-ui.ts` calls `permissionNotHeldText(missing)`, "You can't do this: it involves permissions you don't have yourself (…)".
+
+See [show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant).
+
+## Audit
+
+| Action | When | Details |
+|---|---|---|
+| `auth.grant.denied` | a change refused by no escalation | `attempted`, `target`, `missing` |
+| `auth.access.denied` | a record rule refused (`can` false, or `require` refused) | the record's type and id; `action` |
+
+Both are failures: they are kept when the request's work rolls back.
+
+## Guarantees and limits
+
+- **Checked on every request,** against the caller's authorities now, like permissions.
+- **No escalation covers the SDK's endpoints** for roles, members, invitations, service accounts and two-factor resets. The role service your start-up code calls (`createSystemRole`, `addAuthoritiesToRole`) is not checked: it is meant for seeding and provisioning.
+- **Not built:** several roles per person; field-level rules (hiding some fields from some people); filtering lists by a policy; permissions scoped to a region or a team. Write lists' filters in your queries; give one role all a person needs.
+- **No browser twin** for a policy of your own: only the owner rule has `ownerRuleAllows`. For anything else, let the server answer and word the 403.
+
+## In OIM
+
+Orders record who created them (`created_by`, OIM migration V11), and order answers carry `createdBy`. Cancelling follows the owner rule: Staff hold `order.cancel` (their own orders), Manager and Admin `order.cancel.any`. V11 gave `order.cancel.any` to every role that could cancel before, so nothing changed for them.
+
+OIM changes an order's status with one endpoint, `PATCH /api/orders/{id}/status`, so the service asks the rule only when the new status is `CANCELLED`: `access.can("order", id, "cancel")` in Java, `auth.access.can(...)` in Node and Python.
+
+Both frontends disable the permissions, roles and member actions the signed-in person can't grant or touch, with the reason beside them, and offer Cancel only where the rule allows it. The Vite one words the reasons in one place:
+
+<RepoSnippet file="apps/egradx-oim/frontend/src/lib/access.ts" title="frontend/src/lib/access.ts" />
+
+## See also
+
+- [Recipe: let people act only on their own records](/docs/recipes/act-only-on-own-records) · [write a rule of your own](/docs/recipes/write-an-access-rule) · [show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant) · [delegate managing people](/docs/recipes/delegate-managing-people)
+- [Authorization](/docs/guides/authorization) · [Files](/docs/guides/files): files have their own access policy, `EgradxFileAccessPolicy`
+- [Errors reference](/docs/reference/errors) · [Audit actions](/docs/reference/audit-actions)

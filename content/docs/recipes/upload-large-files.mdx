@@ -1,0 +1,156 @@
+---
+title: Upload large files
+description: Videos, scans and archives up to 5 GB — sent in 8 MB parts that survive a dropped connection, with progress, pause and resume, from the copy-in screen, the hook or the client.
+---
+
+<Parity id="files.resumable" />
+
+The backend already does it: resumable upload is on by default wherever `egradx-file-storage` is [wired in](/docs/guides/files#wiring-it-in). You choose how large a file may be, check the proxy in front, and use one of three things in the browser: the copy-in screen, the hook, or the client call.
+
+## 1. Check the backend
+
+Nothing to write. A file up to `max-size` (25 MB) can go in one request; a file up to `resumable.max-size` (5 GB) goes in parts. Change them if your files are larger or should be smaller:
+
+<Languages>
+<Tab value="Java">
+
+```yaml title="application.yml"
+egradx:
+  files:
+    max-size: 25MB
+    resumable:
+      max-size: 10GB      # default 5GB
+      part-size: 8MB      # at least 5MB on S3
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/app.ts"
+files: createFileStorage({
+  local: { root: './files' },
+  resumable: { maxSize: '10GB', partSize: '8MB' }, // at least 5MB on S3
+}),
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/app.py"
+from egradx.files import FilesOptions, LocalSettings, ResumableSettings
+
+MB = 1024 * 1024
+
+files=FilesOptions(
+    local=LocalSettings(root="./files"),
+    resumable=ResumableSettings(max_size=10 * 1024 * MB, part_size=8 * MB),  # at least 5MB on S3
+),
+```
+
+</Tab>
+</Languages>
+
+On S3 the parts go to S3's own multipart upload; on local disk they are stored beside the file and joined at the end ([S3 and local disk](/docs/guides/files#s3-and-local-disk)). The record's [access policy](/docs/recipes/attach-files-to-records) decides who may upload, as for any upload.
+
+## 2. Let the parts through the proxy
+
+Each part is one request of 8 MB; small files still go in one request of up to `max-size`. The proxy's limit must be above both:
+
+```nginx title="nginx.conf"
+client_max_body_size 30m;   # above the 8 MB parts and the 25 MB single upload
+```
+
+The same goes for an ingress or load balancer with a body limit. With Next.js, keep the backend-for-frontend's path out of `proxy.ts`'s matcher, as the generated one does.
+
+## 3a. The copy-in screen
+
+`file-upload` and `attachments` send files over 8 MB in parts already. Set `maxSize` to the server's `resumable.max-size`:
+
+```sh
+npx shadcn@latest add https://<this portal>/r/attachments.json
+```
+
+```tsx title="frontend/src/modules/orders/OrderFiles.tsx"
+import { Attachments } from '@/components/egradx/files/attachments';
+
+const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024 * 1024; // egradx.files.resumable.max-size
+
+<Attachments attachedType="order" attachedId={order.id} maxSize={MAX_ATTACHMENT_SIZE} onNotify={notify} />
+```
+
+While a large file goes, the screen shows the bytes sent so far, **Pause**, **Resume** and **Cancel**; after a dropped connection, **Try again** sends only the missing parts. `FileUpload` alone takes the same props, and `parallel` (parts at a time, 3 by default). `resumable={false}` sends every file in one request; then `maxSize` is the server's `max-size`.
+
+## 3b. A screen of your own: `useResumableUpload`
+
+```tsx title="frontend/src/modules/files/BigFileUpload.tsx"
+import { useResumableUpload } from '@babulvaibhav/egradx-react';
+
+export function BigFileUpload({ orderId }: { orderId: string }) {
+  const upload = useResumableUpload({
+    attachedType: 'order',
+    attachedId: orderId,
+    maxSize: 5 * 1024 ** 3,                 // checked before sending, with the server's FILE_TOO_LARGE
+    onUploaded: (file) => console.log('stored', file.id),
+  });
+  const percent = Math.round((upload.progress?.fraction ?? 0) * 100);
+
+  return (
+    <div>
+      <input type="file" disabled={upload.uploading || upload.paused}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';           // the same file again must fire a change
+          if (file) upload.upload(file).catch(() => {}); // the error is in upload.error too
+        }} />
+      {(upload.uploading || upload.paused) && (
+        <>
+          <progress max={100} value={percent} /> {percent}%
+          {upload.resumable && (upload.paused
+            ? <button onClick={upload.resume}>Resume</button>
+            : <button onClick={upload.pause}>Pause</button>)}
+          <button onClick={upload.cancel}>Cancel</button>
+        </>
+      )}
+      {upload.error && <p role="alert">{upload.error.message}</p>}
+    </div>
+  );
+}
+```
+
+`upload(file)` resolves once the file is stored, across pauses. `resumable` is true when the file goes in parts (over 8 MB); a smaller one starts over on resume. Word the errors with the screens' `fileErrorText`, or your own switch on `error.code`.
+
+## 3c. Without React: the client
+
+```ts
+const controller = new AbortController();
+
+const stored = await client.files.uploadResumable(file, {
+  attachedType: 'order',
+  attachedId: order.id,
+  signal: controller.signal,                       // abort to pause
+  onProgress: ({ loaded, total }) => show(loaded, total),
+});
+```
+
+Files up to 8 MB go as a single upload; larger ones in parts, 3 at a time, each checked with SHA-256 and retried. The answer is the stored file, as `files.upload` answers it.
+
+## How it behaves
+
+- **A dropped connection costs one part**: the client sends it again, 3 times, waiting longer each time.
+- **A pause, an error or a reload** keeps the parts that arrived for 24 hours; the same file chosen again sends the rest ([resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload)).
+- **The scanners run once**, on the whole file, when it is finished; then it is recorded and audited as any upload (`files.file.uploaded`, `resumable: true`).
+- **Downloads** of a large file resume on their own, through `Range`.
+
+## What can go wrong
+
+| Code | When |
+|---|---|
+| `FILE_TOO_LARGE` (413) | over `resumable.max-size`, or over `max-size` for a file sent in one request |
+| a bare `HTTP_413` | a proxy's limit is below the part size or `max-size` |
+| `FILE_PART_CHECKSUM_MISMATCH` (400) | a part was damaged on the way; the client sends it again |
+| `FILE_UPLOAD_EXPIRED` (410) | no part for 24 hours; the client starts over once |
+| `INVALID_REQUEST` (400) | resumable upload is turned off on the server (`resumable.enabled: false`): set `resumable={false}` on the screens |
+
+## See also
+
+- [Files: resumable upload](/docs/guides/files#large-files-resumable-upload) · [Resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload) · [Call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api) · [Attach files to your records](/docs/recipes/attach-files-to-records)

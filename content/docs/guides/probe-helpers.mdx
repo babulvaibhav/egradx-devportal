@@ -1,0 +1,453 @@
+---
+title: Probe helpers
+description: The helper classes a probe script reaches with Java.type — SNMP, SSH, WMI and Windows scripts over WinRM, browsers, ping, Java Access Bridge, AutoItX and extension servers — with the class names older scripts use, what each returns, its errors, and moving older scripts.
+---
+
+<Parity id="probe.helpers" />
+
+<Callout type="warn" title="Built in the repository, not in a package registry">
+Built and tested in the repository, like the probe program they run in, which your EGRADX contact or team distributes ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). Since step 7e (2026-11-26) **the helpers are [capability packs](/docs/guides/capability-packs#the-egradx-packs)**, one module each under `probes/packs`: `egradx-pack-ssh`, `egradx-pack-windows`, `egradx-pack-snmp`, `egradx-pack-browser`, `egradx-pack-extension-servers` and `egradx-pack-desktop` (AutoItX, the Java Access Bridge and `Desktop`, Windows only). The probe that ships, the light probe, has none built in: an administrator adds the packs a probe's scripts need in the app, and the probe gets them from its app. **Scripts still use the old class names**: the packs keep every package and class, so `Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor')` works as before on a probe with the SSH pack. Ping (`ImUtil`) stays in every probe. A [specialised probe](/docs/guides/probe-program#a-specialised-probe) can still build in only the pack modules it needs.
+</Callout>
+
+## What they are
+
+A probe script reaches the helper classes with `Java.type`, as before. They keep the class names older scripts use, under EGRADX packages, `com.egradx.probe.helpers.*`, and old bugs are fixed, not copied. Each helper comes with its pack: nothing is installed on the probe's machine, and a script that declares `needs` goes only to probes that have it.
+
+| Helper | Pack | `needs` |
+|---|---|---|
+| SNMP | SNMP (`egradx.snmp`) | `snmp` |
+| SSH | SSH (`egradx.ssh`) | `ssh` |
+| WMI, Windows scripts, the WinRM client | Windows remote (`egradx.windows`) | `windows-remote` |
+| Browsers | Web browsers (`egradx.browser`) | `browser` |
+| Extension servers | Extension servers (`egradx.extension-servers`) | `extension-servers` |
+| AutoItX, Java Access Bridge, `Desktop` | Desktop automation (`egradx.desktop`, Windows) | `desktop` |
+| Ping, the TCP check | none: every probe has them | none |
+
+A script without `needs` that reaches a helper whose pack isn't on the probe fails at once, naming the pack: "This script uses SSH (com.egradx.probe.helpers.ssh.ShellScriptExecutor), which isn't installed on this probe. Add the SSH pack in the app, or add `needs: [ssh]` to the script so the app sends it only to probes that have SSH."
+
+| Helper | Package | Classes |
+|---|---|---|
+| [SNMP](#snmp) | `com.egradx.probe.helpers.snmp` | `SnmpClientBuilder`, `SnmpClient`, `SnmpField`, `SnmpOctetStringField`, `SnmpOIDField`, `SnmpEnumField` |
+| [SSH](#ssh) | `com.egradx.probe.helpers.ssh` | `ShellScriptExecutor`, `ShellScript`, `ShellScriptException` |
+| [WMI and Windows scripts](#windows-wmi-and-scripts-over-winrm) | `com.egradx.probe.helpers.windows` | `WmiClientBuilder`, `WmiClient`, `WmiQueryResult`, `WindowsScriptExecutorBuilder`, `WindowsScriptExecutor`, `WindowsScriptBuilder`, `WindowsScript` |
+| [The WinRM client](#the-winrm-client) | `com.egradx.probe.helpers.windows.winrm` | `WinRmClient`, `WinRmResult`, `WinRmException` |
+| [Browsers](#browsers) | `com.egradx.probe.helpers.browser` | `ChromeDriverFactory`, `FirefoxDriverFactory`, bound as `chromeDriverFactory` and `firefoxDriverFactory` |
+| [Ping](#ping) | `com.egradx.probe.helpers.net` | `ImUtil` (`ping`, `tcpCheck`, `isLocalIp`) |
+| [Java Access Bridge](#java-access-bridge) | `com.egradx.probe.helpers.robotics` | `JavaAccessBridgeController`, `JABControllerNotAvailableException` |
+| [AutoItX](#autoitx) | `com.egradx.probe.helpers.robotics` | `AutoItX` |
+| [Extension servers](#extension-servers) | `com.egradx.probe.helpers.ext` | `ExtensionUtilities` |
+
+The examples are JavaScript. Python, on a probe with the [Python scripts pack](/docs/recipes/add-python-scripting-to-a-probe), reaches the same classes through GraalPy's `java.type(...)`. Results are Java objects: a map is read with `.get(...)`, a list with `.get(i)` and `.size()`.
+
+**Credentials come from `secrets`.** Send passwords, communities and keys in the work's `secrets`, never in its `parameters`: the script reads both in `serviceParameters` ([sending work to probes](/docs/guides/probe-work)).
+
+### Host access
+
+A probe with `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers` can still load the helper classes, and nothing else by name:
+
+- `com.egradx.probe.helpers.*`;
+- the library types their methods take and return: `org.snmp4j.smi.*` (values for `executeSet`) and Selenium's `org.openqa.selenium.*` (options, `By`, `Keys`, `OutputType`).
+
+Files, processes, threads and other Java classes stay closed to the script itself ([what the probe's owner decides](/docs/guides/probe-scripts#what-the-probes-owner-decides)).
+
+### Settings
+
+These are settings of [the probe program](/docs/guides/probe-program#settings), read at start.
+
+| Environment | What it does | Default |
+|---|---|---|
+| `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH` | A folder holding `chromedriver` and `geckodriver` (`.exe` on Windows), used instead of Selenium Manager | none |
+| `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_HEADLESS` | `false` starts `getDriver()` browsers with a window | `true` |
+| `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_AUTOITDLL` | The path of `AutoItX3_x64.dll` | the library path |
+| `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_JAVAACCESSBRIDGEPORT` | The port of the Java Access Bridge controller service on this machine | `9999` |
+
+The same settings work as `egradx.probe.client.helpers.*` properties: `browser.driver-path`, `browser.headless`, `robotics.auto-it-dll`, `robotics.java-access-bridge-port`.
+
+## SNMP
+
+`SnmpClientBuilder` builds a client for one agent, with its queries. It runs on snmp4j over UDP: v1, v2c, or v3 with USM. There is nothing to set up: each call opens its own socket and closes it, and parallel runs don't share security state.
+
+```js title="Poll a device"
+var B = Java.type('com.egradx.probe.helpers.snmp.SnmpClientBuilder');
+var F = Java.type('com.egradx.probe.helpers.snmp.SnmpField');
+var E = Java.type('com.egradx.probe.helpers.snmp.SnmpEnumField');
+new B().withHostPort(serviceParameters.get('host'), 161)
+  .withCommunityString(serviceParameters.get('community'))     // a secret
+  .withQuery('get', 'name', new F('sysName.0'))
+  .withQuery('table', 'interfaces', new F('ifDescr', 'descr'), new E('ifOperStatus', 'status', 'IF-MIB', 'ifOperStatus'))
+  .build().execute();   // [{name: 'router-1'}, {interfaces: [{descr: 'eth0', status: 'up'}, ...]}]
+```
+
+**The builder.** The defaults are `localhost:161`, v2c, community `public`, 2 retries and 4000 ms per try.
+
+| Method | What it sets |
+|---|---|
+| `withHostPort(host, port)` | The agent |
+| `withVersion(n)` | `1`, `2` (v2c) or `3` |
+| `withCommunityString(community)` | The community, for v1 and v2c |
+| `withConfiguration(retries, timeoutMillis)` | Retries, and the wait for each try |
+| `withUsm(user, context)` | The v3 user, and its context (`''` for the default) |
+| `withAuthentication(protocol, passphrase)` | v3 authentication: `MD5`, `SHA`, `HMAC128SHA224`, `HMAC192SHA256`, `HMAC256SHA384` or `HMAC384SHA512` |
+| `withPrivacy(protocol, passphrase)` | v3 privacy: `DES`, `AES128`, `AES192`, `AES256`, `AES192DES` or `AES256DES`; needs authentication too |
+| `withNames(map)`, `withMib(name, file)`, `withMibs(map)` | Names of your own ([below](#names-and-mibs)) |
+| `withQuery(type, resultName, fields...)` | A query ([below](#queries)) |
+
+### Queries
+
+`execute()` runs the queries in order and returns one map per query, `{resultName: value}`.
+
+| Query | Returns |
+|---|---|
+| `get` | The value of the OID given; null when the agent has no such object. With several fields, a map of each field's key to its value, read in one request |
+| `next` | The object after the OID given, as `{oid, name, value}`; null past the end. One field |
+| `walk` | Every object under the OID given, as a list of `{oid, name, value}`, in OID order. One field |
+| `table` | One map per row, keyed by each field's display name (or its target); null when the table is empty |
+
+`executeSet(oid, variable)` sets one object to an snmp4j value, such as `new (Java.type('org.snmp4j.smi.OctetString'))('lab')`, and returns the agent's response.
+
+### Values
+
+| SNMP type | Comes back as |
+|---|---|
+| Counter32, Counter64, Gauge32, Unsigned32, TimeTicks | a long |
+| Integer32 | an int |
+| Null, noSuchObject, noSuchInstance | null |
+| OCTET STRING | text. `SnmpOctetStringField` reads it as ASCII, with spaces for unprintable bytes |
+| OBJECT IDENTIFIER | the numeric OID. `SnmpOIDField` turns it into its name |
+| An enumerated integer | the number. `SnmpEnumField(target, displayName, mib, object)` turns it into its label, such as `up` |
+
+### Names and MIBs
+
+- **Numeric OIDs always work:** `new F('1.3.6.1.2.1.1.5.0', 'name')`.
+- **Built in by name, with their enums:** SNMPv2-MIB, IF-MIB (ifTable and ifXTable, with the IANA interface types), HOST-RESOURCES-MIB and ENTITY-MIB. `sysDescr.0` and `IF-MIB::ifDescr.3` resolve too.
+- **Names of your own:** `withNames({ myCpuLoad: '1.3.6.1.4.1.9999.1.1' })`. A name given here hides a built-in one of the same name.
+- **A names file:** `withMib(name, file)` or `withMibs({ name: file })`. The file is a JSON object of name to OID, or one `name OID` pair per line, with `#` comments.
+- **MIB definition (`.mib`) files are not parsed.** Turn the objects you need into a names file.
+
+```js title="SNMP v3, and a vendor OID"
+var client = new B().withHostPort(serviceParameters.get('host'), 161).withVersion(3)
+  .withUsm(serviceParameters.get('user'), '')
+  .withAuthentication('SHA', serviceParameters.get('authPassphrase'))
+  .withPrivacy('AES128', serviceParameters.get('privPassphrase'))
+  .withNames({ cpuLoad: '1.3.6.1.4.1.9999.1.1.0' })
+  .withQuery('get', 'cpu', new F('cpuLoad'))
+  .withQuery('walk', 'system', new F('system'))
+  .build();
+client.execute();
+```
+
+### Errors
+
+| What happened | What the script gets |
+|---|---|
+| No answer in time. **A wrong community looks the same**, and so, with some agents, does a wrong v3 passphrase | `SocketTimeoutException`: "No SNMP answer from … in 4000 ms, 2 retries (a wrong community gets no answer either)" |
+| An agent's error status, or a v3 report (an unknown user, a wrong passphrase) | `IOException`, saying which |
+| An unknown version, protocol or query type; v3 without a user; privacy without authentication | `IllegalArgumentException` at once |
+
+An uncaught exception fails the run, with the error in the run's `error` ([troubleshooting](/docs/operate/troubleshooting#probe-helpers)).
+
+## SSH
+
+`ShellScriptExecutor` runs shell scripts on a remote machine over SSH (JSch, the mwiede fork). One class replaces the older `ShellScriptExecutor` and `ShellScriptExecutor2`.
+
+```js title="Run commands over SSH"
+const ShellScriptExecutor = Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor');
+const ShellScript = Java.type('com.egradx.probe.helpers.ssh.ShellScript');
+const ssh = new ShellScriptExecutor(serviceParameters.get('host'), 22, serviceParameters.get('user'), serviceParameters.get('password'));
+const results = ssh.execute(new ShellScript('cat /proc/loadavg | cut -d" " -f1', 'load', false),
+                            new ShellScript('sudo -S -p "" id -u', 'uid', true));
+// [{load: 0.42, scriptName: 'load', exitStatus: 0}, {uid: 0, scriptName: 'uid', exitStatus: 0}]
+```
+
+**Signing in:**
+- with a password: `new ShellScriptExecutor(host, port, user, password)`;
+- with a key's content: `new ShellScriptExecutor(host, port, user, keyContent, passphrase, true)`;
+- with a key file: `ShellScriptExecutor.withKeyFile(host, port, user, '/path/id_ed25519', passphrase)`.
+
+**Scripts:**
+- `new ShellScript(text, resultName, sudo)`: an exec channel;
+- `new ShellScript(text, resultName, 'string', sudo)`: stdout as raw text, unparsed;
+- `new ShellScript(text, resultName, sudo, true, waitSeconds)`: a shell channel. Its output lines are collected until the shell exits or `waitSeconds` pass.
+
+### Results
+
+`execute(...)` returns one map per script, in order, all from one session:
+
+| Key | What it holds |
+|---|---|
+| *the result name* | What the script printed on stdout, read as below |
+| `scriptName` | The result name |
+| `exitStatus` | The exit code, or -1 when the script didn't end |
+| `stderr` | What the script wrote there, only when it wrote anything |
+| `error` | Why the script couldn't run or end, only when that happened |
+
+How stdout is read:
+- **One line** is a number when it reads as one: whole numbers come back as Integer or Long, others as Double. Otherwise it is the trimmed text.
+- **Several `key: value` lines** become a list of maps. A new row starts each time the first key comes back.
+- **Several lines without `key: value`** come back as text.
+
+### Sudo
+
+The account's password is written to the script's stdin, so scripts use `sudo -S`. `-p ""` keeps sudo's prompt out of `stderr`. An executor that signs in with a key has no password, so it refuses sudo scripts.
+
+### Host keys
+
+Host keys are checked:
+- the first key a host shows is trusted and saved in `known_hosts` in the probe's data directory, in OpenSSH's format;
+- a changed key is refused, with a message that names the file.
+
+If the change is expected, either remove the host's line from the file, or pin the new key:
+
+```js
+ssh.setExpectedHostKeyFingerprint('SHA256:…');   // as ssh-keygen -lf prints it
+```
+
+With a fingerprint set, only that key is accepted, and it then replaces the saved one. `setKnownHostsFile(path)` uses another file.
+
+### Limits and errors
+
+- **Timeouts:** 10 seconds to connect, 5 minutes for each exec-channel script. `setConnectTimeoutMillis` and `setCommandTimeoutMillis` change them. A script past its time is stopped, and the next script still runs.
+- **Sessions:** at most 7 at once to one host, across the probe.
+- **No session at all** (an unreachable host, a timeout, a refused sign-in, an untrusted host key): `execute` throws `ShellScriptException`, saying why.
+
+## Windows: WMI and scripts over WinRM
+
+Scripts reach Windows machines through WinRM (WS-Management), from a probe on Linux or Windows. There is no DCOM, JACOB or SMB. For `localhost` with no credentials, the helpers run PowerShell and scripts on the probe's own machine directly, when the probe runs on Windows.
+
+### Setting up a target
+
+WinRM listens on **HTTPS 5986** by default in the helpers. On each target:
+
+1. **A listener.** `winrm quickconfig -transport:https` needs a server certificate for the host's name. Open the port with `New-NetFirewallRule`.
+2. **An account** that is an administrator, or a member of `Remote Management Users`. WMI also needs rights on the namespace.
+3. **A sign-in method:**
+   - **NTLM**, the default, works with local and domain accounts. It is enabled on every target as part of `Negotiate`. Channel binding isn't sent, so the target's `CbtHardeningLevel` must stay `Relaxed` (its default). Kerberos isn't supported.
+   - **Basic** works with local accounts only, and needs `winrm set winrm/config/service/auth @{Basic="true"}`.
+4. **The certificate.** A public CA needs nothing more. For a private CA or the host's own certificate, use `withTrustedCertificates('/path/ca.pem')`. `withInsecureTls()` accepts any certificate, and is for lab hosts only.
+
+**HTTP 5985** works only where the target allows unencrypted traffic (`winrm set winrm/config/service @{AllowUnencrypted="true"}`). The helpers don't encrypt messages themselves, so use it only on trusted networks, with `withHttps(false)`.
+
+### WMI
+
+```js title="Query WMI"
+var WmiClientBuilder = Java.type('com.egradx.probe.helpers.windows.WmiClientBuilder');
+var results = new WmiClientBuilder().withHost('srv1')
+    .withCredentials(serviceParameters.get('user'), serviceParameters.get('password'))   // 'CORP\\probe'
+    .withQuery('select Caption, LastBootUpTime from Win32_OperatingSystem', ['Caption', 'LastBootUpTime'], ['Caption', 'Boot'])
+    .build().execute();
+results.get(0).getQueryResult();   // [{Caption: 'Microsoft Windows Server 2022 Standard', Boot: '2026-11-01T06:12:44.5000000+00:00'}]
+```
+
+- **`execute()`** returns one `WmiQueryResult` per query, in order. `getQueryResult()` is one map per row, keyed by the display names (or the columns), or **null when that query failed**; the failure is in the probe's log.
+- **Not reaching the machine at all** throws a `WinRmException`.
+- **Values:** numbers stay numbers, and dates are ISO 8601 strings. A property missing on a row is null.
+- **`withNamespace(ns)`** queries another namespace than `ROOT\CIMV2`.
+- **`startProcess(commandLine)`** returns the new process's id, and **`killProcess(pid)`** stops it, both through Win32_Process.
+
+### Windows scripts
+
+```js title="Run PowerShell on a server"
+var B = Java.type('com.egradx.probe.helpers.windows.WindowsScriptBuilder');
+var E = Java.type('com.egradx.probe.helpers.windows.WindowsScriptExecutorBuilder');
+var out = new E().withRemoteHostDetails('srv1', serviceParameters.get('user'), serviceParameters.get('password')).build()
+    .execute(new B('Get-Service | % { "Name: " + $_.Name; "Status: " + $_.Status }', 'services').withScriptType('ps1').build());
+out.get(0);   // {services: [{Name: 'WinRM', Status: 'Running'}, ...], exitStatus: 0, stderr: ''}
+```
+
+- **Script types:** `vbs` (cscript, the default), `ps1` (PowerShell, `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`), `bat` or `cmd`. `withCustomProcess(caption, commandLine)` sets another program, and `withArguments(text)` adds arguments.
+- **How it runs:** the script travels through the WinRM shell to `%TEMP%` on the target, runs there and is deleted. Several scripts in one `execute` share one shell.
+- **Results:** one map per script, with its result name, `exitStatus` and `stderr`. The output is read as SSH's is: one line is a number or text, `key: value` lines are a list of rows, other lines are text, and blank output is null. `withOutputType('string')` returns it as printed; any other type than `list` and `string` reads it as JSON, and output that isn't JSON comes back as text. A script that prints `EGRADX Error` anywhere in its output reports its own failure: that output comes back as text, unparsed.
+- **Without a user name,** scripts run on the probe's own machine, as before, and only when the probe is on Windows.
+
+### Options on both builders
+
+| Method | What it does | Default |
+|---|---|---|
+| `withPort(port)` | The WinRM port | 5986, or 5985 with HTTP |
+| `withHttps(false)` | HTTP instead of HTTPS | HTTPS |
+| `withAuthentication('basic')` | `basic` or `ntlm` | `ntlm` |
+| `withTrustedCertificates(file)` | A PEM or DER file of certificates to trust, instead of Java's CAs | Java's CAs |
+| `withInsecureTls()` | Trusts any certificate and host name; lab hosts only | off |
+| `withOperationTimeout(seconds)` | How long the target may hold one request | 20 |
+| `withConnectTimeout(seconds)` | How long to wait to connect | 10 |
+
+### The WinRM client
+
+`WinRmClient` is the WS-Man client the helpers use, for any command or PowerShell script. It needs credentials; close it when done.
+
+```js
+var WinRmClient = Java.type('com.egradx.probe.helpers.windows.winrm.WinRmClient');
+var winrm = WinRmClient.builder('srv1').credentials(serviceParameters.get('user'), serviceParameters.get('password')).build();
+try {
+  var r = winrm.runPowerShell('Get-Service WinRM | Select-Object -Expand Status');
+  ({ status: r.stdout().trim(), exitCode: r.exitCode(), stderr: r.stderr() })
+} finally {
+  winrm.close();
+}
+```
+
+`run(command, args...)` runs a program; `openShell()` keeps one shell for several commands. A `WinRmException` says what went wrong: "WinRM at … refused the sign-in of …" (HTTP 401), "Could not reach WinRM at …", or the WS-Management fault.
+
+## Browsers
+
+`chromeDriverFactory` and `firefoxDriverFactory` are bound into every script, as before, on Selenium 4. Each run gets its own pair.
+
+```js title="A screenshot with headless Chrome"
+var driver = chromeDriverFactory.getDriver();   // headless
+try {
+  driver.get(serviceParameters.get('url'));
+  ({ title: driver.getTitle(), png: driver.getScreenshotAs(Java.type('org.openqa.selenium.OutputType').BASE64) })
+} finally {
+  driver.quit();
+}
+```
+
+- **`getDriver()`** starts Chrome or Firefox headless. `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_HEADLESS=false` gives it a window.
+- **`getDriver(options)`** takes the script's own `ChromeOptions` or `FirefoxOptions`, as given.
+- **`driver.quit()`** ends the browser. Any browser a run leaves open is quit when the run ends, and when the probe stops.
+- **The browser** (Chrome or Firefox) must be installed on the probe's machine, or in its image.
+- **The driver:** Selenium Manager finds chromedriver or geckodriver, or downloads it into `~/.cache/selenium` (`SE_CACHE_PATH` moves it). For sites without internet, put the drivers in a folder and set `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH` to it.
+
+Selenium may log "Unable to find CDP implementation" when Chrome is newer than the DevTools versions it carries. It is harmless for scripts that drive pages ([troubleshooting](/docs/operate/troubleshooting#unable-to-find-cdp-implementation-in-the-log)).
+
+On a probe with `helpers` host access, Selenium's classes (`org.openqa.selenium.*`) load by name, so screenshots and element lookups work there too.
+
+## Ping
+
+```js
+var ImUtil = Java.type('com.egradx.probe.helpers.net.ImUtil');
+ImUtil.ping(serviceParameters.get('host'));   // 'ONLINE' or 'OFFLINE'
+```
+
+- **`ImUtil.ping(target)`** runs the system's own `ping`, with two echoes of two seconds each, and returns `ONLINE` or `OFFLINE`.
+- It takes a host name or an IP address only, and never goes through a shell. Anything else throws `IllegalArgumentException`: "Not a host name or IP address".
+- **`ImUtil.isLocalIp(ip)`** says whether an address belongs to the probe's machine.
+
+
+`ImUtil.tcpCheck(host, port, timeoutMillis)` (or `tcpCheck(host, port)`, 3 seconds) says whether a TCP connection to
+the port opens: `ONLINE` or `OFFLINE`, nothing sent. It answers where ping is blocked, and says whether the service
+itself is there, before an SSH or WinRM script:
+
+```javascript
+const ImUtil = Java.type('com.egradx.probe.helpers.net.ImUtil');
+if (ImUtil.tcpCheck('server-01', 22, 3000) === 'OFFLINE') {
+  throw new Error('server-01 does not answer on port 22');
+}
+```
+
+Ping and the TCP check are in every probe, before any pack: they need nothing but Java.
+## Java Access Bridge
+
+`JavaAccessBridgeController` drives a Java desktop application through the Java Access Bridge controller service on the probe's machine, as before. The service itself isn't part of EGRADX.
+
+```js
+var JAB = Java.type('com.egradx.probe.helpers.robotics.JavaAccessBridgeController');
+JAB.sendJavaAccessBridgeTypeCommand('name=User', serviceParameters.get('user'));
+JAB.sendJavaAccessBridgeActionCommand('name=Save as&role=push button', 'click');
+```
+
+- `sendJavaAccessBridgeActionCommand(nodeQuery, action)`, `sendJavaAccessBridgeTypeCommand(nodeQuery, text)` and `sendJavaAccessBridgeSelectCommand(nodeQuery, index)` call the service on `localhost` and return the first line of its answer.
+- The node query is plain `name=value&...` pairs; the probe encodes them.
+- The service's port is `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_JAVAACCESSBRIDGEPORT` (9999).
+- When the service isn't running, the call throws `JABControllerNotAvailableException`.
+
+## AutoItX
+
+`AutoItX` automates Windows desktops, with the same methods and constants as before (`SW_*`, `OPT_*`). It calls AutoIt's own DLL through JNA: no JACOB, no COM registration. **Windows only.**
+
+**Set-up, on the probe's machine:**
+1. Download AutoItX from autoitscript.com, and put `AutoItX3_x64.dll` on the machine.
+2. Set `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_AUTOITDLL=C:\path\AutoItX3_x64.dll`, or put the DLL on the library path (`PATH`, `jna.library.path`).
+3. Restart the probe.
+
+```js
+var AutoItX = Java.type('com.egradx.probe.helpers.robotics.AutoItX');
+var x = new AutoItX();
+x.run('notepad.exe');
+if (x.winWaitActive('Untitled - Notepad', '', 10)) {
+  x.send('Checked by the probe');
+  x.winClose('Untitled - Notepad');
+}
+({ error: x.getError() })
+```
+
+- **Without the DLL,** or on Linux or macOS, `new AutoItX()` throws, saying what is missing.
+- **`getError()`** is AutoIt's `@error` after each call.
+- **`runAsSet(user, domain, password)`** keeps the credentials for the next `run` and `runWait` calls, which then use the DLL's `RunAs`.
+- **Not in the DLL:** the INI and registry methods, `blockInput`, `cdTray` and `winList` were in AutoIt's COM object only. They throw `UnsupportedOperationException`.
+- **Fixed from the older version:** `winActive` returns true or false; `controlListViewGetSelectedArray` returns every selected item; the list view "ViewChange" command is spelt correctly; `charLength` sets the buffer size.
+
+## Extension servers
+
+`ExtensionUtilities` lets a script start servers on the probe, on Jetty 12 and CXF 4. The classes they serve come from a library sent with the script.
+
+```js
+var X = Java.type('com.egradx.probe.helpers.ext.ExtensionUtilities');
+var server = X.createSoapServer(0, 'probe');                        // port 0: a free port
+X.publishSoapService(new (Java.type('com.example.EchoService'))(), 'probe', 'echo');
+var port = server.getConnectors()[0].getLocalPort();               // http://127.0.0.1:<port>/probe/echo?wsdl
+// ...
+server.stop();
+```
+
+| Method | What it starts |
+|---|---|
+| `createWebServerWithServlet(port, servletClass, '/path')` | A web server with one servlet. The older one never registered the servlet |
+| `createSoapServer(port, 'context')`, then `publishSoapService(bean, 'context', 'path')` | A SOAP server, and a `@WebService` at `/context/path` (WSDL at `?wsdl`). The older `publishSoapService` returned null |
+| `createRestServer(resource, host, port, 'context')` | A JAX-RS resource served as JSON (Jackson). It returns the CXF factory, with the server already running |
+
+- **Servers listen on `127.0.0.1`** unless the script names another address: the overloads with a host, or `'0.0.0.0'` for every one.
+- **Port 0** picks a free port: `server.getConnectors()[0].getLocalPort()`.
+- **A script stops what it starts:** `server.stop()` for the web and SOAP servers (stopping a SOAP server also shuts down its CXF bus), and `ExtensionUtilities.stopRestServer(factory)` for REST. The probe doesn't stop them at the end of the run.
+
+## Moving older scripts
+
+**Change only the package** in `Java.type`: the simple class names stay as they were. (Rename the client object to `probeClient` too: [moving older scripts](/docs/guides/probe-scripts#moving-older-scripts).)
+
+| Older class | EGRADX class |
+|---|---|
+| `SnmpClientBuilder`, `SnmpClient` | `com.egradx.probe.helpers.snmp.SnmpClientBuilder`, `…snmp.SnmpClient` |
+| `…snmp.query.SnmpField`, `SnmpOctetStringField`, `SnmpOIDField`, `SnmpEnumField` | `com.egradx.probe.helpers.snmp.SnmpField` and the others: the field classes moved from `snmp.query` into `snmp` |
+| `ShellScriptExecutor`, `ShellScriptExecutor2` | `com.egradx.probe.helpers.ssh.ShellScriptExecutor`: one class, with both sign-ins |
+| `ShellScript` | `com.egradx.probe.helpers.ssh.ShellScript` |
+| `WmiClientBuilder`, `WmiClient`, `WmiQueryResult` | `com.egradx.probe.helpers.windows.WmiClientBuilder`, … |
+| `WindowsScriptExecutorBuilder`, `WindowsScriptExecutor`, `WindowsScriptBuilder`, `WindowsScript` | `com.egradx.probe.helpers.windows.WindowsScriptExecutorBuilder`, … |
+| — | `com.egradx.probe.helpers.windows.winrm.WinRmClient`: new |
+| `chromeDriverFactory`, `firefoxDriverFactory` | The same bound names (`com.egradx.probe.helpers.browser.ChromeDriverFactory`, `FirefoxDriverFactory`) |
+| `ImUtil` | `com.egradx.probe.helpers.net.ImUtil` |
+| `…robotics.AutoItX` | `com.egradx.probe.helpers.robotics.AutoItX` |
+| `JavaAccessBridgeController` | `com.egradx.probe.helpers.robotics.JavaAccessBridgeController` |
+| `ExtensionUtilities` | `com.egradx.probe.helpers.ext.ExtensionUtilities` |
+
+### What a porter must know
+
+The helpers fix old bugs instead of copying them, so some results change:
+
+- **SNMP `get` reads the OID itself.** The older one sent a getNext, so its `get` returned the object *after* the one named. A script that asked for `sysName` to get `sysName.0` now names `sysName.0`.
+- **Errors and timeouts throw.** An SNMP agent that doesn't answer raises `SocketTimeoutException`, and an agent's error raises `IOException`; the older helpers returned null. A failed SSH connection throws `ShellScriptException`; the older v1 threw a RuntimeException and its v2 returned `[{EXCEPTION: e}]`. Catch them where a script must carry on.
+- **SSH host keys are checked.** The previous probe turned checking off for the whole probe. The first key is trusted; a changed key is refused ([host keys](#host-keys)).
+- **Results gain `exitStatus` and `stderr`,** for SSH and Windows scripts, and SSH also returns `scriptName` every time. Stdout is parsed even when the script wrote to stderr: the older one returned null then, so its `sudo -S` results were usually null.
+- **Integers stay integers.** A one-line `42` is an Integer, not `42.0` as before, from SSH and from Windows scripts. A script that turns the value into text now gets `42`, not `42.0`.
+- **`.mib` files aren't parsed.** The previous probe loaded MIBs with mibble. The common MIBs are built in; give others as names files or `withNames` ([names and MIBs](#names-and-mibs)).
+- **WMI runs as PowerShell `Get-CimInstance` over WinRM**, so targets need WinRM ([setting up a target](#setting-up-a-target)). Dates are ISO 8601, not WMI's `yyyyMMddHHmmss.ffffff+zzz`. A remote host without credentials is refused, not queried locally.
+- **A Windows script's failure marker is `EGRADX Error`.** Scripts from the previous platform printed a different marker to report their own failure; print `EGRADX Error` instead, or the output is parsed as usual.
+- **Windows scripts need no SMB share.** `withRemoteDirectoryDetails` is accepted and ignored; `withCloseOutputStreamAfterLocalInvocation` is kept, and standard input is now always closed.
+- **Unknown SNMP versions, protocols and query types are refused.** snmp4j's global security state is no longer changed.
+- **Extension servers listen on `127.0.0.1`** unless told otherwise, and servlet and SOAP publishing now work.
+
+The [recipe](/docs/recipes/move-an-older-probe-script-to-egradx) walks through a script.
+
+## Guarantees and limits
+
+- **Tested against real things:** an snmp4j agent, an Apache MINA SSH server, a WS-Man test server, local WMI and scripts on Windows, headless Chrome, ping and a client call to each extension server.
+- **WinRM's NTLM** has been tried against a test server only, not a real Windows host yet. There is no Kerberos, no channel binding, and no message encryption over HTTP.
+- **AutoItX** has not been tested against AutoIt's real 64-bit DLL yet: its calls are checked against a stand-in.
+- **No `.mib` parsing:** the built-in MIBs, numeric OIDs and names files only.
+- **The light probe's jar is 101 MB**, with no helper inside (it was 144 MB with every helper); each pack is a download of its own, from 0.6 MB (SSH) to 24 MB (browsers) ([the EGRADX packs](/docs/guides/capability-packs#the-egradx-packs)).
+- **Java only:** the helpers are in the Java probe program, whatever the hub's language.
+
+## See also
+
+- [Writing probe scripts](/docs/guides/probe-scripts) · [The probe program](/docs/guides/probe-program#settings) · [Sending work to probes](/docs/guides/probe-work)
+- Recipes: [poll an SNMP device](/docs/recipes/poll-an-snmp-device) · [run a command over SSH](/docs/recipes/run-a-command-over-ssh) · [query WMI on a Windows server](/docs/recipes/query-wmi-on-a-windows-server) · [take a screenshot with headless Chrome](/docs/recipes/take-a-screenshot-with-headless-chrome) · [move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx)
+- [Troubleshooting](/docs/operate/troubleshooting#probe-helpers) · [Security checklist](/docs/operate/security)

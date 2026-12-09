@@ -1,0 +1,77 @@
+---
+title: Run a command over SSH
+description: A probe script that runs commands on a Linux server over SSH, with a password or a key sent as a secret, sudo, the exit status and stderr, and the server's host key checked.
+---
+
+<Parity id="probe.helpers" />
+
+The probe's SSH helper signs in from the probe's network and runs each command in turn, in one session ([SSH](/docs/guides/probe-helpers#ssh)). The work is sent as in [sending work to probes](/docs/guides/probe-work).
+
+You need a connected probe that reaches the server on its SSH port, an account on the server, and `egradx.probe.script.manage` and `egradx.probe.manage`.
+
+## 1. Write the script
+
+```js title="disk-and-load.js"
+const ShellScriptExecutor = Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor');
+const ShellScript = Java.type('com.egradx.probe.helpers.ssh.ShellScript');
+
+const ssh = new ShellScriptExecutor(serviceParameters.get('host'), 22,
+                                    serviceParameters.get('user'), serviceParameters.get('password'));
+const results = ssh.execute(
+  new ShellScript('cut -d" " -f1 /proc/loadavg', 'load', false),
+  new ShellScript('df -P / | awk \'NR==2 { print "used: " $5; print "mount: " $6 }\'', 'disk', false),
+  new ShellScript('sudo -S -p "" systemctl is-active nginx', 'nginx', true));
+
+({ load: results.get(0).get('load'), disk: results.get(1).get('disk'),
+   nginx: results.get(2).get('nginx'), nginxExit: results.get(2).get('exitStatus') })
+```
+
+Each script gives a map: its output under its result name, `scriptName` and `exitStatus`, and `stderr` or `error` when there is any.
+
+- **`load`** is one line that reads as a number, so it comes back as one: `0.42`.
+- **`disk`** is `key: value` lines, so it comes back as rows: `[{used: '41%', mount: '/'}]`.
+- **`nginx`** runs with sudo: the password goes to `sudo -S` on stdin, and `-p ""` keeps the prompt out of `stderr`. A stopped service gives `inactive` and an `exitStatus` of 3, without failing the run.
+
+## 2. Register it and send it, with the password as a secret
+
+Register `disk-and-load.js` as in [poll an SNMP device](/docs/recipes/poll-an-snmp-device#2-register-it), then:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "disk-and-load", "parameters": { "host": "10.0.0.7", "user": "probe" },
+        "secrets": { "password": "…" } }'
+```
+
+## 3. Or sign in with a key
+
+Send the private key itself as a secret, and its passphrase if it has one:
+
+```js
+const ssh = new ShellScriptExecutor(serviceParameters.get('host'), 22, serviceParameters.get('user'),
+                                    serviceParameters.get('privateKey'), serviceParameters.get('keyPassphrase'), true);
+```
+
+Or read a key file kept on the probe's machine: `ShellScriptExecutor.withKeyFile(host, 22, user, '/etc/egradx-probe/id_ed25519', passphrase)`. A key sign-in has no password, so it refuses sudo scripts.
+
+## 4. The first connection
+
+The first time, the server's host key is trusted and saved in `known_hosts` in the probe's data directory. After that, a changed key is refused, and the run fails with "The host key of … has changed". To pin the key from the start instead, pass its fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server):
+
+```js
+ssh.setExpectedHostKeyFingerprint(serviceParameters.get('hostKey'));   // 'SHA256:…'
+```
+
+## 5. Long commands
+
+Each command may run 5 minutes, and connecting 10 seconds. Change them before `execute`:
+
+```js
+ssh.setCommandTimeoutMillis(15 * 60 * 1000).setConnectTimeoutMillis(20000);
+```
+
+A command past its time is stopped, gets `exitStatus` -1 and an `error`, and the next one still runs. Keep the work's `runTimeoutSeconds` longer than all the commands together.
+
+## See also
+
+- [SSH](/docs/guides/probe-helpers#ssh) · [Troubleshooting: the host key changed](/docs/operate/troubleshooting#ssh-the-host-key-of--has-changed) · [Security checklist](/docs/operate/security)

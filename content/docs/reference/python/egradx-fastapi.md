@@ -18,7 +18,7 @@ async def me():
 
 | Export | What it is |
 |---|---|
-| `install_egradx(app, verifier=None, resolve=None)` | Adds the middleware and the error handlers. |
+| `install_egradx(app, verifier=None, resolve=None, authenticator=None)` | Adds the middleware and the error handlers. The caller is checked with `verifier` and `resolve`, or with an `authenticator` (egradx-security's `EgradxCallerAuthenticator`; egradx-auth's `auth.callers`), the check egradx-grpc shares. |
 | `EgradxMiddleware` | Gives each request:<ul><li>an id: the caller's `X-Request-ID` (or `X-Trace-Id`) when well-formed, else a UUID, returned in `X-Request-ID` on every response;</li><li>the EGRADX context, with the id in `egradx-observability`'s logging context too (Java's MDC), so log lines and the work the request hands off (notifications, audit records) carry it;</li><li>with a `verifier`, the bearer token's caller as the context's user. `resolve` looks the caller up afresh, as egradx-auth's will.</li></ul>A failure nothing else handled becomes 500 `INTERNAL_ERROR`: logged, revealing nothing. |
 | `install_error_handlers(app)` | Writes the error envelope for:<ul><li>`EgradxError`s;</li><li>bodies that aren't JSON, or don't fit the endpoint's model (400 `INVALID_REQUEST`);</li><li>unknown paths (404 `NOT_FOUND`);</li><li>methods a path doesn't take (405, with `Allow`);</li><li>other HTTP errors.</li></ul> |
 | `require_authenticated` | A dependency: 401 `NOT_AUTHENTICATED` without a token, `SESSION_EXPIRED` with a refused one, as Java's `EgradxAuthenticationEntryPoint`. |
@@ -44,14 +44,15 @@ Register outermost (`install_egradx` does). For every request:
 - the EGRADX request context, which `current_context()` reads anywhere in the request;
 - with a `verifier`: the bearer token's caller as the context's user. `resolve` looks the caller up
   afresh, as Java's EgradxAuthenticationFilter does (egradx-auth provides one): what it returns becomes
-  the user, None leaves the request anonymous, TokenRejectedException refuses the token. A request
+  the user, None leaves the request anonymous, TokenRejectedException refuses the token. Or, instead of
+  both, an `authenticator` (egradx-auth's `auth.callers`), the caller check gRPC shares. A request
   without a token, or with a refused one, continues anonymous; `require_authenticated` decides;
 - a failure nothing else handled: 500 INTERNAL_ERROR, logged, revealing nothing.
 
 #### Constructor
 
 ```python
-def __init__(app: ASGIApp, verifier: TokenVerifier | None = None, resolve: Resolve | None = None, request_headers: tuple[str, ...] = ('X-Request-ID', 'X-Trace-Id'), response_header: str = 'X-Request-ID') -> None
+def __init__(app: ASGIApp, verifier: TokenVerifier | None = None, resolve: Resolve | None = None, request_headers: tuple[str, ...] = ('X-Request-ID', 'X-Trace-Id'), response_header: str = 'X-Request-ID', authenticator: CallerAuthenticator | None = None) -> None
 ```
 
 ## Functions
@@ -67,10 +68,11 @@ The signed-in caller of the current request, or None.
 ### `install_egradx`
 
 ```python
-def install_egradx(app: FastAPI, verifier: TokenVerifier | None = None, resolve: Resolve | None = None) -> None
+def install_egradx(app: FastAPI, verifier: TokenVerifier | None = None, resolve: Resolve | None = None, authenticator: CallerAuthenticator | None = None) -> None
 ```
 
-Adds the middleware and the error handlers: everything the SDK needs of an application.
+Adds the middleware and the error handlers: everything the SDK needs of an application. The caller is checked
+with `verifier` and `resolve`, or with `authenticator` (egradx-auth's `auth.callers`).
 
 ### `install_error_handlers`
 

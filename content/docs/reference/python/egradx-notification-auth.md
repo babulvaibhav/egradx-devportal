@@ -10,7 +10,7 @@ Joins `egradx-notification` to `egradx-auth`, imported as `egradx.notification_a
 | Export | What it is |
 |---|---|
 | `notifications_with_auth(auth, options)` | Adds the notification authorities to auth's catalog (call it before `auth.start()`). Returns the options with auth's resolvers (inbox viewers, admin actors, recipients, audiences and preferences), the account-message types, and their templates. Resolvers the options already set are kept. |
-| `connect_account_messages(auth, notifications)` | Lets egradx-auth send reset links, invitations, email-change codes, contact-verification codes, sign-in and sign-up codes, and the sign-in-method-added notice (`egradx.auth.sign-in-code`, `egradx.auth.signup-code`, `egradx.auth.sign-in-method-added`) through the outbox. |
+| `connect_account_messages(auth, notifications)` | Lets egradx-auth send reset links, invitations, email-change codes, contact-verification codes, sign-in and sign-up codes, the sign-in-method-added notice (`egradx.auth.sign-in-code`, `egradx.auth.signup-code`, `egradx.auth.sign-in-method-added`), and two-factor codes on the method's own channel (`egradx.auth.two-factor-code`, `NotificationTwoFactorCodes`) through the outbox. |
 | `account_message_types()`, `account_templates()` | The account messages, from `contracts/notification-templates/egradx-notification-auth`, which the wheel carries. Each type is replaceable, so an application can declare its own version. |
 | `mask_email`, `format_when` | As the Java sender writes them: `c***w@acme.test`, and `1 Oct 2026, 09:00 UTC`. |
 
@@ -202,6 +202,29 @@ def __init__(notifications: EgradxNotifications, now = _now) -> None
 
 ```python
 async def send(challenge: ContactChallenge) -> None
+```
+
+### `NotificationTwoFactorCodes`
+
+```python
+class NotificationTwoFactorCodes
+```
+
+Sends two-factor codes (docs/auth/two-factor.md) on the method's channel, email, SMS or WhatsApp, to the verified
+address egradx-auth gives; `setUp` tells a code for setting a method up from one for signing in. Queued through the
+outbox in egradx-auth's transaction, so the code goes out if and only if it was stored. As Java's
+EgradxNotificationTwoFactorCodeSender.
+
+#### Constructor
+
+```python
+def __init__(notifications: EgradxNotifications, now = _now) -> None
+```
+
+#### `send`
+
+```python
+async def send(code: TwoFactorCode) -> None
 ```
 
 ## Functions

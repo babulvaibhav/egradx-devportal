@@ -1,0 +1,49 @@
+---
+title: Rotate the signing keys
+description: Change the key your application signs its tokens with — on a schedule of your choosing, now, or at once after a suspected leak — without signing anyone out.
+---
+
+<Parity id="core.keys" />
+
+The SDK rotates the signing key every 90 days by itself. Do this to change that period, to rotate now, or to retire a key you think has leaked.
+
+## Change the schedule
+
+| Java (`egradx.auth.signing-keys.*`) | Node (`auth: { signingKeys }`) | Python (`AuthOptions(signing_keys=SigningKeySettings(…))`) |
+|---|---|---|
+| `rotation-period: 30d` | `rotationPeriodMs: 30 * 24 * 3600_000` | `rotation_period_days=30` |
+| `auto-rotate: false`: only on demand | `autoRotate: false` | `auto_rotate=False` |
+
+Each instance checks every hour (`check-interval`), and at start.
+
+## Rotate now
+
+Signed in as the platform administrator (the platform permission `egradx.signing-key.manage`):
+
+```sh
+curl -X POST https://api.example.com/egradx/auth/platform/signing-keys/rotate \
+  -H "Authorization: Bearer $PLATFORM_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "retireNow": false }'
+```
+
+The answer is every key, the new current one first. The old key stops signing at once and keeps verifying until the tokens it signed have expired: the access-token lifetime plus 5 minutes. Nobody notices.
+
+`GET /egradx/auth/platform/signing-keys` lists them at any time: `kid`, `current`, `imported`, `createdAt`, `signingUntil`, `retiresAt`. No private key is ever answered.
+
+## After a suspected leak
+
+Send `"retireNow": true`. The old key stops verifying at once, so every access token it signed is refused (`SESSION_EXPIRED`). Clients renew with their refresh tokens, which are not signed with it, so people stay signed in; the web packages do that by themselves.
+
+Services that [verify your tokens through the JWKS](/docs/recipes/verify-tokens-with-the-jwks) refuse the old key's tokens once their cached keys are refreshed: the JWKS is cached for up to 5 minutes.
+
+A leaked **passphrase** is a different matter: it unseals every private key in the database. Rotating doesn't help, since the new key is sealed with the same passphrase, and the SDK has no way to change the passphrase yet: a changed one can read neither the keys nor the authenticator-app secrets sealed with the old one. Tell the SDK team.
+
+## How it behaves
+
+- **One instance rotates,** in any language: the rotation runs under a PostgreSQL advisory lock, and there is only ever one current key.
+- **Other instances follow at once:** one that meets a `kid` it doesn't know reloads the keys.
+- **Recorded** as `auth.signing_key.rotated`, with `reason` (`schedule` or `manual`) and `retireNow`.
+
+## See also
+
+- [Keys](/docs/guides/keys) · [Security checklist](/docs/operate/security)

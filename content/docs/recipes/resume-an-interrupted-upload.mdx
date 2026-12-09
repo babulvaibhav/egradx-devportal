@@ -1,0 +1,90 @@
+---
+title: Resume an interrupted upload
+description: Pause, resume and cancel a large upload, and pick it up after a dropped connection, a closed tab or a reload — what the client remembers, and how to offer "continue" in your own screen.
+---
+
+<Parity id="files.resumable" />
+
+A file sent in parts (over 8 MB, see [upload large files](/docs/recipes/upload-large-files)) can stop at any point and go on later from the parts that arrived. You write no bookkeeping: the server keeps the parts, and the browser client remembers which upload belongs to which file.
+
+## What is kept, and where
+
+- **On the server:** the parts that arrived, for 24 hours after the last one (`resumable.ttl`). Then the hourly clean-up abandons the upload.
+- **In the browser:** the upload's id and expiry, in `localStorage`, under a key made of the file's **name, size and last-modified date**, and the **purpose and record** it is for. Nothing of the file itself.
+
+So the same file, chosen again for the same record, resumes: after a pause, an error, a reload, or the next day. Another file, or the same file for another record, starts a new upload. A `Blob` that isn't a `File` has no date and is never remembered.
+
+## 1. Pause, resume, cancel
+
+With the copy-in `file-upload` or `attachments` screen, the buttons are there. With `useResumableUpload`:
+
+```tsx
+const upload = useResumableUpload({ attachedType: 'order', attachedId: order.id });
+
+upload.pause();   // stops sending; the parts that arrived wait on the server
+upload.resume();  // goes on from where it stopped
+upload.cancel();  // stops, and has the server drop the parts
+```
+
+- **`pause()`** aborts the parts on their way; `paused` becomes true and the promise from `upload(file)` stays pending.
+- **`resume()`** asks the server which parts it has, and sends the rest.
+- **`cancel()`** rejects the promise with an `AbortError` and abandons the upload on the server. After a failure, it drops the failed upload's parts too.
+- **Leaving the page** (the component unmounts) pauses: the parts stay.
+
+With the client alone, the signal pauses:
+
+```ts
+const controller = new AbortController();
+const sending = client.files.uploadResumable(file, { attachedType: 'order', attachedId: order.id, signal: controller.signal });
+
+controller.abort();                                                        // pause: `sending` rejects with an AbortError
+await client.files.uploadResumable(file, { attachedType: 'order', attachedId: order.id }); // resume: only the missing parts
+await client.files.abandonUpload(file, { attachedType: 'order', attachedId: order.id });   // or give up: the parts are removed
+```
+
+Pass the same `attachedType`, `attachedId` and `purpose` each time: with the file, they find the remembered upload.
+
+## 2. After a dropped connection
+
+The client already sends a failed part again, 3 times, waiting 1, 2 and 4 seconds. If the connection stays down, the upload fails with `NETWORK_ERROR` and the parts that arrived stay. **Try again** (the screens) or `upload.upload(upload.file)` (the hook) sends only the missing ones. `upload.file` holds the file that last failed, for that button.
+
+## 3. After a reload: offer to continue
+
+The browser can't reopen a file by itself after a reload: the person chooses it again. Tell them they can:
+
+```tsx
+import { useEgradxClient } from '@babulvaibhav/egradx-react';
+
+function ChooseAgainHint({ file, orderId }: { file: File; orderId: string }) {
+  const client = useEgradxClient();
+  return client.files.hasRememberedUpload(file, { attachedType: 'order', attachedId: orderId })
+    ? <p>Part of {file.name} is uploaded already: it will continue where it stopped.</p>
+    : null;
+}
+```
+
+`hasRememberedUpload` is true while the remembered upload hasn't expired. If the server has dropped it meanwhile, `uploadResumable` starts over by itself.
+
+## 4. Where it is remembered
+
+`localStorage` by default. Give the client another storage, or none:
+
+```ts
+const client = createEgradxClient({
+  baseUrl: '/api',
+  uploadStorage: sessionStorage,   // forgotten when the tab closes; null remembers nothing
+});
+```
+
+`remember: false` on one call does the same for that upload. Expired entries are swept on the next upload. Signing out doesn't clear them: they hold ids only, and an upload answers 404 to anyone but its starter.
+
+## How it behaves
+
+- **An upload is its starter's alone.** Another person, or the same person in another organization, gets 404 and starts a new one.
+- **An expired upload starts over once**, by itself (`FILE_UPLOAD_EXPIRED`).
+- **A refusal that resuming can't fix** (no permission, a type not allowed, too large) abandons the upload at once, so nothing waits 24 hours for nothing.
+- **A finish whose answer was lost** (the connection dropped just then) is found on the next attempt: the upload's id is the file's id, so the client gets the stored file instead of sending again.
+
+## See also
+
+- [Upload large files](/docs/recipes/upload-large-files) · [Files: resumable upload](/docs/guides/files#in-the-browser) · [Call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api)

@@ -1,0 +1,137 @@
+---
+title: Add the probe admin screens to your app
+description: Copy in the probe-admin block with shadcn, give each screen a route, gate it with <Can>, and let the live stream through — in React with Vite or Next.js.
+---
+
+<Parity id="probe.live" />
+
+Seven ready screens: clusters, a cluster, a probe with its capabilities and live log, scripts with their needs, work, results, and the Capabilities page for capability packs. They talk only to your app's backend ([probe admin screens](/docs/guides/probe-admin-screens)).
+
+You need:
+
+- a backend that serves the [probe service](/docs/guides/probes#wiring-it-in), in any language;
+- a React frontend on `@babulvaibhav/egradx-react`, initialised for shadcn (`components.json`, Tailwind) ([web](/docs/guides/web#copy-in-screens));
+- a person who holds `egradx.probe.view` to see them. Every organization's Admin role has all three probe permissions.
+
+## 1. Copy in the screens
+
+```sh
+npx shadcn@latest add https://<this portal>/r/probe-admin.json
+```
+
+Answer **no** when asked to overwrite shadcn primitives you already have. The screens go to `components/egradx/probes/`, and `probe-admin.tsx` there exports them all.
+
+## 2. Give each screen a route
+
+The screens move between each other only through callbacks, so wire them to your router. These routes are only suggestions.
+
+**React Router (Vite):**
+
+```tsx title="src/app/ProbeRoutes.tsx"
+import { Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import {
+  ProbeCapabilities, ProbeCluster, ProbeClusters, ProbeDetail, ProbeResults, ProbeScripts, ProbeWorkDetail,
+} from '@/components/egradx/probes/probe-admin';
+import { notify } from '@/lib/notify';   // your toasts
+
+export function ProbeRoutes() {
+  const go = useNavigate();
+  return (
+    <Routes>
+      <Route index element={<ProbeClusters onOpenCluster={(id) => go(`/probes/clusters/${id}`)} onNotify={notify} />} />
+      <Route path="clusters/:clusterId" element={<ClusterPage />} />
+      <Route path="scripts" element={<ProbeScripts onNotify={notify} />} />
+      <Route path="work/:workId" element={<WorkPage />} />
+      <Route path="results" element={<ProbeResults onOpenWork={(id) => go(`/probes/work/${id}`)} onNotify={notify} />} />
+      <Route path="capabilities" element={<ProbeCapabilities onOpenProbe={(id) => go(`/probes/${id}`)} onNotify={notify} />} />
+      <Route path=":probeId" element={<ProbePage />} />
+    </Routes>
+  );
+}
+
+function ClusterPage() {
+  const { clusterId = '' } = useParams();
+  const go = useNavigate();
+  return <ProbeCluster clusterId={clusterId} onOpenProbe={(id) => go(`/probes/${id}`)} onOpenWork={(id) => go(`/probes/work/${id}`)} onNotify={notify} />;
+}
+
+function ProbePage() {
+  const { probeId = '' } = useParams();
+  const go = useNavigate();
+  return (
+    <ProbeDetail
+      probeId={probeId}
+      onDeleted={(clusterId) => go(`/probes/clusters/${clusterId}`)}
+      onOpenCluster={(id) => go(`/probes/clusters/${id}`)}
+      onOpenWork={(id) => go(`/probes/work/${id}`)}
+      onNotify={notify}
+    />
+  );
+}
+
+function WorkPage() {
+  const { workId = '' } = useParams();
+  const go = useNavigate();
+  return <ProbeWorkDetail workId={workId} onOpenProbe={(id) => go(`/probes/${id}`)} onNotify={notify} />;
+}
+```
+
+Mount it with `<Route path="/probes/*" element={<RequireAuth><ProbeRoutes /></RequireAuth>} />`.
+
+**Next.js (App Router):** one page per screen, each a client component.
+
+```tsx title="app/probes/clusters/[clusterId]/page.tsx"
+'use client'
+import { useParams, useRouter } from 'next/navigation'
+import { ProbeCluster } from '@/components/egradx/probes/probe-admin'
+import { notify } from '@/lib/notify'
+
+export default function Page() {
+  const { clusterId } = useParams<{ clusterId: string }>()
+  const router = useRouter()
+  return <ProbeCluster clusterId={clusterId} onOpenProbe={(id) => router.push(`/probes/${id}`)} onOpenWork={(id) => router.push(`/probes/work/${id}`)} onNotify={notify} />
+}
+```
+
+The others follow the same pattern: `app/probes/page.tsx` (`ProbeClusters`), `app/probes/[probeId]/page.tsx` (`ProbeDetail`), `app/probes/scripts/page.tsx`, `app/probes/work/[workId]/page.tsx`, `app/probes/results/page.tsx` and `app/probes/capabilities/page.tsx` (`ProbeCapabilities`; changing packs needs `egradx.probe.pack.manage`).
+
+## 3. Show the menu entry to those who may see it
+
+```tsx
+import { Can } from '@babulvaibhav/egradx-react';
+
+<Can authority="egradx.probe.view">
+  <NavLink to="/probes">Probes</NavLink>
+</Can>
+```
+
+Inside the screens, every change is already gated: `egradx.probe.manage`, and `egradx.probe.script.manage` for registering a script version. A person with `egradx.probe.view` only sees everything and changes nothing. A person without it who opens the page sees "Access restricted". `<Can>` only decides what to show: the server refuses anyway.
+
+## 4. Let the live stream through
+
+The cluster and probe screens each open one live stream, `GET /egradx/probe/live`.
+
+- **Vite in development:** the generated `vite.config.ts` already proxies `/egradx` to the backend.
+- **Next.js:** the backend-for-frontend forwards the stream, as it does the notification stream.
+- **Production:** turn buffering off for the stream's path, and keep the read timeout longer than its heartbeat (15 seconds) ([behind nginx](/docs/guides/probe-admin-screens#behind-nginx)).
+
+## What happened
+
+Open `/probes`, add a cluster, and add a probe in it. The enrolment token is shown once: start the [probe program](/docs/guides/probe-program#run-it) with it. Within a heartbeat, the probe turns **connected** on the cluster screen, with no reload. Its CPU, heap, running count and outbox follow on each heartbeat.
+
+[OIM](/docs/showcase/oim) copies the same block into both its frontends. Its API is under `/api`, so the client's `baseUrl` is `/api`, and the screens' stream is `/api/egradx/probe/live` with nothing else to change:
+
+```ts title="OIM: src/lib/egradx.ts (in short)"
+export const egradx = createEgradxClient({ baseUrl: '/api' });   // every SDK call, the live stream included
+```
+
+## Good to know
+
+- **One live stream per screen.** The backend closes a person's oldest stream past five. Keep only a few probe screens open at once.
+- **Nothing is replayed:** each screen reloads from REST each time its stream opens.
+- **With several instances,** add Redis, or a screen sees live only the probes on its own instance ([live status across instances](/docs/recipes/share-probe-live-status-across-instances)).
+- **Restyle them freely:** the files are yours. `LiveProbeTable`, `ProbeLiveLogPanel`, `SendWorkDialog` and the badges are exported too, for screens of your own.
+
+## See also
+
+- [Probe admin screens and live status](/docs/guides/probe-admin-screens) · [Watch a probe live](/docs/recipes/watch-a-probe-live) · [Build your own live view](/docs/recipes/build-a-live-probe-view) · [Web](/docs/guides/web)

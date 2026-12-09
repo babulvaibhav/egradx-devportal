@@ -1,0 +1,264 @@
+---
+title: The assistant
+description: The in-app assistant — answers and confirmed actions as the signed-in user, tools from your own operations, keys and budgets per organization. In Java, Node and Python.
+---
+
+<Parity id="assistant.in-app" />
+
+<Callout type="info" title="Java, Node and Python (phase 2, 2026-11-29)">
+`egradx-assistant` runs in Java, Node (`@babulvaibhav/egradx-assistant`) and Python (`egradx-assistant`), with the web
+panel, and all three OIM backends use it: the same endpoints, server-sent events, cards and audit, checked by the same
+contract vectors, conformance and parity. Knowledge (searching help pages and files) is phase 3a.
+</Callout>
+
+## What it does
+
+An application adds `egradx-assistant` and gets an assistant panel that knows the screen the person is on. It answers
+questions and does work when asked, but **only what the signed-in person could already do by hand**:
+
+- **Your API is the only way in.** Every tool call is a real request to your own endpoint, with the person's own
+  token, so your permissions, record rules, organization scoping, audit and errors apply exactly as for a click.
+- **Tools come from what you already declare.** Mark an operation with `@EgradxAssistantTool`; its input schema,
+  description and required permissions are read from your OpenAPI (springdoc) and your `@PreAuthorize` guard. A person
+  only ever sees the tools their permissions allow.
+- **Nothing is written without the person's click.** A write is stored as the exact request and shown on a
+  confirmation card the server builds, never from the model's words; it runs once, only from that person's session,
+  within 10 minutes. The audit trail records it as theirs, **via assistant**.
+- **No default model.** The application or each organization chooses a provider and model; an organization can bring
+  its own key, which is sealed, never shown again, and has its own budget. Until one is chosen the panel says the
+  assistant isn't set up.
+
+## Add it
+
+For a new project, the Initializr's **In-app assistant** choice ([/start?caps=assistant](/start?caps=assistant)) makes one with all of this wired, in any of the three languages: one notes endpoint marked as a tool and, with a frontend, the assistant panel and its settings page. It has no model and no key: each organization chooses its model and brings its key under Administration → Assistant. It needs no pgvector. To add it to an existing application:
+
+<Languages>
+<Tab value="Java">
+
+```xml
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-assistant</artifactId>
+  <version>1.0.0</version>
+</dependency>
+<!-- For Claude: the official Anthropic Java SDK. -->
+<dependency>
+  <groupId>com.anthropic</groupId>
+  <artifactId>anthropic-java</artifactId>
+  <version>3.3.0</version>
+</dependency>
+```
+
+It needs springdoc (to read your operations), egradx-auth and `egradx.security.crypto.passphrase` (it seals keys and
+signs its calls with it). Its tables are created by the library itself.
+
+</Tab>
+<Tab value="Node">
+
+```bash
+npm install @babulvaibhav/egradx-assistant @anthropic-ai/sdk   # the Anthropic SDK only if you offer Claude
+```
+
+```ts
+import { createAssistant, migrateAssistant } from '@babulvaibhav/egradx-assistant';
+import { assistantCallMarker, assistantRoutes } from '@babulvaibhav/egradx-assistant/express';
+
+await migrateAssistant(databaseUrl);                 // into egradx_assistant_schema_history, as Java's
+const assistant = createAssistant({                  // before auth starts: it adds the assistant's permissions
+  prisma, auth, passphrase: process.env.EGRADX_SECURITY_CRYPTO_PASSPHRASE!, contextPath: '/api',
+  evictions: redis?.caches,                          // optional: cache:evict reaches every instance
+  providers: { enabled: ['anthropic'], anthropic: { apiKey: process.env.EGRADX_ASSISTANT_ANTHROPIC_API_KEY } },
+  prices: { 'claude-sonnet-5-5': { input: 200, output: 1000 } },
+  openapi: './openapi.json',                         // optional: your API's shapes (see below)
+});
+
+api.use(authenticateWith(auth));
+api.use(assistantCallMarker(assistant));             // "via assistant" only with a verified call marker
+api.use(assistantRoutes(assistant));                 // /egradx/assistant/**
+api.use(yourRoutes);
+assistant.readFrom(api);                             // the tools: your marked routes in this router
+assistant.start();                                   // expiry and retention sweeps; assistant.close() on shutdown
+```
+
+The passphrase seals organizations' keys and signs the assistant's calls; give every instance (and every language, on a
+shared database) the same one, and a key sealed by one opens in the others.
+
+</Tab>
+<Tab value="Python">
+
+```bash
+pip install "egradx-assistant[fastapi,anthropic]"   # the anthropic extra only if you offer Claude
+```
+
+```python
+from egradx.assistant import AssistantOptions, EgradxAssistant, migrate_assistant
+from egradx.assistant.fastapi import AssistantCallMarker, assistant_routes
+
+await migrate_assistant(database_url)                 # into egradx_assistant_schema_history, as Java's
+assistant = EgradxAssistant(engine, auth, AssistantOptions(   # before auth.start(): it adds the assistant's permissions
+    crypto_passphrase=passphrase, context_path="/api",
+    providers=ProvidersSettings(enabled=["anthropic"], anthropic=ProviderSettings(api_key=key)),
+    prices={"claude-sonnet-5-5": Price(input=200, output=1000)}), evictions=redis.caches)
+
+api.include_router(assistant_routes(assistant, api))  # /egradx/assistant/**; the tools: api's marked routes
+api.add_middleware(AssistantCallMarker, assistant=assistant)  # inside install_egradx, once the caller is known
+assistant.start()                                     # in the lifespan; await assistant.close() on shutdown
+```
+
+By default the tools' shapes come from FastAPI's own `app.openapi()`, so typed parameters and Pydantic bodies are all it
+needs. A handler that reads the request by hand has no schema there: give the document as a file (`openapi=`).
+
+</Tab>
+</Languages>
+
+In every language, the Anthropic provider is there only when its SDK is installed (`com.anthropic:anthropic-java`,
+`@anthropic-ai/sdk`, `egradx-assistant[anthropic]`). Without it, startup logs a warning if `providers.enabled` lists
+`anthropic`, and an organization that chooses it gets a plain error. The endpoints check a request's ids, query values
+and body first, so a malformed one is 400 `INVALID_REQUEST` even for a caller without the permission; only then do they
+check the permission (403). Ids are read as Java's `UUID.fromString` reads them (short forms such as `1-1-1-1-1` too), and a
+body sent without `Content-Type: application/json` is 415 ([ids and JSON bodies](/docs/guides/errors#ids-and-json-bodies)).
+
+Your own model providers (for `openai`, `azure-openai`, `ollama`) sit alongside the built-in Anthropic one: in Java,
+`EgradxModelProvider` beans; in Node, `modelProviders: [...]`; in Python, `providers=[...]`. A provider of yours with
+the id `anthropic` wins over the built-in one, in every language, and counts even without the Anthropic SDK installed.
+
+## Mark your operations
+
+<Languages>
+<Tab value="Java">
+
+```java
+@GetMapping
+@PreAuthorize("hasAuthority('order.read')")
+@EgradxAssistantTool(name = "search_orders", summary = "Search orders, by a customer's name or email, or by status")
+public Page<OrderResponse> getOrders(@RequestParam(required = false) String search,
+        @RequestParam(required = false) Order.Status status, @ParameterObject Pageable pageable) { ... }
+
+@PatchMapping("/{id}/cancel")
+@PreAuthorize("@egradxAccess.can('order', #id, 'cancel')")
+@EgradxAssistantTool(name = "cancel_order", mode = Mode.CONFIRM, summary = "Cancel an order", destructive = true)
+public OrderResponse cancelOrder(@PathVariable UUID id) { ... }
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+router.get('/v1/orders', requireAuthority('order.read'),
+  assistantTool({ name: 'search_orders', summary: "Search orders, by a customer's name or email, or by status", freeText: ['notes'] }),
+  listOrders);
+
+router.patch('/v1/orders/:id/cancel', requireAccess('order', 'id', 'cancel'),
+  assistantTool({ name: 'cancel_order', mode: 'confirm', summary: 'Cancel an order', destructive: true }),
+  cancelOrder);
+```
+
+The guards are readable: `requireSignedIn()`, `requireAuthority('x', ...)`, `requireAnyAuthority('x', 'y')` and
+`requireAccess('type', 'idParam', 'action')` (the record id named by its path parameter; with a function instead the
+guard works but can't be read, so the route can't be a tool). Several guards on a route all apply, and the assistant
+reads them together. Express has no OpenAPI of its own, so give each tool its input as a JSON Schema
+(`assistantTool({ ..., input: { type: 'object', properties: { id: {...}, body: {...} }, required: [...] } })`:
+properties named in the path are path parameters, `body` is the request body, the rest query parameters), or give the
+whole API as a file (`openapi:`), as OIM does.
+
+</Tab>
+<Tab value="Python">
+
+```python
+@assistant_tool(name="search_orders", summary="Search orders, by a customer's name or email, or by status", free_text=["notes"])
+@router.get("/v1/orders", dependencies=[require_authority("order.read")])
+async def list_orders(search: str | None = None, status: OrderStatus | None = None, page: int = 0, size: int = 20): ...
+
+@assistant_tool(name="cancel_order", mode="confirm", summary="Cancel an order", destructive=True)
+@router.patch("/v1/orders/{id}/cancel", dependencies=[requires_access("order", "id", "cancel")])
+async def cancel_order(id: UUID): ...
+```
+
+The readable guards are `require_signed_in()`, `require_authority(...)`, `require_any_authority(...)` and
+`requires_access(type, path_param, action)`; router-level dependencies count too, and all of them apply together.
+
+</Tab>
+</Languages>
+
+- A GET is `read` (it runs at once); anything else is `confirm` (a card). `NEVER` keeps an operation out even with
+  `egradx.assistant.tools.expose: all-reads`, which also exposes every other readable GET.
+- The guard must be one the assistant can read: `isAuthenticated()`, `hasAuthority('x')`, `hasAnyAuthority('x', 'y')`
+  or `@egradxAccess.can('type', #id, 'action')`, joined by `and`. Anything else, or no guard, and startup says the
+  operation can't be a tool and why.
+- In Java, use `@ParameterObject` on a `Pageable`, so its `page`, `size` and `sort` are plain query parameters.
+- The `summary` is the card's title: write it for the person who confirms.
+- `freeText` (`free_text` in Python) names the result fields that hold text people typed: a card proposed after reading one says
+  so (*Suggested after reading text in records*). Without it a heuristic decides (fields named notes, description,
+  comment, body, message and the like, or any long string with a space).
+
+## Configure it
+
+The same settings in every language: `egradx.assistant.*` in Java, the same tree in camelCase in Node's
+`createAssistant({...})` and in snake_case in Python's `AssistantOptions`
+([configuration reference](/docs/reference/configuration)). Java:
+
+```yaml
+egradx:
+  assistant:
+    app:
+      name: OIM, order and inventory management
+      links:                      # your route for a record type, for the card's link
+        order: /orders/{id}
+    providers:
+      enabled: anthropic
+      anthropic:
+        api-key: ${EGRADX_ASSISTANT_ANTHROPIC_API_KEY:}   # optional: the application's own key
+    model:                        # optional: the application's own choice; there is no default
+      provider: anthropic
+      chat: claude-sonnet-5-5
+    app-key:
+      monthly-budget: 50000      # cost units a month on the app's key, every organization together
+      organization-budget: 5000  # each organization's share
+    prices:                      # cost units per million tokens
+      claude-sonnet-5-5: { input: 200, output: 1000 }
+    cost-unit:                   # optional, for the screens: what a cost unit is worth
+      currency: USD
+      per-currency-unit: 100     # 100 cost units make a dollar: a cost unit is a cent
+```
+
+Budgets, caps, prices and usage are whole **cost units** everywhere: in configuration, requests, responses and the
+database. `cost-unit` only says what one is worth, so the settings screen shows money ("$0.37 of $50.00") and takes a
+budget typed in the currency, converting it to whole cost units. Without it, amounts are shown as plain units
+("37 units"). `GET .../settings` and `GET /models` carry it as `costUnit` (`{currency, perCurrencyUnit}` or `null`).
+In OIM a cost unit is a US cent (`EGRADX_ASSISTANT_COST_UNIT_CURRENCY`, `EGRADX_ASSISTANT_COST_UNIT_PER_CURRENCY_UNIT`).
+
+An organization's administrator chooses the provider and model under **Administration → Assistant**
+(`egradx.assistant.manage`), and adds the organization's own key and its budget (`egradx.assistant.keys.manage`). Its
+key is used in place of the application's; if the provider refuses it, the turn fails plainly and is never retried on
+the application's key. The first budget reached stops the assistant with a plain message; a budget counts only a model
+listed in `prices`, so a turn on an unpriced model is refused (*no-price*) while any budget applies.
+
+Tools run by loopback HTTP to the application's own API, at `http://127.0.0.1:<the request's port>` by default. When
+TLS ends inside the application (Tomcat itself holds the certificate, rather than nginx in front), set
+`egradx.assistant.loopback.base-url` to an address the application answers in plain HTTP, or to its own HTTPS address.
+A turn waits at most `egradx.assistant.limits.turn-timeout` (5 minutes) for the model.
+
+## The web side
+
+Copy in `assistant-panel`, `assistant-action-card` and `assistant-settings` from `@babulvaibhav/egradx-ui`; they use
+`useAssistant()` and `useAssistantContext()` from `@babulvaibhav/egradx-react`. The panel renders Markdown with no
+images and only links to your own routes, through your `onNavigate`.
+
+## Testing without a model
+
+Set `egradx.assistant.testing.scripted.enabled: true` and a script (`egradx.assistant.testing.scripted.script`; Node
+`testing: { scripted: { enabled, script } }`, Python `testing.scripted`): the **scripted fake provider** answers from it,
+with no network and no key, the same way in every language. OIM's conformance, parity and browser tests run on it in all
+three backends (`apps/egradx-oim/backend/src/main/resources/assistant/scripted-provider.json`). Never turn it on for real use.
+
+## The contract
+
+| Part | Where |
+|---|---|
+| The rules: guards, catalog, filter, confirmation, call marker, keys, budgets, SSE, SPIs | `contracts/assistant/README.md` |
+| The API | `contracts/openapi/assistant.yaml` ([reference](/docs/reference/http/assistant)) |
+| The turn's server-sent events | `contracts/schemas/assistant-events.json` |
+| "Via assistant" in the audit trail | `contracts/assistant/audit-via.md` |
+| Tables | `contracts/db/postgresql/assistant/` |
+| Error codes | [the assistant's codes](/docs/reference/errors) |
+| Test vectors, checked by each language's own library code | `contracts/test-vectors/assistant-*.json` |

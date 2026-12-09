@@ -1,0 +1,66 @@
+---
+title: End a probe's session
+description: See a probe's session, end it so the probe stops until someone starts it again, or disable the probe or its whole cluster so it must enrol again.
+---
+
+<Parity id="probe.service" />
+
+Each probe has one session at a time. An administrator can see it and end it, to stop the probe until someone on its machine starts it again. (The hub side is the [probe service](/docs/guides/probes). [The probe program](/docs/guides/probe-program) is built in the repository and distributed by your EGRADX contact or team, not in a package registry: [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer).)
+
+Seeing needs `egradx.probe.view`, ending `egradx.probe.manage`. The examples use an access token in `$TOKEN` and your API's base URL in `$API`.
+
+## 1. See the session
+
+```sh
+curl -s "$API/egradx/probe/probes/$PROBE_ID/session" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+{ "id": "1c9e…", "startedAt": "2026-11-05T09:12:00Z", "lastSeenAt": "2026-11-05T10:41:30Z", "confirmed": true, "connectedHere": true }
+```
+
+- **`lastSeenAt`** moves with every heartbeat while the probe is connected.
+- **`confirmed`**: the probe opened its stream with its newest session id, so it has saved it.
+- **`connectedHere`**: its stream is open on the instance that answered. With several instances, another one may hold it.
+
+404 `NOT_FOUND` means it has no session: it ended, or the probe never signed in.
+
+## 2. End it
+
+```sh
+curl -s -X DELETE "$API/egradx/probe/probes/$PROBE_ID/session" -H "Authorization: Bearer $TOKEN"
+```
+
+204. At once:
+
+- its open stream is closed with `PROBE_SESSION_ENDED` (on the instance holding it);
+- its access token is refused from the next call, on every instance (`UNAUTHENTICATED`, `SESSION_EXPIRED`);
+- the audit trail records `probe.session.ended`, "ended by an administrator".
+
+**The probe stops and stays stopped.** It exits with code 0, so neither its Windows service nor systemd restarts it, and its status file says `STOPPED` with `stoppedReason: SESSION_ENDED`: "Stopped: an administrator ended this probe's session in the app. Start it again when ready … — no token needed." The probe view's `stoppedReason` is `SESSION_ENDED` until it signs in again.
+
+- **Offline at the time?** When it comes back, its sign-in with the ended session's id is refused with `PROBE_SESSION_ENDED`, and it stops then.
+- **Start it again** on its machine: **Start** in the probe window or tray, its service, or `egradx-probe run`. It signs in afresh with its keys and gets a new session; no token. A reboot that starts the service does the same.
+- Sessions that end by themselves (the sweep below, or an [activation key](/docs/recipes/move-a-probe-to-a-new-machine)) still close with `PROBE_SESSION_INVALID`, and the probe signs in again by itself.
+
+## Disable it
+
+**Disable** stops the probe too, and ends its session:
+
+```sh
+curl -s -X POST "$API/egradx/probe/probes/$PROBE_ID/disable" -H "Authorization: Bearer $TOKEN"
+```
+
+Its stream is closed with `PROBE_DISABLED`; the probe exits (code 0) with "Stopped: this probe (or its cluster) was disabled in the app. Ask the administrator to enable it, then enrol again with a new enrolment token". Started again, it stops at once without contacting the hub. Disabling a cluster (`POST /egradx/probe/clusters/{clusterId}/disable`) does the same for every probe in it.
+
+**To use it again:** enable it (`POST …/enable`; for a cluster, `POST /egradx/probe/clusters/{clusterId}/enable`), then give its machine a new enrolment token. Enabled, the probe is `pending` with `reenrolRequired: true`: its old keys no longer work. [Enrol again](/docs/recipes/enrol-a-probe#enrol-again-after-the-probe-was-disabled) keeps it the same probe.
+
+Deleting a probe (`DELETE /egradx/probe/probes/{probeId}`) ends its session and removes it, its tokens and keys: it would have to enrol again with a new token, as a new probe.
+
+## Sessions end on their own, too
+
+A probe unseen for longer than its cluster's offline window plus a margin (1 day by default) has its session ended by a sweep every 5 minutes. With the default 7-day window, that's after 8 days. Set the window per cluster (`PATCH /egradx/probe/clusters/{id}` with `offlineWindowSeconds`).
+
+## See also
+
+- [Probe service](/docs/guides/probes#4-when-a-session-ends) · [Move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) · [List and end sessions](/docs/recipes/list-and-end-sessions) (people's sessions)

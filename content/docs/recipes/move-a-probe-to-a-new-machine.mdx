@@ -1,0 +1,63 @@
+---
+title: Move a probe to a new machine
+description: A probe refused with PROBE_DEVICE_CHANGED after a move or a rebuild, or stuck on PROBE_SESSION_ACTIVE after losing its session file — let it in with a one-time activation key.
+---
+
+<Parity id="probe.service" />
+
+A probe is tied to the machine it enrolled on by its **device fingerprint**. If its files are copied to another machine, or the machine is rebuilt, its sign-in is refused with `PROBE_DEVICE_CHANGED`. That is on purpose: keys copied elsewhere don't get in by themselves. When the move is yours, an administrator vouches for it with an **activation key**. (The hub side is the [probe service](/docs/guides/probes). [The probe program](/docs/guides/probe-program) is built in the repository and distributed by your EGRADX contact or team, not in a package registry: [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer).)
+
+The same key also helps a probe that lost its session file (a fresh volume, a restore from an old backup): without its session id it is refused with `PROBE_SESSION_ACTIVE` while its old session lasts.
+
+You need `egradx.probe.manage`. The examples use an access token in `$TOKEN` and your API's base URL in `$API`.
+
+## 1. Check what happened
+
+On the probe's side, its log says `The probe needs attention: The hub says this is not the device the probe enrolled on; …` or `The hub holds a live session for this probe, but its session ID is not in …`. It keeps trying every 5 minutes.
+
+The audit trail has each refused sign-in as `probe.sign_in.refused`, with its code: `PROBE_DEVICE_CHANGED` for a new machine, `PROBE_SESSION_ACTIVE` for a lost session. Make sure the move is one you expect. A device change you didn't make may mean the probe's files were copied: then disable the probe rather than let it in.
+
+## 2. Issue an activation key
+
+```sh
+curl -s -X POST "$API/egradx/probe/probes/$PROBE_ID/activation-key" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+{ "token": { "id": "e81a…", "kind": "activate", "probeId": "5f0c…", "expiresAt": "…" }, "value": "egpa_…" }
+```
+
+`egpa_…` is shown this once. It works once, for this probe only, for one day (`egradx.probe.tokens.activation-lifetime`). Issuing another makes the earlier one stop working. The day is only the deadline to use it: in the admin screens, "Use within 1 day to move this probe to a new machine." Once the probe has moved, it no longer needs the key.
+
+## 3. Give it to the probe
+
+Hand it over as you would a password. On the machine, set it in the probe's settings and restart the probe, which reads its settings at start:
+
+```sh
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+EGRADX_PROBE_CLIENT_ACTIVATION_KEY=egpa_... \
+java -jar egradx-probe-client-1.0.0-exec.jar
+```
+
+The new machine needs the probe's data directory (`EGRADX_PROBE_CLIENT_DATADIR`), copied from the old one or kept through the rebuild: the key lets the same probe in from a new device, with its own keys. A probe whose data directory is gone can't be moved; delete it and [enrol a new one](/docs/recipes/enrol-a-probe). The probe sends the key **only after the hub refuses it** for a changed device or a session it can't resume, never ahead of time, because the key works once. Its log then says `The hub refused the probe (PROBE_DEVICE_CHANGED); using the activation key`.
+
+At its sign-in with the key, the probe:
+
+- has its saved device fingerprint **replaced** by the new machine's (audited as `probe.device.changed`);
+- has any old session **ended** and a new one started (audited as `probe.signed_in` with `activated`).
+
+The probe logs `The activation key was accepted and is used up; it can be removed from the probe's settings`. Remove it. From then on it signs in and resumes by itself on the new machine. The old machine can't sign in any more: its fingerprint no longer matches.
+
+A key that is used, expired, revoked or for another probe is refused with `PROBE_ACTIVATION_KEY_INVALID`: issue a new one.
+
+## Changed your mind?
+
+Revoke the key before it is used, with its token id: `DELETE /egradx/probe/tokens/{tokenId}` (204).
+
+## Only a lost session, same machine?
+
+Ending the session also lets the probe in, without a key: it then signs in without a session id, which is allowed once it has no session ([end a probe's session](/docs/recipes/end-a-probes-session)). Use the activation key when the machine changed too, or when you'd rather the probe's own sign-in end the old session.
+
+## See also
+
+- [Probe service](/docs/guides/probes#a-new-machine-or-a-lost-session-the-activation-key) · [The probe program](/docs/guides/probe-program#the-device-fingerprint) · [End a probe's session](/docs/recipes/end-a-probes-session) · [Troubleshooting](/docs/operate/troubleshooting#a-probe-is-refused-with-probe_device_changed)

@@ -1,0 +1,487 @@
+---
+title: Probe admin screens and live status
+description: Manage probes and watch them live from your app's own screens — the live stream GET /egradx/probe/live, live log lines from the probe, Redis across instances, the web client, React hooks and the copy-in probe-admin screens, with the Capabilities page for capability packs.
+---
+
+<Parity id="probe.live" />
+
+<Callout title="What is published">
+Part of the [probe service](/docs/guides/probes), in the 1.0.0 packages republished on 2026-11-29, with the web packages' probe calls and hooks. The [Capabilities page](#capabilities) and the pack hooks were added on 2026-11-26 (capability packs, step 7d). The live log lines come from [the probe program](/docs/guides/probe-program), which is built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+</Callout>
+
+## What it is
+
+An administrator manages probes and watches them live, from screens inside your application. Phase 6 of the probe service adds four things:
+
+- **live events on the hub:** a server-sent event stream, `GET /egradx/probe/live`, carried across instances by Redis;
+- **live log lines from the probe:** each running script's lines, and the probe's own warnings and errors;
+- **a typed web client, React hooks and copy-in screens:** `createProbeAdmin`, `openProbeLiveStream`, `useProbeLive`, and the `probe-admin` block;
+- **two REST calls the screens need:** every probe in the organization, and one version of a script.
+
+## Who talks to whom
+
+This is the rule, and every part of phase 6 keeps it:
+
+- **The admin screens talk only to your app's backend:**
+  - its REST API, `/egradx/probe/...`;
+  - its live stream, `GET /egradx/probe/live`;
+  - file storage, `/egradx/files/...`, for the files runs upload.
+- **The probe talks only to your app's backend,** over the connection it opens itself: its outbound gRPC stream, and its one-off calls.
+- **The browser never reaches a probe.** A probe listens on no port, for screens or for anyone else.
+- **Every command from a screen goes to the backend.** Ending a session, cancelling work or retrying a result is a REST call. The backend passes it to the probe over the probe's own stream, when the probe needs to know.
+
+<Mermaid chart={`sequenceDiagram
+  participant B as Browser (admin screens)
+  participant H as App backend (the hub inside it)
+  participant P as Probe
+  P->>H: opens its gRPC stream, outbound (it listens on no port)
+  B->>H: REST /egradx/probe/... and file storage
+  B->>H: GET /egradx/probe/live (server-sent events)
+  P-->>H: heartbeats, run reports, live log lines
+  H-->>B: probe, run, work and log events
+  B->>H: a command: end a session, cancel work, retry a result
+  H->>P: passed on over the probe's own stream, when needed
+  Note over B,P: The browser never reaches a probe`} />
+
+So nothing a screen shows comes from a probe except through the hub. Your firewall rules stay the same as before: the probe goes out to nginx, and nothing comes in to it.
+
+## The live stream
+
+`GET /egradx/probe/live` is a `text/event-stream` of the caller's organization. It needs `egradx.probe.view`. It is served beside the admin API, under your application's base path (OIM's is `/api`).
+
+| Query | What it does |
+|---|---|
+| `clusterId` | Only this cluster's probes |
+| `probeId` | Only this probe |
+| `logs=true` | Adds the `log` and `log-dropped` events. Allowed only with `probeId`, so a cluster view isn't flooded |
+
+Without a filter, the stream carries every probe in the organization.
+
+```sh
+curl -N "$API/egradx/probe/live?probeId=$PROBE_ID&logs=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```text title="200 text/event-stream"
+:connected
+
+event:probe
+data:{"probeId":"5f0c…","clusterId":"9a1e…","connected":true,"lastSeenAt":"2026-11-10T09:15:00Z","running":1,"heapUsedPercent":41,"cpuUsedPercent":7,"outboxSize":0,"status":"active"}
+
+event:log
+data:{"probeId":"5f0c…","workId":"c81a…","runId":"7b1d…","at":"2026-11-10T09:15:01.250Z","level":"INFO","source":"script","logger":"egradx.probe.script.check-disk","message":"Checking /data"}
+
+:ping
+```
+
+- **`:connected`** comes at once, so the response starts.
+- **`:ping`** is a comment heartbeat, every 15 seconds by default. It keeps proxies from closing a quiet stream.
+- **Each event** is `event:<name>`, then `data:` with one line of JSON, then a blank line. There is no `id:`.
+
+### The events
+
+| Event | When | Data |
+|---|---|---|
+| `probe` | The probe connects or disconnects, each heartbeat, it is enabled or disabled, its session ends (by an administrator, the sweep, or its cluster being disabled) | `{probeId, clusterId, connected, lastSeenAt, running, heapUsedPercent, cpuUsedPercent, outboxSize, status}` |
+| `run` | A run starts, and a run finishes | `{runId, workId, probeId, clusterId, script, status, startedAt, finishedAt}` |
+| `work` | Work is `delivered`, `accepted`, `finished`, `cancelled` or `expired` | `{workId, clusterId, probeId, script, status}` |
+| `log` | Each live line, only on a stream with `logs=true` for that probe | `{probeId, workId, runId, at, level, source, logger, message}` |
+| `log-dropped` | The probe reported lines it dropped, after that batch's lines | `{probeId, dropped}` |
+| `pack` | A probe reported a [capability pack](/docs/guides/capability-packs)'s state, or its download's progress (at most once a second per probe and pack) | `{probeId, clusterId, packId, version, state, bytesDone, bytesTotal, error}` |
+| `pack-catalogue` | A pack version was added or withdrawn, or its publisher key blocked. Organization-wide streams only | `{packId, version, change}` |
+
+The `probe` event also carries `draining` and `capabilities`, after `status`. A `pack` event's `version` is the installed one, except while downloading (the wanted one); its `state` is also `removed` when the pack has gone from the probe.
+
+- **Every field is always there,** in this order, with `null` where there is no value.
+- **`probe`** is read from the database when the event is sent. `status` is the probe's: `pending`, `active` or `disabled`. `connected` is the same as in the probe view: the probe holds a connection, and was seen within three of its cluster's heartbeats. `restartOverdue`, as in the probe view, is true when the probe exited to restart (a restart pack, or Restart now) and hasn't reconnected within `egradx.probe.packs.restart-grace` (3 minutes); the hub sends a `probe` event again just after that time, so an open screen shows the copy-in screens' warning ("… didn't come back after restarting. Check the service on that machine …") without a reload, and it goes when the probe reconnects.
+- **`run`** at the start has status `running` and `finishedAt` null. At the end it has the run's final status: `succeeded`, `failed`, `cancelled` or `timed_out`.
+- **`work`:** `accepted` and `finished` are sent only when the work changed. There is no event for `cancelling`. `probeId` is null for work that expired while waiting.
+- **`log`:** `level` is `INFO`, `WARN` or `ERROR`; `source` is `script` or `probe`. A script line has its `workId` and `runId`; a probe line has both null. A stop script's line has the work id only.
+
+### Times
+
+Times are ISO 8601 in UTC, cut to the millisecond. The fraction is left out when it is zero: `2026-11-10T09:15:00Z`, `2026-11-10T09:15:01.250Z`. This is Java's `Instant` format. JavaScript's `toISOString()` always adds `.000`, so compare times as instants, not as strings. The web client's `probeTimeMillis(value)` reads either form.
+
+### Nothing is replayed
+
+The stream carries what happens after it opens, and nothing from before. So **load the REST views each time the stream opens**, including after every reconnect. Then apply events on top. The web client's `createProbeLive` and the React hook `useProbeLive` do this for you.
+
+### When it is refused
+
+The refusals come in the [error envelope](/docs/reference/errors), as `application/json`, even to a client that asked for `text/event-stream`.
+
+| Answer | When |
+|---|---|
+| 400 `INVALID_REQUEST` | `logs=true` without `probeId` |
+| 401 | No token, or an expired one: the web client refreshes once and tries again |
+| 403 `ACCESS_DENIED` | The caller doesn't hold `egradx.probe.view` |
+| 404 `NOT_FOUND` | `clusterId` or `probeId` is outside the caller's organization, or doesn't exist. Also every request when live events are off (`egradx.probe.live.enabled: false`) |
+
+### Limits
+
+| | |
+|---|---|
+| **Streams per person** | 5 on each instance (`max-streams-per-user`). Opening a sixth closes that person's oldest stream |
+| **How long a stream lasts** | 30 minutes (`timeout`). Then it ends, and the client reconnects and reloads |
+| **A slow client** | Each stream holds at most 2,000 waiting events. A stream that falls further behind is closed; its client reconnects and reloads |
+| **Order** | Events about one probe keep their order |
+| **Log lines** | The hub keeps `message` to 8,192 characters and `logger` to 255, and takes at most 1,000 lines from each batch the probe sends; the rest are added to `dropped`. Only `INFO`, `WARN` and `ERROR` lines from `script` or `probe` are passed on |
+| **Nobody watching** | With no viewer and no Redis, an event is dropped before any database read, so live events cost nothing until someone watches |
+
+Pushes go out on their own threads (Java uses virtual threads). They never hold up a probe's gRPC stream or the request that caused them.
+
+## Across instances
+
+One instance holds a probe's stream: the one it connected to. A viewer's stream may be on another instance.
+
+- **With `egradx-redis`,** the instance where an event happens delivers it to its own streams, and publishes it on `<prefix>probe:live`. Every other instance hands it to its own matching streams. Each instance skips the messages it published itself.
+- **Without Redis,** a viewer sees live only the probes held by the instance it is connected to. The REST views stay correct on every instance, so a reload always shows the truth.
+- **When Redis fails,** the failure is counted (`egradx.redis.failures`, operation `probe.live`) and logged, and the instance carries on with its own streams only.
+
+<Languages>
+<Tab value="Java">
+
+Add `egradx-redis` and a Redis ([two instances](/docs/recipes/two-instances)). It carries live events by itself, while `egradx.probe.live.enabled` is on.
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const redis = createRedisCoordination({ url: process.env.REDIS_URL });
+const egradx = createEgradx({ prisma, auth: { … }, redis });
+const probes = createProbeService({ prisma, auth: egradx.auth, passphrase });
+redis.connect({ probes });   // the work nudge (probes.work) and live events (probes.live)
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+redis = EgradxRedisCoordination(os.environ["REDIS_URL"])
+sdk = EgradxSdk(engine, SdkOptions(auth=AuthOptions(...), redis=redis))
+probes = EgradxProbeService(sdk.engine, sdk.auth, ProbeOptions(passphrase=keys_passphrase))
+redis.connect(probe_work=probes.work, probe_live=probes.live)   # before start(); probes.live is None when live is off
+```
+
+</Tab>
+</Languages>
+
+Instances in different languages behind one Redis share live events too: the message is the same in every SDK. The recipe is [live status across instances](/docs/recipes/share-probe-live-status-across-instances); its [In OIM](/docs/recipes/share-probe-live-status-across-instances#in-oim) section shows the wiring in OIM's Java, Node and Python backends.
+
+## Live log lines from the probe
+
+While it is connected, the probe sends log lines to the hub as they happen, for the live log. They travel on the probe's own stream, like everything else.
+
+**What is sent:**
+
+- every line a running script logs at INFO and above (`fatal` as `ERROR`), as `source` `script`, with the logger `egradx.probe.script.<script>`, the work id and the run id;
+- every other WARN and ERROR line of the probe itself, as `source` `probe`, with its logger name. An exception's `toString()` follows the message;
+- each message cut at 8 KiB.
+
+Script lines come from the script's `log` itself, so they go live even when the probe's own log level hides INFO.
+
+**What is never sent:**
+
+- the probe's own lines below WARN;
+- lines from the sending path (gRPC, Netty, protobuf, the envelopes, the stream, the live log itself, logback and SLF4J), so a failure while sending can't feed itself;
+- secrets: the probe never logs them.
+
+**How:**
+
+- The probe sends a batch at most every 500 ms.
+- It sends at most **50 lines a second** (`EGRADX_PROBE_CLIENT_LIVE_MAXLINESPERSECOND`). The rest are counted, and the count reaches viewers as a `log-dropped` event.
+- **Best effort.** A batch is never acknowledged and never kept in the outbox. Lines logged while the probe is offline are dropped. Live lines are not stored and never sent again.
+- **The stored run log is the record.** A script's lines at INFO and above are still kept with the run and read after it ends ([run logs](/docs/guides/probe-results#run-logs)).
+
+The probe always sends while it is connected; the hub drops the lines when nobody is watching that probe. To stop sending, see [turn off live logs on a probe](/docs/recipes/turn-off-live-logs-on-a-probe).
+
+## Configuration
+
+**The hub:** defaults are the same in every language.
+
+| Java key | Node (`createProbeService`, `live.*`) | Python (`ProbeLiveSettings`) | Default | What it does |
+|---|---|---|---|---|
+| `egradx.probe.live.enabled` | `enabled` | `enabled` | `true` | Live events and the live stream. Off, `GET /egradx/probe/live` answers 404 |
+| `egradx.probe.live.heartbeat` | `heartbeatMs` | `heartbeat_seconds` | `15s` | How often a stream sends `:ping` |
+| `egradx.probe.live.max-streams-per-user` | `maxStreamsPerUser` | `max_streams_per_user` | 5 | The most streams one person has open on an instance; the oldest closes |
+| `egradx.probe.live.timeout` | `timeoutMs` | `timeout_seconds` | `30m` | A stream ends after this; the client reconnects |
+
+Python passes them as `ProbeOptions(live=ProbeLiveSettings(...))`. The heartbeat must be shorter than the timeout, and `max-streams-per-user` at least 1, or the application doesn't start. In Node, `probes.live` and `probes.liveStreams` are null with `live.enabled` false; in Python, `probes.live` is None.
+
+**The probe** ([the probe program](/docs/guides/probe-program#settings)):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EGRADX_PROBE_CLIENT_LIVE_ENABLED` (`egradx.probe.client.live.enabled`) | `true` | `false` sends no live log lines at all |
+| `EGRADX_PROBE_CLIENT_LIVE_MAXLINESPERSECOND` (`egradx.probe.client.live.max-lines-per-second`) | 50 | The most lines sent each second; the rest are counted as dropped |
+
+## The REST views the screens use
+
+Phase 6 adds to the [admin API](/docs/guides/probes#the-admin-api):
+
+- **The probe view** gains, at the end: `connected`, `running`, `heapUsedPercent`, `cpuUsedPercent` and `outboxSize`. They are written on each heartbeat, so a screen shows the last-known figures even with no live stream open.
+- **`GET /egradx/probe/probes?status=&connected=&limit=`** lists every probe in the organization, across clusters, by name. `status` is `pending`, `active` or `disabled`. `limit` is 1 to 2,000, 500 by default. Needs `egradx.probe.view`.
+- **`GET /egradx/probe/scripts/{name}/versions/{version}`** reads one version of a script: `{name, version, language, content, stopScript, sha256, retainClassloader, files, createdAt, description, workDefaults, fromFiles}`. `files` lists each file's kind, name, SHA-256 and size, without its bytes. A missing version is 404. Needs `egradx.probe.view`.
+- **The pack views** (capability packs, step 7c): the catalogue, a cluster's and a probe's assignments with each probe's install state, requests from probe windows, publishers, problems and capabilities, listed in [capability packs](/docs/guides/capability-packs#on-the-hub-step-7c-java). The probe view gains `capabilities`, `packsSupported` and `draining`; a script version gains `needs`; a run gains `errorCode` and `errorDetail`; a cluster gains `localPackRequests` and `localPackFiles`.
+- **`GET /egradx/probe/limits`** gives the numbers the token dialogs show and check, in seconds: `minTokenLifetimeSeconds` (5 minutes), `maxTokenLifetimeSeconds` (90 days unless the application raised it), `defaultTokenLifetimeSeconds` and `activationKeyLifetimeSeconds`. Needs `egradx.probe.view`.
+- **`POST /egradx/probe/scripts/sync-files`** registers the application's script files into the organization, a version only for those that changed, and answers each script's `name`, `version` and `status` (`registered` or `unchanged`). Needs `egradx.probe.script.manage`.
+
+Every field is in [HTTP: Probes](/docs/reference/http/probe).
+
+## In the browser
+
+Three layers, each built on the one before. Use the highest one that fits.
+
+### The web client
+
+`@babulvaibhav/egradx-client` has two things for probes:
+
+- **`createProbeAdmin(client)`:** a typed call for every probe REST endpoint. Clusters, probes, sessions, tokens and keys, scripts and versions, work and runs, run logs and results. Its read models mirror Java's views.
+- **`openProbeLiveStream(client, filter, handlers)`:** the live stream. It behaves like `openNotificationStream`, and shares its SSE reader:
+  - it sends the current token on each attempt, and refreshes once on a 401;
+  - it reconnects with backoff up to 30 seconds;
+  - it lets go of the stream while the page is hidden;
+  - `onStatus` reports `connecting`, `open`, `reconnecting` or `closed`;
+  - a 4xx other than 429 closes it for good, and goes to `onError`.
+
+```ts
+import { createProbeAdmin, openProbeLiveStream } from '@babulvaibhav/egradx-client';
+
+const probes = createProbeAdmin(client);
+const close = openProbeLiveStream(client, { probeId, logs: true }, {
+  onStatus: (status) => { if (status === 'open') void reload(); },   // nothing is replayed
+  onProbe: (state) => {},           // connected, lastSeenAt, running, CPU, heap, outbox, status
+  onRun: (run) => {}, onWork: (work) => {},
+  onLog: (line) => {}, onLogDropped: ({ dropped }) => {},
+  onError: (error) => {},           // INVALID_REQUEST, NOT_FOUND, ACCESS_DENIED
+});
+```
+
+**`createProbePackAdmin(client)`** has a typed call for every capability pack endpoint: the catalogue, upload, sync and withdraw, a cluster's and a probe's packs (assign, pin, exclude, unassign), Retry, Try it and Restart now, requests, publishers, problems and capabilities. `withLivePackEvents(installs, live.packs)` lays the live `pack` events over a REST list of install states.
+
+`createProbeLive(client, { clusterId?, probeId?, logs?, maxLines? })` is a store that does what a screen needs from one stream. It keeps a map of probe states, seeded from REST and updated live, and reloads on each open. It keeps the latest `run` and `work` events. With `logs`, it keeps a rolling log of `maxLines` (1,000 by default), with `pause`, `resume`, `clear` and the `dropped` count. See [build your own live view](/docs/recipes/build-a-live-probe-view).
+
+### The React hooks
+
+`@babulvaibhav/egradx-react` has a hook over each store. Each returns `data`, `loading`, `fetching` and `error`, with `reload` and its actions. An action reloads the data once it is done; wrap it in `useAction` for its button's pending state.
+
+| Hook | Data and actions |
+|---|---|
+| `useProbeClusters()`, `useProbeCluster(clusterId)` | Clusters; create, update, enable, disable |
+| `useProbes(clusterId?, { status?, connected?, limit? })`, `useProbe(probeId)` | A cluster's probes, or the organization's; one probe, with enable, disable, remove, and a new enrolment token or activation key (shown once) |
+| `useProbeSession(probeId)` | The session (null when there is none); `end()` |
+| `useProbeTokens(clusterId)` | Tokens without their secrets; `issue`, `revoke` |
+| `useProbeScripts()`, `useProbeScript(name, version?)` | Scripts, and a version's content, stop script and files; `register` |
+| `useProbeWork(clusterId)`, `useProbeWorkItem(workId)` | Work; `send`, `cancel` |
+| `useProbeRuns(workId)`, `useProbeRunLog(runId)` | A work's runs; a run's stored log |
+| `useProbeResults({ status?, clusterId?, limit? })` | Results; `retry`, `discard` |
+| `useProbeRunFileDownload()` | Saves a run's file through file storage |
+| `useProbeAdmin()` | Every probe REST call, for anything else |
+| `useProbeLive({ clusterId?, probeId?, logs?, maxLines?, onProbe?, onRun?, onWork? })` | `probes` (a map) and `list`, seeded from REST and updated live; `runs`, `work`, `lastRun`, `lastWork`; `status`. With `logs`, `log` and `pause`, `resume`, `clear`. Reloads on each open |
+| `useProbeLiveLog(probeId, { max })` | Only the live log: `lines`, `paused`, `held`, `dropped`, `status`; `pause`, `resume`, `clear`. 1,000 lines by default |
+| `useProbePacks()`, `useProbePack(packId)` | The catalogue; `upload(file)`, `sync()`, `withdraw(packId, version)`. A pack and its versions with their manifests |
+| `useProbeClusterPacks(clusterId)` | A cluster's assignments and its probes' install states; `assign(packId, { version?, pinned?, settings? })`, `unassign`, `retry(probeId, packId)`, `restart(probeId)` |
+| `useProbeAssignedPacks(probeId)` | A probe's own assignments and excludes and its install states; `assign` (`exclude: true` keeps its cluster's pack off it), `unassign`, `retry`, `tryIt(packId, parameters)`, `restart()` |
+| `useProbePackRequests({ limit })`, `useProbePackPublishers()`, `useProbePackProblems()`, `useProbeCapabilities()` | What probe windows asked for; the publisher keys (read-only); the files the app couldn't use; capability names and their words |
+| `useProbePackAdmin()` | Every pack REST call |
+
+`useProbeLive` also keeps each probe's latest `pack` event in `packs` (by `packEventKey(probeId, packId)`), with `lastPack`, `lastPackCatalogue`, and the callbacks `onPack` and `onPackCatalogue`. A probe's `draining` and `capabilities` come live with the `probe` event.
+
+**One stream per screen.** Each `useProbeLive` and `useProbeLiveLog` opens its own stream, and the backend closes a person's oldest one past five. A probe screen gets its status and its log from one `useProbeLive({ probeId, logs: true })`.
+
+### The copy-in screens
+
+The `probe-admin` block of the shadcn registry is seven ready screens, as source you own. They use your shadcn primitives, so they take your theme, and the hooks above.
+
+```sh
+npx shadcn@latest add https://<this portal>/r/probe-admin.json
+```
+
+The item is [`/r/probe-admin.json`](/r/probe-admin.json). The screens go to `components/egradx/probes/`, and `probe-admin.tsx` there exports them all.
+
+| Screen | Suggested route | Props | What it shows and does |
+|---|---|---|---|
+| `ProbeClusters` | `/probes` | `onOpenCluster(id)` | List and add clusters. Edit the name, description, heartbeat and offline window. Enable and disable |
+| `ProbeCluster` | `/probes/clusters/:clusterId` | `clusterId`, `onOpenProbe(id)`, `onOpenWork(id)` | Its probes with live status (connected, running, CPU, heap, outbox, last seen), and adding one. Enrolment tokens: issue, revoke, shown once. Its work, with cancel and a "send work" form |
+| `ProbeDetail` | `/probes/:probeId` | `probeId`, `onDeleted(clusterId)`, `onOpenCluster(id)`, `onOpenWork(id)`, `maxLogLines` | Live status and the device, with the probe's **Script languages** ("JavaScript, Python", or "Unknown" for a probe that hasn't reported, such as an older one). Its **Capabilities** ([below](#a-probes-capabilities)). The session, which can be ended. Enable, disable, delete. A new enrolment token or activation key, shown once. Send work. The live log, with level and source filters, pause and clear |
+| `ProbeScripts` | `/probes/scripts` | `selected`, `onSelect(name)` (optional) | Scripts and their versions. A version's content, stop script, files and **Needs**. Register a new version, with its needs |
+| `ProbeWorkDetail` | `/probes/work/:workId` | `workId`, `onOpenProbe(id)` | Status, schedule and parameters (never the secrets). Cancel. Its runs, each with its stored log, files and result (an ITSM pack result also as a table of configuration items, or its checks with their suggested tickets: `ItsmResultView`); a run that failed for a missing pack says which, and what to do |
+| `ProbeCapabilities` | `/probes/capabilities` | `tab`, `onTabChange(tab)`, `clusterId`, `onClusterChange(id)` (optional, to keep them in the address), `onOpenProbe(id)` | Capability packs: the catalogue, each cluster's probes by pack, live, the requests from probe windows, the publisher keys ([below](#capabilities)) |
+| `ProbeResults` | `/probes/results` | `clusterId`, `defaultStatus` (`parked` by default), `onOpenWork(id)` | Pending, parked and unhandled results, with payload and last error. Retry and discard |
+
+Each screen also takes `onNotify`, for your toasts, and `className`. The routes are only suggestions: the screens move between each other only through the callbacks, so wire them to your router.
+
+- **Permissions.** Viewing needs `egradx.probe.view`; a screen without it shows "Access restricted". Every change is inside `<Can authority="egradx.probe.manage">`, registering a script version inside `<Can authority="egradx.probe.script.manage">`, and every pack change inside `<Can authority="egradx.probe.pack.manage">`. `<Can>` only decides what to show: the server enforces them.
+- **Secrets.** Enrolment tokens and activation keys appear once, in a dialog with a copy button, and can't be shown again, only replaced. A work's secrets are sent once from the "send work" form and never shown; a "Has secrets" badge says it has some.
+- **Run files** are downloaded with the session, through file storage. A file the hub didn't store shows why.
+
+### Capabilities
+
+`ProbeCapabilities` is the page for [capability packs](/docs/guides/capability-packs): what your probes can do, and the
+signed packs that add to it. One live stream keeps it current. It has four tabs.
+
+**Catalogue.** A card for each pack the organization can assign: its icon, name and latest version, its summary,
+"✓ Signed by EGRADX" (or the app's publisher), what it can reach in the publisher's words, "Installs without a restart"
+or "Probes restart to install it", and where it is assigned ("On: Branch office, Head office").
+
+- **Assign…** to a cluster or one probe, with **Latest (recommended)** or **Pin** a version, and the pack's settings
+  form (secret settings are sealed and never shown again). For a restart pack: "Probes restart to install this, after
+  their running work finishes." Pinning an older version than a probe has is the only way back to it: "Probes with a
+  newer version go back to 1.0.0." Without the pin the app refuses, in its words.
+- **Details**: the description, every access line, systems, the probe versions it works with (`>=1.0.0 <2.0.0`), required packs, publisher and key
+  id, samples, settings and each version (an uploaded version can be withdrawn here).
+- **Upload a pack** (a signed `.egpack`) and **Sync** (read the app's pack sources again).
+- **Packs the app couldn't use**: each refused file in the app's pack sources, with the reason in plain words.
+
+<Screenshot name="oim-capabilities-catalogue" alt="OIM's Capabilities page, Catalogue tab: a card per capability pack with its version, summary, signature, access, how it installs, where it is assigned, and Assign and Details buttons" caption="The catalogue in OIM, captured by OIM's browser tests with packs they signed." />
+
+**Clusters.** For the chosen cluster: its two switches, its packs, and a grid of its probes by pack, live.
+
+| Probe | Echo (Latest) | Big (Latest) | Later (Latest) |
+|---|---|---|---|
+| branch-pc-01 | ● Active 1.1.0 | ▮ Downloading 61% (a bar, and "Downloading Big (14.6 of 24 MB)") | ◐ Waits for restart [Restart now] |
+| branch-pc-02 | ✕ Failed: went back to 1.0.0 [Retry] [Details] | ○ Probe offline: installs when it connects | — Not for this system |
+
+- The states: Assigned (installs in a moment), Downloading with its progress, Checking the signature…, Installing…,
+  Active, Built in, Waits for restart (or Restarting soon while the probe drains), Failed (with what went wrong and
+  "went back to" the version it rolled back to), Refused by the probe, Turned off: publisher blocked, Removing…, Probe
+  offline, Not for this system, Not enrolled yet, and "Update the probe to use packs" for a probe older than packs.
+- **Retry** (on Failed, Refused, Turned off) asks the probe to try that version again with its next plan; the app never
+  retries by itself. **Restart now** (on Waits for restart) makes the probe finish its running work (at most 10
+  minutes), then restart to install it.
+- **Add a pack…** assigns another pack to the cluster; the **×** by a pack's name removes it from the cluster.
+- **Local staff may add packs from the catalogue** and **Local staff may install packs from a file**, each with
+  "People who can sign in to these probes' machines can add capabilities without you." Both are off by default.
+
+<Screenshot name="oim-capabilities-clusters" alt="OIM's Capabilities page, Clusters tab: the cluster's two local switches, then a grid of its probe by pack: Active, Failed with Retry, Active pinned, and Waits for restart with Restart now" caption="A cluster's probes by pack, live, in OIM's browser tests." />
+
+**Requests.** What people at probes' machines asked for from the probe window or its command line: when, which probe,
+who and on which machine, what (add, remove, install from a file) and the answer (Done, or Refused with the app's words).
+
+**Publishers.** The keys the app trusts, read-only: name, where it comes from (built into EGRADX, or the app's
+settings), status (Trusted, Retired, Blocked with the reason) and key id, under "Publisher keys are set in the app's
+settings by whoever runs the app. To trust a new publisher, ask them to add its key." There is no Add, Retire or Block.
+
+#### A probe's capabilities
+
+`ProbeDetail` shows "This probe can: run JavaScript, ping and connect over SSH." (from the probe's `capabilities` and the
+words in `GET /capabilities`), then each pack the probe has or is to have, its cluster's and its own, with where it comes
+from ("From its cluster", "This probe's own: Asked for from the probe's window") and its state as in the grid, live.
+
+- **Try it** (an active pack) sends the pack's Try it sample to this probe as lightweight work, with the parameters typed
+  in a form built from the sample; the work's page shows its result and log.
+- **Keep off this probe** keeps a cluster's pack off this probe only (an exclude); **Let it back on** undoes it.
+- **Add a pack to this probe…** assigns one to this probe only. **Restart now** is at the top while a pack waits for a
+  restart; a banner says so while the probe drains.
+
+<Screenshot name="oim-probe-capabilities" alt="A probe's page in OIM: the Capabilities card with what the probe can do and each pack with its state, Try it and Keep off this probe" caption="A probe's capabilities in OIM: packs from its cluster, and the helpers the probe has built in." />
+
+#### Needs on script pages
+
+`ProbeScripts` shows each version's **Needs**: the capabilities it declares, or "None declared: runs on any probe", with
+how to declare them. The register form has a **Needs** field ("ssh, snmp"), checked as the hub checks it, and a new
+version starts from the current one's needs. A run that failed for a missing pack says so on its work's page: "Failed
+on branch-pc-03 because SSH isn't installed there. Add the SSH pack to it on the Capabilities page, or add
+`needs: [ssh]` to the script to send it only to probes with SSH."
+
+#### Who can do what
+
+| Permission | On the Capabilities page and the probe's capabilities |
+|---|---|
+| `egradx.probe.view` | Everything shown: the catalogue, the grid, requests, publishers, problems |
+| `egradx.probe.pack.manage` | Assign, pin, exclude, remove, Retry, Try it, upload, sync, withdraw, the two local switches |
+| `egradx.probe.manage` | Restart now |
+
+Without the permission, the buttons aren't shown and each switch reads as plain text ("on" or "off").
+
+### Tokens: a deadline to use, not the probe's expiry
+
+A token's lifetime is only **how long it can be used to enrol**, so the screens say so.
+
+- **The field** is **Use within (days)**. Its hint reads "Up to 90 days. This is how long the token can be used to enrol. Probes stay enrolled after it expires; their own keys don't expire." The 90 comes from `GET /limits`, so it follows the application's setting.
+- **Before sending,** the dialog checks the value is between 5 minutes and the maximum. It shows the same words as the server: "The token's lifetime must be between 5 minutes and 90 days."
+- **Shown once,** the token reads "Use this token by \<date and time\> (in 7 days). Once a probe has enrolled, it no longer needs the token." A cluster token adds "It can enrol up to N probes".
+- **In the token list,** a token's state is in plain words, with "Use by" and how many probes it enrolled ("used by 2 of 10"):
+  - "Usable until \<date\>";
+  - "Expired — no longer usable for new probes (enrolled probes are unaffected)";
+  - "Used";
+  - "Revoked".
+- **An activation key** reads "Use within 1 day to move this probe to a new machine."
+
+| What | Expires? |
+|---|---|
+| An enrolment token (a probe's own, or a cluster's) | Yes: it is the deadline to **use** it. A probe that enrolled with it stays enrolled. |
+| The probe's own keys | No. |
+| The probe's access token | After an hour (egradx-auth's access token lifetime). The probe signs in again by itself. |
+| An activation key | Yes: it is the deadline to use it, to move a probe to a new machine. |
+
+### Scripts from the app's files
+
+Scripts your application [ships as files](/docs/recipes/ship-probe-scripts-with-your-app) are marked **From the app's files** in `ProbeScripts`, with their description and default work options.
+
+- **Editing is allowed.** A version a person registers here is used until that file changes; the register dialog says so.
+- **Sync from files,** for those with `egradx.probe.script.manage`, calls `POST /scripts/sync-files` and shows what was registered or unchanged.
+- **The send-work form** says that what is left empty uses the script's defaults.
+
+The steps are in [add the probe admin screens to your app](/docs/recipes/add-the-probe-admin-screens).
+
+### With Next.js
+
+Behind `@babulvaibhav/egradx-next`, the live stream goes through the backend-for-frontend, like the notification stream, with nothing to add. The browser holds no token ([web](/docs/guides/web#nextjs-with-the-backend-for-frontend)).
+
+## Behind nginx
+
+The live stream is a long response, like the notification stream. In the proxy in front of your backend:
+
+- **Turn buffering off** for the stream's path, or events arrive in bursts, or not at all.
+- **Keep the read timeout longer than the stream's heartbeat** (15 seconds). nginx's default, 60 seconds, is enough; an hour matches the notification stream. A load balancer's idle timeout must also be longer than the heartbeat.
+
+```nginx title="nginx.conf"
+location = /egradx/probe/live {
+    proxy_pass http://backend:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 1h;
+}
+```
+
+Put your base path in front of it (OIM's is `/api/egradx/probe/live`). Set this whatever your backend's language: the Node and Python hubs also send `X-Accel-Buffering: no`, and the Java hub doesn't.
+
+nginx also ends TLS for the browser, as it does for the probes' gRPC port. The stream behind it is plain HTTP, which is normal ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx), [production: in front of the application](/docs/operate/production#in-front-of-the-application)).
+
+## Permissions
+
+| Permission | On the live stream and screens |
+|---|---|
+| `egradx.probe.view` | Opening the live stream, with or without `logs`; every screen and view |
+| `egradx.probe.manage` | Every change: clusters, probes, tokens and keys, sessions, sending and cancelling work, retrying and discarding results |
+| `egradx.probe.script.manage` | Registering a script version |
+| `egradx.probe.pack.manage` | Capability packs: assign, pin, exclude, retry, Try it, upload, sync, withdraw, the cluster's two local switches |
+
+Live log lines show whatever scripts log. So give `egradx.probe.view` only to people who may read that, and keep secrets out of scripts' logs ([security](/docs/operate/security)).
+
+## If you come from the previous platform
+
+| Previous platform | EGRADX |
+|---|---|
+| Live logs over a WebSocket | The `log` events on the server-sent event stream, `GET /egradx/probe/live?probeId=…&logs=true`. The browser connects to your backend, never to the probe |
+| The admin console | The `probe-admin` copy-in screens, or your own on the hooks |
+
+## Guarantees and limits
+
+- **The same in every language:** the Java, Node and Python hubs send the same frames, events, fields, order and times, and their tests run the same cases. The conformance suite reads the live stream through OIM's three backends, with the real probe.
+- **Live events are best effort.** A lost event is not sent again. The REST views are the truth, and a client reloads them each time its stream opens.
+- **Live log lines are best effort.** Not stored, not sent again, dropped while the probe is offline, and cut by its rate limit. The stored run log is the record.
+- **Without Redis,** a viewer sees live only the probes on its own instance.
+- **Five streams per person, per instance.** A sixth closes the oldest.
+- **The probe program** is Java only, built in the repository and distributed by your EGRADX contact or team, not in a package registry ([the probe program](/docs/guides/probe-program), [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+
+## See also
+
+- Recipes: [add the probe admin screens to your app](/docs/recipes/add-the-probe-admin-screens) · [watch a probe live](/docs/recipes/watch-a-probe-live) · [build your own live view](/docs/recipes/build-a-live-probe-view) · [live status across instances](/docs/recipes/share-probe-live-status-across-instances) · [turn off live logs on a probe](/docs/recipes/turn-off-live-logs-on-a-probe)
+- [Probe service](/docs/guides/probes) · [Sending work to probes](/docs/guides/probe-work) · [Probe results](/docs/guides/probe-results) · [The probe program](/docs/guides/probe-program) · [Web](/docs/guides/web)
+- [HTTP: Probes](/docs/reference/http/probe#probe-live) · [Troubleshooting](/docs/operate/troubleshooting#probe-live-status)

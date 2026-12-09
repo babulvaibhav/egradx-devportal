@@ -1,0 +1,143 @@
+---
+title: Add Python scripting to a probe
+description: Probes run JavaScript out of the box. Python is a capability pack, Python scripts (egradx.python), that an administrator adds in the app; the probe downloads it, restarts by itself and runs Python. How to add it, check it, and what happens to the old Python add-on.
+---
+
+<Parity id="probe.client" />
+
+A probe runs **JavaScript** scripts as it comes. **Python** (GraalPy) is about 160 MB, so it isn't in the probe: it is
+the **Python scripts** capability pack, `egradx.python`. You add it **in the app**, to a cluster or one probe; the probe
+gets it from its app, checks its signature, and installs it. Nothing is unzipped or installed on the probe's machine.
+
+<Callout type="warn" title="Built in the repository, not in a package registry">
+The Python scripts pack is built in the SDK's repository (`probes/packs/egradx-pack-python`, step 7e of
+[capability packs](/docs/guides/capability-packs#the-egradx-packs)), like the probe and its installers, which your
+EGRADX contact or team distributes ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). The
+installers have no Python choice: the MSI has no "Add the Python add-on" box and there is no `egradx-probe-python`
+package on Linux. In the repository the pack is signed with the EGRADX development key, which is for testing only.
+</Callout>
+
+## Before you start
+
+- **Does this probe need Python?** Ask the application's team whether they send it Python scripts. Without Python,
+  nothing else changes: JavaScript scripts run as before.
+- **The pack is in your app's catalogue:** the app's **Capabilities** page lists **Python scripts** (OIM ships it in its
+  probe-packs folder). If it isn't there, ask whoever runs the app to add it.
+- About 160 MB of download from the app to the probe, once, and as much disk space in the probe's data folder.
+
+## 1. Add the pack in the app
+
+On the app's **Capabilities** page, find **Python scripts** and choose **Assign…**:
+
+- to the **cluster**, so every probe in it runs Python; or
+- to **one probe**, from its page (**Capabilities**, then **Add a pack to this probe…**).
+
+Keep **Latest** unless you were told to pin a version. The page warns: "Probes restart to install this, after their
+running work finishes."
+
+From code, the same is `EgradxProbePacks.assign(organizationId, Target.cluster(clusterId), "egradx.python", request)`
+(Node `assign`, Python `assign`); see [capability packs: in code](/docs/guides/capability-packs#in-code).
+
+## 2. The probe installs it, and restarts by itself
+
+The probe downloads the pack from its app (the probe's page shows the progress), checks its signature and every file,
+and, because a script language needs a restart:
+
+1. it finishes the work it is running (at most 10 minutes) and takes no new work meanwhile ("Restarting soon to install
+   its packs");
+2. it restarts by itself: the Windows service starts it again at once, systemd does on Linux, and in "when I sign in"
+   mode the tray does;
+3. it comes back with Python, in under a minute.
+
+A probe whose owner turned automatic restarts off (`egradx.probe.client.packs.auto-restart=false`) waits instead: choose
+**Restart now** on the probe's page or in the probe window.
+
+## 3. Check it
+
+On the probe's page in the app, **Python scripts** shows **Active**, and **Script languages: JavaScript, Python**. At the
+probe's machine:
+
+```sh
+egradx-probe packs
+egradx-probe doctor
+```
+
+`packs` lists `Python scripts 1.0.0  active`; `doctor`'s information line says Python comes from the pack. Try it:
+
+```sh
+egradx-probe packs try egradx.python --param name=Ann
+```
+
+```text
+Trying Python scripts 1.0.0: Run a Python script on the probe
+INFO  Python 3.11.7 says hello to Ann
+
+Result: "{\"hello\": \"Ann\", \"python\": \"3.11.7\", \"implementation\": \"graalpy\"}"
+```
+
+The probe window's **Capabilities** tab has the same **Try it**, and so does the probe's page in the app.
+
+## A probe that had the old Python add-on
+
+A probe that ran Python from the old **Python add-on** (the MSI's Python feature, the `egradx-probe-python` package, or
+`addons\egradx-probe-python`) keeps it when you upgrade it to the light probe:
+
+- At its first start the light probe tells its app it had Python, and the app assigns it the **Python scripts** pack by
+  itself (origin "Kept from what the probe had built in"), so it never loses Python.
+- An add-on folder still on the machine keeps loading through 1.x, and `doctor` warns: "Python comes from the old
+  add-on, which isn't signed". Once the pack is active, the pack wins: stop the probe, delete
+  `addons\egradx-probe-python` (or `apt remove egradx-probe-python`), and start it.
+
+## In a specialised probe
+
+A probe you build on `egradx-probe-core` ([a specialised probe](/docs/guides/probe-program#a-specialised-probe)) can build
+Python in instead, with the pack's module as a Maven dependency:
+
+```xml
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-pack-python</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+It registers itself, for the running probe and for the command line. `doctor` and `status` then say
+`JavaScript and Python`.
+
+## What a Python run says without it
+
+The app sends Python work only to probes that can run Python (a Python script needs `python` by its language). If no
+probe in the cluster has or is assigned Python, it refuses the work at once with `PROBE_CAPABILITY_MISSING`:
+
+```text
+No probe in Branch office can run Python scripts. Add the Python scripts pack to this cluster on the Capabilities page, or send this to another cluster.
+```
+
+A probe that gets a Python run anyway fails it at once, with no retry, and says what to do:
+
+```text
+This probe can't run Python scripts: Python isn't installed here. Ask your administrator to add the Python scripts pack to this probe in the app (it installs with a restart), then use Check in the probe window or tray, or run 'egradx-probe doctor', to check that Python is listed.
+```
+
+## Keep a probe on JavaScript only
+
+To keep one probe of a cluster that has Python from installing it, choose **Keep off this probe** for the pack on the
+probe's page. Or, on the machine, refuse it for good: `egradx.probe.client.packs.refused=egradx.python`. A probe that has
+Python can also be told to run only JavaScript:
+
+```sh
+EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES=JavaScript
+```
+
+A Python run then fails with "This probe can't run Python scripts: its settings allow only JavaScript
+(egradx.probe.client.scripts.languages). To allow Python, add it to that setting and restart the probe." The probe tells
+the hub only the languages it allows ([keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach)).
+
+## Remove it
+
+Remove the pack's assignment on the Capabilities page (or the probe's page). The probe removes it at its next restart.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Writing probe scripts](/docs/guides/probe-scripts) · [The probe program](/docs/guides/probe-program#python-scripts)
+- [Set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) · [Troubleshooting](/docs/operate/troubleshooting#probe-work)

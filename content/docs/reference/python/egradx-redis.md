@@ -13,7 +13,7 @@ from egradx.redis import EgradxRedisCoordination
 redis = EgradxRedisCoordination("redis://localhost:6379")          # or an application's redis.asyncio.Redis
 auth = EgradxAuth(engine, AuthOptions(..., limiter=redis.attempt_limiter(rate_limit)))
 notifications = EgradxNotifications(engine, NotificationsOptions(..., broadcaster=redis.broadcaster))
-redis.connect(roles=auth.roles, notifications=notifications)
+redis.connect(roles=auth.roles, notifications=notifications, probe_work=probes.work, probe_live=probes.live)   # probes: EgradxProbeService
 # lifespan: await redis.start() ... await redis.close()
 ```
 
@@ -21,24 +21,92 @@ On [`egradx-sdk`](/docs/reference/python/egradx-sdk), install `egradx-sdk[redis]
 
 | Name | What it is |
 |---|---|
-| `EgradxRedisCoordination(redis, key_prefix="egradx:", enabled=True, metrics=None, logger=None, retry_every_seconds=5)` | The whole of it. `redis` is a `redis.asyncio.Redis` (the application's, left open on `close()`) or a URL (a client of its own, which gives up connecting after 5 s, retries no command, and is closed on `close()`). `key_prefix` (Java's `egradx.redis.key-prefix`) starts every key and channel: instances that must act together use the same one, applications sharing a Redis different ones. `enabled=False` (Java's `egradx.redis.enabled`) turns it all off. |
+| `EgradxRedisCoordination(redis, key_prefix="egradx:", enabled=True, metrics=None, logger=None, retry_every_seconds=5)` | The whole of it. `redis` is a `redis.asyncio.Redis` (the application's, left open on `close()`) or a URL (a client of its own, which gives up connecting after 5 s and on a command after 2 s, as Java's and Node's, retries no command, and is closed on `close()`). `key_prefix` (Java's `egradx.redis.key-prefix`) starts every key and channel: instances that must act together use the same one, applications sharing a Redis different ones. `enabled=False` (Java's `egradx.redis.enabled`) turns it all off. |
 | `attempt_limiter(settings=None)` | An `EgradxRedisAttemptLimiter` with egradx-auth's limits (default `RateLimitSettings()`; pass the same as `AuthOptions.rate_limit`), for `AuthOptions(limiter=...)`: wrong passwords counted together, in the contract's sorted sets. Its methods are coroutines, which egradx-auth awaits. None when disabled. |
 | `broadcaster` | An `EgradxRedisPushBroadcaster`, for `NotificationsOptions(broadcaster=...)`: each in-app notification published on `<prefix>notification:published` and pushed to the live streams of every instance, this one included, once. Called without blocking; it publishes in a task of its own. None when disabled. |
-| `connect(roles=None, notifications=None)` | `roles` is egradx-auth's `auth.roles`: its committed changes to a role's authorities are announced on `<prefix>auth:role-authorities-changed`, and every instance evicts the role from its cache at once instead of within the cache's TTL. `notifications` is the `EgradxNotifications` whose `deliver_locally` gets what arrives. Call it before `start()`. |
+| `connect(roles=None, notifications=None, probe_work=None, probe_live=None)` | `roles` is egradx-auth's `auth.roles`: its committed changes to a role's authorities are announced on `<prefix>auth:role-authorities-changed`, and every instance evicts the role from its cache at once instead of within the cache's TTL. `notifications` is the `EgradxNotifications` whose `deliver_locally` gets what arrives. `probe_work` is egradx-probe-service's `probes.work`: it is given an `EgradxRedisProbeNudge` (also `probe_nudge`), which publishes `{"instanceId", "probeId"}` on `<prefix>probe:nudge` when a probe's outbox gets work or a cancel, and the instance named sends it at once. `probe_live` is egradx-probe-service's `probes.live` (None when live status is off): it is given an `EgradxRedisProbeLive` (also `probe_live`) as its broadcaster, which publishes each live event as `{"instanceId", "organizationId", "clusterId", "probeId", "event", "data"}` on `<prefix>probe:live`; every instance hands what it hears to its own live streams, skipping its own by `instanceId`. Call it before `start()`. |
+| `caches` | An `EgradxCacheEvictions`: the application's own caches, kept in process and evicted on every instance (Java's `EgradxRedisCacheEvictions`). `register(name, cache)` takes anything with `pop(key, default)` and `clear()`, such as a `dict`. `evict(name, key)` and `clear(name)` act here at once; once the surrounding `egradx_transaction` commits (at once outside one), this instance evicts again and `<prefix>cache:evict` carries `{"instanceId", "cache", "key"}` (`key` null for the whole cache) to every other instance, which skips its own. When disabled, or `EgradxCacheEvictions()` without a coordination at all, on this instance only. Keys travel as text. |
 | `await start()`, `await close()` | `start()` subscribes in the background and returns at once, Redis up or not; it tries again every `retry_every_seconds`, and again whenever the connection is lost. `close()` finishes publishing, unsubscribes and closes its own client. `subscribed` says whether the subscriptions are in place. |
-| `EgradxRedisFailures`, `read_*`/`write_*`, `role_authorities_channel`, `notification_channel` | The parts: the failure counter, the contract's messages, the channels. |
+| `EgradxRedisFailures`, `EgradxRedisUnavailableError`, `read_*`/`write_*`, `role_authorities_channel`, `notification_channel`, `probe_nudge_channel`, `probe_live_channel`, `cache_evict_channel`, `ProbeLiveMessage` | The parts: the failure counter, the contract's messages, the channels. |
 
-**When Redis is down** nothing fails with it (contracts/redis). Sign-in is allowed and failures go uncounted; a role change reaches the other instances when their cache entry expires; a notification is pushed to this instance's streams only. Each failure is counted (`egradx.redis.failures`, tagged `operation`: `auth.attempts`, `auth.role-authorities-changed`, `notification.published`, `subscribe`) through `metrics` (default the global OpenTelemetry meter provider, as the other packages), and logged at most once a minute per operation on the `egradx.redis` logger. While this instance is not subscribed, a notification it publishes is pushed to its own streams at once, since it would not come back to them through Redis.
+**When Redis is down** nothing fails with it (contracts/redis). No request connects to Redis: while the subscription's connection is not open (it notices at once when Redis goes), and for 5 s after a command fails to reach Redis, every command fails at once with `EgradxRedisUnavailableError`, as Lettuce and node-redis reject commands while disconnected. A cache eviction applies on this instance only. Sign-in is allowed and failures go uncounted; a role change reaches the other instances when their cache entry expires; a notification is pushed to this instance's streams only; a probe nudge is lost, and the instance holding the probe's stream finds the work at its next poll (every 5 s by default); a live probe event reaches this instance's streams only. Each failure is counted (`egradx.redis.failures`, tagged `operation`: `auth.attempts`, `auth.role-authorities-changed`, `notification.published`, `probe.nudge`, `probe.live`, `cache.evict`, `subscribe`) through `metrics` (default the global OpenTelemetry meter provider, as the other packages), and logged at most once a minute per operation on the `egradx.redis` logger. While this instance is not subscribed, a notification it publishes is pushed to its own streams at once, since it would not come back to them through Redis.
 
 ## Tests
 
-- **Contract:** every message in `contracts/redis/messages.json` read and written back the same (timestamps compared as instants).
-- **Fail-open**, against a port nothing listens on: sign-in allowed and the failures counted, a notification delivered locally once, a role change left to the cache's expiry, starting without Redis and retrying, the failure log at most once a minute.
-- **Two instances**, with `EGRADX_TEST_REDIS_URL` (e.g. `redis://localhost:6379`): wrong passwords counted together, waits and a success clearing them, the window, the keys exactly the contract's, a role change evicted on every instance, a notification pushed once on each.
+- **Contract:** every message in `contracts/redis/messages.json` read and written back the same (timestamps compared as instants); a probe nudge published on `egradx:probe:nudge`, acted on by the instance it names and ignored by another; a live probe event published on `egradx:probe:live`, `data` kept as the stream's one-line JSON, delivered to another instance's live events and skipped by its own; unreadable ones dropped.
+- **Fail-open**, against a port nothing listens on: sign-in allowed and the failures counted, a notification delivered locally once, a role change left to the cache's expiry, a probe nudge left to the poll, a live probe event left to this instance's streams, starting without Redis and retrying, the failure log at most once a minute.
+- **Caches** (`test_caches.py`): the `cache-evict` messages of the contract read and written back, in field order; an eviction or a clear applied here at once and published as the contract's message, applied by another instance and skipped by its own; in a transaction, evicted again and published only once committed; with Redis down, evicted here, counted as `cache.evict` and logged once; without Redis, here only; once Redis is found down, commands failing at once, and a sign-in never waiting on it; with `EGRADX_TEST_REDIS_URL`, two instances evicting and clearing each other's caches.
+- **Two instances**, with `EGRADX_TEST_REDIS_URL` (e.g. `redis://localhost:6379`): wrong passwords counted together, waits and a success clearing them, the window, the keys exactly the contract's, a role change evicted on every instance, a notification pushed once on each, a live probe event reaching the other instance and not its publisher.
 
 Import from `egradx.redis`.
 
 ## Classes
+
+### `EgradxCacheEvictions`
+
+```python
+class EgradxCacheEvictions
+```
+
+The application's own caches, evicted on every instance. The caches stay in process, so they never wait on Redis;
+Redis only says what changed. An eviction, or a clear, takes effect on this instance at once; once the surrounding
+transaction (`egradx_transaction`) commits, or at once outside one, every other instance evicts the same entry from
+its cache of that name, over `<prefix>cache:evict`. Inside a transaction this instance evicts again after the
+commit, so a read between the first eviction and the commit cannot leave the old value cached::
+
+    dashboard: dict[str, Summary] = {}
+    redis.caches.register("dashboard", dashboard)
+    redis.caches.evict("dashboard", organization_id)
+
+Without Redis (`EgradxCacheEvictions()`, or a coordination with `enabled=False`) it evicts on this instance only.
+With Redis down, the failure is counted and logged at most once a minute, the caller is never failed, and each other
+instance's entry expires within its cache's TTL.
+
+#### Constructor
+
+```python
+def __init__(publish: Callable[[str], Awaitable[None]] | None = None, instance_id: str | None = None, logger: logging.Logger | None = None) -> None
+```
+
+#### `register`
+
+```python
+def register(name: str, cache: EvictableCache) -> None
+```
+
+The cache this instance keeps under `name`, the same name on every instance. Registered again, replaced.
+
+#### `evict`
+
+```python
+def evict(name: str, key: str) -> None
+```
+
+Evicts `key` from the cache named `name` here at once, and on every instance once committed.
+
+#### `clear`
+
+```python
+def clear(name: str) -> None
+```
+
+Clears the cache named `name` here at once, and on every instance once committed.
+
+#### `on_message`
+
+```python
+def on_message(data: str | bytes) -> None
+```
+
+A message on `<prefix>cache:evict`: evicted here unless this instance sent it.
+
+#### `drain`
+
+```python
+async def drain() -> None
+```
+
+Waits for the evictions being published.
 
 ### `EgradxRedisAttemptLimiter`
 
@@ -103,12 +171,14 @@ class EgradxRedisCoordination
 ```
 
 Makes an application's instances act as one through Redis (contracts/redis): sign-in attempts counted together,
-a role's change evicted from every instance's cache, in-app notifications pushed live on every instance::
+a role's change evicted from every instance's cache, in-app notifications pushed live on every instance, the
+instance holding a probe's stream nudged when the probe has work, live probe events carried to every instance's
+live streams, and the application's own caches evicted on every instance (`caches`)::
 
     redis = EgradxRedisCoordination("redis://localhost:6379")
     auth = EgradxAuth(engine, AuthOptions(..., limiter=redis.attempt_limiter()))
     notifications = EgradxNotifications(engine, NotificationsOptions(..., broadcaster=redis.broadcaster))
-    redis.connect(roles=auth.roles, notifications=notifications)
+    redis.connect(roles=auth.roles, notifications=notifications, probe_work=probes.work, probe_live=probes.live)
     # in the lifespan: await redis.start() ... await redis.close()
 
 `redis` is a `redis.asyncio.Redis` (the application's, left open on close) or a URL (a client of its own,
@@ -121,9 +191,12 @@ Fails open: nothing fails because Redis does. Each failure is counted (`egradx.r
 
 | Field | Type | Default |
 |---|---|---|
-| `redis` | `Redis` | `Redis.from_url(redis, socket_connect_timeout=5, socket_timeout=5, retry=Retry(NoBackoff(), 0)) if isinstance(redis, str) else redis` |
+| `redis` | `Redis` | `Redis.from_url(redis, socket_connect_timeout=5, socket_timeout=2, retry=Retry(NoBackoff(), 0)) if isinstance(redis, str) else redis` |
 | `broadcaster` | `EgradxRedisPushBroadcaster | None` |  |
+| `caches` | `EgradxCacheEvictions` |  |
 | `subscribed` | `bool` |  |
+| `probe_nudge` | `EgradxRedisProbeNudge | None` |  |
+| `probe_live` | `EgradxRedisProbeLive | None` |  |
 
 #### Constructor
 
@@ -143,12 +216,15 @@ Counts wrong passwords in Redis with egradx-auth's limits (`settings`, default e
 #### `connect`
 
 ```python
-def connect(roles: RoleCache | None = None, notifications: LocalDelivery | None = None) -> None
+def connect(roles: RoleCache | None = None, notifications: LocalDelivery | None = None, probe_work: ProbeWork | None = None, probe_live: ProbeLive | None = None, license: LicenseHook | None = None) -> None
 ```
 
 Connects egradx-auth's role service (`auth.roles`): its changes are announced to every instance, and every
 instance's announcements evict from its cache. Connects egradx-notification (`EgradxNotifications`): the
-notifications received are handed to its live streams. Call it before `start()`.
+notifications received are handed to its live streams. Connects egradx-probe-service's work (`probes.work`): it
+nudges the instance holding a probe's stream, and the nudges naming this instance send to its probes. Connects
+egradx-probe-service's live events (`probes.live`, None when they are off): each is published to every instance,
+and those heard from the others go to this instance's live streams. Call it before `start()`.
 
 #### `start`
 
@@ -177,11 +253,41 @@ Each failure is counted (`egradx.redis.failures`, tagged `operation`) and logged
 operation, so an outage is visible without flooding the log; the caller then carries on as a single instance would
 (contracts/redis).
 
+It also keeps track of whether Redis is reachable, as Java's Lettuce and Node's client know whether they are
+connected, so that no request waits on connecting to a Redis that is down: while the subscription's connection,
+which is open whenever Redis is up, is not (`watch`), and for `hold_seconds` after a command fails to reach
+Redis, `ensure_connected()` fails every command at once.
+
 #### Constructor
 
 ```python
-def __init__(metrics: EgradxMetrics | None = None, logger: logging.Logger | None = None, clock: Callable[[], float] | None = None) -> None
+def __init__(metrics: EgradxMetrics | None = None, logger: logging.Logger | None = None, clock: Callable[[], float] | None = None, hold_seconds: float = 5.0) -> None
 ```
+
+#### `ensure_connected`
+
+```python
+def ensure_connected() -> None
+```
+
+Raises EgradxRedisUnavailableError while Redis is known to be down: the caller fails open at once.
+
+#### `watch`
+
+```python
+def watch(alive: Callable[[], bool] | None) -> None
+```
+
+Whether the subscription's connection is open (None: nothing to watch). While it is not, which it notices as
+soon as Redis goes, commands fail at once.
+
+#### `connected`
+
+```python
+def connected() -> None
+```
+
+Redis answered the subscription: commands go to it again.
 
 #### `failed`
 
@@ -190,6 +296,77 @@ def failed(operation: str, failure: BaseException, consequence: str) -> None
 ```
 
 `operation` failed with `failure`; `consequence` says what the instance does instead.
+
+### `EgradxRedisProbeLive`
+
+```python
+class EgradxRedisProbeLive
+```
+
+Carries the probe hub's live events to every instance, over `<prefix>probe:live` (contracts/redis,
+`probe-live`): `{instanceId, organizationId, clusterId, probeId, event, data}`, `data` being the event's JSON
+exactly as the live stream sends it. The instance where an event happens publishes it; every instance hands what it
+hears to its own matching live streams, and the live core skips its own messages by `instanceId`. As Java's
+EgradxRedisProbeLive.
+
+Fails open: an event that cannot be published reaches this instance's streams only, as without Redis.
+
+| Field | Type | Default |
+|---|---|---|
+| `live` | `ProbeLive | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(redis: Redis, key_prefix: str, failures: EgradxRedisFailures, logger: logging.Logger | None = None) -> None
+```
+
+#### `publish`
+
+```python
+async def publish(event: Any) -> None
+```
+
+Sends a live event (EgradxProbeLiveEvent) to the other instances.
+
+#### `on_message`
+
+```python
+def on_message(data: str | bytes) -> None
+```
+
+### `EgradxRedisProbeNudge`
+
+```python
+class EgradxRedisProbeNudge
+```
+
+Tells the instance holding a probe's stream that the probe has work or a cancel to receive, over
+`<prefix>probe:nudge` (contracts/redis). Every instance hears every nudge and acts on those naming it.
+
+Fails open: the work is already in PostgreSQL, so a nudge that cannot be sent waits for that instance's next poll.
+
+| Field | Type | Default |
+|---|---|---|
+| `work` | `ProbeWork | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(redis: Redis, key_prefix: str, failures: EgradxRedisFailures, logger: logging.Logger | None = None) -> None
+```
+
+#### `nudge`
+
+```python
+async def nudge(instance_id: str, probe_id: str) -> None
+```
+
+#### `on_message`
+
+```python
+def on_message(data: str | bytes) -> None
+```
 
 ### `EgradxRedisPushBroadcaster`
 
@@ -293,6 +470,14 @@ and subscribes again whenever the connection is lost.
 def __init__(redis: Redis, listeners: dict[str, Callable[[str | bytes], None]], failures: EgradxRedisFailures, retry_every_seconds: float = 5.0, logger: logging.Logger | None = None) -> None
 ```
 
+#### `alive`
+
+```python
+def alive() -> bool
+```
+
+Subscribed, on a connection still open: false as soon as Redis closes it, before any reconnect.
+
 #### `start`
 
 ```python
@@ -307,6 +492,40 @@ Starts subscribing, in the background; call it with the event loop running.
 async def close() -> None
 ```
 
+### `EgradxRedisUnavailableError`
+
+```python
+class EgradxRedisUnavailableError(RedisConnectionError)
+```
+
+Raised, and counted as a failure, for a command attempted while Redis is known to be down.
+
+#### Constructor
+
+```python
+def __init__(message: str = 'Redis is not connected') -> None
+```
+
+### `EvictableCache`
+
+```python
+class EvictableCache(Protocol)
+```
+
+One of the application's caches, as far as eviction goes: a `dict` satisfies it.
+
+#### `pop`
+
+```python
+def pop(key: str, default: Any = None) -> Any
+```
+
+#### `clear`
+
+```python
+def clear() -> None
+```
+
 ### `LocalDelivery`
 
 ```python
@@ -319,6 +538,78 @@ What egradx-redis needs of egradx-notification's EgradxNotifications.
 
 ```python
 def deliver_locally(published: EgradxInAppNotificationPublished) -> None
+```
+
+### `ProbeLive`
+
+```python
+class ProbeLive(Protocol)
+```
+
+What egradx-redis needs of egradx-probe-service's EgradxProbeLive (`probes.live`).
+
+| Field | Type | Default |
+|---|---|---|
+| `instance_id` | `str` |  |
+
+#### `set_broadcaster`
+
+```python
+def set_broadcaster(broadcaster: EgradxRedisProbeLive) -> None
+```
+
+#### `deliver`
+
+```python
+def deliver(event: ProbeLiveMessage) -> None
+```
+
+### `ProbeLiveMessage`
+
+```python
+class ProbeLiveMessage
+```
+
+A live probe event as `<prefix>probe:live` carries it: the fields of egradx-probe-service's
+EgradxProbeLiveEvent, `data` being the event's JSON exactly as the live stream sends it (one line).
+
+| Field | Type | Default |
+|---|---|---|
+| `instance_id` | `str` |  |
+| `organization_id` | `str | None` |  |
+| `cluster_id` | `str | None` |  |
+| `probe_id` | `str | None` |  |
+| `event` | `str` |  |
+| `data` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(instance_id: str, organization_id: str | None, cluster_id: str | None, probe_id: str | None, event: str, data: str | None) -> None
+```
+
+### `ProbeWork`
+
+```python
+class ProbeWork(Protocol)
+```
+
+What egradx-redis needs of egradx-probe-service's EgradxProbeWork (`probes.work`).
+
+| Field | Type | Default |
+|---|---|---|
+| `instance_id` | `str` |  |
+
+#### `set_nudge`
+
+```python
+def set_nudge(nudge: EgradxRedisProbeNudge) -> None
+```
+
+#### `nudged`
+
+```python
+def nudged(probe_id: str) -> None
 ```
 
 ### `RoleCache`
@@ -343,11 +634,38 @@ def evict(role_id: str) -> None
 
 ## Functions
 
+### `cache_evict_channel`
+
+```python
+def cache_evict_channel(key_prefix: str) -> str
+```
+
 ### `notification_channel`
 
 ```python
 def notification_channel(key_prefix: str) -> str
 ```
+
+### `probe_live_channel`
+
+```python
+def probe_live_channel(key_prefix: str) -> str
+```
+
+### `probe_nudge_channel`
+
+```python
+def probe_nudge_channel(key_prefix: str) -> str
+```
+
+### `read_cache_evict`
+
+```python
+def read_cache_evict(data: str | bytes) -> tuple[str, str, str | None]
+```
+
+The publishing instance, the cache's name and the key (None: the whole cache); ValueError when the message cannot
+be read.
 
 ### `read_notification_published`
 
@@ -356,6 +674,23 @@ def read_notification_published(data: str | bytes) -> EgradxInAppNotificationPub
 ```
 
 The published notification; ValueError when the message cannot be read. Fields it does not know are ignored.
+
+### `read_probe_live`
+
+```python
+def read_probe_live(data: str | bytes) -> ProbeLiveMessage
+```
+
+The live event; ValueError when the message cannot be read. A missing `instanceId` or `event` reads as "", as
+Java's; `data` is None when missing or null.
+
+### `read_probe_nudge`
+
+```python
+def read_probe_nudge(data: str | bytes) -> tuple[str, str]
+```
+
+The instance named and the probe (lower-case); ValueError when the message cannot be read.
 
 ### `read_role_authorities_changed`
 
@@ -371,6 +706,14 @@ The role id (lower-case, as the database writes it); ValueError when the message
 def role_authorities_channel(key_prefix: str) -> str
 ```
 
+### `write_cache_evict`
+
+```python
+def write_cache_evict(instance_id: str, cache: str, key: str | None) -> str
+```
+
+`{"instanceId": "<id>", "cache": "<name>", "key": "<key>" | null}`: null clears the whole cache.
+
 ### `write_notification_published`
 
 ```python
@@ -378,6 +721,23 @@ def write_notification_published(published: EgradxInAppNotificationPublished) ->
 ```
 
 `{"item": <inbox item>, "recipientUserId": "<uuid>" | null}`.
+
+### `write_probe_live`
+
+```python
+def write_probe_live(event: Any) -> str
+```
+
+`{"instanceId", "organizationId", "clusterId", "probeId", "event", "data"}` from a live event (anything with
+EgradxProbeLiveEvent's fields), `data` written as the JSON object it is.
+
+### `write_probe_nudge`
+
+```python
+def write_probe_nudge(instance_id: str, probe_id: str) -> str
+```
+
+`{"instanceId": "<id>", "probeId": "<uuid>"}`.
 
 ### `write_role_authorities_changed`
 

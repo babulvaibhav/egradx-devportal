@@ -15,7 +15,7 @@ Your backend from the quickstart ([Java](/docs/get-started/quickstart-java), [No
 The code on this page is the portal's two web examples, `examples/web-vite` and `examples/web-next`, the frontends of the *notes* application, on the published packages.
 
 <Callout title="Or generate it">
-  [The Initializr](/start) adds either frontend to a generated project, wired to its backend.
+  [The Initializr](/start) adds either frontend to a generated project, wired to its backend. With [licensing](/docs/guides/licensing) or the [in-app assistant](/docs/guides/assistant) chosen, it also copies in their screens (the Licence page and banner, the assistant's panel and settings) with the shadcn components and Tailwind they use.
 </Callout>
 
 ## Choose one
@@ -96,7 +96,7 @@ To offer an emailed code, Google, Zoho or sign-up as well, see [sign-up and sign
 
 Or copy in the ready one: `npx shadcn@latest add https://<this portal>/r/notification-bell.json`.
 
-When the backend has [file storage](/docs/guides/files), the same client uploads and shows files: `useAttachments` and `useFileUpload` for a record's files, `useProfilePhoto` for the person's photo, or the copy-in `attachments` and `avatar-upload` screens. With Vite and tokens in the browser, allow `blob:` in the Content-Security-Policy's `img-src`; with Next.js, keep the BFF's path out of `proxy.ts`'s matcher, as above.
+When the backend has [file storage](/docs/guides/files), the same client uploads and shows files: `useAttachments` and `useFileUpload` for a record's files, `useResumableUpload` for large ones (in parts, with pause and resume), `useProfilePhoto` for the person's photo, or the copy-in `attachments` and `avatar-upload` screens. With Vite and tokens in the browser, allow `blob:` in the Content-Security-Policy's `img-src`; with Next.js, keep the BFF's path out of `proxy.ts`'s matcher, as above.
 
 </Step>
 <Step>

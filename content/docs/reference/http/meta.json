@@ -1,4 +1,14 @@
 {
   "title": "HTTP",
-  "pages": ["index", "auth", "audit", "notification", "files"]
+  "pages": [
+    "index",
+    "auth",
+    "audit",
+    "notification",
+    "files",
+    "probe",
+    "assistant",
+    "license",
+    "license-portal"
+  ]
 }

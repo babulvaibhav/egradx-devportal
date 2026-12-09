@@ -10,6 +10,8 @@ An application on the SDK serves these endpoints itself, under its own base path
   <Card title="Audit trail" href="/docs/reference/http/audit">`/egradx/audit/**`: records, history, export, the action catalog.</Card>
   <Card title="Notifications" href="/docs/reference/http/notification">`/egradx/notifications/**`: the inbox, its stream, preferences, and administration.</Card>
   <Card title="File storage" href="/docs/reference/http/files">`/egradx/files/**` and the profile photo: uploads, a record's files, downloads, deletes.</Card>
+  <Card title="Probes" href="/docs/reference/http/probe">`/egradx/probe/**`: probe clusters, probes, enrolment tokens and activation keys, sessions, scripts, work, results and capability packs.</Card>
+  <Card title="Licence" href="/docs/reference/http/license">`/egradx/license/**`: the licence's state and details, installing a licence, activating, checking in, the offline files.</Card>
 </Cards>
 
 ## For every endpoint
@@ -20,4 +22,4 @@ An application on the SDK serves these endpoints itself, under its own base path
 - **Lists** page with `page` and `size` (sign-in and notifications) or with an opaque `cursor` (the audit trail). A record's files come in one list of at most 200.
 - **Uploads** are `multipart/form-data`, with the file in the `file` part.
 
-The contracts behind these pages are `contracts/openapi/auth.yaml`, `audit.yaml`, `notification.yaml` and `files.yaml` in the SDK's repository; the [browser client](/docs/guides/web) has typed calls generated from them.
+The contracts behind these pages are `contracts/openapi/auth.yaml`, `audit.yaml`, `notification.yaml`, `files.yaml`, `probe.yaml` and `license.yaml` in the SDK's repository; the [browser client](/docs/guides/web) has typed calls generated from them.

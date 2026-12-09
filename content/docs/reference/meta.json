@@ -10,6 +10,7 @@
     "python",
     "web",
     "---Contracts---",
+    "packages",
     "configuration",
     "errors",
     "events",

@@ -1,0 +1,93 @@
+---
+title: Watch a probe live
+description: Open a probe's live stream with its log lines — its status on each heartbeat, its runs and work as they happen, and what its scripts log — from the screens or with curl.
+---
+
+<Parity id="probe.live" />
+
+See a probe's status change on each heartbeat, its runs start and finish, and its scripts' log lines as they are written ([live status](/docs/guides/probe-admin-screens)).
+
+You need `egradx.probe.view`, and a probe that is enrolled and running ([enrol a probe](/docs/recipes/enrol-a-probe)).
+
+## 1. Open the stream
+
+**In the screens,** open the probe: the `ProbeDetail` screen shows its live status and its live log ([add the screens](/docs/recipes/add-the-probe-admin-screens)).
+
+**With curl,** ask for the probe's events and its log lines. `-N` shows each event as it arrives:
+
+```sh
+curl -N "$API/egradx/probe/live?probeId=$PROBE_ID&logs=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```text
+:connected
+
+event:probe
+data:{"probeId":"5f0c…","clusterId":"9a1e…","connected":true,"lastSeenAt":"2026-11-10T09:15:00Z","running":0,"heapUsedPercent":38,"cpuUsedPercent":3,"outboxSize":0,"status":"active"}
+```
+
+A `probe` event arrives on each heartbeat, every 15 seconds by default (the cluster's `heartbeatSeconds`). A `:ping` comment keeps the stream open in between.
+
+## 2. Send it some work
+
+Send work to the probe from the screen's "send work" form, or with the API ([send work to a cluster](/docs/recipes/send-work-to-a-cluster)). A script that logs:
+
+```js title="check-disk (JavaScript)"
+log.info('Checking ' + serviceParameters.get('path'));
+log.warn('/data is 91% full');
+({ ok: true })
+```
+
+## 3. Watch it run
+
+```text
+event:work
+data:{"workId":"c81a…","clusterId":"9a1e…","probeId":"5f0c…","script":"check-disk","status":"delivered"}
+
+event:work
+data:{"workId":"c81a…","clusterId":"9a1e…","probeId":"5f0c…","script":"check-disk","status":"accepted"}
+
+event:run
+data:{"runId":"7b1d…","workId":"c81a…","probeId":"5f0c…","clusterId":"9a1e…","script":"check-disk","status":"running","startedAt":"2026-11-10T09:15:01Z","finishedAt":null}
+
+event:log
+data:{"probeId":"5f0c…","workId":"c81a…","runId":"7b1d…","at":"2026-11-10T09:15:01.120Z","level":"INFO","source":"script","logger":"egradx.probe.script.check-disk","message":"Checking /data"}
+
+event:log
+data:{"probeId":"5f0c…","workId":"c81a…","runId":"7b1d…","at":"2026-11-10T09:15:01.130Z","level":"WARN","source":"script","logger":"egradx.probe.script.check-disk","message":"/data is 91% full"}
+
+event:run
+data:{"runId":"7b1d…","workId":"c81a…","probeId":"5f0c…","clusterId":"9a1e…","script":"check-disk","status":"succeeded","startedAt":"2026-11-10T09:15:01Z","finishedAt":"2026-11-10T09:15:01.400Z"}
+```
+
+Work sent once then gets `finished`. The probe's own warnings and errors appear too, as `source` `probe`, with `workId` and `runId` null.
+
+## 4. If lines are dropped
+
+```text
+event:log-dropped
+data:{"probeId":"5f0c…","dropped":120}
+```
+
+The probe sends at most 50 lines a second; the rest are counted. The live log is best effort: read the run's stored log for every line it kept ([read a run's log](/docs/recipes/read-a-probe-runs-log)).
+
+## Watch a whole cluster
+
+Without `logs`, a stream can watch a cluster, or the whole organization:
+
+```sh
+curl -N "$API/egradx/probe/live?clusterId=$CLUSTER_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+`logs=true` without `probeId` answers 400 `INVALID_REQUEST`, so a cluster view isn't flooded.
+
+## Good to know
+
+- **Nothing is replayed.** The stream starts empty; read `GET /egradx/probe/probes/{probeId}` for the status before it opened.
+- **A disconnect shows at once** when the probe's stream ends: a `probe` event with `connected` false. A probe that goes quiet without its stream ending sends no event; the REST views count it as connected only while it was seen within three heartbeats.
+- **Ending the session** from the screen closes the probe's stream, and you see it go disconnected, then connect again with a new session ([end a probe's session](/docs/recipes/end-a-probes-session)).
+- **With several instances and no Redis,** you see only probes held by the instance your stream is on ([live status across instances](/docs/recipes/share-probe-live-status-across-instances)).
+
+## See also
+
+- [The live stream](/docs/guides/probe-admin-screens#the-live-stream) · [Live log lines](/docs/guides/probe-admin-screens#live-log-lines-from-the-probe) · [Turn off live logs on a probe](/docs/recipes/turn-off-live-logs-on-a-probe)

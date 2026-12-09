@@ -5,9 +5,9 @@ description: Everything to set, turn off and watch before an application on the 
 
 ## Secrets and keys
 
-- [ ] **The keys passphrase** (`EGRADX_KEY_PASSPHRASE`) comes from a secret store. Keep it stable: a changed passphrase can't read the keys, and everyone is signed out.
-- [ ] **The keys folder** is a volume shared by every instance, backed up, and readable only by the application. Java writes the private keys owner-only where POSIX permissions exist; on Windows, restrict the folder yourself.
-- [ ] **The first instance starts alone** on an empty keys folder, and the others after it. See [keys](/docs/guides/keys#rules).
+- [ ] **The keys passphrase** (`EGRADX_KEY_PASSPHRASE`) comes from a secret store and is the same on every instance. Keep it stable: it seals the signing keys in the database and the authenticator-app secrets of two-factor sign-in, and a changed passphrase can read neither.
+- [ ] **The keys folder** is readable only by the application. It is read once, when the database has no signing keys yet; keep it until the first start on the production database. Java writes the private keys owner-only where POSIX permissions exist; on Windows, restrict the folder yourself. See [keys](/docs/guides/keys#rules).
+- [ ] **Signing-key rotation** suits you (every 90 days by default, `egradx.auth.signing-keys.*`), and services that verify your tokens have the JWKS URL, not a copy of a key.
 - [ ] **The notification secrets passphrase** is set, so administrators can store SMTP, Slack and Twilio credentials. Java falls back to the keys passphrase. Node and Python fall back only to the environment variables `EGRADX_NOTIFICATION_SECRETS_PASSPHRASE` and `EGRADX_SECURITY_CRYPTO_PASSPHRASE`, not to the passphrase you pass in code. Without one, saving credentials fails.
 - [ ] **The issuer** is a stable identifier, the same on every instance (`egradx.auth.issuer-uri`, `issuer`).
 
@@ -45,7 +45,7 @@ If the application stores [files](/docs/guides/files):
 ## In front of the application
 
 - [ ] TLS at the load balancer or reverse proxy.
-- [ ] Buffering off for `/egradx/notifications/stream`, and idle timeouts of at least five minutes.
+- [ ] Buffering off for `/egradx/notifications/stream`, and idle timeouts of at least five minutes. If you serve probes, the same for `/egradx/probe/live`, with a read timeout longer than its 15-second heartbeat ([behind nginx](/docs/guides/probe-admin-screens#behind-nginx)).
 - [ ] With more than one instance, `egradx-redis` and a Redis, so attempt limits, role changes and live notices are shared ([two instances](/docs/recipes/two-instances)).
 - [ ] A rate limit on `/egradx/auth/login`, `/email-code` and `/signup` at the load balancer too: the SDK's own limit stops guessing at an account, not a flood.
 - [ ] Java: Actuator's endpoints (`/actuator/prometheus`, `/actuator/metrics`) aren't public. Expose them on a management port, or protect them.

@@ -1,0 +1,579 @@
+---
+title: Capability packs
+description: What a capability pack is, the EGRADX packs and the light probe, its file and manifest, how it is signed and who is trusted, the checks every SDK makes the same way, how a probe loads packs, how the hub offers, assigns and routes by them, a full probe upgraded to the light one, the screens in the app and the probe window, how to write a pack's Java code, and what comes next.
+---
+
+<Parity id="probe.packs" />
+
+<Callout type="warn" title="Steps 7a to 7e of 7f">
+Built and tested in the SDK's repository. What exists now is the **contract** (the file format, the signing rules, the
+gRPC messages, the tables and the error codes), the **checking and signing library** in Java, Node and Python, the
+**`egradx-pack` command line** and its **Maven step**, **the probe's loader**, **the Java, Node and Python hubs**
+(2026-11-26), **the screens** (2026-11-26), and, from step 7e (2026-11-26), **the EGRADX packs** (SSH, Windows remote,
+SNMP, web browsers, extension servers, desktop automation, Python) and **the light probe**, the only probe that ships,
+with nothing built in ([below](#the-egradx-packs)). See [what comes next](#what-is-available-now-and-what-comes-next).
+Nothing is published (everything stays 1.0.0). The EGRADX packs in the repository are signed with the EGRADX
+**development** key; a release signs them with the release key ([below](#the-egradx-key)).
+</Callout>
+
+## What a pack is
+
+A probe is a small **base** that can run JavaScript, ping and report; everything else it can do comes as a
+**capability pack**: SSH, Windows remote (WinRM and WMI), SNMP, web browsers, desktop automation, extension servers,
+Python scripts, or a capability of your own application, such as IT service management.
+
+- A pack is **one signed file**, `<id>-<version>.egpack`. People see it as a **capability**: "connect over SSH".
+- **The probe gets every pack from its app.** An administrator assigns packs to a cluster or a probe in the app; people
+  at the probe's machine can ask for one from the probe window. Either way the probe downloads it from its own hub, over
+  its own encrypted stream, and checks it itself. Nothing in a pack, a screen or the probe window asks for an address.
+- **Only signed packs.** Each pack is signed with a publisher's Ed25519 key. A probe takes a pack only when it trusts
+  that key: EGRADX's, or one your app's operator added to the app's settings.
+- **A script says what it needs** (`needs: [ssh]`), and the hub sends it only to probes that can. Nothing is guessed
+  from a script's content.
+
+The design is `docs/probe/capability-packs-design.md` in the SDK's repository; the contract is `contracts/probe/README.md`, sections "Packs", "Pack signing and trust" and "Capabilities".
+
+## The EGRADX packs
+
+Each is a module under `probes/packs` in the SDK's repository, built and signed by the packs' Maven step into
+`target/<id>-<version>.egpack`. The packages and class names are the old helpers' own, so **scripts don't change**:
+`Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor')` works on a probe that has the SSH pack.
+
+| Pack id | Shown as | Module | Provides | Access shown to people | Installs | Size |
+|---|---|---|---|---|---|---|
+| `egradx.ssh` | SSH | `egradx-pack-ssh` | `ssh` | Connects to other machines over SSH | at once (hot) | 0.6 MB |
+| `egradx.windows` | Windows remote (WinRM and WMI) | `egradx-pack-windows` | `windows-remote` | Runs commands and queries on Windows machines over WinRM | at once | 2.0 MB |
+| `egradx.snmp` | SNMP | `egradx-pack-snmp` | `snmp` | Reads and changes network devices over SNMP | at once | 0.7 MB |
+| `egradx.browser` | Web browsers | `egradx-pack-browser` | `browser` | Starts and controls web browsers on this machine; may download browser drivers | at once | 24.1 MB |
+| `egradx.extension-servers` | Extension servers | `egradx-pack-extension-servers` | `extension-servers` | Opens a network port on this machine for other programs to call | at once | 11.4 MB |
+| `egradx.desktop` | Desktop automation | `egradx-pack-desktop` | `desktop` | Controls this machine's desktop: mouse, keyboard and windows | with a restart; Windows x64; needs "when a user signs in" | 3.3 MB |
+| `egradx.python` | Python scripts | `egradx-pack-python` | `python` | Runs Python scripts the app sends | with a restart (a script language) | 157 MB |
+
+Ping and the TCP check stay in the base probe: `com.egradx.probe.helpers.net.ImUtil.ping(host)` and
+`ImUtil.tcpCheck(host, port, timeoutMillis)` (`ONLINE` or `OFFLINE`), on every probe before any pack.
+
+**Try it.** Every EGRADX pack has one sample marked `tryIt`, run from the app's Capabilities page, the probe window, or
+`egradx-probe packs try <id> --param name=value`:
+
+| Pack | Sample | Asks for | Does |
+|---|---|---|---|
+| SSH | `ssh-uptime` | host, user, password, port | Signs in and runs `uptime` |
+| Windows remote | `windows-system` | host (empty: this machine), user, password, HTTPS, port | Reads the machine's name and Windows version with WMI |
+| SNMP | `snmp-system` | host, port, community, version | Reads `sysName`, `sysDescr` and `sysUpTime` |
+| Web browsers | `browser-title` | page, browser | Opens the page in headless Chrome or Firefox and reads its title |
+| Extension servers | `status-server` | path | Starts a web server on 127.0.0.1, calls it, stops it |
+| Desktop automation | `desktop-windows` | nothing | Lists the windows open on the desktop |
+| Python scripts | `python-hello` | your name | Runs a short Python script and says which Python it is |
+
+Every one passes on Windows and on Linux (desktop automation on Windows only), run by the light probe's own command line
+against an SSH server, an SNMP agent and a WinRM endpoint the test starts (`PacksTryItIT`, and
+`probes/packs/try-it-linux.sh` in a container).
+
+**Where an app gets them.** The hubs read packs from their pack sources; OIM ships the EGRADX packs in its probe-packs
+folder (`backend/src/main/resources/probe-packs`, filled by `node apps/egradx-oim/scripts/copy-probe-packs.mjs` after
+the probes are built, since the packs are build output). Your app does the same with its own folder, or a Maven
+repository source.
+
+**The Maven step.** `egradx-pack-maven-plugin` (goal `egradx-pack:pack`, bound to `package`) makes a pack from a module:
+its jar and runtime libraries less everything `egradx-probe-core` has, its `src/pack/pack.json` (with
+`${project.version}`), icon, README and samples, signed with the key given by `-Degradx.pack.key=<path>` (or
+`EGRADX_PACK_KEY`; never a value in a pom), its passphrase from `EGRADX_PACK_KEY_PASSPHRASE` or a file. Without a key the
+pack is built unsigned and the build says so. A pack of your own can use it too: see
+[write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack).
+
+**Built in instead.** A specialised probe you build can still take a pack module as a plain Maven dependency
+(`com.egradx:egradx-pack-ssh:1.0.0` beside `egradx-probe-core`): its Spring auto-configuration builds it in, as the old
+helper modules did. `egradx-probe-helpers`, `egradx-probe-desktop` and `egradx-probe-python` are now poms (use them with
+`<type>pom</type>`) that bring the packs they became.
+
+### An app's own pack: ITSM
+
+Not every pack is EGRADX's. The **ITSM example pack** (`oim.itsm`, module `egradx-pack-itsm` under `probes/packs`) is
+signed with **OIM's own app key**, and OIM's probes take it because OIM's keys file names that key: the route any app
+uses to ship packs of its own ([sign a pack with your app's key](/docs/recipes/sign-a-pack-with-your-apps-key)).
+
+| Pack id | Shown as | Provides | Access shown to people | Installs | Size |
+|---|---|---|---|---|---|
+| `oim.itsm` | IT service management (example) | `itsm.inventory`, `itsm.discovery`, `itsm.checks` | Reads this machine's hardware and installed software; Scans the network ranges you set; Calls the web addresses and ports its checks name; Runs PowerShell, dpkg, rpm and systemctl on this machine to read it | at once; Windows and Linux | 0.1 MB |
+
+Scripts get `itsm`: `itsm.inventory()` (this machine's hardware, software and services as configuration item records,
+`egradx-itsm-ci/1`), `itsm.inventory({host, user, password})` with the Windows remote pack, `itsm.discover(range)`
+over the ranges its settings allow (at most a /22, rate-limited; SNMP names with the SNMP pack, both optional
+`requires`), and `itsm.check({type: ...})` (`ok`, `warning` or `failed`, with a suggested ticket). Its id isn't
+`egradx.*` because only an EGRADX key may sign those. See [read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack).
+
+A pack's settings are read by the probe when a pack asks for them, so a pack that asks on each use (ITSM does) sees an
+administrator's change as soon as the plan carrying it arrives, without being reloaded.
+
+### The EGRADX key
+
+The EGRADX packs are signed with an EGRADX publisher key, and every probe and hub SDK builds in its public half, from
+one file, `contracts/probe/egradx-publishers.json`. Only an EGRADX key may sign an `egradx.*` pack.
+
+- **In the repository** it is the **EGRADX development key** (its name says so). Its private half stays in a git-ignored
+  folder of the workspace, protected by a passphrase. Packs signed with it are for development and tests.
+- **A release** makes the release key offline with `egradx-pack keygen`, puts its public key in that file and moves the
+  development key to the file's `blocked` list, then signs with `-Degradx.pack.release=true`, which refuses a missing key
+  or a development key. Released probes and hubs then trust only the release key; a hub turns off every pack the
+  development key signed. The repository's `docs/probe/release-key.md` has every step.
+
+## The light probe
+
+The probe that ships is the **light probe**: the core alone, with no helper built in. It enrols, connects, runs
+JavaScript scripts, works offline, pings and checks TCP ports, reports, and takes packs. Its runnable jar is 101 MB
+(the probe with every helper built in was 144 MB); what is left is mostly the Java runtime and the JavaScript engine.
+
+| Installer | Before (helpers built in) | The light probe |
+|---|---|---|
+| Windows MSI | 214 MB (with the Python feature) | **100 MB** |
+| deb (Debian, Ubuntu) | 142 MB, plus 80 MB for `egradx-probe-python` | **105 MB** |
+| rpm (Rocky, RHEL) | 142 MB, plus 80 MB for `egradx-probe-python` | **104 MB** |
+| tar.gz (any Linux) | 153 MB, plus an 87 MB Python add-on | **114 MB** |
+
+The installed Windows folder went from 200 MB to 160 MB, the runtime staying 63 MB. Packs are
+separate downloads from the app, only where a probe needs them.
+
+- **No Python choice in the installers.** The MSI has no "Add the Python add-on" box, and there is no
+  `egradx-probe-python` deb or rpm. Python, like every capability, is a pack an administrator adds in the app. The
+  installer's page says so: "Other capabilities (SSH, SNMP, Windows remote, web browsers, desktop automation, Python)
+  come from your app".
+- **Restart packs restart the probe by themselves.** After its running work finishes, the probe exits with code 12:
+  the Windows service starts it again at once (the service runs it through `RestartingRunner`, so neither WinSW nor
+  Windows counts it as a failure), systemd starts it again (`RestartForceExitStatus=12`), and in "when I sign in" mode
+  the tray does. A probe in your own container needs a restart policy (`--restart unless-stopped`, or Compose's
+  `restart: on-failure`) for Docker to start it again. If a probe hasn't come back within 3 minutes (the hub's
+  `egradx.probe.packs.restart-grace`; Node `packs.restartGraceMs`, Python `restart_grace_seconds`), the probe screens
+  say "*probe* didn't come back after restarting. Check the service on that machine (EgradxProbe on Windows,
+  egradx-probe on Linux), or start it from its tray." (`restartOverdue` in the probe view and the live `probe` event);
+  the warning goes when it reconnects.
+- **The packs folder.** On Windows, `packs\` in the probe's data folder is readable by the machine's users (packs hold
+  no secrets; the probe window's Try it reads them) and written only by the probe's account and administrators. On
+  Linux it stays the probe's user's: run `sudo egradx-probe packs`.
+- **No key in the installers.** The MSI's checks confirm it holds no private key, no key file and no pack.
+
+## A full probe upgraded to the light one
+
+A probe that had helpers built in (the probe of steps 7b to 7d, an older one, or one with the Python add-on) keeps
+working when it is upgraded to the light probe:
+
+1. At its first start, the light probe looks at what the probe before it left in its data folder (its packs status, or
+   the status file of a probe older than packs, and the old Python add-on folder) and says, in every hello, what it had
+   built in: `migratedFrom: ["ssh", "snmp", ...]`.
+2. The first time the hub sees a capability there, it assigns the matching EGRADX pack to that probe, with origin
+   **migration** ("Kept from what the probe had built in"), if the app's catalogue has it, and keeps the list on the
+   probe (`migratedFrom` in the probe's view).
+3. The plan names them; the probe downloads and installs them; its SSH and SNMP scripts run again, by the same class
+   names. Work that declares `needs: [ssh]` waits (standard work) until the pack is active.
+
+A pack the catalogue doesn't have is left, and the probe's page says "This probe used to have SSH built in. Add the SSH
+pack to keep it." A capability is assigned once: when an administrator removes a migrated pack, it isn't assigned again.
+Desktop automation is asked for only by a probe running in a user's session. The conformance suite proves it on all
+three OIM backends: a probe whose data folder says it had SSH and SNMP built in gets both packs and runs a script that
+needs them.
+
+**Before moving a cluster to light probes**, add `needs` to the scripts that use pack helpers (each pack's packages are
+in the table above), so the app sends them only to probes that have the pack.
+
+## The file
+
+A pack is a zip:
+
+```text
+example.hello-1.0.0.egpack
+├── pack.json            the manifest (signed)
+├── pack.sig             the signature over pack.json
+├── icon.svg             or icon.png, at most 64 KiB
+├── README.md            optional
+├── lib/                 the pack's jars
+├── native/              optional: native files, per platform (then it installs at a restart)
+└── samples/             sample scripts, laid out as an app's scripts folder
+```
+
+- **Every file except `pack.json` and `pack.sig` is listed in the manifest**, with its SHA-256 and size. A file that
+  isn't listed, or a listed file that is missing or different, refuses the pack.
+- **Names are plain:** ASCII letters, digits and `_ + @ = ~ -`, dots only inside a name, `/` between folders. No `..`,
+  no hidden files, no backslash, drive letter, colon or space, no two names that differ only by case, no links.
+- **Limits:** 2,000 files, 512 MiB unpacked, 64 KiB for `pack.json`. No zip64 and no encryption; stored or deflated.
+
+## The manifest, `pack.json`
+
+Its JSON Schema is `contracts/probe/pack-manifest.schema.json`. A small one:
+
+```json title="pack.json"
+{
+  "schema": "egradx-pack/1",
+  "id": "example.hello",
+  "version": "1.0.0",
+  "name": "Hello",
+  "icon": "icon.svg",
+  "summary": "Say hello from a probe: a sample pack to copy.",
+  "publisher": { "name": "Example Ltd", "keyId": "bi7jLv_NCgOw8MPbOHaUovtyosVkNvzor1ig6kmZkfg" },
+  "requiresCore": ">=1.0.0 <2.0.0",
+  "platforms": [ { "os": "any", "arch": "any" } ],
+  "access": [],
+  "provides": [ "example.hello" ],
+  "contributes": { "scriptHelpers": false, "scriptLanguages": [], "lifecycle": false, "checks": false },
+  "load": "hot",
+  "samples": [ { "name": "hello", "script": "samples/hello.js", "title": "Say hello", "tryIt": true } ],
+  "files": [ { "path": "icon.svg", "sha256": "…", "size": 112 }, … ]
+}
+```
+
+| Field | What |
+|---|---|
+| `id` | Lower case, dot-separated (`example.hello`). `egradx.*` is only for packs signed by EGRADX |
+| `version` | `MAJOR.MINOR.PATCH`, optional `-prerelease`, no build metadata |
+| `name`, `summary`, `description`, `icon` | What people see: a name of at most 40 characters, a one-line summary starting with a verb |
+| `publisher` | Your name and your key's id; it must be the key that signs `pack.json` |
+| `requiresCore` | The probe versions it runs on: comparisons joined by spaces, `>=1.0.0 <2.0.0` |
+| `platforms`, `session` | `os` (`windows`, `linux`, `macos`, `any`) and `arch`; `session: desktop` when it needs a signed-in user's desktop |
+| `access` | What it can reach, each an id from `contracts/probe/capabilities.json` with your own words; shown to people and covered by the signature |
+| `provides` | The capabilities it adds: `ssh`, `itsm.inventory`, or your own names |
+| `contributes`, `scriptPackages` | The probe's extension points its jars register, and the Java packages scripts may load from it |
+| `load` | `hot` (installs at once) or `restart` (native files or a script language: installs when the probe restarts) |
+| `settings`, `samples`, `requires` | A settings form, sample scripts with a Try it form, and other packs it needs |
+| `files` | Every other file, with its SHA-256 and size; `egradx-pack build` fills it |
+
+Unknown fields are refused, everywhere in the file.
+
+## Signing and trust
+
+- **Keys** are Ed25519. A key's **id** is base64url (no padding) of SHA-256 of its 32-byte public key.
+- **What is signed** is three lines, `egradx-pack/1`, the key id, and the hex SHA-256 of `pack.json`'s exact bytes. The
+  manifest's `files` covers everything else, so one signature covers the whole pack, and an old pack can't be
+  relabelled as new.
+- **`pack.sig`** holds the key id and the signature.
+- **Who is trusted:** the EGRADX key (built into the probe and every hub SDK); the keys **your app's operator** adds in
+  the app's settings, which the hub passes to its probes; and, on one probe, keys its owner adds. Organization
+  administrators can't add keys. Keys can be **retired** (their packs stay valid; new ones are refused) or **blocked**
+  (everything they signed is turned off on every probe).
+- **Your private key never leaves you:** not to a hub, not to a probe. `egradx-pack keygen` writes it readable only by
+  you, encrypted with a passphrase.
+
+## The checks, the same everywhere
+
+Every SDK checks a pack in the same order and refuses it with the same reason, error code and words: the hub when it
+takes a pack in, the probe before it unpacks one, and `egradx-pack verify`. The vectors,
+`contracts/test-vectors/probe-pack-signing.json`, pin every case in all three languages.
+
+| Refusal | Error code | What people read |
+|---|---|---|
+| `not_a_pack`, `too_large`, `bad_path`, `case_clash`, `no_manifest` | `PROBE_PACK_INVALID` | "This file isn't a capability pack that can be read. Download it again from its publisher." |
+| `not_signed` | `PROBE_PACK_INVALID` | "This pack isn't signed, so it can't be installed. Ask its publisher for a signed copy." |
+| `bad_signature`, `changed_file`, `unlisted_file`, `missing_file` | `PROBE_PACK_INVALID` | "This pack has been changed since it was signed (lib/jsch-0.2.20.jar doesn't match). Download it again from its publisher." |
+| `bad_manifest`, `key_mismatch` | `PROBE_PACK_INVALID` | "This pack's manifest isn't valid (at /provides/0). Ask its publisher for a corrected copy." |
+| `unknown_key` | `PROBE_PACK_UNTRUSTED` | "This pack is signed by a publisher this probe doesn't trust (key q3V1…). Ask whoever runs the app to add the publisher's key to the app's settings." |
+| `retired_key`, `blocked_key` | `PROBE_PACK_UNTRUSTED` | "This pack's publisher key (Example Ltd, q3V1…) has been blocked, so the pack was turned off. …" |
+| `reserved_id` | `PROBE_PACK_UNTRUSTED` | "Only EGRADX publishes packs named egradx.*, …" |
+| `older_version` | `PROBE_PACK_NOT_ALLOWED` | "This probe already has SSH 1.2.0, so 1.1.0 wasn't installed. To go back to an older version, an administrator can pin it in the app." |
+
+The probe adds its own rules, in the same plain words (in `PacksReport`, the run log, `doctor` and the probe window):
+
+| Refusal | Error code | What people read |
+|---|---|---|
+| `packs_off`, `owner_refused` | `PROBE_PACK_NOT_ALLOWED` | "This probe's owner doesn't allow packs (egradx.probe.client.packs.enabled=false)." / "This probe's owner doesn't allow SSH on this probe (egradx.probe.client.packs.refused)." |
+| `wrong_system` | `PROBE_PACK_NOT_ALLOWED` | "Desktop automation needs Windows; this probe runs on Linux." |
+| `needs_desktop` | `PROBE_PACK_NOT_ALLOWED` | "Desktop automation controls the desktop, so the probe must run when a user signs in. This probe runs as a Windows service. Reinstall it and choose 'When I sign in', or use another probe." |
+| `probe_too_old` | `PROBE_PACK_NOT_ALLOWED` | "SSH 2.0.0 needs probe 2.0 or later; this probe is 1.0.0. Update the probe first." |
+| `missing_required`, `package_clash` | `PROBE_PACK_NOT_ALLOWED` | "ITSM needs the pack SNMP (`>=1.0.0 <2.0.0`), which isn't active on this probe. Ask your administrator to add it in the app." |
+| `download_changed` | `PROBE_PACK_INVALID` | "The copy of SSH the probe downloaded doesn't match the one the app planned (its SHA-256 differs). …" |
+| `not_started` | `PROBE_PACK_INVALID` | "SSH 1.1.0 didn't start (a library it needs is missing), so the probe went back to SSH 1.0.0. Your administrator has been told." / "Desktop automation 1.1.0 stopped the probe from starting, so the probe went back to Desktop automation 1.0.0. …" |
+
+Work whose script needs a capability no probe of the cluster has is refused with `PROBE_CAPABILITY_MISSING` (see
+[routing by needs](#routing-work-by-needs)).
+
+## On the hub (step 7c, Java)
+
+The hub (`egradx-probe-service`) keeps the app's catalogue, tells each probe what it should have (its **plan**), and
+sends work only where it can run. It turns on by itself; `egradx.probe.packs.enabled=false` turns it off.
+
+The Node hub (`@babulvaibhav/egradx-probe-service`, `probes.packs`) does the same, with the same words, from the options
+to `createProbeService`; the settings below are its `packs.*` (no environment variable is read; OIM's Node backend maps
+`EGRADX_PROBE_PACKS_LOCATION` and `EGRADX_PROBE_PACKS_KEYS_FILE` as the Java one does):
+
+```ts
+const files = createFiles({ prisma, auth, policies: [probeFileAccessPolicy(prisma)] });
+const probes = createProbeService({ prisma, auth, passphrase, files: files.service,
+  packStore: files.store,                       // the writable source: uploads, packs installed from a file
+  packs: { location: '/srv/probe-packs', keysFile: '/etc/myapp/pack-keys.json',
+    publishers: [{ name: 'Example Ltd', publicKey: '4bQm0n1V3fJk2s8Yx0c6PpQ4nT5uZ7aB9dE1gH2IxyA' }] } });
+await probes.packs!.assign(organizationId, { clusterId }, 'example.hello');   // from code, audited as "application"
+```
+
+In Node the hub is `EgradxProbePackHub` (`EgradxProbePacks` is the checking library's name there); a pack is checked on a
+worker thread, and `packs.maxUploadBytes` (520 MiB) caps `POST /egradx/probe/packs`.
+
+The Python hub (`egradx-probe-service`, `probes.packs`) does the same, with the same words, from
+`ProbeOptions(packs=ProbePackSettings(...))`; `location` and `keys_file` default to `EGRADX_PROBE_PACKS_LOCATION` and
+`EGRADX_PROBE_PACKS_KEYS_FILE` (as `scripts_location` does), and the file-storage source is the `files=` given to the
+service:
+
+```python
+from egradx.probe_service import PackPublisherSetting, ProbeOptions, ProbePackSettings, Target
+
+probes = EgradxProbeService(engine, auth, ProbeOptions(passphrase=passphrase, packs=ProbePackSettings(
+    location="/srv/probe-packs", keys_file="/etc/myapp/pack-keys.json",
+    publishers=[PackPublisherSetting("Example Ltd", "4bQm0n1V3fJk2s8Yx0c6PpQ4nT5uZ7aB9dE1gH2IxyA")])), files=files)
+await probes.packs.assign(organization_id, Target.cluster(cluster_id), "example.hello")   # audited as "application"
+```
+
+`max_upload_bytes` (520 MiB) caps `POST /egradx/probe/packs`; a pack is checked in a worker thread; `sources` takes a
+`PackSource` of your own.
+
+### Where packs come from: pack sources
+
+| Source | Settings | Writable | What |
+|---|---|---|---|
+| Folder | `egradx.probe.packs.location` (`classpath:probe-packs/` by default, or `file:`/a path) | No | Every `*.egpack` at its top: the packs the app ships |
+| File storage | `egradx.probe.packs.file-storage.enabled`, `.prefix` (`probe-packs/`) | Yes | egradx-file-storage's store (disk or S3), when the app has it: uploaded packs, packs installed from a file, copies of Maven packs |
+| Maven | `egradx.probe.packs.maven.repository`, `.username`, `.password` (by reference), `.coordinates` (`group:artifact:version`), `.cache` | No | Packs published to a Maven repository; with `cache` (on) probes download from the hub's copy |
+| Your own | an `EgradxProbePackSource` bean | Up to you | Anything else |
+
+The sources are read at start, every `egradx.probe.packs.sync-interval` (1 hour) and on `POST /egradx/probe/packs/sync`.
+Each new file is checked as a probe checks it; one the app can't use is listed by `GET /egradx/probe/packs/problems`
+with the reason and words, and doesn't stop the app. Probes always download from the hub (`FetchPack`, resumed from
+where a cut download got to).
+
+### Who is trusted: only the app's settings
+
+Only whoever runs the app decides which publishers every probe trusts. Organization administrators assign packs but
+never add keys; `GET /egradx/probe/packs/publishers` only shows them.
+
+```yaml
+egradx:
+  probe:
+    packs:
+      location: file:/srv/probe-packs/
+      publishers:
+        - name: Example Ltd                    # as egradx-pack keygen wrote example.public.json
+          key-id: q3V1mYb0n1V3fJk2s8Yx0c6PpQ4nT5uZ7aB9dE1gH2I
+          public-key: 4bQm0n1V3fJk2s8Yx0c6PpQ4nT5uZ7aB9dE1gH2IxyA
+      blocked-keys:
+        - key-id: AbCdEfGh...
+          reason: Its signing laptop was stolen
+      # Or keep them in one file: {"publishers": [<.public.json>...], "blocked": [{"keyId": "...", "reason": "..."}]}
+      keys-file: /etc/myapp/pack-keys.json
+```
+
+OIM keeps its keys in a file all three of its backends read, `backend/src/main/resources/probe-pack-keys.json`, which
+names OIM's example app key (the ITSM pack's). Keys are read at start. A key removed from the settings becomes **retired** (its packs stay valid on probes, new ones
+are refused); a **blocked** key's versions are withdrawn and every probe turns its packs off, in these words: "This
+pack's publisher key (Example Ltd, …) has been blocked, so the pack was turned off. Ask for a version signed with a
+current key."
+
+### Assigning packs
+
+`PUT /egradx/probe/clusters/{clusterId}/packs/{packId}` (every probe of the cluster) or
+`PUT /egradx/probe/probes/{probeId}/packs/{packId}` (one probe; `exclude: true` keeps a cluster's pack off it), with
+`egradx.probe.pack.manage`. The latest version unless you give one; an **older** version than a probe has is refused
+until you **pin** it ("Probes in Branch office have SSH 1.2.0, so 1.1.0 wasn't assigned. To go back to an older version,
+pin it: probes with a newer version go back to 1.1.0."). From code, with no person signed in:
+
+```java
+probePacks.assign(organizationId, EgradxProbePacks.Target.cluster(clusterId), "example.hello",
+    new EgradxProbePacks.AssignRequest(null, false, false, Map.of()));   // audited as "application"
+```
+
+Each probe's install state comes from its own reports (`GET …/clusters/{clusterId}/packs`, `…/probes/{probeId}/packs`;
+`assigned` until it first reports), and live as `pack` events on `GET /egradx/probe/live`. A failed version is tried
+again only when you choose **Retry** (`POST /egradx/probe/probes/{probeId}/packs/{packId}/retry`); **Restart now** is
+`POST /egradx/probe/probes/{probeId}/restart`.
+
+### Routing work by needs
+
+A script declares what it needs, and the hub sends its work only to probes that have every one:
+
+```json
+{ "description": "Uptime over SSH", "needs": ["ssh"] }
+```
+
+(the script's settings file, or `needs` when registering a version). Nothing is guessed from a script's content; a
+Python script needs `python` by its language. Where no probe of the cluster has or is assigned a need, the work is
+refused at once: "No probe in Branch office can connect over SSH. Add the SSH pack to this cluster on the Capabilities
+page, or send this to another cluster." A script **without** needs may go to any probe; if it reaches for a pack's class
+the probe doesn't have, the run fails with `errorCode: pack_missing` and words naming the pack to add.
+
+### Local staff: the two switches
+
+Each cluster has **Local staff may add packs from the catalogue** (`localPackRequests`) and **Local staff may install
+packs from a file** (`localPackFiles`), both off, set with `PATCH /egradx/probe/clusters/{clusterId}`. With them on,
+`egradx-probe packs add` and `packs install-file` on the machine ask the app, which checks the file, adds it to the
+organization's catalogue and assigns it to that probe, recorded with the local user's name
+(`GET /egradx/probe/packs/requests`). However a pack reaches an organization first (an administrator, code, or the probe
+window), its sample scripts are registered as `pack.<id>.<sample>`. A file a probe uploads is removed from the app once
+it is used or refused; one never asked for is removed by the probe sweep after `egradx.probe.packs.upload-ttl` (24 hours;
+Node `packs.uploadTtlMs`, Python `upload_ttl_seconds`).
+
+## On the probe
+
+Every probe (built in step 7b) takes packs from its app. The hub sends it a **plan** on its stream (`PackPlan`): the
+packs it should have, the publisher keys to trust and the keys blocked. The probe works through it one pack at a time:
+
+1. **The owner's settings** first: packs on at all, the allowed and refused lists
+   ([the probe's settings](/docs/guides/probe-program#capability-packs)). A pack for a capability the probe has built in
+   (the general probe's helpers, or Python from the add-on) is reported `built_in` and not downloaded.
+2. **Download** over its own channel (`FetchPack`), into `packs/downloads/<sha256>.part`; a cut download goes on from
+   where it got to. A file a person installed from (`egradx-probe packs install-file`) with the same SHA-256 is used
+   instead. Progress goes to the hub at most once a second.
+3. **Check**: the whole file's SHA-256 against the plan, then every check of the library above, then the probe's own
+   rules (system, desktop session, `requiresCore`, required packs, script package clashes, downgrades).
+4. **Unpack** into `packs/<id>/<version>/`, check every file again on disk, and **load** it: a class loader of its own
+   over its `lib/*.jar` (the pack's own libraries first; the JDK, GraalVM's API, SLF4J and the probe's API always the
+   probe's), its extension points found with `ServiceLoader`, its lifecycle started and its checks run.
+
+| | Install | Upgrade | Remove |
+|---|---|---|---|
+| `load: hot` | At once | The new version at once; a run going on keeps the version it started with, closed when it ends | No new runs get it; closed when the last run ends |
+| `load: restart` | At the next restart | At the next restart | At the next restart |
+
+- **Scripts see a pack's classes by their old names.** A run's class loader asks the pack whose `scriptPackages` prefix
+  matches (the longest wins), so `Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor')` works whether SSH is
+  built in or a pack. A class under a prefix the plan names for a pack this probe lacks fails the run with: "This
+  script uses SSH (com.egradx.probe.helpers.ssh.ShellScriptExecutor), which isn't installed on this probe. Add the SSH
+  pack in the app, or add `needs: [ssh]` to the script so the app sends it only to probes that have SSH."
+- **A restart drains first.** When a restart pack is ready, the probe reports `pending_restart` and `draining`, takes
+  no new work (scheduled runs that fall due are recorded as missed, reason `restarting`), lets running work finish for
+  up to `egradx.probe.client.packs.drain-timeout` (10 minutes; then it is stopped, saying why), writes `RESTARTING` in
+  its status file and exits with code **12**. Its service manager starts it again (systemd and the tray do now; the
+  Windows service from step 7e). With `auto-restart=false`, or a probe embedded in an application, it waits for
+  **Restart now** (`egradx-probe packs restart`, or the app's).
+- **Rollback.** A hot pack whose start throws, whose jars don't register what its manifest says, or whose checks fail
+  within 30 seconds is unloaded; the version before it stays in use. A restart pack is on **trial** after the restart:
+  a start counter is written before it loads and cleared once the probe connects (or after 5 minutes running); the
+  third start that didn't get there skips it and goes back to the previous version.
+- **Downgrades** below the highest version the probe ever activated are refused unless the plan pins the version.
+- **Blocked keys** turn off every pack they signed at the next plan, however long ago it was installed.
+- **Reports:** the hello lists the probe's packs and capabilities (`packs_supported: true`); every change goes to the
+  hub as a `PacksReport` (acknowledged, sent again after a reconnect); `status.json` gains `capabilities`, `packs` and
+  `draining`; `status/packs.json` has the details for the probe window. See
+  [the probe's command line](/docs/guides/probe-command-line#packs).
+- **Requests from the machine:** `egradx-probe packs add`, `remove` and `install-file` leave a request in
+  `packs/requests/`; the running probe sends it to the app (`PackRequest`; a file first goes up with
+  `FileStart.purpose` `pack`) and writes the app's answer back. Offline, it waits: "Waiting for the app: the probe is
+  offline. Your request is sent when it reconnects."
+- **Python as a pack works:** GraalPy runs in a class loader the probe makes, once that loader is the context loader
+  while the script engine is built and runs, so the Python pack (step 7e) loads like any restart pack.
+
+### Writing a pack's Java code
+
+A pack's jars register what they add with `META-INF/services` files, found in the pack's own loader (never Spring):
+
+| Extension point | What it adds | Manifest |
+|---|---|---|
+| `com.egradx.probe.helpers.EgradxProbeScriptHelpers` | Objects bound into each run (`bind`), class prefixes for helpers-only scripts | `contributes.scriptHelpers: true` |
+| `com.egradx.probe.client.script.EgradxProbeScriptLanguage` | A script language (GraalPy's Python); a restart pack | `contributes.scriptLanguages: ["Python"]` |
+| `com.egradx.probe.packs.EgradxProbePack` | `start(PackContext)` and `stop()`: its settings, its data folder, a logger | `contributes.lifecycle: true` |
+| `com.egradx.probe.packs.EgradxProbeCheck` | `doctor` lines, and the check as it loads (a FAIL fails the pack) | `contributes.checks: true` |
+
+The loader refuses a pack whose jars register something its manifest doesn't declare, or miss what it does.
+`PackContext` gives the pack its settings (the app's, with the probe owner's
+`egradx.probe.client.packs.settings.<id>.<key>` on top), `packs-data/<id>/` for its own data, and a logger named
+`egradx.probe.pack.<id>`. Compile against `com.egradx:egradx-probe-core` (provided: the probe has it), and leave out
+of `lib/` whatever the probe already has.
+
+```java
+public class SshPack implements EgradxProbePack {
+  @Override
+  public void start(PackContext context) {
+    EgradxProbeHelperContext.putSettings(SshSettings.class,
+        new SshSettings(Boolean.parseBoolean(context.setting("strictHostKeys", "false"))));
+  }
+}
+```
+
+## In code
+
+The library checks, reads and signs packs; the probe and the hub use it, and you can use it in tests or tools.
+
+<Languages>
+<Tab value="Java">
+
+```java
+import com.egradx.probe.protocol.pack.*;
+
+// egradx-probe-protocol (comes with egradx-probe-service)
+EgradxProbePackKeys.Publisher publisher = EgradxProbePackKeys.readPublisherFile(Files.readAllBytes(Path.of("example.public.json")));
+EgradxProbePackTrust trust = EgradxProbePackTrust.of(new EgradxProbePackTrust.Key(
+    publisher.keyId(), publisher.name(), publisher.publicKey(), "app", "active"));
+try {
+  EgradxProbePack pack = EgradxProbePacks.check(Path.of("example.hello-1.0.0.egpack"), trust, EgradxProbePacks.Purpose.IMPORT);
+  System.out.println(pack.name() + " " + pack.version() + " " + pack.manifest().provides());
+} catch (EgradxProbePackException refused) {
+  System.out.println(refused.reason() + " " + refused.errorCode() + ": " + refused.getMessage());
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { readFileSync } from 'node:fs';
+import { EgradxProbePackError, EgradxProbePackKeys, EgradxProbePackTrust, EgradxProbePacks } from '@babulvaibhav/egradx-probe-service';
+
+const publisher = EgradxProbePackKeys.readPublisherFile(readFileSync('example.public.json'));
+const trust = new EgradxProbePackTrust([{ ...publisher, origin: 'app', status: 'active' }]);
+try {
+  const pack = EgradxProbePacks.check('example.hello-1.0.0.egpack', trust, 'import');
+  console.log(pack.name, pack.version, pack.manifest.provides);
+} catch (e) {
+  if (e instanceof EgradxProbePackError) console.log(e.reason, e.errorCode, e.message);
+  else throw e;
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from pathlib import Path
+from egradx.probe_service.packs import PackRefused, PackTrust, TrustedKey, check_pack, read_publisher_file
+
+publisher = read_publisher_file(Path("example.public.json").read_bytes())
+trust = PackTrust([TrustedKey(publisher.key_id, publisher.name, publisher.public_key, "app", "active")])
+try:
+    pack = check_pack("example.hello-1.0.0.egpack", trust, "import")
+    print(pack.name, pack.version, pack.manifest.provides)
+except PackRefused as refused:
+    print(refused.reason, refused.error_code, refused)
+```
+
+</Tab>
+</Languages>
+
+- **`check`** makes every check against a trust (`install` on a probe; `import` at the hub, where a retired key is
+  refused). A path is read at offsets, so a large pack isn't held in memory (Node reads each file of the pack whole).
+- **`read`** makes every check but the signature's (for a pack not signed yet). **`sign`** checks the layout and signs.
+- Also: version ranges (`EgradxProbePackVersions`, `version_matches`), the downgrade rule, key rotation and revocation
+  statements, and picking a probe by a script's declared needs (`EgradxProbePackCapabilities.pick`, `pick_probe`).
+
+## The screens
+
+Packs are managed where probes are: in the app, and at the probe's machine (step 7d, 2026-11-26).
+
+- **In the app:** the **Capabilities** page of the copy-in `probe-admin` screens, in both OIM frontends. The catalogue
+  (assign to a cluster or one probe, Latest or pinned, details, upload, sync, the files the app couldn't use), each
+  cluster's probes by pack, live (progress, Retry, Restart now, the two local switches), the requests from probe windows
+  and the read-only publisher keys. The probe's own page shows its capabilities with Try it, and the script pages show
+  and edit `needs`. The hooks are `useProbePacks`, `useProbeClusterPacks`, `useProbeAssignedPacks` and the live `pack`
+  events in `useProbeLive`. See [probe admin screens: Capabilities](/docs/guides/probe-admin-screens#capabilities).
+- **At the probe's machine:** the probe window's **Capabilities** tab (Windows): what the probe can do, each pack's state,
+  Try it, Restart now, Add… from the catalogue the app sent and Install from file… when the cluster allows them, and the
+  answers to what was asked. It runs the probe's own `packs` commands, as an administrator in service mode. See
+  [set up a probe on a machine: the probe window](/docs/recipes/set-up-a-probe-on-a-machine#the-probe-window).
+
+OIM's browser tests (`apps/egradx-oim/e2e/tests/probe-packs.spec.ts`) assign a pack from the catalogue, watch a real
+probe download and install it live, retry a pack that fails to start, pin an older version, press Restart now for a
+restart pack and turn each local switch on and off.
+
+## What is available now, and what comes next
+
+| Step | What | State |
+|---|---|---|
+| **7a** | The format, signing, the contract (gRPC messages, tables `V8__probe_packs.sql`, error codes), the library in three languages, `egradx-pack` | **Built** (2026-11-25) |
+| **7b** | The probe loads packs: plans, resumable downloads, checks, a class loader per pack, hot load or restart (drain, exit 12), rollback, removal, reports, the status files, the probe's `packs` commands and `doctor` lines, the owner's settings, install from a file | **Built** (2026-11-25), tested against a test hub |
+| **7c** | The hubs: pack sources (a folder, file storage, a Maven repository), publisher keys from the app's settings, assignment and plans, routing by `needs`, requests and the two switches, the REST API (in `contracts/openapi/probe.yaml`), `V9__probe_pack_hub.sql` | **Built in Java, Node and Python** (2026-11-26, conformance on all three OIM backends with the real probe) |
+| **7d** | The screens: the app's Capabilities page (catalogue, clusters grid, requests, publishers, problems), a probe's capabilities, needs on script pages, the pack hooks; the probe window's Capabilities tab | **Built** (2026-11-26) |
+| **7e** | SSH, Windows remote, SNMP, browsers, desktop, extension servers and Python become packs (`probes/packs`, signed by `egradx-pack-maven-plugin`); the light probe and its installers; a full probe upgraded to it gets its packs (`Hello.migrated_from`, `V10__probe_migrated_from.sql`); the EGRADX key in one place | **Built** (2026-11-26; every pack's Try it on Windows and Linux; conformance on all three OIM backends with packs instead of built-ins) |
+| **7f** | An example pack for IT service management (`oim.itsm`, `egradx-pack-itsm`): inventory, discovery and checks, signed with OIM's own app key and trusted through OIM's keys file; its results as a table on the run's page | **Built** (2026-11-26; Try it on Windows and Linux; conformance on all three OIM backends; OIM's browser tests) |
+
+To make your own pack today, see [write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack).

@@ -1,0 +1,133 @@
+---
+title: Read machines with the ITSM pack
+description: Assign the ITSM example pack to a probe, read its machine's hardware, software and services as configuration items, find the devices on a network range, and check services, disks, ports, web addresses and certificates.
+---
+
+<Parity id="probe.itsm" />
+
+The **ITSM pack** (`oim.itsm`, module `egradx-pack-itsm` under `probes/packs`) is an example [capability pack](/docs/guides/capability-packs)
+for IT service management. It shows that an app can add a capability to its probes without a new probe and without
+EGRADX signing it: it is signed with **OIM's own publisher key**, which OIM trusts through its own settings
+([sign a pack with your app's key](/docs/recipes/sign-a-pack-with-your-apps-key)). Its exact contents are an example, to
+be settled with the first real ITSM use.
+
+It gives scripts `itsm`:
+
+| Call | What it does |
+|---|---|
+| `itsm.inventory()` | The probe's machine as configuration items: hardware and operating system, installed software, services. Windows through CIM and the uninstall registry; Linux through `/proc`, `/etc/os-release`, `dpkg-query` or `rpm`, and `systemctl` |
+| `itsm.inventory({ host, user, password })` | Another Windows machine over WinRM, when the probe also has the **Windows remote** pack (`https`, `port`, `authentication` as that pack takes them) |
+| `itsm.discover(range, options)` | A ping and TCP sweep over a range the pack's settings allow: at most a /22 (1,024 addresses), at the settings' rate. With the **SNMP** pack and a community, each device's `sysName` and `sysDescr` |
+| `itsm.check({ type, ... })` | A web address, a TCP port, a service, disk space or a certificate's expiry: `ok`, `warning` or `failed`, with a suggested ticket summary and priority |
+
+The probe never talks to an ITSM tool: your app decides what to do with the records and the suggested tickets.
+
+## 1. Put the pack in your app's catalogue
+
+OIM ships it in its probe-packs folder, beside the EGRADX packs, and its keys file names the key it is signed with. After
+building the probes (`mvn -f probes/pom.xml clean package -DskipTests`):
+
+```sh
+node apps/egradx-oim/scripts/copy-probe-packs.mjs target --only oim.itsm
+```
+
+then restart OIM, or use **Sync** on the Capabilities page. For your own app: put `oim.itsm-1.0.0.egpack` in your app's
+pack source, and its publisher key (or yours, if you sign it again) in your app's settings.
+
+## 2. Assign it, with the ranges discovery may scan
+
+On the **Capabilities** page, the catalogue shows **IT service management (example)**, *Signed by OIM example app*.
+**Assign…** it to a cluster or one probe, and fill its settings:
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed network ranges | none: discovery off | `192.168.10.0/24, 10.0.0.1-10.0.0.50`: a scan must lie inside them |
+| Ports | `22,80,443,445,3389,5985,5986` | TCP ports tried on each address |
+| Addresses per second | 20 (1 to 200) | Discovery starts no more than this many a second; a script may go slower |
+| List installed software, List services | on | What the inventory reads |
+| SNMP community | none (secret) | With the SNMP pack: read device names |
+
+A change applies to the probe's next call, without reinstalling. From code, the same with `assign`:
+
+```java
+probePacks.assign(organizationId, EgradxProbePacks.Target.cluster(clusterId), "oim.itsm",
+    new EgradxProbePacks.AssignRequest(null, false, false, Map.of("allowedRanges", "192.168.10.0/24", "ratePerSecond", 10)));
+```
+
+The probe's owner can set any of them on the machine too (`egradx.probe.client.packs.settings.oim.itsm.allowedRanges`),
+and `egradx-probe doctor` shows an **ITSM** line with the ranges discovery may scan, or "discovery is off".
+
+## 3. Run its samples
+
+Assigning the pack registers its samples as scripts, each declaring what it needs, so the app sends them only to probes
+that have the pack:
+
+| Script | Needs | Parameters |
+|---|---|---|
+| `pack.oim.itsm.inventory-this-machine` (Try it) | `itsm.inventory` | none |
+| `pack.oim.itsm.discover-subnet` | `itsm.discovery` | `range`, `ports`, `snmpCommunity` |
+| `pack.oim.itsm.check-service` | `itsm.checks` | `service` |
+
+**Try it** on a probe's page runs the inventory and opens its work. The run's page shows the result as a table of
+configuration items (type, name, details), with "Show all" for the hundreds of programs and services a Windows
+machine has; discovery shows each device found, with its address and open ports. Or send work to the cluster:
+
+```http
+POST /api/egradx/probe/clusters/{clusterId}/work
+{ "script": "pack.oim.itsm.discover-subnet", "parameters": { "range": "192.168.10.0/24", "ports": "22,443" } }
+```
+
+A range outside the settings fails the run with words that say what to do: "10.1.0.0/24 isn't in the network ranges
+this probe may scan (192.168.10.0/24). Ask your administrator to add it to Allowed network ranges in the ITSM pack's
+settings on the Capabilities page."
+
+## 4. Read the results in your app
+
+Inventory and discovery give one `egradx-itsm-ci/1` document, checks one `egradx-itsm-check/1` result each, pinned by
+`contracts/probe/itsm-ci.schema.json` and `itsm-check.schema.json`:
+
+```json
+{
+  "schema": "egradx-itsm-ci/1", "collectedAt": "2026-11-26T10:15:00Z",
+  "collector": { "pack": "oim.itsm", "version": "1.0.0", "method": "inventory", "host": "BRANCH-PC-07" },
+  "scope": "this-machine",
+  "records": [
+    { "id": "computer:branch-pc-07", "type": "computer", "name": "BRANCH-PC-07",
+      "attributes": { "osFamily": "windows", "osName": "Microsoft Windows 11 Pro", "memoryBytes": 34359738368, "...": "..." } },
+    { "id": "service:branch-pc-07:spooler", "type": "service", "name": "Print Spooler",
+      "attributes": { "serviceName": "Spooler", "state": "running", "startMode": "auto" },
+      "relations": [ { "type": "runs-on", "target": "computer:branch-pc-07" } ] }
+  ],
+  "notes": []
+}
+```
+
+Record ids are stable across runs (type, machine and name), so a result handler can match each record to the
+configuration item your app already keeps. Types are `computer`, `software`, `service` and `network-device`; `notes`
+says in plain words what couldn't be read ("Services weren't listed: this machine doesn't run systemd").
+
+A check's result:
+
+```json
+{ "schema": "egradx-itsm-check/1", "check": "service", "target": "Spooler", "status": "failed",
+  "summary": "Print Spooler (Spooler) is stopped on BRANCH-PC-07.",
+  "ticket": { "summary": "Print Spooler is stopped on BRANCH-PC-07", "priority": "high", "description": "..." } }
+```
+
+Handle them as any probe result ([handle probe results](/docs/recipes/handle-probe-results)); the copy-in screens' run
+page shows both kinds (`ItsmResultView` in the `probe-admin` block).
+
+## Write your own checks
+
+```js
+// needs: ["itsm.checks"]
+const results = itsm.check([
+  { type: 'url', url: 'https://intranet.example.com/health', warnMillis: 3000 },
+  { type: 'tcp', host: 'db-01', port: 5432 },
+  { type: 'disk', warnPercent: 15, failPercent: 5 },
+  { type: 'certificate', host: 'intranet.example.com', warnDays: 30, failDays: 7 },
+]);
+results
+```
+
+The pack's own README (`probes/packs/egradx-pack-itsm/src/pack/README.md`) lists every attribute and option.

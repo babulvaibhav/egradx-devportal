@@ -1,0 +1,90 @@
+---
+title: Run a scheduled job as a system caller
+description: Give a scheduled job, a queue consumer or a start-up task a named caller, so permission checks pass and the audit trail names it — with no key and no fake user.
+---
+
+<Parity id="identity.service-accounts" />
+
+Code that runs outside a request has no caller. Then a permission check refuses it, and the audit trail can't say who made a change. Don't make a user for the job: run it as a **system caller**. The job is already trusted, so it needs no key.
+
+## 1. Name the job and what it may do
+
+Pick a name the audit trail will show (`low-stock-alerts`), the organization it works in, and the authorities it needs: no more than that.
+
+## 2. Wrap the work
+
+<Languages>
+<Tab value="Java">
+
+```java title="backend/…/product/application/LowStockAlerts.java"
+@Component
+class LowStockAlerts {
+  private final EgradxRunAs runAs;
+  private final ProductService products;
+
+  LowStockAlerts(EgradxRunAs runAs, ProductService products) {
+    this.runAs = runAs;
+    this.products = products;
+  }
+
+  @Scheduled(cron = "0 0 7 * * *")
+  void run() {
+    for (UUID organizationId : products.organizationsWithStock()) {
+      runAs.system("low-stock-alerts", organizationId, Set.of("product.read"),
+          () -> products.alertLowStock());   // @PreAuthorize("hasAuthority('product.read')") passes
+    }
+  }
+}
+```
+
+`EgradxRunAs` is a bean of `egradx-auth` (in `egradx-sdk`). Turn scheduling on with `@EnableScheduling`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="backend/src/product/low-stock-alerts.ts"
+import { runAs } from '@babulvaibhav/egradx-sdk';
+
+export async function lowStockAlerts(): Promise<void> {
+  for (const organizationId of await products.organizationsWithStock()) {
+    await runAs.system('low-stock-alerts', organizationId, ['product.read'], () => products.alertLowStock());
+  }
+}
+
+setInterval(() => void lowStockAlerts().catch((error) => log.error(error)), 24 * 60 * 60 * 1000);
+```
+
+Inside, `currentCaller()` is the job, and the auditor records it, through every `await`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="backend/src/notes/product/low_stock_alerts.py"
+from egradx.sdk import run_as
+
+
+async def low_stock_alerts() -> None:
+    for organization_id in await products.organizations_with_stock():
+        async with run_as.system("low-stock-alerts", organization_id, {"product.read"}):
+            await products.alert_low_stock()
+```
+
+Inside, `current_caller()` is the job. In synchronous code, `with run_as.system_sync(...)`.
+
+</Tab>
+</Languages>
+
+## 3. Check it in the trail
+
+What the job changes is recorded with the actor `{ type: SYSTEM, label: "low-stock-alerts" }`. Filter the [audit trail](/docs/recipes/read-the-trail) by it to see every run.
+
+## How it behaves
+
+- **Exactly these authorities, in this organization.** Pass `null` (`None`) for work in no organization. Your queries must still filter by the caller's organization: loop over organizations, one block each.
+- **It doesn't leak.** What was in place before comes back after the block, so it nests, and other threads or tasks never see it. A thread or task started inside the block: Java's thread context doesn't follow it; Node's and Python's context does, for work started inside.
+- **Not a person.** The caller has no user id; `isSystem()` (Java), `systemLabel` (Node) and `system_label` (Python) name it.
+- **Not for callers outside your application.** Another service or a script uses a [service account key](/docs/recipes/call-with-a-service-account).
+
+## See also
+
+- [Service accounts & system callers](/docs/guides/service-accounts#system-callers-your-own-jobs) · [Get the current user and organization](/docs/recipes/current-user-and-organization)

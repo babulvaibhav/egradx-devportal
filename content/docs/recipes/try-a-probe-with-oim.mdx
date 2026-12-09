@@ -1,0 +1,203 @@
+---
+title: Try a probe on your own machine with OIM
+description: The whole probe journey on one Windows laptop, through OIM's screens — start OIM with one command, sign in, make a cluster and a probe, install the probe (portable folder or MSI), register two sample scripts, send them as work, watch the live log, open the run and its file, then clean up.
+---
+
+<Parity id="probe.client" />
+
+Everything runs on your laptop: OIM (the example application) is the hub, and the probe connects to it on `localhost`. It takes about 15 minutes, plus a few minutes of building the first time. Nothing here is published yet: it all builds from the repository.
+
+<Callout type="info" title="What you need">
+Windows 10 or 11; the repository; a JDK 21, Maven and Node.js on `PATH` (pnpm too, only if the SDK's web packages were never built); PostgreSQL on `localhost:5432` with the user `postgres`, password `postgres`, and its `bin` folder on `PATH` or in `C:\Program Files\PostgreSQL`. Nothing else: no Docker, no Redis, no mail server.
+</Callout>
+
+## 1. Start OIM
+
+From the repository's root, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\egradx-oim\scripts\try-probe-locally.ps1
+```
+
+The first time, it builds what is missing (the Java backend, the frontend's packages, the portable probe), which takes a few minutes. Then it:
+
+- makes a database of its own, `egradx_oim_probe_trial`, so your other OIM data is untouched;
+- starts the Java backend with the `local` profile (REST on 8080, the probe port on 9090) and the Vite frontend on 5173;
+- waits until both answer, and makes the organization **Probe Trial** with its administrator, through the platform administrator, if they aren't there yet.
+
+It ends with what you need:
+
+```text
+OIM is running.
+  Open          http://localhost:5173
+  Sign in       probe-trial@egradx.local   password TryTheProbe1   (organization 'Probe Trial')
+  Probe hub     http://localhost:9090   (the address the probe enrols with)
+  Probe folder  probes\packaging\windows\target\image\egradx-probe
+  ...
+```
+
+Run it again at any time: it leaves what is running as it is and prints the same. The logs are in `apps\egradx-oim\.probe-trial`.
+
+## 2. Sign in
+
+Open `http://localhost:5173` and sign in as `probe-trial@egradx.local` with `TryTheProbe1`. You land in the **Probe Trial** organization as its Admin, which holds `egradx.probe.view`, `egradx.probe.manage` and `egradx.probe.script.manage`: everything the probe screens need.
+
+To get **Sign in with Google** (or Zoho) too, put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `apps\egradx-oim\.env` (the same file `docker compose` reads) before starting. Then register `http://localhost:8080/api/egradx/auth/oidc/google/callback` as a redirect URI on the Google OAuth client. The script reads only the sign-in settings from that file and says at start whether each provider is on. Without them, the backend leaves the provider out and the button doesn't show.
+
+Not the platform administrator (`platform-admin`): it administers organizations, holds none of OIM's own permissions, and gets 403 on the application's screens. The seeded demo administrator, `admin@egradx.com` with `adminPassword`, would work too, in the organization **Egradx Consulting Firm**.
+
+## 3. Make a cluster and a probe
+
+1. In the menu, **Administration → Probes**. You are on **Clusters**.
+2. **Add cluster**. Name: `My laptop`. Leave the heartbeat and the offline window as they are. **Add cluster**: its page opens.
+3. **Add probe**. Name: `my-laptop`. **Add probe**.
+4. The **Enrolment token** dialog shows a token starting `egpe_`. **Copy it now**: it is shown this once and works once. It says "Use this token by …": that's the deadline to enrol with it (7 days), not the probe's. Once enrolled, the probe no longer needs it. Treat it like a password. **Done**.
+
+The probe is listed as **Not enrolled**. Click its name to open its screen, and keep that tab open: it shows the probe connecting, live.
+
+## 4. Install the probe
+
+Choose one. The portable folder is quicker and leaves nothing behind; the MSI is what a customer runs. One token enrols one probe: to try both, add a second probe for the second one.
+
+### The portable folder (no install)
+
+In a new PowerShell window, from the repository's root:
+
+```powershell
+cd probes\packaging\windows\target\image\egradx-probe
+.\egradx-probe.exe enrol --hub http://localhost:9090     # paste the token when it asks; it isn't shown
+```
+
+It answers `Enrolled. This probe is "<your computer's name>" (probe id …)`. On the probe's side the name is your computer's; the screens keep the name you gave it, `my-laptop`. Then start it, either way:
+
+- `.\egradx-probe-tray.exe --start-probe`: a light by the clock (perhaps under the **^** arrow) that turns green, and starts the probe in the background. Right-click it for **Status…**, **Check connection** and **Open logs**;
+- `.\egradx-probe.exe run`: in this window, until Ctrl+C.
+
+Check it with `.\egradx-probe.exe status`: the first line is `Connected to http://localhost:9090 — healthy`. On the probe's screen in the browser it turns **Connected** and **Active**, without a reload. Its keys, work and logs are in `%USERPROFILE%\.egradx-probe`.
+
+### The MSI (installs a Windows service)
+
+It needs **administrator rights**, and adds the Windows service **EGRADX probe** (`EgradxProbe`, Local System, automatic), `C:\Program Files\EGRADX\Probe`, `C:\ProgramData\EGRADX\Probe`, and the machine variables `PATH` and `EGRADX_PROBE_CONFIG`.
+
+1. If `probes\packaging\windows\build\egradx-probe-1.0.0-windows-x64.msi` isn't there, build it (it downloads WiX and WinSW once, and installs nothing):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File probes\packaging\windows\build-msi.ps1 -Build
+   ```
+
+2. Double-click the MSI. It isn't signed, so Windows asks for an administrator with **Unknown publisher**: choose **Yes**. A copy downloaded or brought from another machine may first show SmartScreen's **Windows protected your PC**: **More info → Run anyway**.
+3. **Connect to the hub:** address `http://localhost:9090`, the token, and the name `my-laptop` (or leave it empty for the computer's name).
+4. **How the probe runs:** **As a Windows service**. The installer has no Python choice: Python, like every capability, is a pack added in the app, and the sample scripts are JavaScript.
+5. **Install.** The last page says `Enrolled. …` and `Now: Connected to http://localhost:9090 — healthy`. Leave **Open the probe's tray app now** ticked.
+
+Check it in PowerShell **as administrator**: `egradx-probe status`. More on what it installs, the tray and the logs in [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine#on-windows-the-installer).
+
+With the MSI installed, `EGRADX_PROBE_CONFIG` points every new prompt's probe at the installed one's settings. To run the portable folder beside it, give it its own folder with `--data-dir`.
+
+## 5. The two sample scripts are there already
+
+OIM ships two read-only JavaScript scripts as files ([ship probe scripts with your app](/docs/recipes/ship-probe-scripts-with-your-app)), copies of those in `probes/examples/scripts` (shown [below](#the-scripts)). It registered both into **Probe Trial** when you added the cluster:
+
+| Script | What it reports |
+|---|---|
+| `device-info` | host name; OS name, version and architecture; CPU model and logical processors; total and free memory; disks with total and free space; uptime; the current user; time zone; the probe's Java. Three parts as it goes, and one result |
+| `network-info` | the network interfaces that are up, with their IPv4 and IPv6 addresses, MAC and MTU; the default gateway; DNS lookups; ping (the probe's [ping helper](/docs/guides/probe-helpers#ping)); TCP connects. A part per section, and the whole report uploaded as a JSON file |
+
+Each item is read on its own: one that can't be read is reported with its error, and the rest still comes back. They need no capability pack (JavaScript, ping and TCP checks are in every probe), and run on Windows and Linux.
+
+1. **Administration → Probes → Scripts**: `device-info` and `network-info`, version 1, each marked **From the app's files**, with its description and default work options.
+2. Against a hub that doesn't ship them, register them by hand: **Scripts → New**, name `device-info`, language **JavaScript**, content the whole of `probes\examples\scripts\device-info.js` (`Get-Content probes\examples\scripts\device-info.js -Raw | Set-Clipboard`, then paste), **Register**. The same for `network-info`.
+
+## 6. Send work, and watch the live log
+
+1. Go back to the probe's screen (**Clusters → My laptop → my-laptop**). Its **Live log** panel is at the bottom.
+2. **Send work**. Script: **device-info (v1)**. Probe: **my-laptop**. Kind: **Standard**, Schedule: **Once**. **Send**.
+3. The work's screen opens. Go back to the probe's tab (or open its screen in a second tab first): the live log shows the script's lines as they happen, such as `[egradx.probe.script.device-info] Memory: 6.65 GiB free of 23.42 GiB`, and the run's **Running**, then **Succeeded**.
+4. Again with **network-info (v1)**, this time with **Parameters (JSON)**:
+
+   ```json
+   { "dnsHosts": ["localhost", "example.com"], "tcpTargets": ["localhost:8080", "localhost:9090"] }
+   ```
+
+   Without parameters it resolves your computer's name and `localhost`, pings `localhost` and the gateway, and tries `localhost:8080` and `localhost:9090`.
+5. **From OIM's own code** instead of the screen: `POST /api/v1/probe-demo/collect-device-info?probeId=<the probe's id>` sends `device-info` to it as the application, with `device-info.json`'s defaults ([the code](/docs/recipes/ship-probe-scripts-with-your-app#4-send-work-from-your-own-code)):
+
+   ```powershell
+   # $session: signed in as in step 8; the probe's id is in its screen's address
+   Invoke-RestMethod -Method Post "http://localhost:8080/api/v1/probe-demo/collect-device-info?probeId=<the probe's id>" -Headers @{ Authorization = "Bearer $($session.accessToken)" }
+   ```
+
+The live log is best effort and isn't kept; the run's stored log is the record.
+
+## 7. Open the run
+
+On the work's screen (or **Clusters → My laptop → Work**, then a work), **Runs** has the run, **Succeeded**, with its partial results and files counted. Open it:
+
+- **Result:** the script's result, as JSON:
+
+  ```json
+  {
+    "host": { "name": "KERLPTP-53", "address": "192.168.0.100" },
+    "os": { "name": "Windows 11", "version": "10.0", "arch": "amd64" },
+    "cpu": { "model": "AMD Ryzen 7 4800H with Radeon Graphics", "logicalProcessors": 16, "systemLoadPercent": 11.1 },
+    "memory": { "totalGiB": 23.42, "freeGiB": 6.65, "usedPercent": 71.6 },
+    "disks": [ { "mount": "C:\\", "label": "OS", "type": "NTFS", "totalGiB": 453.53, "freeGiB": 17.53 } ],
+    "uptime": { "text": "13d 9h 16m", "bootedAt": "2026-11-03T05:25:19.342Z" },
+    "user": { "name": "keross", "domain": "KERLPTP-53" },
+    "timeZone": { "id": "Asia/Calcutta", "utcOffset": "+05:30" },
+    "java": { "version": "21.0.5" },
+    "errors": []
+  }
+  ```
+
+  (shortened; yours describes your machine)
+- **Files** (network-info): `network-info-<computer>-<time>.json`, with **Download**. It is stored with OIM's file storage, attached to the run.
+- **Log:** the stored log, every line at INFO and above; **Reload** if the run was still going when you opened it.
+
+**Results** (beside Scripts) lists results waiting for a handler or parked by one. OIM's handler takes every script's results, so it stays empty.
+
+## 8. See what OIM's result handler received
+
+OIM's catch-all handler records every part and finish in memory. Read it with the trial user's token:
+
+```powershell
+$session = Invoke-RestMethod -Method Post http://localhost:8080/api/egradx/auth/login -ContentType application/json `
+  -Body '{"username":"probe-trial@egradx.local","password":"TryTheProbe1"}'
+Invoke-RestMethod http://localhost:8080/api/v1/probe-demo/results -Headers @{ Authorization = "Bearer $($session.accessToken)" } |
+  Select-Object kind, script, sequence, status
+```
+
+For device-info: `partial` 1, 2 and 3 (the system, memory and disks sections), then `finished` with `succeeded`; for network-info five parts, then its finish with the file's `storedFileId`. Add `?workId=<the work's id>` for one work. More in [handle probe results](/docs/recipes/handle-probe-results).
+
+## 9. Clean up
+
+1. **The probe.**
+   - Portable: stop it (Ctrl+C in the `run` window; started by the tray, `Stop-Process -Id (.\egradx-probe.exe status --json | ConvertFrom-Json).pid`), choose **Quit tray**, then remove its enrolment with `.\egradx-probe.exe reset --yes`. Delete `%USERPROFILE%\.egradx-probe` to remove its logs too.
+   - MSI: **Settings → Apps → Installed apps → EGRADX probe → Uninstall**, or as administrator `msiexec /x probes\packaging\windows\build\egradx-probe-1.0.0-windows-x64.msi /qn`. It removes the service and `C:\ProgramData\EGRADX\Probe`.
+2. **On the hub:** the probe's screen → **Delete**; the cluster's screen → **Disable** (clusters are disabled, not deleted).
+3. **OIM:** `powershell -ExecutionPolicy Bypass -File apps\egradx-oim\scripts\try-probe-locally.ps1 -Stop`. It stops only what it started. The database stays, so you can start again and sign in; to remove it too, `psql -U postgres -c "drop database egradx_oim_probe_trial"`, and delete `apps\egradx-oim\.probe-trial`.
+
+## If something is wrong
+
+| You see | Do |
+|---|---|
+| `Port 8080 is in use by another program` | Stop that program (another OIM backend?), or pass `-BackendPort`, `-GrpcPort` or `-FrontendPort` |
+| `Cannot reach PostgreSQL` | Start PostgreSQL, or pass `-DbUser` and `-DbPassword` |
+| `enrol` says `Cannot reach the hub at http://localhost:9090` | OIM isn't running: start it (step 1) |
+| `enrol` says the token is used or expired | Add the probe again (or issue a token from the cluster's **Enrolment tokens** tab) and use the new token |
+| The probe shows **Offline** after the laptop slept | Nothing: it reconnects by itself within a minute. `.\egradx-probe.exe status` says what it is doing |
+| A run **Failed** | Its error is on the run, with the script's line. `.\egradx-probe.exe doctor` checks the probe itself |
+
+More in [troubleshooting](/docs/operate/troubleshooting#probe-work).
+
+## The scripts
+
+<RepoSnippet file="probes/examples/scripts/device-info.js" title="probes/examples/scripts/device-info.js" />
+
+<RepoSnippet file="probes/examples/scripts/network-info.js" title="probes/examples/scripts/network-info.js" />
+
+## See also
+
+- [Writing probe scripts](/docs/guides/probe-scripts): `serviceParameters`, `probeClient`, `variableMap`, `log`, and how a script returns its result
+- [Set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) · [The probe's command line](/docs/guides/probe-command-line) · [The probe admin screens](/docs/guides/probe-admin-screens)
+- [Collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) · [Read a run's log](/docs/recipes/read-a-probe-runs-log) · [Watch a probe live](/docs/recipes/watch-a-probe-live)

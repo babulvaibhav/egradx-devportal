@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-02T06:23:55.023Z",
+  "capturedAt": "2026-11-04T05:20:25.412Z",
   "sdkVersion": "1.0.0",
   "languages": [
     "java",
@@ -54,6 +54,21 @@
         "category": "role"
       },
       {
+        "name": "egradx.security.manage",
+        "description": "Set the organization's sign-in rules, such as requiring two-factor",
+        "category": "organization"
+      },
+      {
+        "name": "egradx.service-account.manage",
+        "description": "Create service accounts and their API keys",
+        "category": "service_account"
+      },
+      {
+        "name": "egradx.signing-key.manage",
+        "description": "See and rotate the keys sign-in tokens are signed with",
+        "category": "platform"
+      },
+      {
         "name": "egradx.user.manage",
         "description": "Create, edit and deactivate users in the organization",
         "category": "user"
@@ -93,6 +108,12 @@
           "name": "egradx.role.read"
         },
         {
+          "name": "egradx.security.manage"
+        },
+        {
+          "name": "egradx.service-account.manage"
+        },
+        {
           "name": "egradx.user.manage"
         },
         {
@@ -118,6 +139,12 @@
         "category": "audit",
         "description": "Old audit records deleted by retention",
         "entityType": null
+      },
+      {
+        "action": "auth.access.denied",
+        "category": "auth",
+        "description": "Was refused an action on a record",
+        "entityType": "record"
       },
       {
         "action": "auth.authority.created",
@@ -148,6 +175,12 @@
         "category": "auth",
         "description": "Asked for a sign-in or sign-up code by email",
         "entityType": "user"
+      },
+      {
+        "action": "auth.grant.denied",
+        "category": "auth",
+        "description": "Tried to give permissions they do not hold",
+        "entityType": "role"
       },
       {
         "action": "auth.identity.linked",
@@ -228,6 +261,12 @@
         "entityType": "organization"
       },
       {
+        "action": "auth.organization.security_updated",
+        "category": "auth",
+        "description": "Changed the organization's sign-in rules",
+        "entityType": "organization"
+      },
+      {
         "action": "auth.organization.suspended",
         "category": "auth",
         "description": "Suspended an organization",
@@ -294,6 +333,42 @@
         "entityType": "role"
       },
       {
+        "action": "auth.service_account.created",
+        "category": "auth",
+        "description": "Created a service account",
+        "entityType": "service_account"
+      },
+      {
+        "action": "auth.service_account.deleted",
+        "category": "auth",
+        "description": "Deleted a service account",
+        "entityType": "service_account"
+      },
+      {
+        "action": "auth.service_account.updated",
+        "category": "auth",
+        "description": "Changed a service account",
+        "entityType": "service_account"
+      },
+      {
+        "action": "auth.service_key.created",
+        "category": "auth",
+        "description": "Created an API key for a service account",
+        "entityType": "service_account"
+      },
+      {
+        "action": "auth.service_key.revoked",
+        "category": "auth",
+        "description": "Revoked a service account's API key",
+        "entityType": "service_account"
+      },
+      {
+        "action": "auth.service_token.issued",
+        "category": "auth",
+        "description": "A service account could not get a token",
+        "entityType": "service_account"
+      },
+      {
         "action": "auth.session.ended",
         "category": "auth",
         "description": "Ended a session on another device",
@@ -318,9 +393,45 @@
         "entityType": "user"
       },
       {
+        "action": "auth.signing_key.rotated",
+        "category": "auth",
+        "description": "Rotated the key sign-in tokens are signed with",
+        "entityType": "signing_key"
+      },
+      {
         "action": "auth.signup.completed",
         "category": "auth",
         "description": "Signed up, with a new organization",
+        "entityType": "user"
+      },
+      {
+        "action": "auth.two_factor.challenged",
+        "category": "auth",
+        "description": "Entered a wrong second-factor code",
+        "entityType": "user"
+      },
+      {
+        "action": "auth.two_factor.devices_forgotten",
+        "category": "auth",
+        "description": "Forgot the devices that skip the second factor",
+        "entityType": "user"
+      },
+      {
+        "action": "auth.two_factor.method_added",
+        "category": "auth",
+        "description": "Set up a second factor",
+        "entityType": "user"
+      },
+      {
+        "action": "auth.two_factor.method_removed",
+        "category": "auth",
+        "description": "Removed a second factor",
+        "entityType": "user"
+      },
+      {
+        "action": "auth.two_factor.reset",
+        "category": "auth",
+        "description": "Reset a member's two-factor sign-in",
         "entityType": "user"
       },
       {
@@ -540,6 +651,19 @@
         ],
         "optional": [
           "recipientName"
+        ],
+        "userCanOptOut": false
+      },
+      {
+        "key": "egradx.auth.two-factor-code",
+        "description": "A code to finish signing in, or to turn on two-factor sign-in",
+        "required": [
+          "code",
+          "expiresInMinutes"
+        ],
+        "optional": [
+          "recipientName",
+          "setUp"
         ],
         "userCanOptOut": false
       },

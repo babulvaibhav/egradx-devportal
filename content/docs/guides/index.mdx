@@ -8,7 +8,10 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
 <Cards>
   <Card title="Sign-in & identity" href="/docs/guides/identity">Users, organizations, roles, sessions, invitations, password reset, profiles.</Card>
   <Card title="Sign-up & sign-in methods" href="/docs/guides/sign-in-methods">Sign-up with a new organization, emailed codes, Google, Zoho and other OpenID Connect providers, accounts without a password.</Card>
+  <Card title="Two-factor sign-in" href="/docs/guides/two-factor">Authenticator apps and codes by email, SMS or WhatsApp; the organization's rule, remembered devices, the administrator's reset.</Card>
+  <Card title="Service accounts & system callers" href="/docs/guides/service-accounts">API keys and client credentials for other services; your own jobs as named system callers.</Card>
   <Card title="Authorization" href="/docs/guides/authorization">Your permissions, the roles that hold them, and protecting an endpoint.</Card>
+  <Card title="Access control within an organization" href="/docs/guides/access-control">No escalation for roles and members; record rules per kind of record, with the owner rule.</Card>
   <Card title="Multi-tenancy" href="/docs/guides/multi-tenancy">What the SDK knows about the caller's organization, and what your queries must do with it.</Card>
   <Card title="Audit trail" href="/docs/guides/audit">Who changed what: recorded with the change, kept, searched and exported.</Card>
   <Card title="Notifications" href="/docs/guides/notifications">The bell, email and the other channels, templates, preferences.</Card>
@@ -17,9 +20,18 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Observability" href="/docs/guides/observability">Request ids, traces, metrics and log shipping.</Card>
   <Card title="Errors" href="/docs/guides/errors">One envelope and one set of codes, everywhere.</Card>
   <Card title="Database & migrations" href="/docs/guides/database">The SDK's tables beside yours, and the order they are made in.</Card>
-  <Card title="Keys" href="/docs/guides/keys">The signing keys every instance shares.</Card>
+  <Card title="Keys" href="/docs/guides/keys">The signing keys in the database, their rotation, and the JWKS other services verify with.</Card>
   <Card title="Core utilities" href="/docs/guides/core-utilities">Sealed secrets, ids, random strings, gzip, lifecycle.</Card>
+  <Card title="Serve gRPC" href="/docs/guides/grpc">A gRPC server beside REST: the same callers, permission checks, request ids and error codes, with TLS.</Card>
+  <Card title="Probe service" href="/docs/guides/probes">Programs in your customers' networks that connect over gRPC: clusters, enrolment, one session per probe, end-to-end encryption, an admin API.</Card>
+  <Card title="Sending work to probes" href="/docs/guides/probe-work">Scripts and their versions, work sent to a cluster or a probe, schedules, sealed secrets, cancelling, and each run.</Card>
+  <Card title="Probe results" href="/docs/guides/probe-results">Each run's results handed to your handler, in order, retried then parked; work that keeps running offline; files scripts upload; run logs.</Card>
+  <Card title="Probe admin screens and live status" href="/docs/guides/probe-admin-screens">Manage probes and watch them live: the live stream, live log lines, Redis across instances, the web client, hooks and copy-in screens.</Card>
+  <Card title="The probe program" href="/docs/guides/probe-program">egradx-probe-client on a machine or in a container: its modules, settings, data directory, device fingerprint, keys on disk, TLS, reconnecting, and what to do when it needs attention.</Card>
+  <Card title="The probe's command line" href="/docs/guides/probe-command-line">enrol, status, doctor, run, reset and logs; exit codes for installers and service managers; the status file a tray app reads.</Card>
+  <Card title="Writing probe scripts" href="/docs/guides/probe-scripts">What a script sees on the probe — the names older scripts use — results in JavaScript and Python, host access, offline running.</Card>
+  <Card title="Probe helpers" href="/docs/guides/probe-helpers">Helper classes for scripts: SNMP, SSH, WMI and Windows scripts over WinRM, browsers, ping, Java Access Bridge, AutoItX, extension servers.</Card>
   <Card title="Web" href="/docs/guides/web">The browser client, React hooks, the Next.js backend-for-frontend, copy-in screens.</Card>
   <Card title="Testing your application" href="/docs/guides/testing">Signing in, and checking records, mail and events in tests.</Card>
-  <Card title="Java-only modules" href="/docs/guides/java-only">gRPC, WebFlux and the older request-context modules.</Card>
+  <Card title="Java-only modules" href="/docs/guides/java-only">WebFlux and the older request-context modules.</Card>
 </Cards>

@@ -1,0 +1,171 @@
+---
+title: Two-factor sign-in
+description: A second step after the password or emailed code — an authenticator app, or a code by email, SMS or WhatsApp — turned on by a person, or required by their organization, with remembered devices and an administrator's reset.
+---
+
+<Parity id="identity.two-factor" />
+
+## What it is
+
+After the first factor (a password, or an emailed sign-in code), sign-in can ask for a second one:
+
+- **an authenticator app** (TOTP: Google Authenticator, Microsoft Authenticator, 1Password…), set up from a QR code;
+- **a 6-digit code** sent to one of the person's **verified** addresses: their sign-in email, or an email, SMS or WhatsApp address from their profile.
+
+**A person** turns it on for themselves, from their account page. **An organization** can require it of every member, and can turn SMS and WhatsApp codes off. A person who ticks **"remember this device"** isn't asked again on that browser for 30 days. Someone who loses their phone asks an administrator to **reset** their two-factor.
+
+The SDK does all of it: the codes, the authenticator secrets, the challenge, the remembered devices, the endpoints and the emails. Your backend writes nothing. Your frontend adds a second step to sign-in, a settings card, and an administrator's switch — or copies them in.
+
+**Not asked:** sign-ins through Google, Zoho or another OpenID Connect provider. The provider covers the second factor.
+
+## How it works
+
+<Mermaid chart={`sequenceDiagram
+  participant B as Browser
+  participant A as Your application (with the SDK)
+  B->>A: POST /egradx/auth/login {username, password}
+  A-->>B: 403 TWO_FACTOR_REQUIRED {challenge, methods, enrollment}
+  B->>A: POST /egradx/auth/two-factor/send {challenge, methodId}  (code methods only)
+  A-->>B: 200 {methodId, hint, expiresAt, resendAt}  (code sent)
+  B->>A: POST /egradx/auth/two-factor/verify {challenge, methodId, code, rememberDevice}
+  A-->>B: 200 the session (+ trustedDevice when remembered)`} />
+
+Once the first factor is right and the organization is chosen, sign-in asks for a second factor when **the person has it on** (at least one confirmed method), or **the organization requires it**. Instead of a session it answers **403 `TWO_FACTOR_REQUIRED`**, with `details`:
+
+```json
+{ "challenge": "<opaque>", "expiresAt": "…", "enrollment": false,
+  "methods": [ { "id": "…", "type": "totp", "hint": "Authenticator app" },
+               { "id": "…", "type": "sms", "hint": "+44 •••• ••0123" } ] }
+```
+
+- **`methods`** are the person's methods usable here. SMS and WhatsApp are left out when the organization has turned text codes off. After an emailed sign-in code, a code to that same email is left out: it would be the same factor twice.
+- **`enrollment: true`:** the organization requires two-factor and the person has none yet. `methods` are then what they can set up now: `totp`, and each verified address. The one chosen is set up and used in one step, and stays on.
+- **`methods` empty:** nothing usable is left (say, their only method is SMS and the organization turned text codes off). The person needs an administrator.
+
+The client then sends a code (`/two-factor/send`) for a code method, or, while enrolling, sets up an app (`/two-factor/totp-setup` answers `{ methodId, secret, uri }`; show `uri` as a QR code). Then `/two-factor/verify` answers the normal sign-in session. A challenge lasts 10 minutes and allows 5 wrong codes in all; a verified one is used up.
+
+**Remember this device.** With `rememberDevice: true`, the session answer also carries `trustedDevice`: a token the client keeps and sends as the `X-Egradx-Trusted-Device` header on later sign-ins. Sign-in then skips the second factor for that person on that device, for 30 days. The web packages keep it for you.
+
+**Switching organization** into one that requires two-factor, from a session that had none, answers `TWO_FACTOR_REQUIRED` the same way; verifying it ends the old session and returns the new one. Sessions that continue one already open (a password change, "sign out everywhere") keep its second factor. Accepting an invitation signs the new member in once without one; the organization's rule applies from their next sign-in.
+
+## Wiring it in
+
+**Nothing to write.** Two-factor is on by default in all three languages: a person can turn it on as soon as your frontend offers the settings. Codes go out through the notification libraries (the notification type `egradx.auth.two-factor-code`, with email, SMS, WhatsApp and log templates), which `egradx-sdk` wires in Java, Node and Python. Each channel needs its configuration: [SMTP](/docs/recipes/configure-smtp) for email, [Twilio or Meta](/docs/recipes/configure-slack-or-twilio) for SMS and WhatsApp. Without the notification libraries, only the authenticator app is offered.
+
+People can only use addresses they have verified, from their profile (`/egradx/auth/my/profile/contacts`; the `notification-settings` copy-in screen verifies them), or their sign-in email.
+
+### Signing in from routes of your own (Python)
+
+The SDK's own sign-in endpoints read the remembered-device header, in every language. A FastAPI application that signs people in from a route of its own, calling the auth service directly, passes the header on with `presenting_device`, or a remembered device is never seen:
+
+```python
+from egradx.auth import TRUSTED_DEVICE_HEADER, presenting_device
+
+with presenting_device(request.headers.get(TRUSTED_DEVICE_HEADER)):
+    session = await sdk.auth.auth_service.login(username, password, organization_id)
+```
+
+## Configuration
+
+| | Java (`egradx.auth.two-factor.*`) | Node (`auth: { twoFactor }`) | Python (`AuthOptions(two_factor=TwoFactorSettings(…))`) | Default |
+|---|---|---|---|---|
+| Offer two-factor at all | `enabled` | `enabled` | `enabled` | true |
+| Which types may be set up | `methods` | `methods` | `methods` | `totp, email, sms, whatsapp` |
+| The name an authenticator app shows | `issuer` | `issuer` | `issuer` | `EGRADX`: set your product's name |
+| How long a sign-in waits for its second factor | `challenge-ttl` | `challengeTtlMs` | `challenge_ttl_ms` | 10 minutes |
+| How long a sent code works | `code-ttl` | `codeTtlMs` | `code_ttl_ms` | 10 minutes |
+| How soon another code may be sent | `resend-interval` | `resendIntervalMs` | `resend_interval_ms` | 60 seconds |
+| Wrong codes per challenge, or per set-up | `max-attempts` | `maxAttempts` | `max_attempts` | 5 |
+| How long a device is remembered | `remember-device` | `rememberDeviceMs` | `remember_device_days` | 30 days; 0 turns remembering off |
+
+## The person's own methods
+
+Under `/egradx/auth/my/two-factor`, signed in:
+
+| Endpoint | Answer |
+|---|---|
+| `GET /` | `{ enabled, methods, trustedDevices, requiredBy, available }`: their methods (`confirmed: false` is a set-up not finished), how many remembered devices, the organizations that require it, the types they may set up |
+| `POST /totp` | **201** `{ methodId, secret, uri }`: an authenticator app to confirm. One per person |
+| `POST /contacts` `{ contactId }` or `{ type: "email" }` | **201** `{ methodId, type, hint, expiresAt, resendAt }`: a code sent there |
+| `POST /{methodId}/confirm` `{ code }` | **200** the method, now on |
+| `DELETE /{methodId}` | **204** |
+| `DELETE /trusted-devices` | **204**: every remembered device forgotten |
+
+Removing the last method answers `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) while any of their organizations requires it. Adding the first method, or removing one, forgets every remembered device.
+
+## The organization's rule
+
+`GET` and `PATCH /egradx/auth/my/organization/security` `{ twoFactorRequired?, twoFactorTextCodes? }`, with the organization permission `egradx.security.manage` (on every organization's `Admin` role). Only what is sent changes.
+
+- **`twoFactorRequired`** (default false): every member needs a second factor, from their next sign-in or switch. Sessions already open carry on. Members without a method set one up at that sign-in (`enrollment`).
+- **`twoFactorTextCodes`** (default true): SMS and WhatsApp codes count as a second factor here. Off, members use an authenticator app or email codes.
+
+**Resetting a member** who lost their phone: `DELETE /egradx/auth/my/users/{userId}/two-factor`, with `egradx.user.manage`. All their methods and remembered devices go. If their organization requires two-factor, they set it up again at their next sign-in. There are no recovery codes: this reset is the way back in. See [reset a member's two-factor](/docs/recipes/reset-two-factor).
+
+## The frontend
+
+`@babulvaibhav/egradx-client` and `-react` have every step; the copy-in screens draw them.
+
+- **The second step of sign-in.** `login`, `verifyEmailCode` and `switchOrganization` throw `TWO_FACTOR_REQUIRED`; `twoFactorChallenge(error)` reads the challenge. `useTwoFactorSignIn({ onSignedIn })` runs the step: `begin(challenge)`, `choose(methodId)` (sends the code, or sets up the app), `resend()`, `verify(code, rememberDevice)`, with `stage` (`choose`, `code` or `totp-setup`), `pending`, `error` and `ended` (the challenge is used up: sign in again). `useSignInMethodList` runs it for its own sign-ins, as its `two-factor` step. Without React: `client.session.sendTwoFactorCode`, `startTwoFactorTotpSetup` and `verifyTwoFactor`.
+- **The settings.** `useTwoFactorSettings()`: `data` (as `GET /egradx/auth/my/two-factor`), `startTotp()`, `startCode({ contactId } | { type: 'email' })`, `confirm(methodId, code)`, `remove(methodId)`, `forgetDevices()`. Without React: `createTwoFactorSettings(client)`.
+- **The organization's rule.** `useOrganizationSecurity()`: `data.twoFactorRequired`, `data.twoFactorTextCodes`, `update(patch)`. Without React: `createOrganizationSecurity(client)`.
+- **The reset.** `resetMemberTwoFactor(client, userId)`.
+- **The remembered device** is kept for you. With tokens in the browser, the client stores it beside the session (`egradx.trustedDevice` in `localStorage`) and sends it on sign-in; `client.session.forgetRememberedDevice()` stops sending it. Behind the Next.js backend-for-frontend, it is an HttpOnly cookie, `egradx-device`, that no script can read: the BFF adds it to sign-in, emailed-code sign-in and switching, and clears it when the person forgets their devices.
+
+### Copy-in screens
+
+| Item | What you get |
+|---|---|
+| [`/r/sign-in.json`](/r/sign-in.json) | `SignIn`, with the second step built in: choosing a method, a code (sent again once allowed), setting up an authenticator app from its QR code, "remember this device" |
+| [`/r/two-factor-settings.json`](/r/two-factor-settings.json) | `TwoFactorCard`, for the account page: the person's methods, adding an app from its QR code or codes to a verified address (each confirmed by a first code), removing one, forgetting remembered devices, the organizations that require it |
+| [`/r/organization-security.json`](/r/organization-security.json) | `OrganizationSecurityCard`, for administrators: require two-factor, allow SMS and WhatsApp codes. Each change is saved at once |
+
+`sign-in` and `two-factor-settings` also bring `auth/two-factor-step.tsx` (`TwoFactorStep`: the second step on its own, for a switcher dialog or a sign-in page of your own) and `auth/qr-code.tsx` (`QrCode`: an `otpauth://` link drawn as SVG, in the browser; nothing leaves it). They add the `qrcode` package.
+
+## Errors to handle
+
+| Code | When | What to do |
+|---|---|---|
+| `TWO_FACTOR_REQUIRED` (403) | sign-in or a switch needs a second factor | start the step with its `details` |
+| `TWO_FACTOR_CODE_INVALID` (400) | a wrong code, or an app code already used | let them try again |
+| `TWO_FACTOR_TOO_MANY_ATTEMPTS` (400) | 5 wrong codes: the challenge is used up | back to sign-in |
+| `TWO_FACTOR_CHALLENGE_INVALID` (400) | the challenge expired or was used | back to sign-in |
+| `TWO_FACTOR_METHOD_UNAVAILABLE` (400) | not a method of this challenge, or nothing can send its code | choose another |
+| `TWO_FACTOR_RATE_LIMITED` (400) | a code was sent moments ago | wait for `resendAt` |
+| `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) | removing the last method while an organization requires it | add another first |
+| `TWO_FACTOR_METHOD_EXISTS` (409) | an app is set up already, or codes already go to that address | — |
+
+`TWO_FACTOR_CHALLENGE_ENDED` lists the two codes after which a challenge is used up. The copy-in screens word all of them.
+
+## Audit
+
+- `auth.two_factor.challenged`, for failures only: wrong codes, too many attempts;
+- `auth.two_factor.method_added`, `.method_removed`, and `.reset` by an administrator;
+- `auth.two_factor.devices_forgotten`;
+- `auth.organization.security_updated`;
+- `auth.login` gains `secondFactor` in its details: `totp`, `email`, `sms`, `whatsapp`, or `device` for a remembered one.
+
+## Guarantees and limits
+
+- **Authenticator apps** follow RFC 6238: SHA-1, 6 digits, 30-second steps, one step either side accepted. A code is never accepted twice. The secret is sealed with the keys passphrase, like the [signing keys](/docs/guides/keys).
+- **Codes** are 6 digits, stored hashed, valid 10 minutes, and only the last one sent works.
+- **A method whose address changes** (and so is no longer verified) is not offered until it is verified again.
+- **Remembered devices end** after 30 days, and at once on a password change or reset, "sign out everywhere", an administrator's reset, or the person adding their first method or removing one.
+- **No recovery codes,** and no passkeys or security keys (WebAuthn). An administrator's reset is the way back for someone who lost their only method.
+- **Provider sign-ins are never asked**, even where the organization requires two-factor.
+
+## In OIM
+
+Both OIM frontends have the sign-in step, the settings card on the account page, the sign-in rules on the users page with a reset per member, and the second step in the organization switcher. The Next.js one is built on the copy-in screens:
+
+<RepoSnippet file="apps/egradx-oim/frontend-next/src/modules/account/AccountSettingsPage.tsx" title="frontend-next/src/modules/account/AccountSettingsPage.tsx" />
+
+The Vite one draws the organization's rule itself, on `useOrganizationSecurity`:
+
+<RepoSnippet file="apps/egradx-oim/frontend/src/modules/users/SignInRulesCard.tsx" title="frontend/src/modules/users/SignInRulesCard.tsx" />
+
+## See also
+
+- [Recipe: turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) · [require two-factor for an organization](/docs/recipes/require-two-factor) · [reset a member's two-factor](/docs/recipes/reset-two-factor)
+- [Sign-in & identity](/docs/guides/identity) · [Sign-up and sign-in methods](/docs/guides/sign-in-methods) · [Web](/docs/guides/web#two-factor-sign-in)
+- [HTTP reference](/docs/reference/http/auth#two-factor-sign-in)

@@ -10,7 +10,7 @@ Joins `egradx-audit` to `egradx-auth`, imported as `egradx.audit_auth`, as the J
 | Export | What it is |
 |---|---|
 | `audit_with_auth(auth)` | Adds the audit authorities (`egradx.audit.read`, `egradx.audit.platform.read`) to auth's catalog. Returns the `actors` and `names` options for `EgradxAuditor`. Call it before `auth.start()`. |
-| `AuthAuditActors` | Who is calling the audit endpoints, and with which scope, from the signed-in caller. |
+| `AuthAuditActors` | Who is calling the audit endpoints, and with which scope, from the signed-in caller. A service account, or code running as a system caller (`auth.run_as.system`), is passed on with its label, so the audit trail records it as a `SYSTEM` actor. |
 | `AuthAuditNames(auth)` | The names of the people and organizations in a record. |
 | `audit_authority_contributor` | The authorities alone. |
 
@@ -30,7 +30,8 @@ Import from `egradx.audit_auth`.
 class AuthAuditActors
 ```
 
-Who is signed in to the current request, for the audit trail: egradx-auth's resolved caller.
+Who is signed in to the current request, for the audit trail: egradx-auth's resolved caller. A service account, or
+code running as a system caller, is said with its label, which the audit trail records as a SYSTEM actor.
 
 #### `current_actor`
 

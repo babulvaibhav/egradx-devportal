@@ -1,0 +1,143 @@
+---
+title: Enrol a probe
+description: Add a cluster, add a probe to it, and start the probe program with its one-time enrolment token — with the admin API the probe service already serves.
+---
+
+<Parity id="probe.service" />
+
+A probe gets into your application once, with a one-time **enrolment token** an administrator issues for it. Steps 1 and 2 are the admin API the [probe service](/docs/guides/probes) serves in Java, Node and Python alike; nothing to write. Step 3 runs [the probe program](/docs/guides/probe-program). (The probe program is built in the repository and distributed by your EGRADX contact or team, not in a package registry: [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer).)
+
+You need a signed-in person holding `egradx.probe.manage` (every organization's Admin role has it). The examples call the API with an access token in `$TOKEN`, at `$API` (your application's base URL, `…/api` in OIM).
+
+## 1. Add a cluster
+
+A cluster is a set of probes doing the same job in one place. Its heartbeat and offline window apply to all of them.
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "Branch office", "description": "Probes in the Leeds office", "offlineWindowSeconds": 604800, "heartbeatSeconds": 15 }'
+```
+
+201 with the cluster and its `id`. Leave out `offlineWindowSeconds` (1 hour to 90 days) and `heartbeatSeconds` (5 to 60) to get the defaults, 7 days and 15 seconds. A name already used in the organization answers 409 `CONFLICT`.
+
+## 2. Add the probe
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/probes" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "branch-1", "tokenLifetimeSeconds": 86400 }'
+```
+
+```json title="201"
+{
+  "probe": { "id": "5f0c…", "clusterId": "9a1e…", "name": "branch-1", "status": "pending" },
+  "enrolmentToken": { "token": { "id": "c3d2…", "kind": "enrol_probe", "expiresAt": "…" }, "value": "egpe_….Xk3pV1rQ…" }
+}
+```
+
+The probe waits as `pending`. `enrolmentToken.value` is the token, **shown this once**: the application keeps only its SHA-256. `tokenLifetimeSeconds` is optional (5 minutes to 90 days, 7 days by default; `GET /egradx/probe/limits` gives the application's maximum). It is the deadline to **use** the token, not the probe's: the admin screens call it **Use within**.
+
+## 3. Start the probe with its token
+
+Hand `egpe_….<hub fingerprint>` to whoever installs the probe, by a channel you would trust with a password: it lets one machine into the customer's account. Don't put it in a ticket, a chat history, a log or your own database.
+
+On the machine, with Java 21, build the program and start it with the hub's address and the token:
+
+```sh
+mvn -f probes/pom.xml clean package -DskipTests
+
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN=egpe_... \
+java -jar probes/egradx-probe-client/target/egradx-probe-client-1.0.0-exec.jar
+```
+
+- **`EGRADX_PROBE_CLIENT_HUB`** is nginx in front of your application's gRPC port, with `https://` ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)). For a private CA, add `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES=/path/ca.pem`. Against OIM on your own machine, `http://localhost:9090`.
+- **The data directory** (`~/.egradx-probe`, or `EGRADX_PROBE_CLIENT_DATADIR`) gets its keys, the hub's keys, its id and its session. Keep it; in Docker, on a volume.
+- Its log ends with `Enrolled as probe …; the enrolment token is no longer needed` and `Connected to the hub as probe …`. You can then remove the token from its settings: it signs in with its own keys from now on.
+
+Or enrol first, then start it, with the probe's command line. `enrol` asks for the token without showing it, and the probe then runs without the token or the hub's address in its settings ([set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine)):
+
+```sh
+java -jar egradx-probe-client-1.0.0-exec.jar enrol --hub https://probes.example.com
+java -jar egradx-probe-client-1.0.0-exec.jar run
+java -jar egradx-probe-client-1.0.0-exec.jar status
+```
+
+If it logs `The probe needs attention: …` instead, the [probe program](/docs/guides/probe-program#when-it-needs-a-person) says what to do, and `doctor` checks the rest ([the probe's command line](/docs/guides/probe-command-line#doctor)).
+
+When the probe enrols with it, the token is spent, the probe becomes `active`, and the audit trail shows `probe.probe.enrolled`. The part after the dot lets the probe check it is talking to your application before it trusts it.
+
+## 4. Check it
+
+```sh
+curl -s "$API/egradx/probe/probes/$PROBE_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+Once enrolled: `status: "active"`, with `enrolledAt`, `hostName`, `operatingSystem`, `probeVersion` and, after it signs in, `lastSignInAt` and `lastSeenAt`.
+
+## If the token was lost, or ran out
+
+Issue a new one. The earlier token stops working at once:
+
+```sh
+curl -s -X POST "$API/egradx/probe/probes/$PROBE_ID/enrolment-token" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
+```
+
+This works while the probe is `pending`: not enrolled yet, or enabled again after it was disabled (`reenrolRequired: true`). For a probe still disabled it answers 400, "This probe is disabled; enable it, then give its machine a new enrolment token". A token used, expired, revoked or for another application is refused with `PROBE_ENROLMENT_TOKEN_INVALID`.
+
+## Enrol again after the probe was disabled
+
+Disabling a probe (or its cluster) stops it on its machine. Enabling it again does not let its old keys back in: the probe becomes `pending` with `reenrolRequired: true`, and its machine must enrol again with a new enrolment token. **Enable, then give the machine a new enrolment token:**
+
+```sh
+curl -s -X POST "$API/egradx/probe/probes/$PROBE_ID/enable" -H "Authorization: Bearer $TOKEN"
+curl -s -X POST "$API/egradx/probe/probes/$PROBE_ID/enrolment-token" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
+```
+
+On the machine (the hub's address is already known):
+
+```sh
+egradx-probe enrol --token egpe_...
+```
+
+```text
+Enrolling again with https://probes.example.com (this probe was disabled; it was "branch-office-1" (probe id 7d0c…)) ...
+Enrolled again. This is still "branch-office-1" (probe id 7d0c…), with new keys; its history is kept.
+```
+
+- **The same probe.** The machine makes new keys and signs who it was with its old key; the hub re-attaches it to the same record: same id, name, work and run history. A token made on that probe always enrols that probe; a cluster token re-attaches the machine that proves its old key (and moves it to the token's cluster).
+- **Identity gone** (the machine was reset or rebuilt): it enrols as a new probe with a cluster token, or as the old one with a token made on that probe.
+- What it still held for the hub (work store, outbox, fetched scripts) is cleared; the hub cancelled its open work when it was disabled. Then start it: `egradx-probe run`, its service, or **Start** in the probe window.
+
+More in [stopping a probe from the app](/docs/recipes/end-a-probes-session).
+
+## What expires and what doesn't
+
+A token's expiry is only the deadline to enrol with it. Nothing about an enrolled probe expires with it.
+
+| What | Expires? |
+|---|---|
+| The enrolment token (a probe's own, or a cluster's) | Yes: it's the deadline to **use** it, 7 days by default, at most 90 (the application may raise this to 365). A probe that enrolled with it stays enrolled. |
+| The probe's own keys | No. They are its identity for as long as it is enrolled. Disabling the probe (or its cluster) and enabling it again retires them: it enrols again with new ones. |
+| The probe's access token | Yes, after an hour (egradx-auth's access token lifetime). The probe signs in again by itself, with its keys. |
+| An activation key | Yes: it's the deadline to use it, to [move the probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine), 1 day by default. |
+
+A probe stops only when someone acts in the app ([when a session ends](/docs/guides/probes#4-when-a-session-ends)):
+
+| What the administrator did | What the probe does | To use it again |
+|---|---|---|
+| Nothing; its session expired or was swept (offline too long) | Signs in again by itself with its keys | Nothing |
+| **Ended its session** | Stops and stays stopped (exit 0) | Start it again on its machine; **no token** |
+| **Disabled** it or its cluster | Stops (exit 0); started again, stops at once | Enable it, then enrol again with a **new enrolment token**; it stays the same probe |
+| Deleted it | Can't sign in | Enrol again with a new token, as a new probe |
+
+## In your own code
+
+The same calls are `EgradxProbeAdmin` in Java (`createCluster`, `createProbe`, `newEnrolmentToken`), `probes.admin` in Node and Python (`createProbe` / `create_probe`…), each for a caller in their organization. Use them for an admin screen of your own rather than calling the database.
+
+## See also
+
+- [Probe service](/docs/guides/probes) · [The probe program](/docs/guides/probe-program) · [Set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) · [Let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) · [HTTP: Probes](/docs/reference/http/probe)

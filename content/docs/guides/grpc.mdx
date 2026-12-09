@@ -1,0 +1,309 @@
+---
+title: Serve gRPC
+description: A gRPC server beside your REST API, in Java, Node and Python — the same callers, permission checks, request ids and error codes as REST, with TLS and safe defaults.
+---
+
+<Parity id="grpc.serve" />
+
+<Callout title="Published in 1.0.0 on 2026-11-29">
+`egradx-grpc-service`, `@babulvaibhav/egradx-grpc` and `egradx-grpc` are in the 1.0.0 republished on 2026-11-29. A copy of 1.0.0 fetched before then lacks them: [fetch 1.0.0 again](/docs/get-started/access#4-after-a-republish-fetch-100-again).
+</Callout>
+
+## What it is
+
+Some callers want gRPC rather than REST: another service, a device, a long-lived stream. The SDK serves gRPC **beside** your REST API, in the same application, on a port of its own (**9090**). A gRPC call is treated like a REST request:
+
+- **The caller is checked the same way.** A person's access token, a service account's token or an API key in `authorization: Bearer …`, and, with the [probe service](/docs/guides/probes), a probe's token. Your permission checks work unchanged.
+- **The same request id** is on every log line of the call, sent back to the caller, and in its errors.
+- **The same errors.** Throw the SDK's exceptions; the caller gets the matching gRPC status, plus the SDK's error code and envelope.
+- **Safe defaults.** TLS when you give it a certificate, reflection off, messages up to 4 MiB, keep-alive for long streams.
+
+You write the `.proto` file and the service's methods. You don't write interceptors for tokens, request ids or errors.
+
+The rules are the same in every language, written down in [`contracts/grpc`](#what-the-contract-says), so a client sees the same behaviour from a Java, Node or Python server.
+
+## How it works
+
+<Mermaid chart={`sequenceDiagram
+  participant C as gRPC client
+  participant S as Your application (port 9090)
+  participant Y as Your service method
+  C->>S: call + authorization, x-request-id
+  S->>S: request id, locale, user agent
+  S->>S: caller check (the same as REST)
+  alt token refused
+    S-->>C: UNAUTHENTICATED, SESSION_EXPIRED
+  else anonymous or a known caller
+    S->>Y: runs with the caller in place
+    Y-->>S: answer, or an exception
+    S-->>C: answer + x-request-id, or status + egradx-error-code + egradx-error-bin
+  end`} />
+
+For every call, before your method runs:
+
+1. **The request id** is the caller's `x-request-id` when it is 1–64 letters, digits, dots, dashes or underscores (else `x-trace-id`, else a new UUID). It goes back in the response headers.
+2. **The caller** is read from `authorization`, by the same check REST uses (Java `EgradxCallerAuthenticator`, Node `auth.authenticateCaller`, Python `auth.callers`). The caller's authorities are read again on every call, so a role change or an ended session applies at once.
+   - No credentials: the call goes on **anonymous**. Your method decides whether that is allowed.
+   - Credentials sent but refused (bad, expired, or the session ended): the call ends at once with `UNAUTHENTICATED` and `SESSION_EXPIRED`, as REST answers 401. A client renews its token.
+   - A known caller: put in place for your code, and on every log line (user and organization).
+3. **A failure** of your method is answered as REST answers it ([below](#what-callers-get)).
+
+## Wiring it in
+
+Write your service in a `.proto` file and generate code from it with your language's usual tool. The examples below use this one:
+
+```protobuf title="proto/notes.proto"
+syntax = "proto3";
+package notes.v1;
+
+service Notes {
+  rpc ListNotes (ListNotesRequest) returns (ListNotesReply);
+}
+
+message ListNotesRequest {}
+message Note { string id = 1; string title = 2; }
+message ListNotesReply { repeated Note notes = 1; }
+```
+
+The examples here are written from the SDK's own tests and package READMEs. The [example applications](/docs/get-started) don't include gRPC. [OIM](/docs/showcase/oim), which builds against the SDK in the repository, does: all three of its backends serve the probe hub on `EGRADX_GRPC_PORT` (9090 by default). The Initializr's **gRPC beside REST** choice ([/start?caps=grpc](/start?caps=grpc)) makes a project with this wiring in place, for any of the three languages: add your services to it.
+
+<Languages>
+<Tab value="Java">
+
+Add `egradx-grpc-service` beside `egradx-sdk` (versions from `egradx-bom`). It brings `egradx-grpc-context-manager` and Spring Boot's gRPC server (`spring-boot-starter-grpc-server`, Spring gRPC 1.1):
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-grpc-service</artifactId>
+</dependency>
+```
+
+Generate the Java classes from `notes.proto` with the protobuf Maven plugin you use (as [Spring gRPC's documentation](https://docs.spring.io/spring-grpc/reference/) shows). A service is a Spring bean that extends the generated base class. Spring gRPC serves every `BindableService` bean:
+
+```java title="note/infrastructure/NotesGrpcService.java"
+import com.egradx.auth.security.EgradxAuthenticatedPrincipal;
+import com.egradx.grpcservice.EgradxGrpcCaller;
+import io.grpc.stub.StreamObserver;
+import org.springframework.stereotype.Service;
+
+@Service
+class NotesGrpcService extends NotesGrpc.NotesImplBase {   // generated from notes.proto
+  private final NoteService notes;                          // your service, with @PreAuthorize on its methods
+
+  NotesGrpcService(NoteService notes) {
+    this.notes = notes;
+  }
+
+  @Override
+  public void listNotes(ListNotesRequest request, StreamObserver<ListNotesReply> response) {
+    EgradxAuthenticatedPrincipal caller = EgradxGrpcCaller.principal();   // UNAUTHENTICATED if no one is signed in
+    ListNotesReply.Builder reply = ListNotesReply.newBuilder();
+    for (var note : notes.list(caller.organizationId())) {
+      reply.addNotes(Note.newBuilder().setId(note.id().toString()).setTitle(note.title()));
+    }
+    response.onNext(reply.build());
+    response.onCompleted();
+  }
+}
+```
+
+That is all the wiring: the request context, the caller check and the error answers are switched on by the two modules. The server starts on port 9090 with the application, on a port of its own beside Tomcat: in a servlet application Spring gRPC would otherwise serve gRPC through the servlet container, so the SDK sets `spring.grpc.server.servlet.enabled=false` by default.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-grpc @grpc/grpc-js
+```
+
+Generate the service definition from `notes.proto`, for example with ts-proto (`--ts_proto_opt=outputServices=grpc-js`). Then make the server with `egradx.auth.authenticateCaller` as its caller check, add your service, and start it beside Express:
+
+```ts title="src/app.ts"
+import { createGrpcServer, grpcSettings } from '@babulvaibhav/egradx-grpc';
+import { requireAuthorities } from '@babulvaibhav/egradx-sdk';
+import { NotesService } from './generated/notes.js';     // generated by ts-proto
+
+const grpc = createGrpcServer({ ...grpcSettings(), authenticate: egradx.auth.authenticateCaller });
+grpc.addService(NotesService, {
+  async listNotes(_call, callback) {
+    const caller = requireAuthorities('note.read');       // UNAUTHENTICATED or PERMISSION_DENIED, as on REST
+    callback(null, { notes: await notes.list(caller.organizationId!) });
+  },
+});
+
+await egradx.start();
+await grpc.start();       // resolves to the port it listens on
+app.listen(8080);
+process.on('SIGTERM', () => void grpc.stop());
+```
+
+`grpcSettings()` reads `EGRADX_GRPC_PORT`, `EGRADX_GRPC_HOST` and the TLS files from the environment ([configuration](#configuration)). A handler may throw, reject, pass an error to the callback or emit it on its stream: each is answered the same way.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-grpc
+```
+
+Generate the code from `notes.proto` with `grpcio-tools` (`python -m grpc_tools.protoc -I proto --python_out=src --grpc_python_out=src proto/notes.proto`). Write the servicer as coroutines:
+
+```python title="src/<module>/note/grpc.py"
+from egradx.grpc import require_authorities
+
+from ..generated import notes_pb2, notes_pb2_grpc
+
+
+class Notes(notes_pb2_grpc.NotesServicer):
+    def __init__(self, repository) -> None:
+        self.repository = repository
+
+    async def ListNotes(self, request, context):
+        caller = require_authorities("note.read")   # UNAUTHENTICATED or PERMISSION_DENIED, as on REST
+        rows = await self.repository.list(caller.organization_id)
+        return notes_pb2.ListNotesReply(notes=[notes_pb2.Note(id=str(row.id), title=row.title) for row in rows])
+```
+
+gRPC runs in the same process and event loop as uvicorn. Build the server inside the running loop, with `sdk.auth.callers` as its caller check, and serve both with `serve_beside`, passing it the uvicorn server itself:
+
+```python title="src/<module>/__main__.py"
+import asyncio, selectors, sys
+import uvicorn
+from egradx.grpc import EgradxGrpcServer, load_grpc_settings, serve_beside
+
+from .generated import notes_pb2_grpc
+from .note.grpc import Notes
+
+# application = Application(from_environment()) and app, as the generated __main__.py makes them
+
+
+async def main() -> None:
+    grpc_server = EgradxGrpcServer(load_grpc_settings(), authenticator=application.sdk.auth.callers)
+    notes_pb2_grpc.add_NotesServicer_to_server(Notes(application.notes), grpc_server.server)
+    rest = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=8080, loop="none"))
+    await serve_beside(rest, grpc_server)   # gRPC starts after the app's startup, and stops once uvicorn has shut down
+
+
+def selector_loop() -> asyncio.AbstractEventLoop:
+    """psycopg's async mode needs a selector event loop on Windows; grpc.aio runs on it too."""
+    return asyncio.SelectorEventLoop(selectors.SelectSelector()) if sys.platform == "win32" else asyncio.new_event_loop()
+
+
+if __name__ == "__main__":
+    asyncio.run(main(), loop_factory=selector_loop)
+```
+
+Given the server, `serve_beside` starts gRPC only once uvicorn's startup (the lifespan) has finished, so what the lifespan starts (the database, `sdk.start()`, the services gRPC calls) is ready before the first gRPC call, and a startup that fails never serves gRPC. Given an awaitable such as `rest.serve()`, it starts gRPC at once instead, so everything must be ready before you call it.
+
+`load_grpc_settings()` reads `EGRADX_GRPC_PORT`, `EGRADX_GRPC_HOST` and the TLS files from the environment ([configuration](#configuration)). Methods may be coroutines, async generators or plain functions, from generated servicers or generic handlers.
+
+</Tab>
+</Languages>
+
+## The caller in your code
+
+Read the caller where your method runs. Don't copy it into a holder of your own (a `ThreadLocal`, a module variable): the SDK keeps it in the call's own context, so it is right for every call and gone afterwards.
+
+| | Java | Node | Python |
+|---|---|---|---|
+| The caller, or none | `EgradxGrpcCaller.current()` (an `Optional`) | `currentCaller()` | `current_caller()` |
+| The caller, or `UNAUTHENTICATED` | `EgradxGrpcCaller.require()`, `.principal()` | `requireCaller()` | `require_caller()` |
+| Holding a permission, or `PERMISSION_DENIED` | `@PreAuthorize("hasAuthority('note.read')")` on the bean you call | `requireAuthorities('note.read')` | `require_authorities("note.read")` |
+| Request id, locale, user agent | `EgradxGrpcRequest.current()` | `currentContext()` | `egradx.core.current_context()` |
+
+- **Java:** `@PreAuthorize` works on the beans your gRPC service calls, as it does under a controller, and so does `EgradxTenantContextAccessor`. The caller is in place on the call's own callbacks. If you hand work to another thread, `EgradxGrpcCaller.current()` follows it only when you wrap the task with `io.grpc.Context.current().wrap(...)`.
+- **Node:** `requireCaller()` and `requireAuthorities()` come from `@babulvaibhav/egradx-auth` (also exported by `@babulvaibhav/egradx-sdk`), the same functions REST routes use. The context follows every callback of the call and everything it awaits.
+- **Python:** `egradx.auth`'s own `current_caller()` works in a gRPC call too. The context is set around your method and reset after it, so nothing reaches the next call.
+
+The whole caller check, with the permission check in each language, is the recipe [require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method).
+
+## What callers get
+
+### Metadata in
+
+| Key | Meaning |
+|---|---|
+| `authorization: Bearer <token>` | The caller, exactly as on REST: a person's access token, a service account's token or an API key (`egx_…`). Without it the call is anonymous. |
+| `x-request-id` | The caller's id for the call, kept when well formed. `x-trace-id` is read when it is absent. |
+| `traceparent`, `tracestate` | W3C trace context. |
+| `accept-language` | The caller's locale. |
+| `user-agent` | Recorded with audit events. |
+
+### Metadata out
+
+| Key | Where | Meaning |
+|---|---|---|
+| `x-request-id` | headers | The call's id, the same as on every log line of the call |
+| `egradx-error-code` | trailers, on failure | The error code, such as `NOT_FOUND` ([error codes](/docs/reference/errors)) |
+| `egradx-error-bin` | trailers, on failure | The REST [error envelope](/docs/guides/errors) as UTF-8 JSON, `details` included |
+
+The status's description is the error's message, for people. Clients switch on `egradx-error-code`, never on the message.
+
+### Status codes
+
+A failure gets the gRPC status matching the HTTP status the same failure gets on REST:
+
+| HTTP | gRPC | Generic code |
+|---|---|---|
+| 400 | `INVALID_ARGUMENT` | `INVALID_REQUEST` |
+| 401 | `UNAUTHENTICATED` | `NOT_AUTHENTICATED` (`SESSION_EXPIRED` for a refused token) |
+| 403 | `PERMISSION_DENIED` | `ACCESS_DENIED` |
+| 404 | `NOT_FOUND` | `NOT_FOUND` |
+| 409 | `ALREADY_EXISTS` | `CONFLICT` |
+| 412 | `FAILED_PRECONDITION` | — |
+| 413, 429 | `RESOURCE_EXHAUSTED` | — |
+| 501 | `UNIMPLEMENTED` | — |
+| 503 | `UNAVAILABLE` | — |
+| 504 | `DEADLINE_EXCEEDED` | — |
+| other 4xx | `FAILED_PRECONDITION` | — |
+| 500 and anything unexpected | `INTERNAL` | `INTERNAL_ERROR`, "Something went wrong" |
+
+So throw what you throw on REST: `NotFoundException` answers `NOT_FOUND`, an exception with your own code and `details` sends them in the trailers. An unexpected failure is logged with its cause and the request id; the caller never sees it. A gRPC status you make yourself (Java `StatusException`, Node an object with a numeric `code`, Python `context.abort(...)`) is sent as it is.
+
+## Configuration
+
+| | Java (Spring) | Node and Python (environment) | Default |
+|---|---|---|---|
+| Port | `spring.grpc.server.port` | `EGRADX_GRPC_PORT` | 9090 (0: any free port) |
+| Address | `spring.grpc.server.address` (was `.host` before Spring Boot 4) | `EGRADX_GRPC_HOST` | every address, IPv4 and IPv6 (`::` in Node and Python) |
+| TLS | `spring.grpc.server.ssl.bundle` (a Spring SSL bundle) | `EGRADX_GRPC_TLS_CERTIFICATE` and `EGRADX_GRPC_TLS_PRIVATEKEY` (PEM files) | off |
+| Reflection | `spring.grpc.server.reflection.enabled` (with `io.grpc:grpc-services`) | not served | off |
+
+Node also takes `port`, `host`, `tls`, `interceptors` (yours, run inside the SDK's) and `serverOptions` in `createGrpcServer({...})`; Python takes `GrpcServerSettings(...)` and `interceptors=` in `EgradxGrpcServer(...)`. In Java, any `spring.grpc.server.*` value you set wins over the SDK's defaults, which include `spring.grpc.server.servlet.enabled=false`: gRPC on its own port, not through the servlet container.
+
+**The address is honoured in every language.** In Java, Spring Boot binds `spring.grpc.server.address` itself (an IP address or host name; unset means every address). In Node and Python, `EGRADX_GRPC_HOST` takes the same, and `*`, `0.0.0.0` and `::` all mean every address.
+
+The defaults, the same in every language:
+
+- **Messages** up to 4 MiB in; larger ones are refused with `RESOURCE_EXHAUSTED`.
+- **Keep-alive:** the server pings an idle connection every 2 minutes and drops it after 20 seconds without an answer. Clients may ping every 20 seconds or more, also with no call open, so long-lived streams survive proxies. In Java these are `spring.grpc.server.keepalive.*` and `spring.grpc.server.inbound.message.max-size` (Spring Boot 4's names; before it, `keep-alive.*` and `max-inbound-message-size`).
+- **Deadlines** are the client's. Streams have none, and live as long as the client keeps them.
+- **Shutting down:** the server stops taking calls and gives running ones a grace period. The [probe service](/docs/guides/probes) ends its probes' streams itself as the application stops, so a restart doesn't wait out the grace period and the probes reconnect at once.
+
+### TLS
+
+TLS normally ends at the proxy in front, as for REST: nginx takes TLS from the outside and passes gRPC to the application in plain HTTP/2, and the application logs at start that it listens in plain text, which is expected. Give the server a certificate and its key only if you want TLS on that second leg too. See [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx), including the stream timeouts nginx needs.
+
+## Guarantees and limits
+
+- **The same caller check as REST:** a token refused on REST is refused on gRPC, and a revoked key or ended session stops the next call.
+- **Nothing leaks between calls:** the caller and request context are set around each call's code and removed after it.
+- **A server fault reveals nothing:** "Something went wrong", with the cause in your logs under the request id.
+- **Reflection** (listing the services) is Java only, and off unless you turn it on. Node never serves it; in Python, add `grpcio-reflection` yourself.
+- **`INVALID_ARGUMENT`:** Java answers it for the SDK's validation exceptions and also for `IllegalArgumentException`. Node and Python answer it only for their validation and bad-request exceptions (`ValidationException` and the like); any other error is `INTERNAL`.
+- **Trace context:** in Java, `traceparent` follows the application's Spring tracing set-up. In Node and Python, OpenTelemetry's gRPC instrumentation joins it when the application installs it (`@opentelemetry/instrumentation-grpc`, `opentelemetry-instrumentation-grpc`).
+- **Node streams:** a stream's `'cancelled'` callback runs outside the call's request context: don't read the caller there.
+- **Locale format:** Java's `EgradxGrpcRequest.locale()` is a `Locale` (`fr_CA` as text); Node and Python give the tag `fr-CA`.
+- **Python on Windows** needs the selector event loop, as for psycopg ([troubleshooting](/docs/operate/troubleshooting#python-on-windows-proactoreventloop-errors-from-psycopg)).
+- **No gRPC client** comes with the SDK for your own services: use your language's generated client, and send `authorization` and `x-request-id`.
+
+## What the contract says
+
+The language-neutral rules are `contracts/grpc/README.md` in the repository (and in the [AI context pack](/docs/ai-assistants)): the server's settings, the metadata in and out, and the status table above. Each SDK's tests check its server against them over a real network connection, TLS included.
+
+## See also
+
+- Recipes: [require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method) · [turn on TLS for gRPC](/docs/recipes/put-grpc-behind-nginx)
+- [Probe service](/docs/guides/probes): the SDK's own gRPC service, for programs in your customers' networks, and [the probe program](/docs/guides/probe-program) that connects to it
+- [Authorization](/docs/guides/authorization) · [Errors](/docs/guides/errors) · [Observability](/docs/guides/observability) · [Service accounts](/docs/guides/service-accounts) · [Error codes](/docs/reference/errors)

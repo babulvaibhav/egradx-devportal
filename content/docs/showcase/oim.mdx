@@ -20,6 +20,7 @@ OIM is a real application of the kind teams build on the SDK: products, warehous
   V --> J & O & P
   N --> J & O & P
   J & O & P --> D[(PostgreSQL)]
+  J & O & P --> R[(Redis)]
   J & O & P --> M[Mailpit]
   J & O & P --> T[Jaeger, Prometheus]`} />
 
@@ -31,7 +32,7 @@ OIM is a real application of the kind teams build on the SDK: products, warehous
 | `frontend/` | Vite, React Router and `@babulvaibhav/egradx-react` | its own screens, on the hooks |
 | `frontend-next/` | Next.js and `@babulvaibhav/egradx-next` | the copy-in screens, tokens in HttpOnly cookies |
 
-The backends are interchangeable down to the database. Any of them can migrate and run on a database another one created, and two can serve one database at once. A token, a session or an audit record from one is valid on the others.
+The backends are interchangeable down to the database. Any of them can migrate and run on a database another one created, and two can serve one database at once. A token, a session or an audit record from one is valid on the others. All three use Redis the same way, through `egradx-redis` (`REDIS_HOST`, `REDIS_PORT`): instances on one Redis share attempt limits, role changes, live notices and live probe status ([two instances: in OIM](/docs/recipes/two-instances#in-oim)).
 
 ## What is the SDK's, and what is OIM's
 
@@ -42,6 +43,7 @@ The backends are interchangeable down to the database. Any of them can migrate a
 | the bell, email, Slack, SMS, WhatsApp, templates, preferences, delivery log | what to send, and when (the low-stock alert) |
 | request ids, traces, metrics, the error envelope | its own error codes, such as `INSUFFICIENT_INVENTORY` |
 | the signing keys, migrations of the SDK's tables | its own tables and migrations |
+| the probe hub: clusters, probes, enrolment, sessions, the admin API and the gRPC gateway (`EGRADX_GRPC_PORT`, 9090) | the ports it serves them on |
 
 **OIM has no authentication, user, role or organization code**: no controller, service or DTO. Its screens for all of it call the SDK's endpoints directly. What OIM adds is one listener that gives every new organization a Manager and a Staff role beside the SDK's Admin, and its permission catalog.
 
@@ -52,19 +54,22 @@ The backends are interchangeable down to the database. Any of them can migrate a
 | Guide | In OIM |
 |---|---|
 | [Identity](/docs/guides/identity#in-oim) | its security chain adds the SDK's filter |
-| [Authorization](/docs/guides/authorization#in-oim) | eleven permissions; Manager and Staff roles on every new organization |
+| [Authorization](/docs/guides/authorization#in-oim) | twelve permissions; Manager and Staff roles on every new organization |
+| [Access control](/docs/guides/access-control#in-oim) | cancelling an order by the owner rule (Staff their own, Manager and Admin anyone's); screens that grey out roles and people out of reach |
 | [Multi-tenancy](/docs/guides/multi-tenancy#in-oim) | one wrapper over the caller's organization, used by every query |
 | [Audit](/docs/guides/audit#in-oim) | every change with its state before and after |
 | [Notifications](/docs/guides/notifications#messages-that-must-not-break-the-change) | the bell for every change; the low-stock alert on every channel |
 | [Errors](/docs/guides/errors#in-oim) | its own codes, extending the core exceptions |
 | [Observability](/docs/guides/observability#in-oim) | Jaeger and Prometheus in its compose file |
+| [Several instances](/docs/recipes/two-instances#in-oim) | `egradx-redis` in all three backends, on the compose file's Redis; off in the `local` profile |
+| [Probe service](/docs/guides/probes) | the probe hub in all three backends, gRPC on `EGRADX_GRPC_PORT` (9090); the conformance suite runs [the probe program](/docs/guides/probe-program) against each ([try it](/docs/showcase/running-oim#a-probe)) |
 
 ## What OIM shows that the guides don't
 
 <Cards>
   <Card title="The low-stock alert" href="/docs/showcase/low-stock-alert">A notice in the change's transaction, and an alert on every channel after it — once per drop.</Card>
   <Card title="Inventory under concurrency" href="/docs/showcase/inventory-concurrency">100 threads reserving 10 units leave exactly 0 available.</Card>
-  <Card title="The dashboard cache" href="/docs/showcase/dashboard-cache">Cached per organization, evicted after commit, never mid-transaction.</Card>
+  <Card title="The dashboard cache" href="/docs/showcase/dashboard-cache">Cached in process per organization, evicted after commit on every instance, served while Redis is down.</Card>
   <Card title="Running OIM" href="/docs/showcase/running-oim">Any backend with any frontend, in one command.</Card>
 </Cards>
 

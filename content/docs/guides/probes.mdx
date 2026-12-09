@@ -1,0 +1,402 @@
+---
+title: Probe service
+description: Let programs on machines in your customers' networks connect to your application over gRPC — clusters and probes per organization, enrolment, one session per probe, end-to-end encryption and signing, and an admin API — in Java, Node and Python.
+---
+
+<Parity id="probe.service" />
+
+<Callout title="What is published, and what is not">
+`egradx-probe-service` (Java and Python) and `@babulvaibhav/egradx-probe-service` (Node) are in the 1.0.0 packages republished on 2026-11-29, with work, results, live status, the admin screens' web calls and capability packs. A copy of 1.0.0 fetched before then lacks them: [fetch 1.0.0 again](/docs/get-started/access#4-after-a-republish-fetch-100-again). The probe program, its installers, its tray and `egradx-pack` are built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+</Callout>
+
+<Callout title="Two things to know first">
+- **Your backend sends work in code, not only through screens.** Register scripts and send work with `EgradxProbeScripts` and `EgradxProbeWork` (Java), `probes.scripts` and `probes.work` (Node and Python), or the admin REST API under `/egradx/probe/**` ([sending work to probes](/docs/guides/probe-work)). The [admin screens](/docs/guides/probe-admin-screens) call the same API.
+- **The probe connects out; the app never calls it.** The probe connects out to the hub (your application's probe service) over gRPC, on the gRPC port (9090 by default), and listens on no port. Your application can't open a connection to a probe: it answers the probe's stream, and work reaches the probe over that stream.
+</Callout>
+
+<Callout title="This guide is the hub side">
+This is the part inside your application: clusters, probes, enrolment, sign-in, sessions and the admin API. **The probe program** you install on a machine is [its own guide](/docs/guides/probe-program), with [its command line](/docs/guides/probe-command-line): `egradx-probe-client`, Java, built in the repository and distributed by your EGRADX contact or team. It enrols, signs in, resumes, stays connected, and runs the work your application sends. **Scripts and work** are [sending work to probes](/docs/guides/probe-work); **results** delivered to your handlers, offline work, files and run logs are [probe results](/docs/guides/probe-results); **admin screens and live status** are [their own guide](/docs/guides/probe-admin-screens). See [what's next](#whats-next).
+</Callout>
+
+## What it is
+
+A **probe** is a program installed on a machine in a customer's network. It connects out to your application over gRPC and does work there: things your application can't reach from outside, such as devices on the customer's own network.
+
+- **Probes belong to a cluster.** A **cluster** is a set of probes that do the same job in one place, such as "Branch office" or "Datacenter A". Its settings apply to all of its probes: how often they send a heartbeat, and how long they may work offline.
+- **Clusters belong to an organization.** An organization's administrators see and manage only their own clusters and probes, like everything else in the SDK.
+- **A probe is a caller of its own kind,** beside people and service accounts. It signs in with keys it made itself, not a password, and gets an access token of its own.
+
+With the probe service in your application, an administrator can:
+
+- add clusters and probes, and give each probe a one-time **enrolment token**, or give a cluster a token many probes can enrol with (containers, say);
+- see each probe: its status, the machine it runs on, when it last signed in and was last seen;
+- see a probe's session, end it, or let a probe in from a new machine with an **activation key**;
+- disable and enable a probe or a whole cluster, and delete a probe.
+
+You write none of it: the SDK brings the tables, the gRPC gateway probes connect to, the admin REST API, the permissions and the audit trail.
+
+## How a probe gets in
+
+<Mermaid chart={`sequenceDiagram
+  participant A as Administrator
+  participant H as Your application
+  participant P as Probe
+  A->>H: add a probe (admin API)
+  H-->>A: enrolment token egpe_….<hub fingerprint>, shown once
+  A->>P: gives it the token
+  P->>H: Enrol: token + its own public keys + device fingerprint
+  H-->>P: enrolled: probe id, the hub's keys
+  P->>H: StartSignIn
+  H-->>P: a challenge (single use, 2 minutes)
+  P->>H: SignIn: the challenge signed with its key (+ session id, if it has one)
+  H-->>P: access token + new session id + the cluster's settings
+  P->>H: Connect (a stream): hello with the new session id
+  loop every heartbeat (15 s by default)
+    P->>H: heartbeat
+    H-->>P: ack
+  end`} />
+
+### 1. Enrolling, once
+
+An administrator adds a probe to a cluster and gets an **enrolment token**. It reads `egpe_<secret>.<hub fingerprint>`, and it is **shown once**: only its SHA-256 is kept, so nobody can read it back later. It works for 7 days by default.
+
+The person installing the probe gives it the token. The probe makes its own keys, and sends them with the token and its device fingerprint. The part after the dot is your application's **hub fingerprint**: the probe checks the application's keys against it before trusting them, so a token for your application can't be used to point a probe at another server.
+
+Then the probe is **active**, and its token is spent.
+
+There are two kinds of enrolment token:
+
+| | A probe's own token | A cluster token |
+|---|---|---|
+| For | One probe an administrator added (it waits as `pending`) | New probes that enrol themselves into the cluster |
+| Uses | Once | Up to the number of uses you set (1 to 10,000) |
+| Typical use | A server or a VM someone installs by hand | Containers or machines started on demand |
+| Lifetime: the deadline to **use** it | 7 days by default (5 minutes to 90 days; [the maximum is a setting](#configuration)) | 7 days by default (5 minutes to 90 days) |
+| Stops working | When used, expired, revoked, or replaced by a new token for the probe | When its uses are spent, expired or revoked; refused while the cluster is disabled |
+
+A token's expiry is only the deadline to enrol with it. A probe that enrolled stays enrolled when its token expires, and its own keys never expire ([what expires and what doesn't](/docs/recipes/enrol-a-probe#what-expires-and-what-doesnt)).
+
+### 2. Signing in
+
+A probe signs in by itself, with no person involved: it asks for a **challenge** (32 random bytes, valid once for 2 minutes), signs it with its private key, and sends it back. A copied token or password can't sign in; only the probe's own key can.
+
+The probe also sends its **device fingerprint**. If it differs from the one saved at enrolment, the sign-in is refused with `PROBE_DEVICE_CHANGED`: someone copied the probe's files to another machine, or the machine was rebuilt. An administrator lets it in with an [activation key](#a-new-machine-or-a-lost-session-the-activation-key).
+
+The answer is an access token, a **session id** and the cluster's settings.
+
+### 3. One session per probe, with resume
+
+Each probe has **one session at a time**. The probe keeps its session id on disk, next to its keys (on a volume, in Docker).
+
+| The probe signs in… | Answer |
+|---|---|
+| with no session id, and it has no session | A new session |
+| with no session id, while it has a session | Refused: `PROBE_SESSION_ACTIVE` |
+| with its session id (after a restart or a network cut) | The session **resumes**, with a new session id |
+| with a wrong or retired session id | Refused: `PROBE_SESSION_INVALID`, and recorded |
+
+- **A resume never locks a probe out.** The old session id keeps working until the probe opens its stream with the new one, which proves it saved it. A crash between the two is harmless.
+- **One stream per probe.** A second stream for the same probe closes the first with `PROBE_SESSION_ACTIVE`.
+- **The heartbeat** (every 15 seconds by default, set per cluster) updates "last seen", and the application answers each one. That traffic also keeps the stream inside nginx's timeouts.
+
+### 4. When a session ends
+
+A session ends:
+
+- **when the probe is unseen for longer than its cluster's offline window plus a margin** (1 day by default). With the default 7-day window, that's 8 days. The margin means a probe coming back at the end of its window is never refused;
+- **when an administrator ends it**, disables the probe or its cluster, or deletes the probe;
+- **when an activation key starts a new one.**
+
+Whatever ends it, the probe's access token is refused from the next call (`UNAUTHENTICATED`, `SESSION_EXPIRED`), and its open stream is closed at once, with a code that tells the probe what to do:
+
+- `PROBE_SESSION_INVALID` (expired, swept, an activation key): it signs in again without a session id, by itself.
+- `PROBE_SESSION_ENDED` (an administrator ended it): it **stops and stays stopped** until someone starts it again on its machine, which needs no token. A probe offline at the time gets the same answer when it signs in with the ended session's id.
+- `PROBE_DISABLED` (the probe or its cluster was disabled): it stops. Enabled again, it is `pending` with `reenrolRequired`, and its machine enrols again with a new enrolment token, staying the same probe.
+
+The probe view's `stoppedReason` (`SESSION_ENDED`, `DISABLED` or null) and `reenrolRequired` say which; see [end a probe's session](/docs/recipes/end-a-probes-session) and [enrol again](/docs/recipes/enrol-a-probe#enrol-again-after-the-probe-was-disabled).
+
+### A new machine or a lost session: the activation key
+
+An administrator issues an **activation key** for one probe. It reads `egpa_<secret>`, is shown once, works once, for 1 day, and the previous key stops working when a new one is issued. A sign-in that carries it:
+
+- **replaces the saved device fingerprint** with the new machine's (recorded as `probe.device.changed`);
+- **ends any session the probe had and starts a new one**, so a rebuilt machine that lost its session file gets in too.
+
+So an activation key is the answer to both `PROBE_DEVICE_CHANGED` and a `PROBE_SESSION_ACTIVE` that won't clear because the session file is gone. Ending the session also clears the second ([end a probe's session](/docs/recipes/end-a-probes-session)), but only an activation key lets in a different machine.
+
+## Wiring it in
+
+The probe service needs the SDK's sign-in (`egradx-auth`, in `egradx-sdk`) and a gRPC server ([serve gRPC](/docs/guides/grpc)). It serves the gateway on that server, port 9090 by default, and the admin API under `/egradx/probe/**` beside your REST endpoints.
+
+The examples here are written from the SDK's own tests and package READMEs. The [example applications](/docs/get-started) don't include the probe service. [OIM](/docs/showcase/oim) does, in all three backends: the admin API under `/api/egradx/probe/**` and the gateway on `EGRADX_GRPC_PORT` (9090 by default) ([try a probe against OIM](/docs/showcase/running-oim#a-probe)). The Initializr's **Probe hub** choice ([/start?caps=probes](/start?caps=probes)) makes a project with all of it wired, in any of the three languages, with gRPC and file storage.
+
+<Languages>
+<Tab value="Java">
+
+Add `egradx-probe-service` beside `egradx-sdk` (versions from `egradx-bom`). It brings `egradx-grpc-service`:
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-probe-service</artifactId>
+</dependency>
+```
+
+That is all the wiring. On start it applies its migrations (into `egradx_probe_schema_history`), loads the hub's keys (making them the first time), serves the gateway on Spring gRPC's port and the admin API under `/egradx/probe/**`, and runs the sweep that ends sessions past their window.
+
+It seals the hub's private keys with `egradx.security.crypto.passphrase`, the passphrase your application already has for its signing keys:
+
+```yaml title="application.yml"
+egradx:
+  security:
+    crypto:
+      passphrase: ${EGRADX_SECURITY_CRYPTO_PASSPHRASE}
+```
+
+`egradx.probe.enabled: false` turns the whole service off; `egradx.probe.schema.migrate: false` leaves the migrations to you. To use it from your own code, inject `EgradxProbeAdmin`: the same calls as the admin API, for a caller (`EgradxAuthenticatedPrincipal`) in their organization.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-probe-service @babulvaibhav/egradx-grpc @grpc/grpc-js
+```
+
+Create the service **before** `egradx.start()`: it adds the probe permissions to egradx-auth and teaches it to recognise a probe's token. `passphrase` seals the hub's private keys; give it the keys passphrase egradx-auth has.
+
+```ts title="src/app.ts"
+import { ProbeGatewayService, createProbeService, migrateProbes } from '@babulvaibhav/egradx-probe-service';
+import { probeRoutes } from '@babulvaibhav/egradx-probe-service/express';
+import { createGrpcServer, grpcSettings } from '@babulvaibhav/egradx-grpc';
+
+await migrateEgradx(databaseUrl);
+await migrateProbes(databaseUrl);                       // into egradx_probe_schema_history, as Java
+const egradx = createEgradx({ prisma, auth: { issuer, keys: { keystorePath, passphrase } } });
+const probes = createProbeService({ prisma, auth: egradx.auth, passphrase });   // before egradx.start()
+
+// … app.use(requestContext()), the SDK's routes, as the generated app.ts has them …
+app.use(probeRoutes(probes));                           // /egradx/probe/**, before the error handler
+
+const grpc = createGrpcServer({ ...grpcSettings(), authenticate: egradx.auth.authenticateCaller });
+grpc.addService(ProbeGatewayService, probes.gateway);
+
+await egradx.start();
+await probes.start();                                   // the hub's keys, and the sweep
+await grpc.start();
+app.listen(8080);
+process.on('SIGTERM', async () => {
+  await probes.close();                                 // ends the probes' streams first, so grpc.stop() needn't wait for them
+  await grpc.stop();
+});
+```
+
+`probes.admin` holds the same calls as the admin API, for your own code. Call `probes.close()` before `grpc.stop()`: it ends the probes' streams on this instance, which would otherwise hold the gRPC server's shutdown for its whole grace period (30 seconds).
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-probe-service
+```
+
+Create the service **before** `sdk.start()`: it adds the probe permissions to egradx-auth and teaches it to recognise a probe's token. `passphrase` seals the hub's private keys; give it the keys passphrase egradx-auth has.
+
+```python title="src/<module>/__main__.py"
+import uvicorn
+from egradx.grpc import EgradxGrpcServer, load_grpc_settings, serve_beside
+from egradx.probe_service import EgradxProbeService, ProbeOptions, migrate_probe
+from egradx.probe_service.fastapi import probe_routes
+
+# await migrate_egradx(database_url, ...) and the sdk, as the generated application makes them
+await migrate_probe(database_url)                                 # into egradx_probe_schema_history, as Java
+probes = EgradxProbeService(sdk.engine, sdk.auth, ProbeOptions(passphrase=keys_passphrase))   # before sdk.start()
+app.include_router(probe_routes(probes))                          # /egradx/probe/**
+# in the lifespan: await sdk.start(); await probes.start()  …  probes.close(); await sdk.close()
+
+
+async def main() -> None:
+    grpc_server = EgradxGrpcServer(load_grpc_settings(), authenticator=sdk.auth.callers)
+    probes.serve(grpc_server)                                     # egradx.probe.v1.ProbeGateway
+    rest = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=8080, loop="none"))
+    await serve_beside(rest, grpc_server)                         # gRPC once the lifespan has started everything
+```
+
+Pass the uvicorn **server** to `serve_beside`, not `rest.serve()`: gRPC then starts only after the lifespan has run, so the hub's keys are loaded before the first probe calls. Until `probes.start()` has run, the gateway answers `UNAVAILABLE`. Run it on the selector event loop on Windows, as in [serve gRPC](/docs/guides/grpc#wiring-it-in).
+
+`probes.admin` holds the same calls as the admin API, for your own code.
+
+</Tab>
+</Languages>
+
+Every instance of your application, in any language, must have the **same database and the same passphrase**: the hub's keys are made once, under a database lock, and read by every instance.
+
+## The admin API
+
+The same 21 calls in Java, Node and Python, under your application's base path (OIM's is `/api`), for a signed-in person in their organization. Seeing needs `egradx.probe.view`; everything else needs `egradx.probe.manage`. Every field and answer is in [HTTP: Probes](/docs/reference/http/probe). Scripts, work and runs add 10 more calls under the same path ([sending work to probes](/docs/guides/probe-work)), results and run logs 4 ([probe results](/docs/guides/probe-results#the-admin-api)), and the live stream, `GET /egradx/probe/live`, 1 ([admin screens and live status](/docs/guides/probe-admin-screens#the-live-stream)).
+
+| Call | | Answers |
+|---|---|---|
+| `GET /egradx/probe/limits` | The token lifetime limits the screens show, in seconds: `minTokenLifetimeSeconds`, `maxTokenLifetimeSeconds`, `defaultTokenLifetimeSeconds`, `activationKeyLifetimeSeconds` | 200 |
+| `GET /egradx/probe/clusters` | The organization's clusters, by name | 200 |
+| `POST /egradx/probe/clusters` | Add a cluster: `name`, `description`, `offlineWindowSeconds`, `heartbeatSeconds` | 201 |
+| `GET /egradx/probe/clusters/{clusterId}` | One cluster | 200 |
+| `PATCH /egradx/probe/clusters/{clusterId}` | Change it: only what is given changes. A new heartbeat or window reaches each probe at its next sign-in | 200 |
+| `POST /egradx/probe/clusters/{clusterId}/disable` | Ends its probes' sessions with `PROBE_DISABLED`: they stop | 200 |
+| `POST /egradx/probe/clusters/{clusterId}/enable` | Its active probes become `pending` with `reenrolRequired`: each enrols again with a new token | 200 |
+| `GET /egradx/probe/clusters/{clusterId}/probes` | Its probes | 200 |
+| `POST /egradx/probe/clusters/{clusterId}/probes` | Add a probe: `name`, `tokenLifetimeSeconds`. The answer has its enrolment token, shown once | 201 |
+| `GET /egradx/probe/clusters/{clusterId}/tokens` | Its tokens and keys, without their secrets | 200 |
+| `POST /egradx/probe/clusters/{clusterId}/tokens` | A cluster enrolment token: `uses`, `lifetimeSeconds`. Shown once | 201 |
+| `GET /egradx/probe/probes` | Every probe in the organization, across clusters, by name: `status`, `connected` and `limit` (500 by default, at most 2,000) | 200 |
+| `GET /egradx/probe/probes/{probeId}` | One probe | 200 |
+| `DELETE /egradx/probe/probes/{probeId}` | Ends its session and removes it, its tokens and keys | 204 |
+| `POST /egradx/probe/probes/{probeId}/enrolment-token` | A new enrolment token for a probe not enrolled yet, or one that must enrol again; the earlier one stops working. Shown once | 200 |
+| `POST /egradx/probe/probes/{probeId}/activation-key` | An activation key: a new machine, or a new session. Shown once | 200 |
+| `POST /egradx/probe/probes/{probeId}/disable` | Ends its session with `PROBE_DISABLED`: the probe stops | 200 |
+| `POST /egradx/probe/probes/{probeId}/enable` | It becomes `pending` with `reenrolRequired`: its machine enrols again with a new token, as the same probe | 200 |
+| `GET /egradx/probe/probes/{probeId}/session` | Its session: started, last seen, confirmed, `connectedHere`. 404 when it has none | 200 |
+| `DELETE /egradx/probe/probes/{probeId}/session` | End it: closes its stream | 204 |
+| `DELETE /egradx/probe/tokens/{tokenId}` | Revoke a token or key | 204 |
+
+- **Another organization's** cluster, probe or token answers `NOT_FOUND`, like one that doesn't exist.
+- **A cluster name in use** answers `CONFLICT`; **a value out of bounds** answers `INVALID_REQUEST`.
+- **A probe's status** is `pending` (waiting to enrol), `active` or `disabled`. Once it enrols, it also shows `hostName`, `operatingSystem`, `probeKind`, `probeVersion`, `keyFingerprint`, `lastSignInAt`, `lastSeenAt`, `signInCount` and `resumeCount`.
+- **`scriptLanguages`:** the script languages the probe said it runs when it last connected, such as `["JavaScript"]`, or `["JavaScript", "Python"]` with the [Python scripts pack](/docs/recipes/add-python-scripting-to-a-probe). `null` until it reports: a probe that hasn't connected since, or an older one.
+- **Its last-known figures,** written on each heartbeat: `connected` (it holds a connection and was seen within three of its cluster's heartbeats), `running`, `heapUsedPercent`, `cpuUsedPercent` and `outboxSize`. The [live stream](/docs/guides/probe-admin-screens#the-live-stream) sends them as they change.
+
+Adding a probe answers the probe and its token together. The `value` is the only time anyone sees the token:
+
+```json title="POST /egradx/probe/clusters/{clusterId}/probes → 201"
+{
+  "probe": { "id": "5f0c…", "clusterId": "9a1e…", "name": "branch-1", "status": "pending", "createdAt": "2026-11-05T10:00:00Z" },
+  "enrolmentToken": {
+    "token": { "id": "c3d2…", "kind": "enrol_probe", "probeId": "5f0c…", "usesAllowed": 1, "uses": 0, "expiresAt": "2026-11-12T10:00:00Z" },
+    "value": "egpe_Q2hhbmdlIG1lLi4u….Xk3pV1rQ…"
+  }
+}
+```
+
+The recipes walk through the usual tasks: [enrol a probe](/docs/recipes/enrol-a-probe), [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves), [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) and [end a probe's session](/docs/recipes/end-a-probes-session).
+
+## Security
+
+| | How |
+|---|---|
+| **On the wire** | TLS, normally ended by nginx in front of the application ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)). |
+| **End to end** | On top of TLS, every message is **encrypted for its receiver**: a probe encrypts to the application's public key, and the application to that probe's. So nothing in between can read it, not even nginx or a load balancer that ends TLS. |
+| **Every message signed** | Each message is also **signed by its sender**, and checked before anything is decrypted. The application knows a message came from that probe; a probe knows its instructions came from its own application. A refused message says only `PROBE_MESSAGE_REFUSED`, never which check failed. |
+| **Separate keys** | Each side has a key to encrypt with (X25519) and a key to sign with (Ed25519). The application's probe keys (the **hub keys**) are its own, apart from the keys that sign access tokens. |
+| **The hub keys** | Made once, kept in the database with their private halves **sealed with the crypto passphrase**. Lose the passphrase and probes can't talk to the application; leak it with the database and someone could pose as it. |
+| **Secrets shown to people** | Enrolment tokens and activation keys are shown once and kept only as their SHA-256, as are session ids and challenges. |
+| **Replays** | Each message has its own id, refused if seen twice; sign-in messages more than 5 minutes from the application's clock are refused. |
+| **A copied probe** | Its keys alone don't get it in from another machine: the device fingerprint must match, or an administrator's activation key must vouch for the move. |
+| **A probe's token** | Holds no permissions of a person, and lives only as long as the probe's session: ending the session stops the next call. |
+
+The exact scheme (key agreement, AES-256-GCM, what is signed) is the probe contract, `contracts/probe/README.md`, with test vectors every SDK must match byte for byte.
+
+## Configuration
+
+Defaults and bounds are the same in every language. Java uses `egradx.probe.*` (durations such as `7d`, `15s`); Node takes the same names in `createProbeService({...})` in milliseconds (`defaults.offlineWindowMs`, `tokens.enrolmentLifetimeMs`, `sessions.marginMs`…); Python takes `ProbeOptions(defaults=ProbeDefaults(...), tokens=ProbeTokenSettings(...), sessions=ProbeSessionSettings(...))` in seconds (`offline_window_seconds`, `enrolment_lifetime_seconds`, `margin_seconds`…).
+
+| Java key | Default | What it does |
+|---|---|---|
+| `egradx.probe.enabled` | `true` | The whole probe service (Java only: in Node and Python, don't create it). |
+| `egradx.probe.schema.migrate` | `true` | Apply its migrations on start (Node `migrateProbes`, Python `migrate_probe`). |
+| `egradx.probe.defaults.offline-window` | `7d` | A new cluster's offline window: how long its probes may work offline. Its sessions last this plus the margin. |
+| `egradx.probe.defaults.heartbeat` | `15s` | A new cluster's heartbeat. Keep it well inside the proxy's stream timeouts. |
+| `egradx.probe.tokens.enrolment-lifetime` | `7d` | How long an enrolment token works, unless the administrator says otherwise. |
+| `egradx.probe.tokens.activation-lifetime` | `1d` | How long an activation key works. |
+| `egradx.probe.tokens.challenge-lifetime` | `2m` | How long a sign-in challenge works. |
+| `egradx.probe.tokens.max-lifetime` | `90d` | The longest lifetime an enrolment token, cluster token or activation key may be given: whole days, at most `365d`. Node `tokens.maxLifetimeDays`, Python `ProbeTokenSettings(max_lifetime_days=…)`, and `EGRADX_PROBE_TOKENS_MAX_LIFETIME=180d` in every language. A larger value, or a default lifetime longer than it, stops the application at startup. |
+| `egradx.probe.sessions.margin` | `1d` | Added to the cluster's offline window before an unseen session ends. |
+| `egradx.probe.sessions.sweep-interval` | `5m` | How often sessions past their window are ended and old challenges removed. Node `sessions.sweep: false` and Python `sweep_enabled=False` turn the timer off; you then call `sweep.run()` yourself. |
+| `egradx.security.crypto.passphrase` | — | Seals the hub's private keys and work's secrets (Node `passphrase`, Python `ProbeOptions(passphrase=…)`, required). |
+
+Work has settings of its own, `egradx.probe.work.*` ([sending work to probes](/docs/guides/probe-work#configuration)), and so does the live stream, `egradx.probe.live.*` ([admin screens and live status](/docs/guides/probe-admin-screens#configuration)). The sweep also expires standard work no probe took in time.
+
+What the admin API accepts, per cluster and token:
+
+| Value | Bounds | Default |
+|---|---|---|
+| A cluster's `offlineWindowSeconds` | 1 hour to 90 days | the `offline-window` setting (7 days) |
+| A cluster's `heartbeatSeconds` | 5 to 60 seconds | the `heartbeat` setting (15 seconds) |
+| A token's `lifetimeSeconds` / `tokenLifetimeSeconds` | 5 minutes to the `max-lifetime` setting (90 days). Outside it: 400, "The token's lifetime must be between 5 minutes and 90 days." | the `enrolment-lifetime` setting (7 days) |
+| A cluster token's `uses` | 1 to 10,000 | — |
+
+The gateway runs on the gRPC server's port and settings ([serve gRPC](/docs/guides/grpc#configuration)). Behind nginx, set `grpc_read_timeout` and `grpc_send_timeout` to an hour or more, or probe streams drop after a minute.
+
+## Permissions and audit
+
+| Permission | Allows | Held by |
+|---|---|---|
+| `egradx.probe.view` | Seeing clusters, probes, tokens (without their secrets) and sessions, and watching them on the live stream | Every organization's Admin role |
+| `egradx.probe.manage` | Adding and changing clusters and probes, disabling, enabling and deleting them, issuing and revoking tokens and keys, ending sessions; sending and cancelling work | Every organization's Admin role |
+| `egradx.probe.script.manage` | Registering scripts, the code probes run ([sending work to probes](/docs/guides/probe-work#permissions)) | Every organization's Admin role |
+
+Give `egradx.probe.view` to a role that should watch probes, such as support. Keep `egradx.probe.manage` to the few people trusted to let machines into the customer's network.
+
+What the probe service records in the audit trail:
+
+| Action | When |
+|---|---|
+| `probe.cluster.created`, `probe.cluster.updated` | A cluster is added, or changed (also disabled or enabled) |
+| `probe.probe.created`, `probe.probe.enrolled` | A probe is added; a probe enrols (with its own token or a cluster's) |
+| `probe.probe.disabled`, `probe.probe.enabled`, `probe.probe.deleted` | An administrator disables, enables or deletes a probe |
+| `probe.token.issued`, `probe.token.revoked` | An enrolment token, cluster token or activation key is issued, or revoked |
+| `probe.signed_in` | A probe signs in, or resumes (with `resumed`, and `activated` when it used an activation key) |
+| `probe.sign_in.refused` | A sign-in is refused, with the code (throttled per probe and code, so a looping probe doesn't flood the trail) |
+| `probe.device.changed` | An activation key moved a probe to a new device |
+| `probe.script.registered`, `probe.work.sent`, `probe.work.cancelled`, `probe.work.expired` | Scripts and work ([sending work to probes](/docs/guides/probe-work#audit)) |
+| `probe.session.ended` | A session is ended by an administrator, by disabling the probe or its cluster, by deleting the probe, or by the sweep after the offline window; with the reason. A session replaced by an activation key shows as `probe.signed_in` with `activated` |
+
+A probe acting is named `probe:<name>` in the trail.
+
+The [permissions](/docs/reference/permissions) and [audit actions](/docs/reference/audit-actions) reference pages are recorded from the example applications, which don't use the probe service yet, so these are listed here until they do.
+
+## Errors
+
+A probe is refused with one of these codes, in the `egradx-error-code` trailer as every gRPC error is ([serve gRPC](/docs/guides/grpc#what-callers-get)). On an open stream, the same code arrives in the `close` message. Your application doesn't handle them: the probe program does. They are here so an administrator can tell from the audit trail and the logs what happened.
+
+| Code | gRPC status | Means | What fixes it |
+|---|---|---|---|
+| `PROBE_MESSAGE_REFUSED` | `UNAUTHENTICATED` | A message failed a check: its signature, its receiver, a replay, or a sign-in message too far from the clock. Which one is not said | Check the probe's clock; a probe whose keys were replaced must enrol again |
+| `PROBE_ENROLMENT_TOKEN_INVALID` | `UNAUTHENTICATED` | The token is unknown, used, expired or revoked, for another application, or its cluster's uses are spent | Issue a new token |
+| `PROBE_CHALLENGE_INVALID` | `UNAUTHENTICATED` | The challenge is unknown, used, expired or for another probe | The probe asks for a new one by itself |
+| `PROBE_SESSION_ACTIVE` | `FAILED_PRECONDITION` | A sign-in without the session id while the probe has a session; or a second stream | End the session, or issue an activation key |
+| `PROBE_SESSION_INVALID` | `UNAUTHENTICATED` | The session id is wrong, retired or ended (expired, swept, an activation key). Also closes such a session's stream | The probe signs in again without a session id |
+| `PROBE_SESSION_ENDED` | `PERMISSION_DENIED` | An administrator ended the session: closes its stream, and refuses a sign-in with its id | The probe stops; start it again on its machine, no token |
+| `PROBE_DISABLED` | `PERMISSION_DENIED` | The probe or its cluster is disabled, or it must enrol again | The probe stops; enable it, then give its machine a new enrolment token |
+| `PROBE_DEVICE_CHANGED` | `PERMISSION_DENIED` | The device fingerprint differs from the enrolled one, and no activation key was sent | Issue an activation key, if the move is expected |
+| `PROBE_ACTIVATION_KEY_INVALID` | `UNAUTHENTICATED` | The activation key is unknown, used, expired, revoked, or for another probe | Issue a new key |
+
+Anything unexpected is `INTERNAL`, `INTERNAL_ERROR`, with the cause in your logs under the request id. The admin API answers with the usual codes ([error codes](/docs/reference/errors)), and with `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work when no suitable probe is connected ([standard or lightweight](/docs/guides/probe-work#standard-or-lightweight)). That code is never sent to probes.
+
+## Guarantees and limits
+
+- **The same in every language:** the tables, rules, gateway, admin API and message format are one contract; a probe sees no difference between a Java, Node and Python application, and the SDK's tests in each language run the same cases.
+- **One session per probe,** enforced by the application, and a probe can't lock itself out by crashing mid-resume.
+- **Ending a session works at once:** the stream closes and the access token stops working on the next call.
+- **The probe program** is Java only, built in the repository and distributed by your EGRADX contact or team, not in a package registry ([the probe program](/docs/guides/probe-program), [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). The conformance suite runs it against OIM's Java, Node and Python backends.
+- **A restart is quick:** as the application stops, the probe service ends its probes' streams, so the gRPC server doesn't wait out its grace period, and the probes reconnect at once, to another instance or to this one once it is back.
+- **Work and results.** Scripts, work, schedules and runs are [sending work to probes](/docs/guides/probe-work). Results delivered to your handlers, the offline window's rules for work, files and run logs are [probe results](/docs/guides/probe-results). The offline window also sets how long sessions last.
+- **One instance holds a probe's stream:** the one it connected to. Work sent on any instance reaches it: through the `egradx-redis` nudge at once, or by that instance's poll within 5 seconds. Closing a stream when a session ends works on the instance holding it; a session ended from another instance still stops the probe at its next call or heartbeat. `connectedHere` in the session answer says whether this instance holds it.
+- **Live status and screens:** the live stream, live log lines, a web client, React hooks and copy-in screens ([probe admin screens and live status](/docs/guides/probe-admin-screens)). Without `egradx-redis`, a screen sees live only the probes held by its own instance.
+
+## What's next
+
+| Next | What it brings |
+|---|---|
+| Work (phase 4): **here** | Scripts your application registers; sending work to a probe or a cluster, once, repeating or on a schedule; cancelling; run history; reaching a probe from any instance ([sending work to probes](/docs/guides/probe-work)). Helper classes on the probe: SNMP, SSH, WMI, browsers and more ([probe helpers](/docs/guides/probe-helpers)) |
+| Results and offline work (phase 5): **here** | Results delivered to a handler you register, once each in effect, retried then parked; work that keeps running offline within the cluster's window, with its results sent when the probe reconnects; missed runs; files scripts upload; run logs ([probe results](/docs/guides/probe-results)) |
+| Screens and live status (phase 6): **here** | The live stream `GET /egradx/probe/live` with heartbeats, runs, work and live log lines, carried across instances by `egradx-redis`; a web client, React hooks and the copy-in `probe-admin` screens ([probe admin screens and live status](/docs/guides/probe-admin-screens)) |
+
+## What the contract says
+
+The language-neutral rules are in the repository (and in the [AI context pack](/docs/ai-assistants)): `contracts/probe/README.md` (keys, the message envelope, sign-in and sessions, the error codes), `contracts/probe/egradx/probe/v1/gateway.proto` (the gRPC service), `contracts/openapi/probe.yaml` (the admin API) and `contracts/db/postgresql/probe` (the [tables](/docs/reference/database#probe-service)).
+
+## See also
+
+- [The probe program](/docs/guides/probe-program): what you install on the machine
+- [Sending work to probes](/docs/guides/probe-work) · [Probe results](/docs/guides/probe-results) · [Probe admin screens and live status](/docs/guides/probe-admin-screens) · [Writing probe scripts](/docs/guides/probe-scripts)
+- Recipes: [enrol a probe](/docs/recipes/enrol-a-probe) · [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) · [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) · [end a probe's session](/docs/recipes/end-a-probes-session) · [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)
+- [Serve gRPC](/docs/guides/grpc) · [Service accounts](/docs/guides/service-accounts) · [Audit](/docs/guides/audit) · [HTTP: Probes](/docs/reference/http/probe) · [Error codes](/docs/reference/errors#probe-service)

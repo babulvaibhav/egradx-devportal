@@ -3,22 +3,23 @@ title: Several instances
 description: Every behaviour of the SDK across instances — coordinated through PostgreSQL, or per instance — and the settings that tune it.
 ---
 
-The SDK keeps no state that instances must share, except the keys folder — and uploaded files, when they are on local disk. Everything else either goes through the database, where it is coordinated, or is a per-instance cache or connection.
+The SDK keeps no state that instances must share outside the database, except uploaded files when they are on local disk. The signing keys are in the database too. Everything else either goes through the database, where it is coordinated, or is a per-instance cache or connection.
 
 ## Before the second instance
 
-1. One keys folder and passphrase for every instance; the same issuer.
+1. The same keys passphrase and issuer on every instance.
 2. With [file storage](/docs/guides/files#backends) on local disk, one files folder every instance mounts; or a bucket (`backend: s3`).
-3. The first instance has started once, so the keys exist.
-4. The load balancer: no sticky sessions; buffering off and long idle timeouts for `/egradx/notifications/stream`.
+3. The load balancer: no sticky sessions; buffering off and long idle timeouts for `/egradx/notifications/stream`.
 
-The [two-instances recipe](/docs/recipes/two-instances) walks through it, and how `egradx-redis` shares the three things that are otherwise per instance. Without Redis, `egradx-redis` fails open: each instance carries on alone.
+The [two-instances recipe](/docs/recipes/two-instances) walks through it, and how `egradx-redis` shares what is otherwise per instance: attempt limits, role changes, live notices, live probe status and your own cache evictions. Without Redis, `egradx-redis` fails open: each instance carries on alone ([if Redis goes down](#if-redis-goes-down)). The Initializr's **Several instances (Redis)** choice ([/start?caps=redis](/start?caps=redis)) adds it, its settings and a Redis in the compose file.
 
 ## Coordinated through the database
 
 | Behaviour | How | Tune |
 |---|---|---|
 | Sessions, revocation, deactivation, suspension | read on every request | — |
+| Signing keys | one instance at a time creates, imports or rotates them, under an advisory lock; the others reload on an unknown `kid` | `egradx.auth.signing-keys.*` |
+| Service accounts and their keys, two-factor challenges, remembered devices | read on every request | — |
 | Migrations | advisory lock: one instance migrates, the others wait | — |
 | Notification delivery | every instance dispatches; deliveries are leased | `dispatcher.enabled: false` on instances that shouldn't send |
 | Bulk-send expansion | done by the dispatchers, 200 recipients a page | — |
@@ -27,6 +28,7 @@ The [two-instances recipe](/docs/recipes/two-instances) walks through it, and ho
 | Audit retention purge | one instance at a time | `retention.enabled: false` on the others |
 | Expired sign-in data clean-up | every hour, idempotent | `egradx.auth.cleanup.*` |
 | Uploaded files | rows in the database; bytes in the shared folder or the bucket | `egradx.files.backend`, `local.root` |
+| Probe work | work and cancels are rows; the instance holding a probe's stream sends them, nudged through `egradx-redis` at once or finding them at its poll | `egradx.probe.work.poll-interval` (5 s) |
 | Clean-up of bytes a delete left | every hour on each instance, idempotent | `egradx.files.cleanup.enabled: false` on the others |
 
 ## Per instance
@@ -35,14 +37,57 @@ The [two-instances recipe](/docs/recipes/two-instances) walks through it, and ho
 |---|---|---|
 | Role authorities cache | a change to what a role holds takes up to 60 s on other instances | `egradx-redis` evicts it everywhere at once; or `role-authorities-cache-ttl-seconds` |
 | Live notification streams | a notice reaches streams open on the instance that published it; others see it on their next load | `egradx-redis` pushes it on every instance |
-| Streams per person | five per person per instance | — |
+| Live probe events | an event reaches the live streams on the instance holding the probe's stream; the REST views are right everywhere | `egradx-redis` carries it to every instance ([live status across instances](/docs/recipes/share-probe-live-status-across-instances)) |
+| Streams per person | five per person per instance, for notifications and for live probe status each | `egradx.probe.live.max-streams-per-user` for probes |
 | Sign-in attempt limit | counted per instance | `egradx-redis` counts it in Redis; a limit at the load balancer as well |
 | Log shipping queue | per instance, best effort | `queue-capacity` |
-| Your own caches | — | key by organization; share them (OIM uses Redis) |
+| Your own caches | a change on one instance shows on the others when their entry expires | keep them in process, keyed by organization, and evict through `egradx-redis` ([clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance)) |
+
+## If Redis goes down
+
+Redis makes the instances faster and keeps them in step. The application never depends on it. Every cache stays in process: the SDK's role-authorities cache, and your own if you follow the [cache recipe](/docs/recipes/clear-a-cache-on-every-instance). Redis only carries small messages that say what changed, and counts sign-in attempts. So when Redis goes down:
+
+| | While Redis is down | Once it is back |
+|---|---|---|
+| Sign-in, every authorised request, your cached pages | answer as before, from the database and the in-process caches | — |
+| Sign-in attempt limit | not counted: sign-in is allowed | counted in Redis again |
+| A role's change, a cache eviction | applied on the instance that made it; the others' entries expire within their TTL (60 s by default) | sent to every instance again |
+| Live notices, live probe status | reach the streams on their own instance; others see them on their next load | reach every instance again |
+| Probe work for another instance | found by that instance's poll, within 5 s | nudged at once again |
+| The log and metrics | `Redis failed (<operation>): …`, at most once a minute per operation, and `egradx.redis.failures` counted (tagged `operation`) | `Subscribed to Redis` (Node and Python; Java's connection reconnects by itself) |
+| Health | UP, so the load balancer keeps the instance. The Node and Python health checks don't include Redis. In Java, leave Spring Boot's Redis indicator out, as OIM does (`management.health.redis.enabled: false`) | — |
+
+A request never waits long on Redis. In every SDK a command gives up after 2 seconds and a connection after 5. While the connection is down, a command fails at once instead of waiting for it. Each instance tries to reconnect every 5 seconds at most, and picks up the messages from then on. Messages sent while it was away are not sent again: that is what the TTLs are for.
+
+Don't put your caches *in* Redis to share them, for example with Spring's `RedisCacheManager`. Every read then waits on Redis, and fails when it does. In Java, a `CacheManager` of your own also displaces the SDK's, and the permission check on every request would then need Redis too. Add your caches to the SDK's cache manager instead ([the recipe](/docs/recipes/clear-a-cache-on-every-instance)).
+
+OIM shows all of this: `node scripts/redis-failure.mjs [--node | --python]` in `conformance/` runs two instances of a backend, stops Redis under them, and checks that sign-in, an authorised request and the dashboard still answer at once. It then starts Redis again, and checks that a change on one instance clears the other's cached dashboard. `--control` starts an instance with Redis already down.
+
+## In OIM
+
+Every OIM backend, Java, Node and Python, runs with `egradx-redis`. They read the same settings: `REDIS_HOST` and `REDIS_PORT`, on by default, and off in the `local` profile. In Docker they all use the `redis` service. With Redis down, each instance carries on alone. The wiring in each language is in [two instances: in OIM](/docs/recipes/two-instances#in-oim).
+
+<Languages>
+<Tab value="Java">
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/resources/application.yml" region="redis-wiring" title="backend/src/main/resources/application.yml (spring.data)" />
+
+</Tab>
+<Tab value="Node">
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/config.ts" region="redis-config" title="backend-node/src/config.ts" />
+
+</Tab>
+<Tab value="Python">
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/config.py" region="redis-config" title="backend-python/src/egradx_oim/config.py" />
+
+</Tab>
+</Languages>
 
 ## Different services, one database
 
-Services in different languages can share the database, the keys and the issuer: they read and write the same tables and accept each other's tokens. A message queued by Java can be delivered by a Node instance. Two **different** services on one database need a broker for events: with the in-process transport, one can relay an event that only the other handles.
+Services in different languages can share the database, the keys passphrase and the issuer: they read and write the same tables and accept each other's tokens. A message queued by Java can be delivered by a Node instance. Two **different** services on one database need a broker for events: with the in-process transport, one can relay an event that only the other handles.
 
 ## See also
 

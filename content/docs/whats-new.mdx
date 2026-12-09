@@ -5,6 +5,781 @@ description: What changed in the SDK and the portal, by date — while every pac
 
 Every package is published as **1.0.0** until the SDK is complete, so changes are listed here by date. To pick up a republished package, see [upgrading](/docs/operate/upgrading).
 
+## 2026-12-09
+
+**The Licence endpoints' contract, and the assistant's extensions in Python's served OpenAPI** (republished 2026-12-09).
+
+- **`contracts/openapi/license.yaml`:** the Licence page's API, `/egradx/license/**` (state, details, catalogue,
+  install, activate, check in, the offline files), generated from Java's `EgradxLicenseController` by the new
+  `EgradxLicenseOpenApiContractTest`, which fails when the served API differs. See the [Licence HTTP
+  reference](/docs/reference/http/license). The browser client has its types as `LicenseApi`. Each endpoint checks its
+  permission in its body, so none carries `x-egradx-authorities` and none can be an assistant tool, in any language.
+- **Python:** with `egradx-assistant`, the document FastAPI serves (`app.openapi()`, `/openapi.json`) now carries
+  `x-egradx-authorities`, `x-egradx-access` and `x-egradx-assistant`, as Java's springdoc document does.
+  `assistant_routes(assistant, app)` installs it; `egradx.assistant.fastapi.install_openapi_extensions(app)` does it on
+  its own. Include every router before the document is first asked for.
+
+**Ids, JSON bodies and assistant providers read as Java does, in all three languages** (republished 2026-12-09).
+
+- **Path and query UUIDs** in every Node and Python router (assistant, auth, audit, files, notification, probes) are
+  read as Java's `UUID.fromString`: short forms such as `1-1-1-1-1` and capitals are accepted and passed on canonical;
+  only spaces is "… present but converted to null". New helpers: `parseUuid`/`uuidPathValue`/`uuidQueryValue`
+  (`@babulvaibhav/egradx-core`), `parse_uuid`/`uuid_path_value`/`uuid_query_value` (`egradx.core`). Pinned by
+  `contracts/test-vectors/uuid-parse.json`. See [ids and JSON bodies](/docs/guides/errors#ids-and-json-bodies).
+- **A JSON body without `Content-Type: application/json`** (or `application/*+json`) is now 415 `INVALID_REQUEST`
+  with Spring's message on the SDK's endpoints in Node and Python, as in Java, instead of 400. Express apps get the same
+  from `jsonBody()`; FastAPI apps from `install_egradx`'s handlers. `assistant-request-order.json` has 52 cases.
+- **Assistant providers:** your own provider with the id `anthropic` wins over the built-in Anthropic provider, in all
+  three languages (see the entry below).
+
+**Portal: publication wording brought up to date, and a recipe for handing out the probe.** Pages no longer say gRPC,
+the probe service, sessions or the error fallback "arrive with the next republish": they shipped on 2026-11-29. The
+probe program, its installers, tray and `egradx-pack` are described as built in the repository and distributed by your
+EGRADX contact or team ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)), and the build now
+fails on such wording for anything published ([the portal](/docs/contribute/the-portal#publication-wording)).
+
+**Licensing without the command line, in all three languages** (republished 2026-12-09): `EGRADX_LICENSE_RESET_DEPLOYMENT=<the copy's deployment id>` makes a copied database forget its licensing identity once at start-up (pinned by the vectors' `resetAtStart`), the Licence page has **Download catalogue** for the portal's catalogue import, and the licensing portal's fleet reads in four queries however many deployments ([copies](/docs/guides/licensing#copies-the-clock-and-the-command-line)).
+
+**The Initializr: licensing and the in-app assistant.** Two choices on [/start](/start), for Java, Node and Python with either frontend: **Licensing** declares one feature for the project's own API and starts on a development licence (its README says how to switch to a real portal), and **In-app assistant** marks one notes endpoint as a tool, with no default model or key (each organization brings its own under Administration → Assistant). With a frontend, their copy-in screens come too: the Licence page and banner, the assistant's panel and settings. See [licensing](/docs/guides/licensing#add-it) and [the assistant](/docs/guides/assistant#add-it).
+
+**Request order and body errors match Java in every module; your own assistant provider wins** (republished 2026-12-09): auth, audit, notification, files, licensing and probes in Node and Python now read a request's path, query and body before checking the caller, so a malformed request is 400/415 for anyone, as in Java; a missing or unreadable required body, and malformed JSON on your own routes, is 400 "The request body could not be read"; a 415 names Spring Boot's `;charset=UTF-8` as Java does; `jsonBody()` refuses where a route reads the body, and OIM's Node backend uses it. Pinned by `contracts/test-vectors/*-request-order.json` ([ids and JSON bodies](/docs/guides/errors#ids-and-json-bodies)). An application's own model provider with the id `anthropic` now wins over the built-in one in Java, Node and Python; Node's `anthropicModelProvider` and Python's `anthropic_provider=` are gone ([the assistant](/docs/guides/assistant)).
+
+**A probe that didn't come back after restarting is named, in all three languages** (republished 2026-12-09): the probe view and the live `probe` event carry `restartOverdue`, true when a probe exited to restart (a restart pack, or Restart now) and hasn't reconnected within `egradx.probe.packs.restart-grace` (3 minutes; Node `packs.restartGraceMs`, Python `restart_grace_seconds`), pinned by `contracts/test-vectors/probe-restart-overdue.json`; the probe screens then say "*probe* didn't come back after restarting. Check the service on that machine (EgradxProbe on Windows, egradx-probe on Linux), or start it from its tray.", until it reconnects. A probe in your own container needs a restart policy ([capability packs](/docs/guides/capability-packs), [troubleshooting](/docs/operate/troubleshooting)).
+
+**The probe always exits with code 12 to restart** (probe installers rebuilt 2026-12-09 on the `probe-v1.0.0` release): the restart ran on a daemon thread, so once the probe had closed, Java could quit with code 0 first; systemd (`Restart=on-failure`) and Docker (`restart: on-failure`) then left it stopped, and the app said it didn't come back. The exit now runs on a thread of its own and is always 12, checked by `ExitCodeOnRestartTest`. Hand out the new MSI, deb, rpm or tar.gz (check them against the new `SHA256SUMS.txt`); a probe already installed takes the fix when its installer is run again.
+
+## 2026-11-29
+
+**Republished (1.0.0): Node and Python licensing and assistant ship.** `@babulvaibhav/egradx-licensing`,
+`@babulvaibhav/egradx-assistant`, `egradx-licensing` and `egradx-assistant` are now published, with the Java changes
+below (cost unit, the `egradx.users` count).
+
+- **Assistant request order, the same in all three languages:** a request's path, query and body are checked before the
+  authority, as Spring does, so a bad id is 400 `INVALID_REQUEST` for anyone and a well-formed request without the
+  authority is 403. Pinned by `contracts/test-vectors/assistant-request-order.json` (29 cases).
+- **Anthropic only with its SDK:** Node registers the Anthropic provider only when `@anthropic-ai/sdk` is installed and
+  otherwise logs one plain warning, as Java and Python do.
+- **OIM's Next.js frontend** now has the Licence page under Administration and the licence banner, as the Vite one does.
+
+**Licensing, phase L2: Node and Python.** Published later the same day (see above). See [licensing your app](/docs/guides/licensing).
+
+- **Node** `@babulvaibhav/egradx-licensing` and **Python** `egradx-licensing`: the same library as Java's, each built
+  from the contract on its own and checked against all 236 cases of `contracts/test-vectors/licensing.json`: the signed
+  licence and its states, the route gate (fail closed, the same essentials, a path nothing serves still 404), features
+  and limits, the Licence endpoints with Java's answers, the portal link (lease, check-in, long-poll, commands, rekey),
+  the offline files, the development licence, audit actions and metrics. No Redis needed; `license:changed` rides the
+  Redis relay in Node and Python too.
+- **The catalogue in core:** `EgradxLicenseCatalog` in `@babulvaibhav/egradx-core` and `egradx.core.license`, so modules
+  declare without depending on licensing. Auth, probes (no new work without `egradx.probe`), file storage, audit and
+  notifications export their catalogues (`authLicenseCatalog` / `auth_license_catalog` and so on).
+- **OIM's Node and Python backends are licensed** as the Java one is (a development licence in the `local` profile and
+  docker-compose), with the same catalogue. `conformance/scripts/licensing.mjs` runs every backend against the real
+  portal with Redis configured but down, including the portal going away and coming back.
+- **Fix (Java):** `egradx.users` counted users with a column auth's V2 migration had dropped, so the limit was never
+  reached; it now counts active users outside the platform organization, as Node and Python do.
+
+**The in-app assistant, phase 2: Node and Python.** Published later the same day. See [the
+assistant](/docs/guides/assistant).
+
+- **Node** `@babulvaibhav/egradx-assistant` and **Python** `egradx-assistant`: the same module as Java's, from the same
+  contract: the tool catalog and permission filter, loopback as the signed-in person, confirmed actions, the call
+  marker, provider, model and key resolution, organization keys sealed as Java seals them (one opens in another language
+  on a shared database), budgets, settings, conversations and the turn's server-sent events. The Anthropic provider is
+  on the official SDKs (`@anthropic-ai/sdk`, `anthropic`); tests use the scripted fake provider.
+- **Readable guards:** Node's `requireAuthority`, `requireAccess` and `requireSignedIn` and Python's
+  `require_authority`, `requires_access` and `require_signed_in` now carry what they check, for the assistant to read.
+  New: `requireAnyAuthority` / `require_any_authority`; Node's `requireAccess` takes the path parameter's name
+  (`requireAccess('order', 'id', 'cancel')`), and with a function it still works but can't be read.
+- **Marking:** `assistantTool({...})` in Node, `@assistant_tool(...)` in Python. Python takes tool shapes from FastAPI's
+  own OpenAPI; Node from the app's OpenAPI file or each tool's `input` JSON Schema.
+- **"Via assistant" in the audit trail** in Node and Python: `actor.via` and `actor.viaRef`, the `via` filter and the
+  two CSV columns, set only from a verified call marker. Core gets a shared SSE writer in both.
+- **What a cost unit is worth** (owner feedback): `egradx.assistant.cost-unit` (`currency`, `per-currency-unit`) in all
+  three languages, carried as `costUnit` by the settings and models responses (a contract addition). The settings screen
+  shows budgets and spend as money ("$0.37 of $50.00") and takes a key's budget in the currency; without a currency it
+  says "37 units". Budgets stay whole cost units. OIM sets USD, 100 to the dollar.
+- **OIM's Node and Python backends** mark the same ten operations as Java and gain `PATCH /api/v1/orders/{id}/cancel`.
+  Conformance runs the assistant tests on all three backends, and parity compares a scripted assistant scenario (events,
+  cards, outcomes and audit) between Java and each of the others.
+
+**Fixes from the independent reviews** of licensing L1 and the assistant's phase 1 (`docs/licensing/l1-review-2026-11-29.md`,
+`docs/assistant/phase-1-review-2026-11-29.md`). Nothing published (still 1.0.0).
+
+- **Licensing:** re-activation keeps revocations and never collides with earlier commands; `egradx.license.enabled=false`
+  counts only with `development=true`; a connected server refuses a code for another deployment while its licence is in
+  force; the actuator beyond health, info and prometheus is the feature `egradx.actuator`, and every handler mapping is
+  gated and listed at start; one's own profile, contacts and preferences are essentials (`/egradx/auth/my/profile/**`,
+  a change to the contract's vectors); a check-in's verified portal time corrects a clock mark set ahead, with [the
+  repair for offline sites](/docs/operate/troubleshooting#licensing); a server that never reached the portal says so;
+  `egradx.license.deployment-key-file` is gone (a secret store comes with phase L3). The portal refuses a short or
+  default passphrase, needs a second person for suspend and for a plan change that leaves nothing to use, closes the
+  check-in and activation races, reads the client's address behind nginx, and bounds every body.
+- **The assistant:** a budget refuses an unpriced model; the browser's screen context is checked and travels with the
+  person's message; a turn has a deadline (`egradx.assistant.limits.turn-timeout`) and its spend is counted when the
+  client leaves; a stored action's request is kept under a keyed hash; `@EgradxAssistantTool(freeText = ...)` names
+  the fields that carry people's text; replacing a key keeps its budget; limits are validated; a platform session
+  managing another organization's key is audited as `assistant.key.platform`; the model listing needs no built-in id.
+- **The web side:** `<LicenseGate>` shows a notice with *Try again* when the licence can't be checked, instead of the
+  screens; the assistant settings prefill the key's budget.
+
+**The in-app assistant, phase 1: Java, OIM's Java backend and the web.** Nothing published (still 1.0.0). See [the
+assistant](/docs/guides/assistant).
+
+- **`egradx-assistant`** (Java): tools from the operations you mark with `@EgradxAssistantTool` (and, by a switch,
+  every readable GET), filtered by each person's live permissions; read tools run as the person, through your own API;
+  writes become cards the server builds, confirmed once by that person; Claude through the official Anthropic Java SDK;
+  no default model; an organization's own key, sealed and never returned, used in place of the app's and never fallen
+  back from; budgets for the app key, each organization on it and each organization's key; conversations; the scripted
+  fake provider for tests. The contract's vectors are checked by the library's own code.
+- **"Via assistant" in the audit trail** (`egradx-audit`, Java): the actor's optional `via` and `viaRef`, set only
+  from a verified call marker, with a `via` filter and two CSV columns at the end. Older records and the Node and
+  Python libraries are unaffected.
+- **`EgradxSseWriter`** in `egradx-core`: server-sent events framed one way, with a keep-alive.
+- **The web side:** the `assistant` store and `postEventStream` in `@babulvaibhav/egradx-client`, `useAssistant` and
+  `useAssistantContext` in `@babulvaibhav/egradx-react`, and the copy-in `assistant-panel`, `assistant-action-card`
+  and `assistant-settings` (setup); the audit log shows "via assistant".
+- **OIM's Java backend** marks ten operations (search and read customers, products, orders and stock; create a
+  customer; cancel an order; adjust stock), with a new `PATCH /v1/orders/{id}/cancel` whose guard the assistant reads.
+
+**Licensing, phase L1: built in Java, with the licensing portal.** Nothing published (still 1.0.0). See [licensing your
+app](/docs/guides/licensing).
+
+- **`egradx-licensing`** (Java): the route gate after Spring Security (every route maps to a feature or is refused),
+  limits checked before a route runs, the states and their fixed words, the Licence endpoints under `/egradx/license`,
+  `@EgradxFeature` and `EgradxLicenseGuard`, activation with a code, the check-in every 15 minutes with a long-poll,
+  signed commands, the offline files, audit and metrics, and the `egradx-license` command line. Its rules are the
+  contract's vectors, checked by the library's own code. Redis is never needed.
+- **The SDK modules declare their features and limits:** `egradx.auth.admin`, `egradx.users`, `egradx.organizations`,
+  `egradx.probe`, `egradx.probes`, `egradx.files`, `egradx.files.gb`, `egradx.audit`, `egradx.audit.export`,
+  `egradx.notification`. They do nothing without `egradx-licensing`.
+- **The web side:** `useLicense`, `<LicenseGate>`, `<Licensed>` and `<LicenseBanner>` in `@babulvaibhav/egradx-react`,
+  and the copy-in Licence page (`license-page`).
+- **The licensing portal** (`apps/egradx-license-portal`): customers, products and catalogue import, editions,
+  deployments and activation codes, licences and their versions, the command queue, check-ins, the fleet, keys with
+  rotation, staff roles with a second person's approval, audit and reminders. It licenses itself.
+- **OIM's Java backend is licensed.** Its `local` profile and docker-compose install a development licence, so nothing
+  changes on a workstation; a production OIM starts at *Licence not found*. The Node and Python libraries, and OIM's
+  Node and Python backends, follow in phase L2.
+- **Recipes:** [activate with a code](/docs/recipes/activate-an-app-with-a-code), [license an offline
+  server](/docs/recipes/license-an-offline-server), [declare a feature and a limit](/docs/recipes/declare-a-licence-feature-and-limit)
+  and [run a development licensing portal](/docs/recipes/run-a-development-licensing-portal).
+
+## 2026-11-28
+
+**The Initializr adds file storage, Redis, gRPC and a probe hub; the portal brought up to date.** Nothing published
+(still 1.0.0). Start a project at [/start](/start).
+
+- **Four new choices, in Java, Node and Python:** **File storage** (`egradx-file-storage`, `/egradx/files` on local
+  disk), **Several instances (Redis)** (`egradx-redis`, with a Redis in the compose file; it fails open, so the project
+  runs without one), **gRPC beside REST** (`egradx-grpc-service`, `@babulvaibhav/egradx-grpc`, `egradx-grpc` on
+  `EGRADX_GRPC_PORT`, 9090) and **Probe hub** (`egradx-probe-service`: the admin API under `/egradx/probe` and the
+  gateway on the gRPC server; it adds gRPC and file storage). The generated tests check the new endpoints. Each was
+  generated, built, tested, started and signed in to in all three languages.
+- **`node scripts/test-initializr.mjs --local-sdk`** builds the projects against the SDK in the repository (Node
+  linked to `sdks/node`, Python wheels built from `sdks/python`, Java from `~/.m2`), for what isn't published yet;
+  each project is deleted after its check unless `--keep`.
+- **The freshness check** now also fails on an older Spring Boot version, a Spring Boot 3 key or starter name, or
+  Jackson 2 in Java code, in the AI pack, the templates, the pages and the workspace's READMEs, `docs/` and POM
+  comments.
+- **Pages corrected:** the home page's Java stack (now read from the SDK's build), Python on probes as the Python
+  scripts pack (no longer "the Python add-on"), the light probe's size and the locked logs folder in
+  [known limitations](/docs/operate/known-limitations) and [the command line](/docs/guides/probe-command-line), a
+  disabled probe stopping until it is enrolled again ([troubleshooting](/docs/operate/troubleshooting)), and Spring
+  Boot 4 names in comments and recipes. The AI pack's README lists capability packs, and licensing and the assistant
+  as contracts only.
+- **OIM's Java backend binds `EGRADX_GRPC_HOST` again:** its `application.yml` used `spring.grpc.server.host`, which
+  Spring Boot 4 ignores; it is `spring.grpc.server.address` now (empty means every address), and the freshness check
+  also reads `application*.yml` and `.properties` for Spring Boot 3 keys. Generated Java projects take
+  `EGRADX_GRPC_HOST` the same way, and add `files/` to `.gitignore` with file storage.
+- **`egradx-probe status`** says "Python needs the Python scripts pack", as `doctor` does.
+- **The Windows MSI** (the light probe) was installed and tried by the owner on 2026-11-28: enrolment, capability
+  packs and scripts.
+
+**Licensing, phase L0: its contract.** Designed, not built; nothing published (still 1.0.0).
+See [licensing](/docs/guides/licensing).
+
+- **The contract** in `contracts/licensing/`: a licence is a compact JWS signed with Ed25519, bound to one deployment,
+  an allow-list of features and limits; the states (`MISSING`, `NOT_YET_VALID`, `VALID`, `EXPIRING`, `GRACE`,
+  `CHECK_IN_OVERDUE`, `EXPIRED`, `SUSPENDED`, `REVOKED`) with their words; the essentials that work without a licence
+  and the route gate that refuses unmapped routes; signed portal commands in sequence; the outbound check-in and what
+  it may carry (versions and counts, never names, ids or messages); offline files.
+- **Test vectors** `contracts/test-vectors/licensing.json`, written and checked by a Java test, with **test keys only**
+  in `contracts/licensing/keys.json` (trusted only in development mode).
+- **The portal's deployment API** ([reference](/docs/reference/http/license-portal)), **the app's tables**
+  ([database](/docs/reference/database)), **the `LICENSE_*` error codes** ([errors](/docs/reference/errors)) in the
+  Node, Python and web code lists, and the `license:changed` nudge on the Redis relay.
+
+**The assistant, phase 0: its contract.** Designed, not built; nothing published (still 1.0.0).
+See [the assistant](/docs/guides/assistant).
+
+- **The contract for an in-app assistant** that answers and acts only as the signed-in user: its API
+  (`contracts/openapi/assistant.yaml`, [reference](/docs/reference/http/assistant)), the server-sent events of a turn, the
+  tool manifest, the `x-egradx-authorities`, `x-egradx-access` and `x-egradx-assistant` OpenAPI extensions, the tables
+  (PostgreSQL full text, with pgvector optional), the planned "via assistant" field of the audit trail, the knowledge
+  events, and test vectors for every rule (`contracts/assistant/README.md`).
+- **New error codes** `ASSISTANT_NOT_CONFIGURED`, `ASSISTANT_DISABLED`, `ASSISTANT_KEY_REFUSED`,
+  `ASSISTANT_BUDGET_REACHED` and the three `ASSISTANT_ACTION_*` codes, in all three SDKs' lists
+  ([errors](/docs/reference/errors#assistant-contract-only)).
+- **`egradx-assistant` (Java)** reads each operation's `@PreAuthorize` guard into tool metadata, and checks every
+  assistant vector. Guards the assistant can't read (with `or`, `hasRole`, none at all) will never become tools.
+
+**Java on Spring Boot 4.2 and Jackson 3.** Nothing published yet (still 1.0.0); the next republish needs Spring Boot 4.
+See [upgrading: Spring Boot 4 and Jackson 3](/docs/operate/upgrading#java-spring-boot-4-and-jackson-3-2026-11-28).
+
+- **The Java SDK, the probes, the packs and OIM** are built on Spring Boot 4.2.0 (Spring Cloud 2026.0.0, Spring Boot's
+  own gRPC server with Spring gRPC 1.1, springdoc 3.2, Spring AI 2.1, BouncyCastle 1.86, CXF 4.2 on Jetty 12.1), still on
+  Java 21. There is no Spring Boot 3 build.
+- **Jackson 3 everywhere in EGRADX's Java code**, with no Jackson 2 bridge. The JSON on the wire is unchanged: the SDK
+  sets `spring.jackson.use-jackson2-defaults=true` (and `spring.jackson.mapper.detect-parameter-names=true`), and its
+  own mappers use Jackson 2's defaults, so contracts/, the Node and Python SDKs and their tests are untouched. The
+  OpenAPI contracts gain `format: email` on email fields; nothing else changes.
+- **Renamed keys** in Java: `spring.grpc.server.address` (was `.host`), `spring.grpc.server.keepalive.*` and
+  `inbound.message.max-size`, `spring.http.clients.*`, `management.opentelemetry.tracing.export.otlp.endpoint`,
+  `server.request.header.forwarded.strategy`. The SDK's own gRPC defaults use the new names.
+- **The gRPC address is Spring Boot's:** Spring gRPC 1.1 binds `spring.grpc.server.address` itself, so
+  `egradx-grpc-service` no longer replaces its Netty server factory to do it.
+- **New projects** from [/start](/start) and the example applications are Spring Boot 4.2 projects.
+
+**Probes: logs for administrators only, and Reset and enrol again.** Nothing published (still 1.0.0); install the new
+Windows installer or Linux package over the old one. See [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine#when-the-app-no-longer-recognises-the-probe).
+
+- **An installed probe's log is the service's only:** on Windows in service mode, `C:\ProgramData\EGRADX\Probe\logs`
+  (and `logs\service`) is readable only by SYSTEM and Administrators, set on install, upgrade and repair, because
+  scripts can write private output to the log. The status folder stays readable by every user. On Linux,
+  `/var/lib/egradx-probe/logs` is the `egradx-probe` user's only (700, files 600). "When I sign in" mode is unchanged.
+- **Reading it:** the probe window's Logs tab shows **Show as administrator**, the tray's **Open logs** offers Notepad
+  as an administrator, and `egradx-probe logs` says "Open the logs as administrator: …" (or "with sudo").
+- **Plain words when the app doesn't recognise the probe:** "This probe was enrolled with a different app, or the app
+  at … was set up again, so the probe no longer recognises it (expected app key fingerprint …). To connect the probe
+  to the app at …, choose Reset and enrol again in the probe window, or run 'egradx-probe reset' and then
+  'egradx-probe enrol' with a new enrolment token from the app's administrator." The two neighbouring messages (a
+  token from another app, a data folder without `hub.json`) are rewritten the same way ([troubleshooting](/docs/operate/troubleshooting#probes)).
+- **`attentionReason` in status.json:** `HUB_KEYS_CHANGED`, `HUB_KEYS_MISSING` or `TOKEN_FROM_OTHER_HUB` with
+  `NEEDS_ATTENTION`. The hubs are unchanged.
+- **Reset and enrol again** in the probe window and the tray, only for the first two: it explains what goes, asks,
+  stops the probe, resets it, enrols it with the hub filled in and starts it (in service mode in one PowerShell window
+  as administrator). `status` and `doctor` name the same steps.
+
+## 2026-11-26
+
+**Capability packs, step 7f: the ITSM example pack, signed with an app's own key.** Nothing published (still 1.0.0).
+See [read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack) and
+[sign a pack with your app's key](/docs/recipes/sign-a-pack-with-your-apps-key).
+
+- **The ITSM pack** `oim.itsm` (module `egradx-pack-itsm` under `probes/packs`, 0.1 MB, hot load, Windows and Linux)
+  gives scripts `itsm`: `itsm.inventory()` reads the machine's hardware, operating system, installed software and
+  services as configuration items (`egradx-itsm-ci/1`, pinned by `contracts/probe/itsm-ci.schema.json`); with the
+  Windows remote pack, another Windows machine over WinRM; `itsm.discover(range)` pings and tries TCP ports over a range
+  its settings allow (at most a /22, rate-limited; SNMP names with the SNMP pack); `itsm.check()` checks a web address,
+  a port, a service, disk space or a certificate, with a suggested ticket (`egradx-itsm-check/1`). Samples
+  `inventory-this-machine` (Try it), `discover-subnet`, `check-service`; `doctor` shows an ITSM line.
+- **Signed with OIM's own key, not EGRADX's:** OIM's three backends read one keys file,
+  `backend/src/main/resources/probe-pack-keys.json`, which names OIM's example app key; the pack is offered only because
+  of it (without it, the sync lists it as `unknown_key`). OIM ships the pack in its probe-packs folder
+  (`copy-probe-packs.mjs --only oim.itsm`).
+- **Results on the run's page:** `ItsmResultView` in the `probe-admin` block (and both OIM frontends) shows an ITSM
+  result as a table of configuration items, or its checks with their tickets; other results show as before. A boolean
+  setting in the Assign dialog now shows its default.
+- **Pack settings are live on the probe:** `PackContext.settings()` gives the settings in effect when asked, so an
+  administrator's change reaches a pack that asks on each use without reloading it.
+
+**Capability packs, step 7e: the helpers are packs; the light probe.** Nothing published (still 1.0.0). See
+[capability packs: the EGRADX packs](/docs/guides/capability-packs#the-egradx-packs).
+
+- **The EGRADX packs**, one module each under `probes/packs`: SSH (`egradx-pack-ssh`), Windows remote
+  (`egradx-pack-windows`), SNMP (`egradx-pack-snmp`), web browsers (`egradx-pack-browser`), extension servers
+  (`egradx-pack-extension-servers`), desktop automation (`egradx-pack-desktop`) and Python scripts (`egradx-pack-python`),
+  each with its manifest, an icon, a README, samples and a **Try it**. Packages and class names are unchanged, so
+  scripts don't change. Every Try it passes on Windows and Linux (desktop on Windows only).
+- **The Maven step** `egradx-pack-maven-plugin` (`egradx-pack:pack`): builds a module's pack (its libraries less the
+  core's) and signs it with the key given by path (`-Degradx.pack.key`, `EGRADX_PACK_KEY`); `-Degradx.pack.release=true`
+  refuses a missing or development key.
+- **The light probe:** `egradx-probe-client` is the core alone (101 MB, was 144 MB); ping and the new
+  `ImUtil.tcpCheck(host, port, timeout)` are in every probe. The MSI has no Python box, the Linux packages no
+  `egradx-probe-python`; restart packs restart the probe at once under the Windows service (`RestartingRunner`), systemd
+  (`RestartForceExitStatus=12`) and the tray; `packs\` is readable by the machine's users.
+  `egradx-probe-helpers`, `egradx-probe-desktop` and `egradx-probe-python` stay as poms that bring the packs.
+- **Upgrading a full probe:** it says what it had built in (`Hello.migrated_from`), and every hub (Java, Node, Python)
+  assigns it the matching EGRADX packs (origin `migration`, kept in `V10__probe_migrated_from.sql`, shown as the probe
+  view's `migratedFrom`), so its SSH and SNMP scripts keep running. The probe's page says when a pack it had isn't in
+  the catalogue.
+- **The EGRADX key in one place:** `contracts/probe/egradx-publishers.json` (`keys` and `blocked`), built into the probe and
+  every hub SDK. It holds the EGRADX **development** key until a release puts the release key there and blocks the
+  development one. OIM ships the EGRADX packs in its probe-packs folder.
+- **Python is a pack:** [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe) now adds the
+  Python scripts pack in the app; a Python run without it says "Python isn't installed here. Ask your administrator to
+  add the Python scripts pack…".
+
+**Capability packs, step 7d: the screens.** Nothing published (still 1.0.0). See
+[capability packs: the screens](/docs/guides/capability-packs#the-screens).
+
+- **The app's Capabilities page** (`ProbeCapabilities`, in the copy-in `probe-admin` block and both OIM frontends, at
+  `/probes/capabilities`): the catalogue as cards (assign to a cluster or one probe, Latest or a pinned version, the
+  pack's settings, details, upload, sync, the packs the app couldn't use); each cluster's probes by pack, live, with
+  download progress, Retry, Restart now and the two switches "Local staff may add packs from the catalogue" and "Local
+  staff may install packs from a file"; the requests from probe windows; the publisher keys, read-only.
+- **A probe's capabilities** on its page: "This probe can: …", each pack's state live, Try it, keep a cluster's pack off
+  this probe, add one to it, Restart now. **Script pages** show and edit `needs`; a run that failed for a missing pack
+  says which pack and what to do. Every change is behind `egradx.probe.pack.manage` (Restart now: `egradx.probe.manage`).
+  See [probe admin screens: Capabilities](/docs/guides/probe-admin-screens#capabilities).
+- **Web client and React:** `createProbePackAdmin` and the pack stores in `@babulvaibhav/egradx-client`, with the live
+  `pack` and `pack-catalogue` events (`onPack`, `onPackCatalogue`, the live store's `packs`, `withLivePackEvents`); the
+  hooks `useProbePacks`, `useProbePack`, `useProbeClusterPacks`, `useProbeAssignedPacks`, `useProbePackRequests`,
+  `useProbePackPublishers`, `useProbePackProblems`, `useProbeCapabilities` and `useProbePackAdmin` in
+  `@babulvaibhav/egradx-react`. The probe, cluster, script version and run views gain their pack fields. The generated
+  types follow `probe.yaml`.
+- **The probe window's Capabilities tab** (Windows): what the probe can do, each pack's state with a bar while
+  downloading, Try it, Restart now, Add… from the catalogue the app sent, Install from file… when the cluster allows it,
+  Remove for packs added from this machine, and the app's answers; in service mode the changes ask Windows for an
+  administrator. See [the probe window](/docs/recipes/set-up-a-probe-on-a-machine#the-probe-window).
+
+**Capability packs: two fixes in every hub (Java, Node, Python).** A pack added from the probe window now registers its
+sample scripts (`pack.<id>.<sample>`) when it is the organization's first assignment of that pack, as an administrator's
+assignment always did; so does a pack installed from a file. Pack uploads a probe leaves unused are removed by the probe
+sweep after the new setting `egradx.probe.packs.upload-ttl` (24 hours; Node `packs.uploadTtlMs`, Python
+`ProbePackSettings.upload_ttl_seconds`). See [capability packs, on the hub](/docs/guides/capability-packs#on-the-hub-step-7c-java).
+
+**Capability packs, step 7c in Python: the hub.** In `egradx-probe-service` (`probes.packs`, an `EgradxProbePacks`), as
+the Java hub, word for word; nothing published (still 1.0.0). See
+[capability packs, on the hub](/docs/guides/capability-packs#on-the-hub-step-7c-java).
+
+- **Settings:** `ProbeOptions(packs=ProbePackSettings(...))`: `location`, `keys_file` (by default
+  `EGRADX_PROBE_PACKS_LOCATION` and `EGRADX_PROBE_PACKS_KEYS_FILE`), `publishers`, `blocked_keys`, `sync_interval_seconds`,
+  `file_storage_enabled`/`file_storage_prefix`, `maven`, `sources`, `max_upload_bytes` (520 MiB); `enabled=False` turns
+  packs off.
+- **Everything the Java hub does:** the folder, file-storage and Maven sources, publisher keys, assignment and plans
+  (`assign()`/`unassign()` from code with `Target`), routing by `needs` (`ScriptRequest(..., needs=[...])`, settings
+  files' `needs`), requests from probe windows, `FetchPack`, pack uploads, the REST API, audit and live events.
+- **OIM's Python backend** reads its `probe-packs` folder and `EGRADX_PROBE_PACKS_LOCATION`/`EGRADX_PROBE_PACKS_KEYS_FILE`,
+  and takes uploads up to 520 MB (`EGRADX_MULTIPART_MAX_FILE_SIZE`). Conformance `probe-packs` passes on it.
+
+**Capability packs, step 7c in Node: the hub.** In `@babulvaibhav/egradx-probe-service` (`probes.packs`, an
+`EgradxProbePackHub`), as the Java hub below, word for word; nothing published (still 1.0.0). See
+[capability packs, on the hub](/docs/guides/capability-packs#on-the-hub-step-7c-java).
+
+- **Settings** as options to `createProbeService`: `packs.location`, `.keysFile`, `.publishers`, `.blockedKeys`,
+  `.syncIntervalMs`, `.maven.*`, `.maxUploadBytes` (520 MiB); `packStore: files.store` makes egradx-file-storage's store
+  the writable source. OIM's Node backend reads `EGRADX_PROBE_PACKS_LOCATION` and `EGRADX_PROBE_PACKS_KEYS_FILE`.
+- **Everything the Java hub does:** sources and sync, publisher keys and blocked keys, assignment from REST and from
+  code (`probes.packs.assign`/`unassign`), plans, `FetchPack` with resume, uploads with purpose `pack`, routing by
+  `needs` (Python scripts need `python`), the probe window's requests, the REST paths of `probe.yaml`, and the live
+  `pack` and `pack-catalogue` events. A pack is checked on a worker thread. Conformance `probe-packs` passes on the Node
+  OIM backend.
+
+**Capability packs, step 7c in Java: the hub.** In `egradx-probe-service` (Java; Node and Python follow); nothing
+published (still 1.0.0). See [capability packs, on the hub](/docs/guides/capability-packs#on-the-hub-step-7c-java).
+
+- **Pack sources:** a folder (`egradx.probe.packs.location`), egradx-file-storage's store (where uploads and packs
+  installed from a file go), a Maven repository, or an `EgradxProbePackSource` bean of your own; read at start, every
+  hour and on `POST /egradx/probe/packs/sync`, each file checked, the ones the app can't use listed with their words.
+- **Publisher keys only in the app's settings:** `egradx.probe.packs.publishers`, `.blocked-keys` or a keys file
+  (`.keys-file`). A blocked key's packs are turned off on every probe.
+- **Assignment and plans:** to a cluster or one probe, latest or a version, pinned to go back; install states from each
+  probe's reports and live `pack` events; Retry, Try it, Restart now.
+- **Routing by declared needs:** a script's `needs` (its settings file, or when registering it; a Python script needs
+  `python`); work goes only to probes that have them, and is refused with `PROBE_CAPABILITY_MISSING` where none can.
+  A run that reached for a missing pack says so in `errorCode: pack_missing`.
+- **Local staff:** each cluster's two switches, `localPackRequests` and `localPackFiles` (both off), for
+  `egradx-probe packs add` and `packs install-file`.
+- **The REST API** joined [Probes](/docs/reference/http/probe) (the planned "Probe packs" page is gone), with the new
+  permission `egradx.probe.pack.manage`; the tables `V9__probe_pack_hub.sql`; `Work.needs` and
+  `RunFinished.error_code` on the stream. The probe event gains `draining` and `capabilities`.
+
+## 2026-11-25
+
+**Capability packs, step 7b: the probe loads packs.** In the probe program (`probes/egradx-probe-core`); nothing
+published (still 1.0.0). The hubs send plans and serve packs from step 7c; until then the probe's own tests play the
+hub's part. See [capability packs, on the probe](/docs/guides/capability-packs#on-the-probe).
+
+- **Plans and downloads:** the probe takes a `PackPlan` on its stream, downloads each pack over its own channel
+  (`FetchPack`), resuming a cut download from where it got to, and checks it with the 7a library and its own rules (the
+  owner's settings, the system, a desktop session, the probe version, required packs, script package clashes, downgrades).
+- **Loading:** a class loader per pack; script helpers, script languages, a lifecycle and `doctor` checks found with
+  `ServiceLoader` (`com.egradx.probe.packs.EgradxProbePack` and `EgradxProbeCheck` are new). Scripts load a pack's
+  classes by their old names; a run keeps the version it started with. A script reaching for a pack the probe lacks
+  fails naming it.
+- **Hot or restart:** hot packs install at once; restart packs drain the probe's work and exit with the new **exit code
+  12**, and are on trial after the restart: a version that stops the probe starting is skipped on the third start. A
+  version that fails to start goes back to the one before.
+- **Reports:** the hello's packs and capabilities, `PacksReport` on every change, `status.json`'s new `capabilities`,
+  `packs` and `draining` (and the `RESTARTING` state), and `status/packs.json` for the probe window.
+- **The command line:** `egradx-probe packs`, `packs catalogue`, `add`, `remove`, `install-file`, `try`, `verify`,
+  `restart`, and a **Packs** line (with each pack's own checks) in `doctor`
+  ([the probe's command line](/docs/guides/probe-command-line#packs)). `reset` removes the packs too.
+- **The owner's settings,** `egradx.probe.client.packs.*` ([the probe program](/docs/guides/probe-program#capability-packs)).
+- **The tray** starts a probe it runs (in "when I sign in" mode) again when it exits with 12.
+- **Python as a pack works:** GraalPy runs in a class loader the probe makes, so the Python pack (step 7e) loads like any
+  restart pack.
+- **Tests no longer read an installed probe's settings:** the command line's tests ignore `EGRADX_PROBE_CONFIG`.
+
+**Capability packs, step 7a: the format, signing and the checks.** In the repository, in all three SDKs and a new
+probe module; nothing published (still 1.0.0). See [capability packs](/docs/guides/capability-packs) and
+[write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack).
+
+- **The `.egpack` format:** a zip with a signed manifest, `pack.json` (`contracts/probe/pack-manifest.schema.json`),
+  that lists every other file with its SHA-256 and size; capability names and access ids in
+  `contracts/probe/capabilities.json`.
+- **Signing:** Ed25519 publisher keys; the signature covers `pack.json`'s exact bytes, which cover every file. Trust,
+  retired and blocked keys, rotation and revocation statements.
+- **Checking and signing in every SDK, the same way:** Java `com.egradx.probe.protocol.pack` in `egradx-probe-protocol`,
+  Node `EgradxProbePacks` in `@babulvaibhav/egradx-probe-service`, Python `egradx.probe_service.packs`. Each refusal has
+  the same reason, error code and words everywhere, pinned by `contracts/test-vectors/probe-pack-signing.json`.
+- **`egradx-pack`** (`probes/egradx-pack-tool`): `keygen`, `build`, `sign` and `verify`.
+- **The contract for the next steps:** new gRPC messages in `gateway.proto` (`PackPlan`, `PacksReport`, `FetchPack` and
+  more; new `Hello` fields), the tables `V8__probe_packs.sql` (the hubs apply it at start; they use it from step 7c),
+  the error codes `PROBE_CAPABILITY_MISSING`, `PROBE_PACK_INVALID`, `PROBE_PACK_UNTRUSTED` and `PROBE_PACK_NOT_ALLOWED`,
+  and the planned REST API, `contracts/openapi/probe-packs.yaml`. Hubs answer `FetchPack` with `UNIMPLEMENTED` until
+  then.
+
+**The AI context pack and the Initializr follow the repository by themselves.** Portal only; nothing published.
+
+- **[Packages](/docs/reference/packages):** a new reference page listing every package in Java, Node, Python and the browser, and the probe modules: what each is, whether you add it or it comes with `egradx-sdk`, and its guide. It is read from the SDK's own build files on every build.
+- **The AI context pack** ends `AGENTS.md` with the packages to depend on in each language, adds `packages.json`, and now carries every contract: `openapi/files.yaml`, `redis/`, and the probe's `gateway.proto` were missing.
+- **The Initializr** takes the Spring Boot, Java, Node and Python versions from the SDK's build (a Node project now needs Node 24.7, as the SDK's packages do), and a project's `backend/README.md` lists the SDK packages it can add later.
+- **References:** the configuration page has the probe service's `egradx.probe.*` keys; the Node and Python API references have `egradx-grpc` and `egradx-probe-service`.
+- **Checked on every build:** the build fails when the pack or the Initializr names a package, page, contract, error code, setting or variable that no longer exists, or when a generated project depends on a package or version the SDK doesn't have ([the portal](/docs/contribute/the-portal#what-is-generated)).
+
+## 2026-11-24
+
+**Breaking for migrated probe scripts: the client object is now `probeClient`.** In the probe program (`probes/egradx-probe-core`) and the Python add-on; nothing published (still 1.0.0). See [move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx#1-rename-the-client-object-to-probeclient).
+
+- **The script global is `probeClient`,** in JavaScript and Python scripts and in stop scripts: `probeClient.sendInterimData(...)`, `sendInterimFile(...)`, `uploadFile(...)`, `buildInstructionResponse(...)`. Its Java class is `com.egradx.probe.client.script.ProbeClient`. The methods are unchanged.
+- **No alias for the old name.** Scripts from the previous platform used a different name for the client object; rename it to `probeClient`, or the script fails (a `ReferenceError` in JavaScript, a `NameError` in Python).
+- **The example scripts** (`probes/examples/scripts`) and OIM's shipped scripts already use `probeClient`.
+- **Windows scripts report their own failure with `EGRADX Error`** (`WindowsScriptExecutor.ERROR_MARKER`, egradx-probe-helpers): output holding it comes back as text, unparsed. Scripts from the previous platform printed a different marker; change it ([probe helpers](/docs/guides/probe-helpers#windows-scripts)).
+
+**Portal:** the recipe for older scripts is now [move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx), with the rename as its first step; [writing probe scripts](/docs/guides/probe-scripts#moving-older-scripts) and [probe helpers](/docs/guides/probe-helpers#moving-older-scripts) have new section anchors, `#moving-older-scripts`.
+
+## 2026-11-18
+
+**Stopping a probe from the app, and enrolling it again.** In the repository, in all three SDKs, the probe and the `probe-admin` screens; nothing published (still 1.0.0). See [end a probe's session](/docs/recipes/end-a-probes-session) and [enrol again](/docs/recipes/enrol-a-probe#enrol-again-after-the-probe-was-disabled).
+
+- **End session stops the probe**, and it stays stopped until someone starts it again on its machine; no token needed. A new error code, `PROBE_SESSION_ENDED`, closes its stream, and refuses a sign-in with the ended session's id, so a probe offline at the time stops when it comes back. Expired and swept sessions still reconnect by themselves.
+- **Disable stops the probe** (probe or cluster, `PROBE_DISABLED`). Started again, it stops at once without asking the hub. **Enable, then give the machine a new enrolment token:** enabled, the probe is `pending` with `reenrolRequired`, its old keys no longer work, and `egradx-probe enrol --token …` enrols it again as **the same probe** (same id, name and history), proved with its old key (`PreviousIdentity` in `gateway.proto`, test vectors in `contracts/test-vectors/probe-reattach.json`).
+- **Stopped means stopped:** the probe exits with code 0, which neither the Windows service's recovery nor systemd's `Restart=on-failure` restarts.
+- **The status file** says `state: STOPPED` with `stoppedReason: SESSION_ENDED` or `DISABLED`, and the words to act on; so do `status` (and `status --json`), `doctor`, `run` and the probe window. Messages that sent you to `doctor` now say "use Check in the probe window or tray" first.
+- **The probe view** gains `stoppedReason` and `reenrolRequired`; the screens say why a probe stopped and what to do. A new index, `V7__probe_session_history.sql`.
+
+**The EGRADX Probe window, on Windows.** In the repository's tray app (`probes/egradx-probe-tray`); nothing published (still 1.0.0). See [the probe window](/docs/recipes/set-up-a-probe-on-a-machine#the-probe-window).
+
+- **Open it** by double-clicking the tray's light, from **Open probe window** at the top of the tray's menu, or from **EGRADX Probe** in the Start menu (`egradx-probe-tray.exe --window`). Opened again, the open window comes to the front; the tray never runs twice, and nothing listens on a port.
+- **What it shows:** a big light, the probe's verdict and next step; its details (name and id, hub, state and since when, last connected, outbox, runs going, version, mode, and where the data, log and status file are), updated every few seconds and when the status file changes.
+- **What it does:** **Start**, **Stop** (asks first) and **Restart**, enabled by the state; **Check**, the probe's `doctor` shown in the window as Pass, Warning, Fail or Skipped lines with the next step; **Enrol / Change hub…**; **Open log folder**.
+- **Logs:** a live view of `probe.log`, the last 5,000 lines, with All, Info, Warnings or Errors, Find, Pause and Copy, across the log rolling over.
+- A probe that stopped itself shows its own words and the button to press: **Start** after an administrator ended its session, **Enrol** after it was disabled.
+
+## 2026-11-17
+
+**Ship probe scripts with your app, and send work from your own code.** In the repository, in all three SDKs; nothing published (still 1.0.0). See [ship probe scripts with your app](/docs/recipes/ship-probe-scripts-with-your-app).
+
+- **Scripts as files.** Keep each script as `<name>.js` or `<name>.py` in a folder of your application, with an optional `<name>.json` of settings: `description`, `language`, `stopScript`, `resources`, `libraries`, `retainClassloader`, and **default work options**.
+  - **The setting:** Java `egradx.probe.scripts.location` (such as `classpath:probe-scripts/`), Node `createProbeService({ scripts: { location } })`, Python `ProbeOptions(scripts_location=…)`, or `EGRADX_PROBE_SCRIPTS_LOCATION`.
+  - **Where they go:** every organization with a probe cluster gets them, at startup and on `POST /egradx/probe/scripts/sync-files`. An organization adding a cluster gets them at once.
+  - **Once per change:** a new version only when a file changed, so restarts and several instances add none.
+  - **A broken folder** stops the application at startup, naming the file.
+  - A table change, `V6__probe_script_files.sql`. The format is `contracts/probe/script-settings.schema.json`, with test vectors every SDK passes.
+- **Default work options** on a script version: `kind`, `runTimeoutSeconds`, `deliverWithinSeconds`, `runOffline` and `parameters`. They fill what work leaves out, whoever sends it.
+- **Send and register without a person:**
+  - Java `EgradxProbeWork.send(organizationId, WorkRequest)` and `EgradxProbeScripts.register(organizationId, …)`;
+  - Node `probes.work.send(organizationId, …)`;
+  - Python `await probes.work.send(organization_id, …)`.
+
+  No permission applies, but the cluster or probe must be the organization's, and work can go to a probe by its id alone. It is audited as the system actor `application`.
+- **OIM** ships `device-info` and `network-info` this way, one folder for its three backends. `POST /api/v1/probe-demo/collect-device-info?probeId=` sends `device-info` from OIM's own code. The admin screens mark such scripts **From the app's files**: a version registered there is used until the file changes. **Sync from files** registers what changed.
+
+**The token lifetime limit is a setting, and the screens say what a lifetime is.** In the repository, in all three SDKs and the `probe-admin` screens.
+
+- **The maximum** for an enrolment token, cluster token or activation key stays 90 days by default, and the application may raise it, in whole days up to 365:
+  - Java `egradx.probe.tokens.max-lifetime`, Node `tokens.maxLifetimeDays`, Python `ProbeTokenSettings(max_lifetime_days=…)`, or `EGRADX_PROBE_TOKENS_MAX_LIFETIME=180d`;
+  - a larger value stops the application at startup.
+- **The refusal is in plain words,** the same in every hub: "The token's lifetime must be between 5 minutes and 90 days." It used to read `lifetime must be between PT5M and PT2160H`.
+- **`GET /egradx/probe/limits`** gives the screens the bounds, the default and the activation key's lifetime.
+- **The screens:**
+  - the field is **Use within**, "Up to 90 days", checked before sending, with "This is how long the token can be used to enrol. Probes stay enrolled after it expires; their own keys don't expire.";
+  - a token shown once reads "Use this token by …";
+  - the token list says **Usable until …**, **Expired — no longer usable for new probes (enrolled probes are unaffected)**, **Used** or **Revoked**, with how many probes a cluster token enrolled.
+- [What expires and what doesn't](/docs/recipes/enrol-a-probe#what-expires-and-what-doesnt).
+
+**Portal:**
+- a new recipe, [ship probe scripts with your app](/docs/recipes/ship-probe-scripts-with-your-app);
+- updated: [writing probe scripts](/docs/guides/probe-scripts#ship-scripts-as-files), [sending work to probes](/docs/guides/probe-work#from-your-own-code), [admin screens](/docs/guides/probe-admin-screens#tokens-a-deadline-to-use-not-the-probes-expiry), [the probe service](/docs/guides/probes#configuration), [enrol a probe](/docs/recipes/enrol-a-probe#what-expires-and-what-doesnt) and [try a probe with OIM](/docs/recipes/try-a-probe-with-oim);
+- the AI context pack, which now carries the settings schema.
+
+## 2026-11-16
+
+**`doctor`, `status` and the tray tell the truth to a user who isn't an administrator.** In the repository, and in a rebuilt Windows MSI (still 1.0.0; install it over the old one). On a probe installed as a Windows service, the tray's **Check connection**, run by the signed-in user, said `FAIL Settings no hub address`, `FAIL Data directory … cannot be read`, `FAIL Enrolment not enrolled` and `WARN Probe not running`, while the probe was connected. That user can't read the service's data directory, and the probe took it for empty.
+
+- **The data directory is private, not empty.** `doctor` says `OK Data directory … is owned by the probe's service account; run as administrator to check it`. Who the probe is and its hub come from the status file, which every user can read, marked "reported by the running probe". What can't be known is a `SKIP` saying how to check it, never a `FAIL`.
+- **Whether it runs** comes from the service (`sc query EgradxProbe`; `systemctl is-active egradx-probe` on Linux), since that user can't see the service's process: `OK Probe running as the Windows service EgradxProbe; connected to … (status updated 5 s ago)`. DNS, network, TLS, the hub and the clock are checked against the reported hub.
+- **`status`** gives the same verdict as the tray, and new ones for a service: `Not running (…): the Windows service EgradxProbe is stopped; last seen 10 min ago` with how to start it, `Not reporting …` with how to restart it, `Starting …`. `status --json` adds `enrolled`, `dataPrivate` and `service`; `--service <name>` names the service. The tray passes `--service` in service mode, never shows red for a folder it can't read, and its Status dialog has a Service line.
+- **Linux:** `/usr/bin/egradx-probe` run without `sudo` now looks at `/var/lib/egradx-probe` (it can't read `probe.env`), and says `Running as the systemd service egradx-probe`, with `sudo` for the rest.
+
+**Portal:** [the probe's command line](/docs/guides/probe-command-line#as-a-user-who-cant-read-the-probes-data) and [troubleshooting](/docs/operate/troubleshooting#check-connection-said-not-enrolled-or-data-directory-cannot-be-read-though-the-probe-works).
+
+**Try a probe on your own machine, with OIM.** In the repository; nothing published. The whole journey on one Windows laptop, through OIM's screens ([the recipe](/docs/recipes/try-a-probe-with-oim)):
+
+- **One command starts OIM for it:** `apps\egradx-oim\scripts\try-probe-locally.ps1` builds what is missing (the Java backend, the frontend's packages, the portable probe), makes a database of its own (`egradx_oim_probe_trial`), starts the Java backend (local profile; the probe port 9090) and the Vite frontend, waits for both, makes the organization **Probe Trial** and its administrator, and prints the address, the sign-in and the hub address. Safe to run again; `-Stop` stops only what it started.
+- **Two sample scripts**, in `probes/examples/scripts`, JavaScript only, read-only, for Windows and Linux: `device-info` (host, OS, CPU, memory, disks, uptime, user, time zone, Java; three parts, then one result) and `network-info` (interfaces with their addresses, MAC and MTU, the default gateway, DNS, ping through the ping helper, TCP connects; a part per section, and the report uploaded as a JSON file). Each item is read on its own, so one that fails is reported and the rest still comes back. `ExampleScriptsTest` in `egradx-probe-client` runs both on every build.
+- **Rehearsed** on Windows 11 against the Java backend: the portable probe enrolled, both scripts ran, and their parts, results, stored and live logs, and the uploaded file were all read back, through the REST API and through the screens in Chromium.
+- **The admin screens:** the live log's level filter is wider, so "INFO and above" is no longer cut off (`probe-admin`, in both OIM frontends).
+
+**Portal:** a new recipe, [try a probe on your own machine with OIM](/docs/recipes/try-a-probe-with-oim), first among the probe recipes.
+
+## 2026-11-15
+
+**Installers for the probe: a Windows MSI and Linux packages.** Built in the repository (`probes/packaging`); not yet published. The person installing a probe now runs an installer, which enrols and starts it ([set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine)).
+
+- **Windows, `egradx-probe-1.0.0-windows-x64.msi`** (214 MB, WiX 3, Java included). It asks only for the hub's address, the enrolment token (hidden, never logged), an optional name, how the probe runs (a **Windows service**, the default, or **when this user signs in**, for desktop automation) and the **Python add-on** (not ticked). It enrols as it installs and shows the probe's own words when it can't, with **try again** or **enrol later**; then starts the probe and the tray. Upgrades keep the enrolment and settings; removal offers to keep them. Silent: `msiexec /i … HUB=… TOKEN=… MODE=service /qn`, with `NAME`, `PYTHON`, `RESTARTBYUSERS`, `INSTALLDIR` and `KEEPDATA`.
+  - The service `EgradxProbe` runs the probe's own Java through the WinSW wrapper, as Local System, with a delayed start; Windows restarts it twice after a failure, then leaves it for a person.
+  - Data in `C:\ProgramData\EGRADX\Probe`: `probe.properties` (the machine variable `EGRADX_PROBE_CONFIG`), `data` for Administrators only, and the status file and logs readable by every user, for the tray.
+  - It passed Windows Installer's validation and a static check of its contents (an administrative extract, its tables, the extracted probe's `doctor`). It hasn't been installed on a machine yet.
+- **Linux: deb, rpm and tar.gz** (about 142 MB each), and `egradx-probe-python` packages. A system user `egradx-probe`, `/usr/bin/egradx-probe` (under `sudo` it runs as that user), `/etc/egradx-probe/probe.env`, `/var/lib/egradx-probe`, and a hardened systemd unit that doesn't restart on exit codes 3 and 9. Installed, enrolled against a real hub, checked and removed in Debian 12 and Rocky 9 containers.
+- **The tray restarts the Windows service** in service mode: signed-in users may start and stop that one service (`RESTARTBYUSERS=0` leaves it to administrators, and the tray asks Windows for one). Its **Enrol…** opens a PowerShell window as administrator that asks for the token itself. Whether the probe is alive comes from the service's state.
+- **Icons:** the probe and its tray have their own (a heartbeat line on a tile: blue for the probe, the state's colour in the tray), in the launchers, the installer and Add/Remove Programs.
+- **In the core:** on Windows, every file the probe writes in its data directory gets the data directory's owner as its one ACL entry (it was the file's writer), so files the installer or an administrator wrote stay readable by the account the probe runs as.
+
+**Portal:** [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) starts from the installers; [troubleshooting](/docs/operate/troubleshooting#installing-a-probe) has a section for installing a probe; [the probe's command line](/docs/guides/probe-command-line#the-installers), [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe), [the probe program](/docs/guides/probe-program#guarantees-and-limits), known limitations and the AI context pack follow them.
+
+## 2026-11-11
+
+**Python scripting is an add-on: the probe is half the size.** Built and checked in the repository; not yet published. JavaScript scripts run as before.
+
+- **The probe runs JavaScript**, always. **Python** (GraalPy, about 160 MB) left `egradx-probe-core` and the general probe for a module of its own, `probes/egradx-probe-python`. A specialised probe adds the Maven dependency `com.egradx:egradx-probe-python:1.0.0`. The general probe takes the **Python add-on**, `egradx-probe-python-1.0.0-addon.zip`, unzipped into its new `addons` folder, then a restart ([add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe)).
+- **Smaller:** the `-exec` jar went from 309 MB to 144 MB, the portable Windows folder from 358 MB to 200 MB, and its zip from 226 MB to 143 MB. The add-on is 165 MB (an 83 MB zip), only on the probes that run Python.
+- **`addons`:** the probe's launcher is now Spring Boot's `PropertiesLauncher`, which puts every jar under `addons` on the class path. Beside `egradx-probe.exe` in the Windows folder; in the working folder for `java -jar`; `LOADER_PATH` names another. `build-app-image.ps1 -PythonAddOn` makes the add-on's zip.
+- **Without the add-on,** a Python run fails at once, with no retry, and says how to add it: "This probe can't run Python scripts: the Python add-on isn't installed. Install it: …".
+- **`status`** has a `Scripts` row; **`doctor`** an information line that runs a test line of each language (`INFO  Scripts  JavaScript and Python (each ran a test line)`), or says how to add Python; `status.json` has `scriptLanguages`.
+- **`EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES` now defaults to empty,** every installed language (it was `JavaScript,Python`). Set it to narrow them.
+- **The hub knows each probe's languages:** the probe sends them as it connects, all three hubs keep them (a new table change, `V5__probe_script_languages.sql`), the probe view has `scriptLanguages` (`null` for an older probe), and the admin screens' probe page shows **Script languages**. The hub doesn't yet hold Python work back from a probe without Python.
+
+**Portal:** a new recipe, [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe). [The probe program](/docs/guides/probe-program#python-scripts), [the probe's command line](/docs/guides/probe-command-line#doctor), [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine#capabilities-ssh-snmp-python-and-the-rest-from-the-app), [writing probe scripts](/docs/guides/probe-scripts), [the probe service](/docs/guides/probes), the admin screens, helpers, [keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach), [troubleshooting](/docs/operate/troubleshooting#probe-work), known limitations, parity, search and the AI context pack follow it.
+
+**The probe on Windows without Java: a portable build and a tray app.** Built and checked in the repository; not yet published. Nothing changes for probes already running.
+
+- **The portable Windows build** ([the guide](/docs/guides/probe-command-line#the-portable-windows-build)): `probes/packaging/windows/build-app-image.ps1` makes a folder with its own trimmed Java runtime (62 MB) and two programs, `egradx-probe.exe` (the probe and its command line) and `egradx-probe-tray.exe`. The folder is 358 MB, and its zip 226 MB. It ran against a real hub with no Java on the machine's `PATH`. It is made by hand, not by every build.
+- **The tray app** ([the guide](/docs/guides/probe-command-line#the-tray-app), module `probes/egradx-probe-tray`): a green, amber, red or grey light from the status file, with the probe's own words; Status…, Check connection (`doctor`), Open logs, Enrol… (token hidden, never on a command line), Restart or Start probe, Quit tray. It runs the probe's command line for everything and listens on no port. User mode starts and restarts the probe; service mode leaves restarting to Services until the installer.
+- **`status --json` also gives `statusFile`**, where the status file is, so the tray needs no settings of its own.
+- **`run` no longer starts an unused in-memory database:** Spring Boot's own datasource is turned off; the probe's work store is unchanged.
+- **Next:** once downloads are approved, the MSI (WiX) with a Windows service, deb and rpm with systemd, and smaller downloads (GraalPy is 150 MB of the 309 MB jar).
+
+**Portal:** [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine#on-windows-the-portable-folder-and-the-tray) and [the probe's command line](/docs/guides/probe-command-line#the-tray-app) have the portable build and the tray.
+
+**The probe: its own modules, a command line, and a status file.** Built and tested in the repository; not yet published. A probe enrolled before carries on as it is: its settings and files are unchanged.
+
+- **Modules.** `probes/egradx-probe-core` holds everything a probe is (connection, enrolment, keys, sign-in, work, offline, results, files, logs) and no tool library. The script helpers are `egradx-probe-helpers` (SNMP, SSH, WinRM and WMI, browsers, ping, extension servers) and `egradx-probe-desktop` (AutoItX, Java Access Bridge; Windows only, and anywhere else each says so). `egradx-probe-client` is the general-purpose probe with all three: same artifact, settings and Docker use. A [specialised probe](/docs/guides/probe-program#a-specialised-probe) takes the core and only the helpers it needs, and adds objects to its scripts with an `EgradxProbeScriptHelpers` bean. Class names and packages scripts use are unchanged.
+- **A command line in every probe** ([the guide](/docs/guides/probe-command-line)): `enrol` (asks for what is missing, the token hidden), `status` (a one-line verdict, then the details; `--json`), `doctor` (each check with a fix), `run` (the default, so nothing changes for Docker), `reset` and `logs`. Plain words, the exact next command, no stack traces unless `--verbose`, tokens never printed. Exit codes 0 to 11 for installers and service managers.
+- **Not enrolled and no token:** started through its command line, the probe says so once and exits with code 3, rather than retrying for ever.
+- **Enrolled probes need no hub address:** they use the one they enrolled with.
+- **The status file** `status.json` in the data directory (schema `egradx-probe-status/1`), rewritten on every change and at least every 30 s, with `summary` and `nextStep` in the words `status` prints. The probe still listens on no port.
+- **Its own log file**, `logs/probe.log` in the data directory, 10 MB a file, 7 kept.
+- **New settings:** `EGRADX_PROBE_CLIENT_STATUS_FILE`, `_STATUS_ENABLED`, and `EGRADX_PROBE_CONFIG` for a config file. The browser and robotics settings keep their names.
+- **Next:** installers for Linux (deb, rpm, tar.gz with systemd) and Windows (an MSI with a service mode, or a mode for desktop automation), a bundled Java runtime, and a Windows tray app reading the status file; then the first specialised probe.
+
+**Portal:** a new guide, [the probe's command line](/docs/guides/probe-command-line); a new recipe for the person installing a probe, [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine). [The probe program](/docs/guides/probe-program), [probe helpers](/docs/guides/probe-helpers), [enrol a probe](/docs/recipes/enrol-a-probe), [troubleshooting](/docs/operate/troubleshooting#probes), known limitations, parity, search and the AI context pack follow it.
+
+## 2026-11-10
+
+**When Redis goes down, every language behaves the same, and nothing waits on it.** Built and tested; it arrives with the **next republish of 1.0.0**.
+
+- **New in `egradx-redis`: your own caches, evicted on every instance.** The cache stays in process, and you evict through `egradx-redis`. The entry goes here at once, and again once the transaction commits; then a `<prefix>cache:evict` message (`{instanceId, cache, key}`, `key` null to clear the whole cache) evicts it on every other instance. Java: the `EgradxRedisCacheEvictions` bean (`evict(cache, key)`, `clear(cache)`), over the Spring `CacheManager`. It evicts on this instance only when Redis is off. Node: `redis.caches.register(name, map)`, then `evict` and `clear`, or `createLocalCacheEvictions()` without Redis. Python: `redis.caches`, or `EgradxCacheEvictions()` without Redis. Instances in different languages evict each other's entries ([the recipe](/docs/recipes/clear-a-cache-on-every-instance)).
+- **The same timeouts everywhere:** a command gives up after 2 s and a connection after 5 s. While disconnected, a command fails at once. Java's Lettuce connection now has these defaults, unless `spring.data.redis.timeout` or `connect-timeout` is set, and it no longer queues commands while Redis is down. It reconnects within 5 s at most, not 30, and reports a failed reconnect once a minute, as Node and Python do. Python now connects to Redis only in the background, never on a request.
+- **egradx-auth (Java):** add your caches to the SDK's cache manager with a `CacheManagerCustomizer<CaffeineCacheManager>` bean, rather than displacing it with a `CacheManager` of your own.
+- **OIM:** the Java backend no longer keeps its caches in Redis. Before, its `RedisCacheManager` also moved the SDK's permission cache into Redis, so with Redis down every signed-in request failed. All three backends now cache the dashboard in process, for 60 s, and evict it on every instance through `egradx-redis`, under the same key (`dashboard:<organizationId>:summary`). Java's health no longer includes Redis. A new check, `conformance/scripts/redis-failure.mjs`, stops Redis under two running instances of a backend and passes on all three.
+
+**Portal:** a new recipe, [clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance); a new section, [if Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down); [the dashboard cache](/docs/showcase/dashboard-cache) and [two instances](/docs/recipes/two-instances) updated.
+
+**OIM: Redis in every backend.** OIM's Node and Python backends now use `egradx-redis`, as the Java one does. All three read `REDIS_HOST` and `REDIS_PORT` (`localhost:6379` by default). Redis is on by default and off in the `local` profile (`EGRADX_REDIS_ENABLED`, `EGRADX_REDIS_KEYPREFIX`). With it, instances share attempt limits, role changes, in-app notification pushes, the probe work nudge and live probe status. `docker-compose.node.yml` and `docker-compose.python.yml` point the backend at the `redis` service. Two instances of one backend were checked against one Redis: a live stream on one saw the probe connected to the other. The Redis recipes and guides now show OIM's wiring in Java, Node and Python ([two instances: in OIM](/docs/recipes/two-instances#in-oim), [live status across instances: in OIM](/docs/recipes/share-probe-live-status-across-instances#in-oim)).
+
+**Probe admin screens and live status** (phase 6), in all three hubs, the probe program and the web packages ([the guide](/docs/guides/probe-admin-screens)). Built and tested; it arrives with the **next republish of 1.0.0**, and the probe program is built in the repository.
+
+- **The rule:** admin screens talk only to your app's backend: its REST API, its live stream and file storage. The probe talks only to the backend, over the stream it opens. The browser never reaches a probe, and a probe listens on no port. Every command from a screen is a REST call, which the backend passes to the probe over the probe's own stream.
+- **The live stream:** `GET /egradx/probe/live`, server-sent events, with `egradx.probe.view`, for the caller's organization. Filters `clusterId` and `probeId`; `logs=true` (with `probeId` only) adds log lines. Events `probe` (connect, disconnect, each heartbeat, enable or disable, session ended), `run` (started, finished), `work` (delivered, accepted, finished, cancelled, expired), `log` and `log-dropped`. A `:ping` heartbeat every 15 seconds; nothing is replayed, so clients reload REST on each open. Refusals are JSON in the error envelope: 400, 401, 403, 404.
+- **Across instances:** `egradx-redis` carries live events on `<prefix>probe:live`. Java wires it by itself; Node `redis.connect({ probes })`; Python `redis.connect(probe_work=probes.work, probe_live=probes.live)`. Without Redis, a viewer sees live only the probes on its own instance.
+- **Live log lines from the probe:** each running script's lines at INFO and above, and the probe's own WARN and ERROR lines, sent on its stream while connected. At most 50 lines a second; best effort, never stored, dropped while offline. The run's stored log stays the record.
+- **The probe view** gains `connected`, `running`, `heapUsedPercent`, `cpuUsedPercent` and `outboxSize`, written on each heartbeat. **New calls:** `GET /egradx/probe/probes` (every probe in the organization) and `GET /egradx/probe/scripts/{name}/versions/{version}`.
+- **In the browser:** `createProbeAdmin`, `openProbeLiveStream` and `createProbeLive` in `@babulvaibhav/egradx-client`; `useProbeClusters`, `useProbes`, `useProbe`, `useProbeSession`, `useProbeWork`, `useProbeResults` and the other `useProbe*` hooks, `useProbeLive` and `useProbeLiveLog` in `@babulvaibhav/egradx-react`; the copy-in `probe-admin` block, six screens gated with `<Can>`. The stream goes through the Next.js backend-for-frontend with nothing to add.
+- **New settings:** `egradx.probe.live.*` on the hub (`enabled`, `heartbeat`, `max-streams-per-user`, `timeout`; Node `live.*`, Python `ProbeLiveSettings`); `EGRADX_PROBE_CLIENT_LIVE_ENABLED` and `_LIVE_MAXLINESPERSECOND` on the probe. A new table change, `V4__probe_live.sql`.
+
+**Portal:** a new guide, [probe admin screens and live status](/docs/guides/probe-admin-screens); five recipes: [add the probe admin screens to your app](/docs/recipes/add-the-probe-admin-screens), [watch a probe live](/docs/recipes/watch-a-probe-live), [build your own live probe view](/docs/recipes/build-a-live-probe-view), [live status across instances](/docs/recipes/share-probe-live-status-across-instances) and [turn off live logs on a probe](/docs/recipes/turn-off-live-logs-on-a-probe); a [probe live status](/docs/operate/troubleshooting#probe-live-status) section in troubleshooting. The other probe guides, the web guide, parity, known limitations, the security and production checklists, several instances, the FAQ, search (WebSocket, SSE, dashboard, monitor and live logs find it) and the AI context pack follow it.
+
+**Probe results: unhandled results can be read and retried**, in all three hubs. A result's view (`GET /egradx/probe/results`) now carries `payload`, the JSON object the handler gets, so the parts of a script with no handler are no longer lost to the API. `POST /egradx/probe/results/{id}/retry` takes an `unhandled` result as well as a parked one: it goes back to `pending` and on to a handler registered since, or is `unhandled` again if there is still none. Discarding stays for parked results. See [results no handler took](/docs/recipes/retry-a-parked-probe-result#results-no-handler-took).
+
+**Probe results and offline work** (phase 5), in all three hubs and the probe program ([the guide](/docs/guides/probe-results)). Built and tested; the hub side arrives with the **next republish of 1.0.0**, and the probe program is built in the repository.
+
+- **Result handlers:** one per script, plus at most one catch-all `"*"`. Java: a bean implementing `EgradxProbeResultHandler`; Node: `probes.onResult(script, { finished, partial?, missed? })`; Python: `probes.on_result(script, handler)`. Each run's parts and its finish arrive at least once, in order within the run, with copies the probe sent dropped. The handler runs in a transaction that also marks the result delivered.
+- **Retries and parking:** a handler that throws is tried again after 5 seconds, doubling up to an hour; after 10 attempts the result is parked. A result claimed by an instance that dies is claimed again after 5 minutes. Results with no handler are `unhandled`.
+- **Admin API:** `GET /egradx/probe/results?status=&clusterId=&limit=`, `POST /egradx/probe/results/{id}/retry` and `DELETE /egradx/probe/results/{id}` (`egradx.probe.manage`), and `GET /egradx/probe/runs/{runId}/log`. New audit actions: `probe.result.retried`, `probe.result.discarded`.
+- **Offline work:** work takes `runOffline`, on by default for standard work and off for lightweight. Offline, within the cluster's offline window, such work keeps running and its results wait on the probe. Other runs are **missed**, reported once per stretch with a reason (`offline`, `offline_window`, `outbox_full`), counted in the work's `missedRuns` and handed to the handler's `missed`.
+- **Files:** `uploadFile` and `sendInterimFile` now upload. The probe keeps each file sealed, sends it in 8 MiB parts that resume after a cut, and the hub stores it with file storage (purpose `probe-result`, attached to `probe_run`), readable by anyone with `egradx.probe.view`. 100 MB at most by default (`egradx.probe.results.max-file-size`); a refused file is `PROBE_FILE_REFUSED`, a new error code, and the run still reports.
+- **Run logs:** a script's `log` lines at INFO and above are kept per run, at most 1,000 lines or 1 MiB, for 30 days. A run's view gains `files` and `logDropped`; a work's, `runOffline` and `missedRuns`.
+- **The event `egradx.probe.run.finished.v1`**, published for each finished run when `egradx.probe.results.events` is on.
+- **New settings:** `egradx.probe.results.*` on the hub (Node `results.*`, Python `ProbeResultsSettings`); `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT` (1 GB) and `_WORK_ONLINEGRACE` (60 s) on the probe.
+
+**Portal:** a new guide, [probe results](/docs/guides/probe-results); five recipes: [handle probe results in your app](/docs/recipes/handle-probe-results), [retry a parked result](/docs/recipes/retry-a-parked-probe-result), [send work that keeps running offline](/docs/recipes/send-work-that-runs-offline), [collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) and [read a run's log](/docs/recipes/read-a-probe-runs-log); a [probe results](/docs/operate/troubleshooting#probe-results) section in troubleshooting. The other probe guides, the HTTP, error and event references, parity, known limitations, the security checklist, the FAQ, search (the previous platform's Data Processor, Multipart Data Processor and Error Handler find it) and the AI context pack follow it.
+
+**Helper classes on the probe** (phase 4, step 5), in the probe program ([probe helpers](/docs/guides/probe-helpers)). Built and tested in the repository at `probes/egradx-probe-client`; not yet published. Scripts reach them with `Java.type`, under the class names older scripts use, in EGRADX packages, `com.egradx.probe.helpers.*`, with old bugs fixed.
+
+- **SNMP** (`helpers.snmp`): v1, v2c and v3 with USM, on snmp4j. Queries `get` (the OID itself), `next`, `walk` and `table`, and `executeSet`. SNMPv2-MIB, IF-MIB, HOST-RESOURCES-MIB and ENTITY-MIB built in by name with their enums; names of your own with `withNames` or a names file. `.mib` files aren't parsed. No answer, a wrong community among the causes, throws `SocketTimeoutException`.
+- **SSH** (`helpers.ssh`): one `ShellScriptExecutor` for the older two, with a password, a key or a key file; sudo through `sudo -S`; `exitStatus` and `stderr` in every result; connect and command timeouts. Host keys are trusted on first use, kept in `known_hosts` in the data directory, and a changed key is refused.
+- **WMI and Windows scripts** (`helpers.windows`) over WinRM, from a probe on Linux or Windows: HTTPS 5986 by default, NTLM or Basic. WMI runs as `Get-CimInstance`, with numbers kept and ISO 8601 dates. Scripts (`vbs`, `ps1`, `bat`, `cmd`) run through the WinRM shell, with no SMB. `helpers.windows.winrm.WinRmClient` runs any command.
+- **Browsers:** `chromeDriverFactory` and `firefoxDriverFactory` are now bound, on Selenium 4: headless by default, drivers from Selenium Manager or a local folder, and every browser a run leaves open quit when it ends.
+- **Ping** (`helpers.net.ImUtil`), **Java Access Bridge** and **AutoItX** (`helpers.robotics`; AutoIt's own DLL through JNA, Windows only), and **extension servers** (`helpers.ext.ExtensionUtilities`: web, SOAP and REST servers on Jetty 12 and CXF 4, on `127.0.0.1` by default).
+- **`helpers` host access** now lets scripts load the helper classes, and nothing else by name.
+- **New settings:** `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH`, `_HELPERS_BROWSER_HEADLESS`, `_HELPERS_ROBOTICS_AUTOITDLL`, `_HELPERS_ROBOTICS_JAVAACCESSBRIDGEPORT`.
+- **Changes a porter must know:** SNMP `get` reads the OID itself; errors and timeouts throw; SSH host keys are checked; results gain `exitStatus` and `stderr`; integers stay integers; `.mib` files aren't parsed ([moving older scripts](/docs/guides/probe-helpers#moving-older-scripts)).
+- **Not yet:** WinRM's NTLM tried only against a test server; no Kerberos, channel binding or WinRM message encryption over HTTP; AutoItX not tested against the real DLL. The jar is now about 309 MB.
+
+**Portal:** a new guide, [probe helpers](/docs/guides/probe-helpers); five recipes: [poll an SNMP device](/docs/recipes/poll-an-snmp-device), [run a command over SSH](/docs/recipes/run-a-command-over-ssh), [query WMI on a Windows server](/docs/recipes/query-wmi-on-a-windows-server), [take a screenshot with headless Chrome](/docs/recipes/take-a-screenshot-with-headless-chrome) and [move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx); a [probe helpers](/docs/operate/troubleshooting#probe-helpers) section in troubleshooting. [Writing probe scripts](/docs/guides/probe-scripts), the probe program's settings, parity, known limitations, the security checklist, the FAQ, search and the AI context pack follow it.
+
+## 2026-11-07
+
+**Sending work to probes** (phase 4), in all three hubs and the probe program ([the guide](/docs/guides/probe-work)). Built and tested; the hub side arrives with the **next republish of 1.0.0**, and the probe program is built in the repository.
+
+- **Scripts:** registered by name, in JavaScript or Python, each change a new version with its SHA-256, an optional stop script, resources and libraries (at most 32 MiB). Each run uses the version current when it starts, so a new version reaches existing work without resending it.
+- **Work** to a cluster's least busy connected probe, or to one probe. **Standard** work waits for a probe until its deadline (1 hour by default), then `expired`; **lightweight** work is refused at once with 409 `PROBE_NOT_ONLINE` when no probe is connected.
+- **Schedules:** once, repeat (an interval and a count) or cron (Quartz, with seconds), with a time zone and an optional start and end. The probe runs them from its own disk, offline too, and work never overlaps itself.
+- **Parameters and secrets:** secrets sealed at rest and never returned; the script sees both as `serviceParameters`. A `correlation` of your own comes back with the work.
+- **Cancelling** runs the stop script, then stops the running script. **Run time limits:** 10 minutes by default, at most 24 hours; a run past it is `timed_out`.
+- **Runs** recorded with their status (`succeeded`, `failed`, `cancelled`, `timed_out`), error and result: `GET /egradx/probe/work/{workId}/runs`. Results to your own handlers came in phase 5, on 2026-11-10 ([probe results](/docs/guides/probe-results)).
+- **A new permission,** `egradx.probe.script.manage`, to register scripts; `egradx.probe.manage` sends and cancels. Both are in every organization's Admin role. New audit actions: `probe.script.registered`, `probe.work.sent`, `probe.work.cancelled`, `probe.work.expired`.
+- **Several instances:** work reaches the instance holding a probe's stream through the `egradx-redis` nudge (`<prefix>probe:nudge`), or its poll every 5 seconds.
+- **On the probe:** scripts run on GraalVM with the names older scripts use (`serviceParameters`, `cacheService`, `log`, `variableMap`, …), so older scripts run unchanged, apart from the helper classes, which come later ([writing probe scripts](/docs/guides/probe-scripts)). New settings: `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS` (`full` or `helpers`), `_SCRIPTS_LANGUAGES`, `_SCRIPTS_LIBRARIES`, `_WORK_MAXRUNNING`. The jar is now about 265 MB, most of it GraalPy.
+
+**Portal:** two new guides, [sending work to probes](/docs/guides/probe-work) and [writing probe scripts](/docs/guides/probe-scripts); five recipes: [send work to a cluster](/docs/recipes/send-work-to-a-cluster), [run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule), [cancel work](/docs/recipes/cancel-probe-work), [update a script without resending work](/docs/recipes/update-a-probe-script) and [keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach); a [probe work](/docs/operate/troubleshooting#probe-work) section in troubleshooting. The probe guides, the HTTP and error references, parity, known limitations, the security checklist, the FAQ, search and the AI context pack follow it. The error reference build was failing on the new `PROBE_NOT_ONLINE` code; it is described now.
+
+**The probe program**, `egradx-probe-client` ([the guide](/docs/guides/probe-program)). Java 21 on Spring Boot, in the repository at `probes/egradx-probe-client`. Built and tested; not yet published, so build it from the repository.
+
+- **Two forms:** a runnable `egradx-probe-client-1.0.0-exec.jar`, and a library (`com.egradx:egradx-probe-client`) for specialised probes, which connects as soon as the application starts.
+- **What it does:** enrols once with an enrolment token, keeps its keys and session ID on disk, signs in by signing a challenge, resumes its session after a crash or a restart, keeps one encrypted and signed stream open with heartbeats, and reconnects after network cuts and hub restarts (backoff from 1 second to 1 minute).
+- **Settings** `EGRADX_PROBE_CLIENT_*`: `HUB` (`https://` through nginx, or `http://host:port` for local work), `DATADIR`, `ENROLMENT_TOKEN`, `NAME`, `ACTIVATION_KEY`, `KEY_PASSPHRASE` / `KEY_PASSPHRASEFILE`, `DEVICE_MODE`, `DEVICE_MACADDRESSES`, `TLS_TRUSTCERTIFICATES` (a PEM file for a private CA).
+- **The data directory:** `keys.json`, `hub.json`, `probe.json`, `session.json` and, in volume mode, `device-id`, each readable by the probe's user only. In Docker, mount it as a volume.
+- **The device fingerprint:** on a machine, the machine ID plus the physical MAC addresses; in a container, or by setting, a random ID kept on the volume.
+- **Keys on disk:** owner-only; with a passphrase, also encrypted (AES-256-GCM, PBKDF2-HMAC-SHA256). Restarts need no person.
+- **When it needs a person** it logs `The probe needs attention: …` and tries again every 5 minutes; the activation key is sent only after the hub refuses the probe for a changed device or a lost session.
+- **Checked against all three hubs:** the conformance suite runs it against OIM's Java, Node and Python backends, through network cuts and restarts.
+- **Not yet:** results delivered to handlers and the offline window (phase 5, since added on 2026-11-10); no installer or Docker image. Work and scripts are above.
+
+**OIM runs the probe hub in all three backends:** the admin API under `/api/egradx/probe/**` and the gateway on `EGRADX_GRPC_PORT` (9090 by default) ([try a probe](/docs/showcase/running-oim#a-probe)).
+
+**gRPC fixes**, in the next republish of 1.0.0 ([serve gRPC](/docs/guides/grpc#configuration)):
+
+- **Java honours `spring.grpc.server.host`.** Spring gRPC 0.8 alone ignored it and listened on every address; `egradx-grpc-service` now binds the host given, and refuses to start rather than listen wider if Spring gRPC's internals change.
+- **Node and Python listen on `::` by default** (IPv4 and IPv6), as Java does, instead of `0.0.0.0`.
+- **A probe hub ends its probes' streams when it shuts down,** in all three languages, so a restart doesn't wait out the gRPC server's grace period and the probes reconnect at once.
+
+**Portal**
+
+- A new guide, [the probe program](/docs/guides/probe-program).
+- The recipes now run the probe: [enrol a probe](/docs/recipes/enrol-a-probe) starts it with its token, [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) has a `docker run` with a volume, [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) sets `EGRADX_PROBE_CLIENT_ACTIVATION_KEY`, [end a probe's session](/docs/recipes/end-a-probes-session) says what the probe logs, and [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx) points probes at nginx.
+- [Troubleshooting](/docs/operate/troubleshooting#probes) has a probes section keyed to the probe's log lines. The probe service and gRPC guides, the OIM pages, parity, known limitations, the FAQ, the security checklist, search and the AI context pack follow it.
+
+## 2026-11-05
+
+**Serving gRPC beside REST**, in all three languages ([the guide](/docs/guides/grpc)). Built and tested; it arrives with the **next republish of 1.0.0**. The 1.0.0 published today doesn't have it, so the new packages can't be installed yet.
+
+- **The same as REST:** a gRPC server on its own port (9090) beside the REST API, in the same application. The caller is checked by the same code as on REST (a person's token, a service account's token or an API key in `authorization`), so permission checks work unchanged. A token sent but refused ends the call at once with `UNAUTHENTICATED` and `SESSION_EXPIRED`.
+- **Request ids:** the caller's `x-request-id` (or a new one) on every log line of the call, sent back in the response headers and in its errors.
+- **Errors:** throw the SDK's exceptions. A failure gets the gRPC status matching its HTTP status (404 → `NOT_FOUND`, 403 → `PERMISSION_DENIED`…), with the error code in the `egradx-error-code` trailer and the whole error envelope in `egradx-error-bin`. Unexpected failures answer `INTERNAL`, "Something went wrong".
+- **Defaults:** plain text behind the proxy that ends TLS (nginx), with TLS at the application optional; reflection off; messages up to 4 MiB; keep-alive pings for long-lived streams.
+- **Java:** `egradx-grpc-context-manager` and `egradx-grpc-service`, until now partial, serve gRPC fully, on Spring gRPC 0.8. Services are `BindableService` beans; `EgradxGrpcCaller.current()` / `require()` / `principal()` and `EgradxGrpcRequest.current()` read the call; `@PreAuthorize` works on the beans they call. TLS is `spring.grpc.server.ssl.bundle`. gRPC runs on its own port in a servlet (Spring MVC) application too, not through Tomcat: the SDK sets `spring.grpc.server.servlet.enabled=false` by default (set it yourself to change it). `egradx-auth`'s caller check is now `EgradxCallerAuthenticator`, shared by the web filter and gRPC.
+- **Node:** a new package, `@babulvaibhav/egradx-grpc`: `createGrpcServer({ ...grpcSettings(), authenticate: egradx.auth.authenticateCaller }).addService(definition, implementation).start()`. `requireCaller()` and `requireAuthorities()` work on REST and gRPC alike. Settings `EGRADX_GRPC_PORT`, `EGRADX_GRPC_HOST`, `EGRADX_GRPC_TLS_CERTIFICATE`, `EGRADX_GRPC_TLS_PRIVATEKEY`.
+- **Python:** a new package, `egradx-grpc`: `EgradxGrpcServer(load_grpc_settings(), authenticator=sdk.auth.callers)` and `serve_beside(uvicorn_server, grpc_server)`, in uvicorn's event loop, starting gRPC once the application's startup has finished; `current_caller()`, `require_caller()`, `require_authorities()`. The shared caller check, `EgradxCallerAuthenticator`, now lives in `egradx-security`. The same environment variables as Node.
+- **Differences, written down:** Node and Python answer `INVALID_ARGUMENT` only for their validation exceptions (Java also for `IllegalArgumentException`); reflection is Java only; in Node and Python `traceparent` is joined by OpenTelemetry's gRPC instrumentation; Node's stream `'cancelled'` callbacks run outside the request context; Java writes a locale `fr_CA`, Node and Python `fr-CA` ([limits](/docs/guides/grpc#guarantees-and-limits)).
+- **The contract:** `contracts/grpc/README.md` sets these rules for every SDK, and is in the AI context pack.
+
+**The probe service, server side**, in all three languages ([the guide](/docs/guides/probes)). Built and tested; it arrives with the **next republish of 1.0.0**. A probe is a program on a machine in a customer's network that connects to your application over gRPC to do work there. This release is the part inside your application; **the probe program itself, and sending it work, come in later releases**.
+
+- **Clusters and probes per organization:** probes belong to a **cluster** (its heartbeat, 15 s by default, and offline window, 7 days by default), clusters to an organization.
+- **Enrolment:** a one-time token per probe, or a **cluster token** with a number of uses and an expiry for probes that enrol themselves, such as containers. Tokens read `egpe_<secret>.<hub fingerprint>`, are shown once and kept only as their SHA-256.
+- **Sign-in and sessions:** a probe signs in with a challenge it signs with its own key, plus its device fingerprint. **One session per probe**, resumed with its session id after a restart, and ending after the cluster's offline window plus a day unseen, or by an administrator. An **activation key** (`egpa_…`) lets a probe in from a new machine or after it lost its session.
+- **Security:** on top of TLS, every message is encrypted for its receiver and signed by its sender; the application's probe keys are sealed with the crypto passphrase.
+- **An admin API,** 19 calls under `/egradx/probe/**` ([HTTP](/docs/reference/http/probe)): clusters, probes, tokens and keys, sessions. Permissions `egradx.probe.view` and `egradx.probe.manage`, both in every organization's Admin role. Audit actions `probe.cluster.*`, `probe.probe.*`, `probe.token.*`, `probe.signed_in`, `probe.sign_in.refused`, `probe.device.changed`, `probe.session.ended`.
+- **Java:** `egradx-probe-service`, auto-configured (`egradx.probe.*`; needs `egradx.security.crypto.passphrase`); the gateway on Spring gRPC's port. **Node:** `@babulvaibhav/egradx-probe-service`: `createProbeService({ prisma, auth, passphrase })` before `auth.start()`, `probeRoutes(probes)`, `grpc.addService(ProbeGatewayService, probes.gateway)`. **Python:** `egradx-probe-service`: `EgradxProbeService(engine, auth, ProbeOptions(passphrase=…))`, `probe_routes(probes)`, `probes.serve(grpc_server)`.
+- **Tables:** `egradx_probe_*`, in `egradx_probe_schema_history` ([database](/docs/reference/database#probe-service)).
+- **A probe is a new kind of caller** beside people and service accounts: `egradx-auth` recognises its access token on every REST and gRPC call while its session lives. It holds no permissions of a person.
+- **Error codes:** the eight `PROBE_*` codes are now in use, `PROBE_ACTIVATION_KEY_INVALID` among them ([error codes](/docs/reference/errors#probe-service)).
+- **Not yet:** the probe program, work, results, scripts and offline work; reaching a probe's stream from any instance (it is held by the instance it connected to); screens.
+
+**Portal**
+
+- A new guide, [serve gRPC](/docs/guides/grpc), and two recipes: [require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method) and [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx).
+- A new guide, [probe service](/docs/guides/probes), and four recipes: [enrol a probe](/docs/recipes/enrol-a-probe), [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves), [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine), [end a probe's session](/docs/recipes/end-a-probes-session). New references: [HTTP: Probes](/docs/reference/http/probe) and the probe tables in [database](/docs/reference/database#probe-service). Parity, known limitations, the security checklist, the FAQ, troubleshooting, search and the AI context pack (its rules, `contracts/probe/README.md` and `contracts/openapi/probe.yaml`) follow it. The [permissions](/docs/reference/permissions) and [audit actions](/docs/reference/audit-actions) pages are recorded from the example applications, which don't use probes yet: the guide lists the probe's.
+- [Java-only modules](/docs/guides/java-only) no longer lists gRPC; [parity](/docs/reference/parity) has a gRPC row per language; [known limitations](/docs/operate/known-limitations), the FAQ, troubleshooting, the errors, authorization and observability guides, search and the AI context pack (its rules, and `contracts/grpc/README.md`) follow it.
+
+## 2026-11-03
+
+**Access control within an organization**, in all three languages and the web packages ([the guide](/docs/guides/access-control)). Republished on 2026-11-04 as 1.0.0: fetch the packages again (same version number; see [Access](/docs/get-started/access)).
+
+- **No escalation: "you can't give what you don't have".** A person grants only permissions they hold, assigns only roles within theirs, and changes only members and service accounts whose role is within theirs. It applies to the SDK's endpoints for roles, users, invitations, service accounts and keys, and two-factor resets. Nothing to wire.
+- **The hole it closes:** before, anyone with `egradx.role.manage` could add any of the organization's permissions to their own role, and anyone with `egradx.user.manage` could make themselves Admin.
+- **The refusal** is 403 `PERMISSION_NOT_HELD`, with `details.missing` (at most 20), recorded as `auth.grant.denied`. Platform sessions and code with no caller (start-up, seeding, provisioning) are exempt. Giving a platform-only permission from an organization now answers this 403, not 400.
+- **Record rules:** an access policy per kind of record answers `ALLOW`, `DENY` or `DEFAULT` (the permission `<type>.<action>` decides). Java `EgradxAccessPolicy` beans and `@PreAuthorize("@egradxAccess.can('order', #id, 'cancel')")`; Node `auth: { accessPolicies }`, `auth.access.can/require` and Express `requireAccess`; Python `AuthOptions(access_policies=…)`, `auth.access.can/require` and FastAPI `requires_access`. A refusal is 403 `ACCESS_DENIED`, recorded as `auth.access.denied`.
+- **The owner rule:** `EgradxAccessRules.owner`, `ownerRule`, `owner_rule`. `<type>.<action>` for your own records, `<type>.<action>.any` for anyone's ([recipe](/docs/recipes/act-only-on-own-records)).
+- **The web packages:** client `accessOf(session)`, `holdsAll`, `missingPermissions`, `rolePermissions`, `permissionsNotHeld(error)` and `PERMISSION_NOT_HELD`; React `useAccess()`. The copy-in screens word the refusal (`permissionNotHeldText`): re-run `npx shadcn@latest add …` to get it.
+- **OIM:** orders record who created them (OIM migration V11) and answers carry `createdBy`. Staff cancel their own orders (`order.cancel`), Manager and Admin anyone's (`order.cancel.any`, given by V11 to every role that could cancel before). Both frontends grey out the permissions, roles and people the signed-in person can't grant or touch, and offer Cancel only where it applies.
+- **Not built:** several roles per person, field-level rules, filtering lists by a policy.
+
+**New error code** `PERMISSION_NOT_HELD`; **audit actions** `auth.grant.denied` and `auth.access.denied`. The auth contract names `PERMISSION_NOT_HELD` on 14 endpoints ([HTTP](/docs/reference/http/auth)).
+
+**Portal**
+
+- A new guide, [access control within an organization](/docs/guides/access-control), found from [authorization](/docs/guides/authorization).
+- Four new recipes: [let people act only on their own records](/docs/recipes/act-only-on-own-records), [write a rule of your own for a record type](/docs/recipes/write-an-access-rule), [delegate managing people](/docs/recipes/delegate-managing-people), [show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant).
+- The authorization, identity, service accounts and web guides, the operating pages, the OIM tour, parity, the HTTP and error references, the Node, web and Python API references and the AI context pack follow it. The [audit actions](/docs/reference/audit-actions) page is recorded from the example applications, and shows the two new actions once those run on the republished packages.
+
+## 2026-11-02
+
+Three auth features and resumable upload, in all three languages and the web packages. The 1.0.0 packages were republished with them on 2026-11-02 and 2026-11-03: fetch them again (same version number), or a cached 1.0.0 keeps the old behaviour ([version policy](/docs/get-started/access)).
+
+**Resumable upload for large files** ([files](/docs/guides/files#large-files-resumable-upload)):
+
+- **Large files go in parts:** 8 MB each, up to 5 GB, so a dropped connection costs one part, not the file. New endpoints `POST /egradx/files/uploads`, `PUT …/uploads/{id}/parts/{n}` (with an optional `X-Egradx-Part-Sha256`), `GET …/uploads/{id}`, `POST …/uploads/{id}/complete` and `DELETE …/uploads/{id}` ([HTTP](/docs/reference/http/files)). The upload's id becomes the file's; it is checked, scanned and audited as a single upload (`files.file.uploaded` with `resumable: true`).
+- **Settings** `egradx.files.resumable.*`: `enabled` (on), `part-size` (8 MB), `max-size` (5 GB), `ttl` (24 hours). Node `createFileStorage({ resumable })`, Python `ResumableSettings`. Unfinished uploads are abandoned by the hourly clean-up. Files migration V2 adds `egradx_file_upload` and `egradx_file_upload_part`.
+- **On S3** the parts use S3's own multipart upload, so any instance takes any part; the part size must be at least 5 MB there. On local disk, the parts are stored beside the file and joined at the end.
+- **The web packages:** `client.files.uploadResumable` (3 parts at a time, SHA-256 per part, retries, resume from the remembered upload), `abandonUpload`, `hasRememberedUpload` and the client option `uploadStorage`; React `useResumableUpload` with `pause`, `resume` and `cancel`. The copy-in `file-upload` and `attachments` screens send files over 8 MB in parts, with pause, resume and cancel (`resumable`, `parallel`): re-run `npx shadcn@latest add …` to get them. The Next.js backend-for-frontend passes the parts through.
+- **Behind a proxy,** the body limit must be above the part size (8 MB) as well as `max-size`.
+- **New error codes** `FILE_PART_INVALID`, `FILE_PART_CHECKSUM_MISMATCH`, `FILE_UPLOAD_INCOMPLETE` (with `details.missingParts`) and `FILE_UPLOAD_EXPIRED`.
+- OIM's order attachments use it in both frontends, up to 5 GB.
+
+**Fixes**
+
+- **18 endpoints that answer 204 were documented as 200** in the auth and notification contracts. The contracts are corrected, and Java declares the status on each; what the endpoints answer hasn't changed ([HTTP reference](/docs/reference/http)).
+- **OIM's backend tests no longer need Docker:** its two inventory tests use the local PostgreSQL, as the SDK's tests do ([running OIM](/docs/showcase/running-oim#the-backend-tests)).
+
+**Signing keys in the database: rotation and a JWKS** ([keys](/docs/guides/keys)):
+
+- **The keys live in the database** (`egradx_signing_key`, auth migration V8), the private keys sealed with the keys passphrase. On its first start on the new version, an application imports its keys folder's pair as the first key, so tokens issued before keep working. Instances share the keys through the database: the keys folder no longer has to be shared, and instances may start together, in any language.
+- **They rotate:** a new key every 90 days (`egradx.auth.signing-keys.*`, Node `auth: { signingKeys }`, Python `SigningKeySettings`), or on demand with `POST /egradx/auth/platform/signing-keys/rotate` (platform permission `egradx.signing-key.manage`). The old key verifies until its tokens expire, so nobody is signed out; `retireNow` refuses them at once after a leak ([recipe](/docs/recipes/rotate-signing-keys)). Recorded as `auth.signing_key.rotated`.
+- **Tokens carry `kid`,** and the public keys are at `GET /.well-known/jwks.json`. Another service verifies your tokens against that URL ([recipe](/docs/recipes/verify-tokens-with-the-jwks)).
+- **Discovery:** `GET /.well-known/openid-configuration` names the issuer, the JWKS and the client-credentials token endpoint under it. When `issuer-uri` is the application's public URL, a service given only the issuer finds both, and Java's `EgradxJwtTokenUtil(issuerUri)` and `EgradxServiceTokenManager` work against it; `EgradxJwtTokenUtil` now picks the key by `kid` and fetches a rotated one.
+- **Generated projects** no longer tell you to share a keys volume or start one instance first: every instance needs the same `EGRADX_KEY_PASSPHRASE`, nothing more.
+
+**Service accounts, API keys and system callers** ([the guide](/docs/guides/service-accounts)):
+
+- **Service accounts** for callers outside your application: one organization, one of its roles, managed at `/egradx/auth/my/service-accounts` (permission `egradx.service-account.manage`, on every `Admin` role). Their keys, `egx_…`, are shown once.
+- **A key works two ways:** as an API key (`Authorization: Bearer egx_…`), or as the secret of the client-credentials grant at `POST /egradx/auth/oauth/token`, for a 15-minute JWT other services can verify through the JWKS ([recipe](/docs/recipes/call-with-a-service-account)). Your permission checks apply to them unchanged.
+- **System callers for your own jobs:** `runAs.system(name, organizationId, authorities, …)` in Java (`EgradxRunAs`) and Node, `async with run_as.system(...)` in Python. Permission checks and the audit trail see the job, with no key ([recipe](/docs/recipes/run-a-job-as-a-system-caller)).
+- The audit trail records them as `SYSTEM` actors: `service-account:<name>`, or the job's name. Auth migration V9 adds the tables.
+
+**Two-factor sign-in** ([the guide](/docs/guides/two-factor)):
+
+- **A second factor** after a password or an emailed code: an authenticator app (with a QR code), or a 6-digit code to a verified email, SMS or WhatsApp address. Provider sign-ins are not asked. On by default: nothing to configure but `two-factor.issuer`, the name authenticator apps show.
+- **Sign-in answers `403 TWO_FACTOR_REQUIRED`** with a challenge; finish it with `POST /egradx/auth/two-factor/send`, `/totp-setup` and `/verify`. "Remember this device" skips it for 30 days (`X-Egradx-Trusted-Device`). People manage their methods at `/egradx/auth/my/two-factor` ([recipe](/docs/recipes/turn-on-two-factor)).
+- **Organizations can require it,** and turn SMS and WhatsApp codes off: `PATCH /egradx/auth/my/organization/security` (permission `egradx.security.manage`, on every `Admin` role). Members without a method set one up as they sign in ([recipe](/docs/recipes/require-two-factor)). Switching into such an organization asks too.
+- **An administrator resets** a member who lost their phone: `DELETE /egradx/auth/my/users/{userId}/two-factor`. There are no recovery codes ([recipe](/docs/recipes/reset-two-factor)).
+- **The web packages:** `twoFactorChallenge`, the session's `sendTwoFactorCode`, `startTwoFactorTotpSetup` and `verifyTwoFactor`, `createTwoFactorSettings`, `createOrganizationSecurity`, `resetMemberTwoFactor`; `useTwoFactorSignIn`, `useTwoFactorSettings`, `useOrganizationSecurity`, and a `two-factor` step in `useSignInMethodList`. The Next.js backend-for-frontend keeps the remembered device in an HttpOnly `egradx-device` cookie. The copy-in `sign-in` screen has the second step; new screens `two-factor-settings` and `organization-security` ([web](/docs/guides/web#two-factor-sign-in)).
+- Python applications that sign people in from routes of their own pass the remembered device with `presenting_device`.
+- Auth migration V10 adds the tables. Codes are the notification type `egradx.auth.two-factor-code`.
+
+**New error codes** `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_INVALID`, `TWO_FACTOR_CODE_INVALID`, `TWO_FACTOR_TOO_MANY_ATTEMPTS`, `TWO_FACTOR_METHOD_UNAVAILABLE`, `TWO_FACTOR_RATE_LIMITED`, `TWO_FACTOR_REQUIRED_BY_ORGANIZATION`, `TWO_FACTOR_METHOD_EXISTS`, `SERVICE_ACCOUNT_NAME_IN_USE` and `ROLE_NOT_FOUND`; **audit actions** `auth.two_factor.challenged`, `.method_added`, `.method_removed`, `.reset`, `.devices_forgotten`, `auth.organization.security_updated`, `auth.service_account.*`, `auth.service_key.*`, `auth.service_token.issued` and `auth.signing_key.rotated`; `auth.login` gains `secondFactor`. **New permissions** `egradx.security.manage`, `egradx.service-account.manage` and `egradx.signing-key.manage`.
+
+**Portal**
+
+- Two new guides, [two-factor sign-in](/docs/guides/two-factor) and [service accounts & system callers](/docs/guides/service-accounts); the [keys](/docs/guides/keys) guide rewritten for rotation and the JWKS.
+- The [files](/docs/guides/files#large-files-resumable-upload) guide gains resumable upload, with three new recipes: [upload large files](/docs/recipes/upload-large-files), [resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload), [call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api).
+- Seven new recipes: [turn on two-factor sign-in](/docs/recipes/turn-on-two-factor), [require two-factor for an organization](/docs/recipes/require-two-factor), [reset a member's two-factor](/docs/recipes/reset-two-factor), [call an API with a service account key](/docs/recipes/call-with-a-service-account), [run a scheduled job as a system caller](/docs/recipes/run-a-job-as-a-system-caller), [verify tokens from another service with the JWKS](/docs/recipes/verify-tokens-with-the-jwks), [rotate the signing keys](/docs/recipes/rotate-signing-keys).
+- The identity, sign-in methods, authorization, web and Java-only guides, the operating pages, parity, the HTTP, error, database and configuration references, the Node, web and Python API references and the AI context pack follow them. The [permissions](/docs/reference/permissions) and [audit actions](/docs/reference/audit-actions) pages are recorded from the example applications, and show the new entries once those run on the republished packages.
+
 ## 2026-10-31
 
 **Sign-in providers are strategies, and `preset` is now `type`**, in all three languages ([adding a provider](/docs/guides/sign-in-methods#adding-a-provider)):
@@ -41,7 +816,7 @@ Every package is published as **1.0.0** until the SDK is complete, so changes ar
 - **A scanning hook,** `EgradxFileScanner`, refuses a file before it is kept ([recipe](/docs/recipes/scan-uploads)).
 - **The web packages:** `client.files`, `createAttachments`, `createProfilePhoto` and `checkFile`; `useAttachments`, `useFileUpload`, `useFileObjectUrl` and `useProfilePhoto`; the Next.js backend-for-frontend passes uploads and downloads (keep its path out of `proxy.ts`'s matcher). New copy-in screens: `file-upload`, `attachments` and `avatar-upload`.
 - **New error codes** `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED`, `FILE_EMPTY`, `FILE_REJECTED`, `FILE_STORAGE_UNAVAILABLE`, and **audit actions** `files.file.uploaded`, `files.file.deleted`, `files.file.download_denied`.
-- **Not yet:** resumable, chunked uploads — the next step, on the same API.
+- **Not yet:** resumable, chunked uploads — added on 2026-11-02.
 
 OIM uses it in all three backends: order attachments, and a profile photo in the header. Behind a proxy, raise its body limit above `max-size` (OIM's nginx: `client_max_body_size 30m`).
 

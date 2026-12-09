@@ -108,3 +108,17 @@ ls egradx-wheels   # egradx_sdk-1.0.0-py3-none-any.whl, egradx_core-1.0.0-â€¦, â
 </Languages>
 
 A `401 Unauthorized` means the token is missing or lacks `read:packages`; in Maven, also check that the `<server>` id matches the `<repository>` id.
+
+## 4. After a republish: fetch 1.0.0 again
+
+Every package stays at version 1.0.0 until the whole SDK is delivered, and is republished under that same number when
+it changes (see [What's new](/docs/whats-new)). Build tools keep the copy they fetched first, so after a republish ask
+for the new one:
+
+- **Maven / Gradle:** delete the cached artifacts, `~/.m2/repository/com/egradx/<artifact>/1.0.0` (Gradle:
+  `~/.gradle/caches/modules-2/files-2.1/com.egradx`), then build. `-U` alone does not re-fetch a release version.
+- **npm:** remove the `node_modules/@babulvaibhav/...` entries from `package-lock.json` and the folders, then
+  `npm install --prefer-online`. With pnpm, remove the `@babulvaibhav/...` entries from `pnpm-lock.yaml` and run `pnpm install`: the lock's integrity hash is what keeps the old copy.
+- **uv:** fetch the wheels again (`scripts/get_wheels.py` in a generated project), then
+  `uv sync --refresh --reinstall-package egradx-auth` (name each package, or `--reinstall` for all). With pip,
+  `pip install --force-reinstall --no-cache-dir` on the wheels.

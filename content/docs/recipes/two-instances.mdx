@@ -7,10 +7,9 @@ Most of the SDK coordinates through PostgreSQL, so a second instance needs littl
 
 ## Do this
 
-1. **One keys folder for every instance**, with the same passphrase: a volume or share mounted on each. A token signed by one instance must verify on the others.
-2. **Start one instance first** on an empty keys folder, and the others once it is up. Instances starting together on an empty folder can each make keys; the last write wins, and sessions signed with the losing key start failing.
-3. **The same issuer** on every instance.
-4. **The load balancer:** no sticky sessions needed. Turn buffering off for `/egradx/notifications/stream`, and allow idle connections of at least five minutes.
+1. **The same keys passphrase** on every instance. The signing keys are in the database, sealed with it; one instance at a time creates or rotates them, so instances may start together.
+2. **The same issuer** on every instance.
+3. **The load balancer:** no sticky sessions needed. Turn buffering off for `/egradx/notifications/stream`, and allow idle connections of at least five minutes.
 
 ## Shared safely, through the database
 
@@ -24,13 +23,15 @@ Most of the SDK coordinates through PostgreSQL, so a second instance needs littl
 
 ## Shared through Redis, with egradx-redis
 
-Three things are per instance unless the instances share a Redis. Add `egradx-redis` and point it at one; nothing else changes:
+These things are per instance unless the instances share a Redis. Add `egradx-redis` and point it at one; nothing else changes:
 
 | | Per instance, without it | With it |
 |---|---|---|
 | **Sign-in attempt limit** | counted on each instance: with *n* instances, up to *n* × the limit | counted together, in Redis |
 | **Role cache** | a change to a role's authorities applies on the others within 60 seconds | evicted on every instance at once |
 | **Live notices** | reach the streams open on the instance that published it | reach every instance's streams |
+| **Your own caches** | a change applies on the others when their entry expires | evicted on every instance at once ([recipe](/docs/recipes/clear-a-cache-on-every-instance)) |
+| **Live probe status** (if you serve probes) | reaches the streams open on the instance holding the probe's stream | reaches every instance's streams; Node and Python also call `redis.connect` with the probe service ([live status across instances](/docs/recipes/share-probe-live-status-across-instances)) |
 
 <Languages>
 <Tab value="Java">
@@ -70,11 +71,55 @@ sdk = EgradxSdk(engine, SdkOptions(auth=AuthOptions(...), redis=EgradxRedisCoord
 </Tab>
 </Languages>
 
-**It fails open.** While Redis is down nothing fails with it: sign-in is allowed and uncounted, role changes wait for the 60-second expiry, notices reach this instance's streams only. Failures are counted (`egradx.redis.failures`) and logged once a minute; an instance starts without Redis and subscribes once it is back. Instances in different languages behind one Redis act together: they use the same keys and messages. `egradx.redis.key-prefix` (`keyPrefix`, `key_prefix`) separates applications sharing one Redis.
+**It fails open.** While Redis is down nothing fails with it: sign-in is allowed and uncounted, role changes and cache evictions wait for the 60-second expiry on the other instances, notices reach this instance's streams only ([if Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down)). Failures are counted (`egradx.redis.failures`) and logged once a minute; an instance starts without Redis and subscribes once it is back. Instances in different languages behind one Redis act together: they use the same keys and messages. `egradx.redis.key-prefix` (`keyPrefix`, `key_prefix`) separates applications sharing one Redis.
+
+## In OIM
+
+All three OIM backends (Java, Node and Python) wire `egradx-redis` the same way, with the same environment: `REDIS_HOST` (default `localhost`) and `REDIS_PORT` (`6379`). It is on by default and off in the `local` profile (`EGRADX_REDIS_ENABLED=false`), so a backend on your machine needs no Redis. `docker-compose.yml` runs a `redis` service (container `egradx-oim-redis`) and points the backend at it, whichever backend runs (`docker-compose.node.yml`, `docker-compose.python.yml`). Started without Redis, a backend logs it and carries on alone.
+
+<Languages>
+<Tab value="Java">
+
+The dependency, then the Redis it connects to. `egradx-redis` wires the attempt limiter, the role cache, notifications and probes by itself.
+
+<RepoSnippet file="apps/egradx-oim/backend/pom.xml" region="redis-dependency" title="backend/pom.xml" />
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/resources/application.yml" region="redis-wiring" title="backend/src/main/resources/application.yml (spring.data)" />
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/resources/application-local.yml" region="redis-local" title="backend/src/main/resources/application-local.yml (egradx)" />
+
+</Tab>
+<Tab value="Node">
+
+`@babulvaibhav/egradx-redis` is a `file:` dependency in `package.json`, like the other SDK packages. The settings, then the coordination:
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/config.ts" region="redis-config" title="backend-node/src/config.ts" />
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/runtime.ts" region="redis-wiring" title="backend-node/src/runtime.ts" />
+
+`createEgradx({ …, redis })` wires the attempt limiter, the role cache and notifications, and starts and closes it with the SDK. One more line connects the probe service: `redis?.connect({ probes: { work: probes.work, live: probes.live } })` (the whole wiring is in [live status across instances](/docs/recipes/share-probe-live-status-across-instances#in-oim)).
+
+</Tab>
+<Tab value="Python">
+
+`egradx-sdk[redis]`, with `egradx-redis` installed by path like the other SDK packages:
+
+<RepoSnippet file="apps/egradx-oim/backend-python/pyproject.toml" region="redis-dependency" title="backend-python/pyproject.toml" />
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/config.py" region="redis-config" title="backend-python/src/egradx_oim/config.py" />
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/main.py" region="redis-wiring" title="backend-python/src/egradx_oim/main.py" />
+
+`SdkOptions(redis=…)` wires the attempt limiter, the role cache and notifications, and starts and closes it with the SDK. One more line connects the probe service: `redis.connect(probe_work=probes.work, probe_live=probes.live)` (the whole wiring is in [live status across instances](/docs/recipes/share-probe-live-status-across-instances#in-oim)).
+
+</Tab>
+</Languages>
+
+Two instances of any one backend on one database and one Redis act as one: a live stream on one instance sees the probes connected to the other. Instances of different backends behind one Redis do too.
 
 ## Your own caches
 
-Key them by organization and expire them, or share them (OIM uses Redis).
+Keep them in process, keyed by organization and with a TTL, and evict through `egradx-redis`, so a change on one instance clears the entry on all of them ([clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance)). All three OIM backends keep their dashboard cache this way ([dashboard cache](/docs/showcase/dashboard-cache)). Don't move a cache into Redis to share it: every read would then wait on Redis ([if Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down)).
 
 ## Different services, one database
 

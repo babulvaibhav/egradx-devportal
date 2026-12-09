@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-02T06:23:55.023Z",
+  "capturedAt": "2026-11-04T05:20:25.411Z",
   "sdkVersion": "1.0.0",
   "languages": {
     "java": [
@@ -17,32 +17,34 @@
         "response": {
           "status": 200,
           "body": {
-            "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "cQC2WzZAa_a0S7hv… (redacted)",
+            "accessToken": "eyJraWQiOiJEY0hH… (redacted)",
+            "refreshToken": "pg_TDkpaJBhOmMKG… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:42.684329Z",
+            "expiresAt": "2026-11-04T06:20:14.259660900Z",
             "user": {
-              "id": "edbfc42a-0d1f-467a-908a-d7599cb90dbe",
+              "id": "3b585999-4227-4c14-9560-b40a678afd90",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:40.902884Z"
+              "createdAt": "2026-11-04T05:20:13.079554Z"
             },
-            "organizationId": "4fdcdc8d-6f54-4c39-8259-a85ab1afef8c",
+            "organizationId": "9147c47d-fa9b-4708-8e82-6a303906f808",
             "platformOrganization": false,
-            "roleId": "6953f5dc-60cd-4310-bd3e-beab22e0d2ce",
+            "roleId": "8c2e08f9-6a74-4246-a6a4-9f3b91d53f3d",
             "roleName": "Admin",
             "authorities": [
-              "note.write",
-              "egradx.role.read",
-              "egradx.audit.read",
-              "egradx.role.manage",
-              "note.read",
-              "egradx.notification.read",
               "egradx.notification.manage",
               "egradx.user.read",
-              "egradx.user.manage"
+              "note.read",
+              "egradx.user.manage",
+              "egradx.notification.read",
+              "egradx.role.manage",
+              "egradx.security.manage",
+              "egradx.service-account.manage",
+              "egradx.audit.read",
+              "note.write",
+              "egradx.role.read"
             ],
             "organizationName": "Demo"
           }
@@ -58,12 +60,12 @@
         "response": {
           "status": 200,
           "body": {
-            "id": "edbfc42a-0d1f-467a-908a-d7599cb90dbe",
+            "id": "3b585999-4227-4c14-9560-b40a678afd90",
             "username": "ada@example.com",
             "email": "ada@example.com",
             "displayName": "Ada Admin",
             "active": true,
-            "createdAt": "2026-11-02T06:23:40.902884Z"
+            "createdAt": "2026-11-04T05:20:13.079554Z"
           }
         }
       },
@@ -80,32 +82,34 @@
         "response": {
           "status": 200,
           "body": {
-            "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "dQDlAhJR1BKCelc0… (redacted)",
+            "accessToken": "eyJraWQiOiJEY0hH… (redacted)",
+            "refreshToken": "W7gAUIFjm3LcdAaw… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:42.740778800Z",
+            "expiresAt": "2026-11-04T06:20:14.333959500Z",
             "user": {
-              "id": "edbfc42a-0d1f-467a-908a-d7599cb90dbe",
+              "id": "3b585999-4227-4c14-9560-b40a678afd90",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:40.902884Z"
+              "createdAt": "2026-11-04T05:20:13.079554Z"
             },
-            "organizationId": "4fdcdc8d-6f54-4c39-8259-a85ab1afef8c",
+            "organizationId": "9147c47d-fa9b-4708-8e82-6a303906f808",
             "platformOrganization": false,
-            "roleId": "6953f5dc-60cd-4310-bd3e-beab22e0d2ce",
+            "roleId": "8c2e08f9-6a74-4246-a6a4-9f3b91d53f3d",
             "roleName": "Admin",
             "authorities": [
-              "note.write",
-              "egradx.role.read",
-              "egradx.audit.read",
-              "egradx.role.manage",
-              "note.read",
-              "egradx.notification.read",
               "egradx.notification.manage",
               "egradx.user.read",
-              "egradx.user.manage"
+              "note.read",
+              "egradx.user.manage",
+              "egradx.notification.read",
+              "egradx.role.manage",
+              "egradx.security.manage",
+              "egradx.service-account.manage",
+              "egradx.audit.read",
+              "note.write",
+              "egradx.role.read"
             ],
             "organizationName": "Demo"
           }
@@ -128,20 +132,20 @@
           "status": 200,
           "body": {
             "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "rSLNVVol2G5ERcVz… (redacted)",
+            "refreshToken": "yerHZkYSCnY3KiQC… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:48.304Z",
+            "expiresAt": "2026-11-04T06:20:19.831Z",
             "user": {
-              "id": "fd7ae432-19b5-4b36-ac3f-218ab90cd40e",
+              "id": "3d1d8f1c-067b-4ee7-8381-bdff22de29f4",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:47.421Z"
+              "createdAt": "2026-11-04T05:20:18.666Z"
             },
-            "organizationId": "d015d133-f0fc-4f70-b7ac-795bb2a075be",
+            "organizationId": "7de4c3a6-8fcc-456a-8f3e-014d876d8e06",
             "platformOrganization": false,
-            "roleId": "1f44ee49-facf-48b4-b977-06df2097f6a7",
+            "roleId": "00980af1-24e1-4881-8a16-c35559e2c542",
             "roleName": "Admin",
             "authorities": [
               "egradx.audit.read",
@@ -149,6 +153,8 @@
               "egradx.notification.read",
               "egradx.role.manage",
               "egradx.role.read",
+              "egradx.security.manage",
+              "egradx.service-account.manage",
               "egradx.user.manage",
               "egradx.user.read",
               "note.read",
@@ -168,12 +174,12 @@
         "response": {
           "status": 200,
           "body": {
-            "id": "fd7ae432-19b5-4b36-ac3f-218ab90cd40e",
+            "id": "3d1d8f1c-067b-4ee7-8381-bdff22de29f4",
             "username": "ada@example.com",
             "email": "ada@example.com",
             "displayName": "Ada Admin",
             "active": true,
-            "createdAt": "2026-11-02T06:23:47.421Z"
+            "createdAt": "2026-11-04T05:20:18.666Z"
           }
         }
       },
@@ -191,20 +197,20 @@
           "status": 200,
           "body": {
             "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "q8PxwX1EmcSmKMd_… (redacted)",
+            "refreshToken": "YZXbh2fSkso3uaEh… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:48.335Z",
+            "expiresAt": "2026-11-04T06:20:19.861Z",
             "user": {
-              "id": "fd7ae432-19b5-4b36-ac3f-218ab90cd40e",
+              "id": "3d1d8f1c-067b-4ee7-8381-bdff22de29f4",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:47.421Z"
+              "createdAt": "2026-11-04T05:20:18.666Z"
             },
-            "organizationId": "d015d133-f0fc-4f70-b7ac-795bb2a075be",
+            "organizationId": "7de4c3a6-8fcc-456a-8f3e-014d876d8e06",
             "platformOrganization": false,
-            "roleId": "1f44ee49-facf-48b4-b977-06df2097f6a7",
+            "roleId": "00980af1-24e1-4881-8a16-c35559e2c542",
             "roleName": "Admin",
             "authorities": [
               "egradx.audit.read",
@@ -212,6 +218,8 @@
               "egradx.notification.read",
               "egradx.role.manage",
               "egradx.role.read",
+              "egradx.security.manage",
+              "egradx.service-account.manage",
               "egradx.user.manage",
               "egradx.user.read",
               "note.read",
@@ -238,31 +246,33 @@
           "status": 200,
           "body": {
             "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "AePub2lerz8ebvlM… (redacted)",
+            "refreshToken": "0fLfka3yxsyY2rhE… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:54.930393Z",
+            "expiresAt": "2026-11-04T06:20:25.328512Z",
             "user": {
-              "id": "eccd459e-a53e-45ed-b8de-802ca7070591",
+              "id": "315e885f-fa19-4e9a-84e2-f7d45171dec2",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:53.355344Z"
+              "createdAt": "2026-11-04T05:20:24.294850Z"
             },
-            "organizationId": "f177f399-65d2-49d0-b7b6-fe1aa9a4f92c",
+            "organizationId": "6dc2e85c-a2bf-4bda-92dd-a1bfa6b595e0",
             "platformOrganization": false,
-            "roleId": "fd4990e2-4d82-4363-91c0-0ad0519c81bf",
+            "roleId": "d683188d-2fc4-4c20-9a24-a5d34f152424",
             "roleName": "Admin",
             "authorities": [
-              "egradx.role.manage",
-              "note.write",
-              "egradx.notification.manage",
               "egradx.notification.read",
+              "egradx.role.read",
+              "egradx.user.manage",
               "egradx.user.read",
               "note.read",
+              "note.write",
+              "egradx.service-account.manage",
+              "egradx.security.manage",
+              "egradx.role.manage",
               "egradx.audit.read",
-              "egradx.role.read",
-              "egradx.user.manage"
+              "egradx.notification.manage"
             ],
             "organizationName": "Demo"
           }
@@ -278,12 +288,12 @@
         "response": {
           "status": 200,
           "body": {
-            "id": "eccd459e-a53e-45ed-b8de-802ca7070591",
+            "id": "315e885f-fa19-4e9a-84e2-f7d45171dec2",
             "username": "ada@example.com",
             "email": "ada@example.com",
             "displayName": "Ada Admin",
             "active": true,
-            "createdAt": "2026-11-02T06:23:53.355344Z"
+            "createdAt": "2026-11-04T05:20:24.294850Z"
           }
         }
       },
@@ -301,31 +311,33 @@
           "status": 200,
           "body": {
             "accessToken": "eyJhbGciOiJSUzI1… (redacted)",
-            "refreshToken": "rqKMXenuc1l1-fl4… (redacted)",
+            "refreshToken": "vzBp0GAuZRgGgNj_… (redacted)",
             "tokenType": "Bearer",
-            "expiresAt": "2026-11-02T07:23:54.967089Z",
+            "expiresAt": "2026-11-04T06:20:25.357239Z",
             "user": {
-              "id": "eccd459e-a53e-45ed-b8de-802ca7070591",
+              "id": "315e885f-fa19-4e9a-84e2-f7d45171dec2",
               "username": "ada@example.com",
               "email": "ada@example.com",
               "displayName": "Ada Admin",
               "active": true,
-              "createdAt": "2026-11-02T06:23:53.355344Z"
+              "createdAt": "2026-11-04T05:20:24.294850Z"
             },
-            "organizationId": "f177f399-65d2-49d0-b7b6-fe1aa9a4f92c",
+            "organizationId": "6dc2e85c-a2bf-4bda-92dd-a1bfa6b595e0",
             "platformOrganization": false,
-            "roleId": "fd4990e2-4d82-4363-91c0-0ad0519c81bf",
+            "roleId": "d683188d-2fc4-4c20-9a24-a5d34f152424",
             "roleName": "Admin",
             "authorities": [
-              "egradx.role.manage",
-              "note.write",
-              "egradx.notification.manage",
               "egradx.notification.read",
+              "egradx.role.read",
+              "egradx.user.manage",
               "egradx.user.read",
               "note.read",
+              "note.write",
+              "egradx.service-account.manage",
+              "egradx.security.manage",
+              "egradx.role.manage",
               "egradx.audit.read",
-              "egradx.role.read",
-              "egradx.user.manage"
+              "egradx.notification.manage"
             ],
             "organizationName": "Demo"
           }

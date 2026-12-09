@@ -1,0 +1,76 @@
+---
+title: Retry a parked result
+description: Find probe results whose handler failed every attempt, read why, fix the cause, then retry them — or discard one you give up on. Results no handler took are retried the same way.
+---
+
+<Parity id="probe.results" />
+
+A handler that throws is tried again, from 5 seconds up to an hour apart. After 10 attempts its result is **parked**, and the later results of its run wait behind it ([probe results](/docs/guides/probe-results)).
+
+You need `egradx.probe.view` to see results, and `egradx.probe.manage` to retry or discard them. Every organization's Admin role has both.
+
+## 1. Find them
+
+```sh
+curl -s "$API/egradx/probe/results?status=parked" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+[ { "id": "3c9e…", "clusterId": "9a1e…", "workId": "e0a4…", "runId": "7b1d…", "script": "check-disk",
+    "kind": "finished", "sequence": 2147483647, "status": "parked", "attempts": 10,
+    "lastError": "org.springframework.dao.DataIntegrityViolationException: …", "createdAt": "2026-11-10T09:12:00Z" } ]
+```
+
+Add `&clusterId=…` for one cluster's. Without `status`, the list holds both `pending` and `parked` results: those still being tried show their `attempts` and `nextAttemptAt`.
+
+## 2. Fix the cause
+
+`lastError` is the handler's last error, at most 4,000 characters. The application's log has it too: the hub logs a warning, "A probe result handler failed 10 time(s); result … is parked until it is retried", when it parks a result. Fix what made the handler fail, and deploy, before you retry. A retry with the same cause fails the same way.
+
+## 3. Retry
+
+```sh
+curl -s -X POST "$API/egradx/probe/results/$RESULT_ID/retry" -H "Authorization: Bearer $TOKEN"
+```
+
+200 with the result, now `pending`, its attempts reset. It is handed to the handler at once, and the later results of its run follow it. Its `attempt`, as the handler sees it, starts again at 1.
+
+## Results no handler took
+
+A result whose script had no handler when it arrived is `unhandled`. Adding the handler later doesn't hand it over by itself. Read them, with what the handler would get in `payload` (a part's `data` among it):
+
+```sh
+curl -s "$API/egradx/probe/results?status=unhandled&clusterId=$CLUSTER_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+Once the handler is registered and deployed, retry each one, as in step 3. It goes back to `pending` and on to the handler. With still no handler for its script, it is marked `unhandled` again.
+
+## Or discard it
+
+If the result is not worth handling, give up on it:
+
+```sh
+curl -s -X DELETE "$API/egradx/probe/results/$RESULT_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+204. The result is removed, and the later results of its run go on to the handler. The run itself, with its result, stays in the [runs API](/docs/guides/probe-work#runs).
+
+Only a parked or unhandled result can be retried, and only a parked one discarded: any other answers 400 `INVALID_REQUEST`. Both are audited, as `probe.result.retried` and `probe.result.discarded` (the discard keeps the last error).
+
+## From your code
+
+| | Java (`EgradxProbeResults`) | Node (`probes.results`) | Python (`probes.results`) |
+|---|---|---|---|
+| List | `results(caller, "parked", clusterId, 100)` | `await results(caller, 'parked', clusterId, 100)` | `await results(caller, "parked", cluster_id, 100)` |
+| Retry | `retry(caller, resultId)` | `await retry(caller, resultId)` | `await retry(caller, result_id)` |
+| Discard | `discard(caller, resultId)` | `await discard(caller, resultId)` | `await discard(caller, result_id)` |
+
+## Parking less often
+
+- Make the handler idempotent, so a retry is always safe ([order and at-least-once delivery](/docs/guides/probe-results#order-and-at-least-once-delivery)).
+- Catch what you can handle inside the handler. Throw only for what is worth trying again.
+- `egradx.probe.results.max-attempts`, `first-retry` and `max-retry` change the schedule ([configuration](/docs/guides/probe-results#configuration)).
+
+## See also
+
+- [Retries and parked results](/docs/guides/probe-results#retries-and-parked-results) · [Handle probe results in your app](/docs/recipes/handle-probe-results) · [Troubleshooting](/docs/operate/troubleshooting#probe-results)

@@ -1,0 +1,60 @@
+---
+title: Activate an app with a code from the licensing portal
+description: Issue a licence and an activation code in the EGRADX licensing portal, paste the code on the app's Licence page, and see the app check in — with the API calls behind each screen.
+---
+
+<Parity id="licensing" />
+
+A connected deployment is licensed once, with a one-time **activation code**. After that it checks in on its own every 15
+minutes and picks up a renewal, a change of plan or a suspension within seconds ([licensing your app](/docs/guides/licensing)).
+
+You need the app's `egradx.license.portal.url` set to the portal, outbound HTTPS from the server to it, and a person
+holding `egradx.license.manage` in the app (the platform administrator).
+
+## 1. Issue the licence in the portal
+
+In the portal: **Issue a licence** → the customer → the product → **New connected deployment** (a name such as *Acme
+production*) → an edition → adjust features and limits → term and grace → **Issue**. The portal shows the code **once**,
+with a copy button and the words to send with it.
+
+The same through the staff API, as a signed-in portal user with `licensing.portal.manage`:
+
+```sh
+curl -s -X POST "$PORTAL/api/portal/issue" -H "Authorization: Bearer $STAFF_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "customerId": "…", "productId": "…", "mode": "connected", "deploymentName": "Acme production",
+        "environment": "production", "editionId": "…" }'
+```
+
+```json title="200"
+{ "licenseId": "lic_3fa1c2b0d9e4", "seq": 1, "kid": "egradx-lic-2026-…", "deploymentId": "dep_…", "activationCode": "egla_….…" }
+```
+
+The code is single use and lasts 7 days. The portal keeps only its SHA-256. Send it by a channel you would trust with a
+password.
+
+## 2. Paste it on the app's Licence page
+
+**Administration → Licence** → **Connect with an activation code** → paste → **Connect**. Or:
+
+```sh
+curl -s -X POST "$API/egradx/license/activate" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "code": "egla_….…" }'
+```
+
+200 with what was installed (`edition`, `featuresAdded`, `limitsChanged`, `expiresAt`). Everything works at once; no
+restart. If it fails, the page shows the app's own words, for example:
+
+| `details.reason` | The page says |
+|---|---|
+| `code_used` | this code was already used. Ask EGRADX for a new one. |
+| `code_expired` | this code has expired (codes last 7 days). Ask EGRADX for a new one. |
+| `portal_unreachable` | this server can't reach the EGRADX licensing portal. Check outbound HTTPS and your proxy. |
+| `wrong_portal` | the answer did not come from the portal this code is for. Something between this server and the internet may be changing traffic. |
+
+## 3. Check it is connected
+
+The Licence page shows **Connected**, the last check-in, and **What we send to EGRADX**; in the portal the deployment's
+**Check-ins** tab shows the same payload. **Check in now** (`POST /egradx/license/check-in`) checks in at once.
+
+A rebuilt server that must stay the same deployment: in the portal choose **More → Re-activate** for a new code; the old
+key is retired when the new one activates.

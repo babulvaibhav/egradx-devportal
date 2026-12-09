@@ -1,9 +1,9 @@
 ---
 title: The dashboard cache
-description: OIM's dashboard summary, cached per organization and evicted only after a change commits — so a concurrent read can't put stale numbers back.
+description: OIM's dashboard summary, cached in process per organization, evicted after a change commits on every instance through egradx-redis — and still served when Redis is down.
 ---
 
-The dashboard counts products, warehouses, stock and orders: several queries per load. OIM caches the result **per organization** for 60 seconds, and evicts it when something it counts changes.
+The dashboard counts products, warehouses, stock and orders: several queries per load. OIM caches the result **per organization**, in process, for 60 seconds. It evicts the entry on every instance when something it counts changes. All three backends do it the same way, with the same cache name and the same key.
 
 ## Keyed by organization
 
@@ -14,7 +14,9 @@ A cache shared by every organization must never answer one with another's number
 
 <RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/dashboard/application/DashboardService.java" region="dashboard-cache" title="DashboardService.java" />
 
-The organization comes from the SDK's caller, through OIM's `CurrentTenant` bean. The cache is Redis in Docker, and in-process with the `local` profile.
+The organization comes from the SDK's caller, through OIM's `CurrentTenant` bean. The cache is in process in every profile: a Caffeine cache added to the SDK's own cache manager, beside its role-authorities cache.
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/common/config/CacheConfig.java" region="dashboard-cache-config" title="CacheConfig.java" />
 
 </Tab>
 <Tab value="Node">
@@ -29,22 +31,38 @@ The organization comes from the SDK's caller, through OIM's `CurrentTenant` bean
 </Tab>
 </Languages>
 
-## Evicted after the commit
+## Evicted after the commit, on every instance
 
-Every service that changes something the dashboard counts evicts the organization's entry, and the eviction waits until the change has committed. Evicting inside the transaction would leave a gap: a read in that gap misses the cache, reads the database as it was **before** the commit, and caches the old numbers again for 60 seconds.
+Every service that changes something the dashboard counts (products, warehouses, stock, orders and customers) evicts the organization's entry through `egradx-redis`'s cache evictions. The entry goes from this instance's cache at once. Once the change commits, it goes again, and then from every other instance's cache, through a `<prefix>cache:evict` message. Evicting only inside the transaction would leave a gap: a read in that gap misses the cache, reads the database as it was **before** the commit, and caches the old numbers again for 60 seconds.
 
-<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/dashboard/application/DashboardCacheEvictor.java" title="DashboardCacheEvictor.java" />
+<Languages>
+<Tab value="Java">
 
-Node and Python register the eviction on the SDK's transaction (`currentTransaction().afterCommit` / `current_transaction().after_commit`), the same transaction the audit records and events join.
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/dashboard/application/DashboardCacheEvictor.java" region="dashboard-evictor" title="DashboardCacheEvictor.java" />
 
-## With several instances
+</Tab>
+<Tab value="Node">
 
-An in-process cache is per instance: another instance can keep showing old numbers for up to 60 seconds. OIM's Java backend uses Redis in Docker, so every instance shares one cache and one eviction. For the Node and Python backends, the 60-second expiry bounds how stale the numbers can be.
+<RepoSnippet file="apps/egradx-oim/backend-node/src/oim.ts" region="dashboard-evict" title="src/oim.ts" />
 
-## Watch out: Java takes over the SDK's cache too
+</Tab>
+<Tab value="Python">
 
-Declaring a `CacheManager`, as OIM does for Redis, also replaces the one the SDK uses for its role-authority cache. Size and expire it with that in mind.
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/oim.py" region="dashboard-evict" title="oim.py" />
+
+</Tab>
+</Languages>
+
+The eviction joins the SDK's transaction, the same one the audit records and events join. The same writes evict in all three backends.
+
+## When Redis is down
+
+The dashboard does not need Redis: the cache is in process, so it is read and filled as usual. An eviction then happens on its own instance only, and another instance's entry expires within 60 seconds. Once Redis is back, evictions reach every instance again. `conformance/scripts/redis-failure.mjs` checks exactly this against two instances of each backend ([if Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down)).
+
+## Watch out: in Java, add caches, don't replace the manager
+
+A `CacheManager` bean of your own, such as a `RedisCacheManager`, displaces the SDK's, and the role-authority cache moves with it. If that one is Redis, the permission check on every request then needs Redis. OIM adds its cache to the SDK's manager with a `CacheManagerCustomizer<CaffeineCacheManager>` instead ([clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance)).
 
 ## See also
 
-- [Several instances](/docs/operate/multiple-instances) · [Multi-tenancy](/docs/guides/multi-tenancy#the-rules)
+- [Clear a cache on every instance](/docs/recipes/clear-a-cache-on-every-instance) · [Several instances](/docs/operate/multiple-instances) · [Multi-tenancy](/docs/guides/multi-tenancy#the-rules)

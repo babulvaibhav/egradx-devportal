@@ -10,7 +10,7 @@ Joins `@babulvaibhav/egradx-audit` to `@babulvaibhav/egradx-auth`, as the Java `
 | Export | What it is |
 |---|---|
 | `auditWithAuth(auth)` | Adds the audit authorities (`egradx.audit.read`, `egradx.audit.platform.read`) to auth's catalog. Returns the `actors` and `names` options for `createAuditor`. |
-| `authAuditActors` | Who is calling the audit endpoints, and with which scope, from the signed-in caller. |
+| `authAuditActors` | Who is calling the audit endpoints, and with which scope, from the signed-in caller. A service account or a system caller (`runAs.system`) carries its `systemLabel`, so its records name it as a `SYSTEM` actor. |
 | `authAuditNames(auth)` | The names of the people and organizations in a record. |
 | `auditAuthorityContributor` | The authorities alone. |
 
@@ -38,7 +38,8 @@ EgradxAuditAuthorityContributor.
 const authAuditActors: AuditActorResolver;
 ```
 
-Who is signed in to the current request, for the audit trail: egradx-auth's resolved caller.
+Who is signed in to the current request, for the audit trail: egradx-auth's resolved caller. A service account, or code
+run as a system caller (runAs.system), carries its label, so the trail records it as a SYSTEM actor.
 
 ## Functions
 

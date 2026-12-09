@@ -1,0 +1,112 @@
+---
+title: Show only what a person can grant
+description: Role editors, role pickers and member actions that grey out what the signed-in person can't give or touch, with the reason — and the wording for the 403 when the server refuses anyway.
+---
+
+<Parity id="authz.no-escalation" />
+
+The server refuses a person who gives out permissions they don't hold: 403 `PERMISSION_NOT_HELD` ([no escalation](/docs/guides/access-control#no-escalation)). Your screens can know beforehand, from the session, and grey those options out. `useAccess()` (or `accessOf(session)` without React) does the checks.
+
+## 1. A role editor
+
+Let the person tick only the permissions they hold. A role granting any they lack can't be changed at all:
+
+```tsx title="frontend/src/modules/roles/RolePermissions.tsx"
+import { rolePermissions, type RoleGrants } from '@babulvaibhav/egradx-client';
+import { useAccess } from '@babulvaibhav/egradx-react';
+
+export function RolePermissions({ role, catalog, selected, toggle }: {
+  role: RoleGrants; catalog: { name: string; description: string }[];
+  selected: Set<string>; toggle: (name: string) => void;
+}) {
+  const access = useAccess();
+  // The permissions you lack that lock this role, or null when you may change it.
+  const locked = access.withinRole(role) ? null : access.missing(rolePermissions(role));
+
+  return (
+    <fieldset disabled={locked !== null}>
+      {locked && <p>You can't change this role: it grants {locked.join(', ')}, which you don't have.</p>}
+      {catalog.map((permission) => (
+        <label key={permission.name}>
+          <input type="checkbox" checked={selected.has(permission.name)}
+            disabled={!access.canGrant(permission.name)} onChange={() => toggle(permission.name)} />
+          {permission.description}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+```
+
+`rolePermissions(role)` reads a role as `GET /egradx/auth/my/roles` lists it (permission objects or names).
+
+## 2. A role picker
+
+When creating a user, inviting one or changing someone's role, offer only roles within the person's own:
+
+```tsx
+const access = useAccess();
+
+<select value={roleId} onChange={(event) => setRoleId(event.target.value)}>
+  {roles.map((role) => (
+    <option key={role.id} value={role.id} disabled={!access.withinRole(role)}>
+      {role.name}{access.withinRole(role) ? '' : ' (needs permissions you don\'t have)'}
+    </option>
+  ))}
+</select>
+```
+
+## 3. Member actions
+
+Edit, deactivate, reset two-factor and resend an invitation all need the person to be within **the member's** role. Disable them on rows where they aren't:
+
+```tsx
+const refused = !access.withinRole(rolesById.get(member.roleId));
+
+<button disabled={refused} title={refused ? "Needs permissions you don't have" : undefined}>Edit</button>
+```
+
+A role not known on the page (`undefined`, say the roles couldn't be listed) answers true: the server decides. `null` is "no role".
+
+## 4. Word the refusal
+
+The server is still the authority: the role may have changed since the page loaded. Catch `PERMISSION_NOT_HELD` and say what is missing:
+
+```ts
+import { permissionsNotHeld } from '@babulvaibhav/egradx-client';
+
+try {
+  await saveRole(role.id, [...selected]);
+} catch (error) {
+  const missing = permissionsNotHeld(error);       // undefined for any other error
+  if (missing) {
+    toast.error(missing.length
+      ? `You can't do this: it needs ${missing.join(', ')}, which you don't have.`
+      : "You can't do this: it involves permissions you don't have.");
+    return;
+  }
+  throw error;
+}
+```
+
+With the copy-in screens, `errorText(error)` from `egradx-ui.ts` already words it, through `permissionNotHeldText(missing)`.
+
+## What `useAccess()` gives
+
+| | |
+|---|---|
+| `canGrant(permission)` | may add or remove it in a role editor |
+| `withinRole(role)` | may assign the role, change or delete it, resend an invitation with it, or change a member who has it |
+| `within(permissions)`, `missing(permissions)` | the same for any list |
+| `ownerRuleAllows(type, action, ownerId)` | the [owner rule](/docs/recipes/act-only-on-own-records#5-offer-the-button-only-where-it-works) |
+| `platform` | a platform session: within everything for granting |
+
+## In OIM
+
+Both frontends do all four: the role sheet locks roles and permissions, the user and invitation forms grey out roles, and member rows disable their actions, each with the reason beside it. The reasons are worded in one file:
+
+<RepoSnippet file="apps/egradx-oim/frontend/src/lib/access.ts" title="frontend/src/lib/access.ts" />
+
+## See also
+
+- [Access control within an organization](/docs/guides/access-control#the-browser) · [Delegate managing people](/docs/recipes/delegate-managing-people)

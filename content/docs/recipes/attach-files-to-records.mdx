@@ -91,7 +91,7 @@ export function OrderAttachments({ orderId, notify }: { orderId: string; notify:
     <Attachments
       attachedType="order"
       attachedId={orderId}
-      maxSize={25 * 1024 * 1024}           // the server's egradx.files.max-size
+      maxSize={25 * 1024 * 1024}           // up to egradx.files.resumable.max-size (5 GB): files over 8 MB go in parts
       canUpload={hasAuthority('order.create')}
       canDelete={hasAuthority('order.create')}
       onNotify={notify}
@@ -100,7 +100,7 @@ export function OrderAttachments({ orderId, notify }: { orderId: string; notify:
 }
 ```
 
-`canUpload` and `canDelete` only hide buttons; the policy decides. Of your own design, use the hooks:
+`canUpload` and `canDelete` only hide buttons; the policy decides. Files over 8 MB go in parts, with pause and resume ([upload large files](/docs/recipes/upload-large-files)). Of your own design, use the hooks:
 
 ```tsx
 const attachments = useAttachments({ attachedType: 'order', attachedId: order.id });
@@ -113,7 +113,7 @@ const upload = useFileUpload({ attachedType: 'order', attachedId: order.id, maxS
 
 ## 3. Let a proxy pass the upload
 
-A reverse proxy in front of the API needs a body limit above `max-size`: with nginx, `client_max_body_size 30m;` for the 25 MB default. With Next.js, keep the backend-for-frontend's path out of `proxy.ts`'s matcher ([web](/docs/guides/files#the-frontend)).
+A reverse proxy in front of the API needs a body limit above `max-size` and the 8 MB parts of a large file: with nginx, `client_max_body_size 30m;` for the defaults. With Next.js, keep the backend-for-frontend's path out of `proxy.ts`'s matcher ([web](/docs/guides/files#the-frontend)).
 
 ## How it behaves
 

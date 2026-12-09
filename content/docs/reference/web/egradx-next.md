@@ -118,6 +118,7 @@ Uploads and downloads of the files API (`/egradx/files/**`, `/egradx/auth/my/pro
 | <a id="property-refreshmaxageseconds"></a> `refreshMaxAgeSeconds?` | `number` | How long the refresh token and the session are kept. Match the API's refresh-token lifetime (`egradx.auth.refresh-token-ttl-days`, default 7 days). Default 7 days. |
 | <a id="property-samesite"></a> `sameSite?` | `"lax"` \| `"strict"` | Default `lax`: sent on top-level navigations from other sites, never on their requests. |
 | <a id="property-secure"></a> `secure?` | `boolean` \| `"auto"` | Whether the cookies are `Secure`. Default `auto`: when the request came over https (directly, or by `X-Forwarded-Proto` from a proxy in front). |
+| <a id="property-trusteddevicemaxageseconds"></a> `trustedDeviceMaxAgeSeconds?` | `number` | How long a remembered device (two-factor sign-in's "remember this device") is kept. Match the API's `egradx.auth.two-factor.remember-device`. Default 30 days. |
 
 ***
 
@@ -175,6 +176,10 @@ Signing in with an emailed code or a provider, and signing up, issue sessions li
 provider's start (`/api/egradx/auth/oidc/{id}/start`) and callback are browser navigations through it: the API's
 redirects pass back as they are. The frontend's callback page (`/auth/callback`) exchanges the code through it.
 
+Two-factor sign-in finishes through it too. A remembered device ("remember this device") becomes an HttpOnly cookie
+of its own, which outlives signing out, and the BFF sends it as `X-Egradx-Trusted-Device` on the sign-ins that may
+ask for a second factor.
+
   // lib/egradx.ts
   export const bff = createEgradxBff({ apiUrl: process.env.EGRADX_API_URL! });
   // app/api/[...path]/route.ts
@@ -200,6 +205,6 @@ redirects pass back as they are. The frontend's callback page (`/auth/callback`)
 | `routeHandlers.PATCH()` | (`request`) => `Promise`\<`Response`\> | `handle` | - |
 | `routeHandlers.POST()` | (`request`) => `Promise`\<`Response`\> | `handle` | - |
 | `routeHandlers.PUT()` | (`request`) => `Promise`\<`Response`\> | `handle` | - |
-| `getSession()` | () => `Promise`\< \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null`\> | - | The signed-in session, for server components, route handlers and server actions: the person, the organization and the authorities, minus the tokens. Null without one. Read from the cookies, unchecked: the API checks the token on every call. |
+| `getSession()` | () => `Promise`\< \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null`\> | - | The signed-in session, for server components, route handlers and server actions: the person, the organization and the authorities, minus the tokens. Null without one. Read from the cookies, unchecked: the API checks the token on every call. |
 | `guard()` | (`request`, `guard`) => `Promise`\<`Response` \| `undefined`\> | - | For `proxy.ts` (`middleware.ts` before Next 16), before any page renders. Someone without a session is sent to sign in. Someone whose access token is about to expire has it refreshed here, where cookies can be set: the new cookies go to the browser, and to the page rendering now, so its server components (which cannot set cookies) never refresh themselves. Otherwise it returns nothing: go on. It checks only that a session cookie is there; the API decides what it is worth. |
 | `serverFetch()` | (`path`, `init?`) => `Promise`\<`Response`\> | - | fetch to the API as the signed-in person, from the server: `path` below `apiUrl`, e.g. `/v1/products`. The token is refreshed when it has expired; the new cookies are kept where Next allows setting them (route handlers and server actions). A server component cannot set them: `guard` in `proxy.ts` refreshes before the page renders so that it need not, and should it still, the next caller with the old cookie gets the same new tokens from this process rather than presenting a replaced refresh token to the API. |

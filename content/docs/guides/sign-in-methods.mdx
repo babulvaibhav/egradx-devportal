@@ -65,7 +65,7 @@ An unverified email can't make an account or be linked to one (`OIDC_EMAIL_NOT_V
 
 ### An emailed code
 
-`POST /egradx/auth/email-code { email }` always answers **204**, so the form never reveals whether an account exists. A code goes only to an active account. Then `POST /egradx/auth/email-code/verify { email, code, organizationId? }` answers with the usual sign-in result. A code lasts 10 minutes, survives 5 wrong tries, and a new one can be asked for after 60 seconds. Codes are stored as Argon2 hashes, one per address and purpose.
+`POST /egradx/auth/email-code { email }` always answers **204**, so the form never reveals whether an account exists. A code goes only to an active account. Then `POST /egradx/auth/email-code/verify { email, code, organizationId? }` answers with the usual sign-in result, or `TWO_FACTOR_REQUIRED` when a [second factor](/docs/guides/two-factor) is due. A code lasts 10 minutes, survives 5 wrong tries, and a new one can be asked for after 60 seconds. Codes are stored as Argon2 hashes, one per address and purpose.
 
 ### Signing up
 
@@ -496,7 +496,8 @@ The emails are [notification types](/docs/reference/notification-types) of the S
 - **ID tokens are verified locally** against the provider's published keys, which are cached. The provider must be reachable from your API at sign-in.
 - **Round trips and codes expire**: a round trip after 10 minutes, a code after 10 minutes. The hourly clean-up deletes them.
 - **`POST /egradx/auth/register` is deprecated.** It makes an account in no organization, and answers `SIGNUP_DISABLED` unless `signup.legacy-register` is on. Use sign-up.
-- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML, a second factor.
+- **A second factor** follows a password or an emailed code when the person has turned it on or their organization requires it; provider sign-ins are never asked ([two-factor sign-in](/docs/guides/two-factor)).
+- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML.
 
 ## In OIM
 

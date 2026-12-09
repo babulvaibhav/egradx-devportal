@@ -1,0 +1,55 @@
+---
+title: Keep a probe from running Java code
+description: Limit a probe's scripts to the objects bound into them, to some languages, and without server-sent jars — set by whoever runs the probe.
+---
+
+<Parity id="probe.client" />
+
+By default a script has full host access, as before: Java classes through `Java.type`, files and processes. Every script comes signed by the probe's own hub, but the person who runs the probe on a customer's machine can still decide how much a script may reach. These are settings of [the probe program](/docs/guides/probe-program); the hub can't change them.
+
+## 1. Only the bound objects
+
+```sh
+EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers
+```
+
+Scripts then reach only the objects bound into them (`serviceParameters`, `probeClient`, `cacheService`, `log`, `variableMap`, and [the rest](/docs/guides/probe-scripts#what-a-script-sees)) and the [helper classes](/docs/guides/probe-helpers#host-access). `Java.type` loads `com.egradx.probe.helpers.*` and the few library types their methods take, and nothing else. No files, no processes, no threads, no native access. A script that tries fails its run, with the error in the run.
+
+## 2. Only some languages
+
+```sh
+EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES=JavaScript
+```
+
+By default a probe runs every language it has: JavaScript, and Python if it has the [Python scripts pack](/docs/recipes/add-python-scripting-to-a-probe). With the setting, a Python script sent to this probe fails its run with "This probe can't run Python scripts: its settings allow only JavaScript (egradx.probe.client.scripts.languages). To allow Python, add it to that setting and restart the probe." The probe tells the hub only the languages it allows, so its **Script languages** say `JavaScript`.
+
+## 3. No server-sent jars
+
+```sh
+EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES=false
+```
+
+A script version with libraries fails its run with "This probe does not take server-sent libraries (egradx.probe.client.scripts.libraries)". Resources (plain files) still arrive.
+
+## 4. Restart the probe
+
+Settings are read at start. In Docker:
+
+```sh
+docker run -d --restart unless-stopped \
+  -v egradx-probe:/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_DATADIR=/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+  -e EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers \
+  -e EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES=JavaScript \
+  -e EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES=false \
+  <an image with Java 21 and the -exec jar>
+```
+
+## Before you choose `helpers`
+
+Scripts that use the [helper classes](/docs/guides/probe-helpers) (SNMP, SSH, WMI, ping, …) run under `helpers`. Scripts that load other Java classes, read files or start processes need `full`, and so do screenshots, which load Selenium's `OutputType`. Tell the application's team which you chose, so they send that probe only scripts that fit.
+
+## See also
+
+- [What the probe's owner decides](/docs/guides/probe-scripts#what-the-probes-owner-decides) · [Probe helpers](/docs/guides/probe-helpers#host-access) · [The probe program](/docs/guides/probe-program#settings) · [Security checklist](/docs/operate/security)

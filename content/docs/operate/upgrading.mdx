@@ -49,6 +49,29 @@ Upgrade every service that shares a database together. All three languages ship 
 - **Your migrations** run as before, in their place in the order.
 - **Data written by an older build** stays readable: tokens, sealed secrets, audit records, queued messages and outbox events keep their formats, which test vectors in the SDK's contracts pin.
 
+## Java: Spring Boot 4 and Jackson 3 (2026-11-28)
+
+From the republish of 2026-11-28 the Java SDK is built on **Spring Boot 4.2.0** (Spring Framework 7, Spring Security 7, Spring Cloud 2026.0.0) and **Jackson 3**, on Java 21. It needs both: there is no Spring Boot 3 build. An application moves with it:
+
+1. **The parent** `spring-boot-starter-parent` goes to `4.2.0`. `spring-boot-starter-web` is `spring-boot-starter-webmvc` now, `spring-boot-starter-oauth2-resource-server` is `spring-boot-starter-security-oauth2-resource-server`, and MockMvc tests add `spring-boot-starter-webmvc-test` (test scope). Tracing over OTLP adds `org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry` beside `micrometer-tracing-bridge-otel` and `opentelemetry-exporter-otlp`.
+2. **Jackson 3:** imports move from `com.fasterxml.jackson.databind` and `.core` to `tools.jackson.databind` and `tools.jackson.core` (the annotations stay in `com.fasterxml.jackson.annotation`). `JsonProcessingException` is `JacksonException`, and unchecked; an `ObjectMapper` is built with `JsonMapper.builder()…build()` and can't be changed after; `java.time` is built in, so drop `jackson-datatype-jsr310` and `JavaTimeModule`. Inject Spring Boot's `JsonMapper` rather than making your own.
+3. **The JSON stays the same.** The SDK sets `spring.jackson.use-jackson2-defaults=true` and `spring.jackson.mapper.detect-parameter-names=true` (lowest precedence, so yours win): properties in the order they are declared, enums by name, dates as ISO-8601 text, unknown properties ignored, as on Spring Boot 3. The SDK's own mappers do the same (`JsonMapper.builder().configureForJackson2()`). Set `spring.jackson.use-jackson2-defaults=false` only if you want Jackson 3's own defaults for your endpoints, and check your responses again.
+4. **Renamed keys** (a key under its old name is ignored, not refused):
+
+| Spring Boot 3 | Spring Boot 4 |
+|---|---|
+| `spring.grpc.server.host` | `spring.grpc.server.address` |
+| `spring.grpc.server.keep-alive.*` (`permit-time`, `permit-without-calls`) | `spring.grpc.server.keepalive.*` (`permit.time`, `permit.without-calls`) |
+| `spring.grpc.server.max-inbound-message-size` | `spring.grpc.server.inbound.message.max-size` |
+| `spring.http.client.connect-timeout`, `read-timeout` | `spring.http.clients.connect-timeout`, `read-timeout` |
+| `management.otlp.tracing.endpoint` | `management.opentelemetry.tracing.export.otlp.endpoint` |
+| `management.otlp.tracing.export.enabled` | `management.tracing.export.otlp.enabled` |
+| `server.forward-headers-strategy` (`native`, `framework`, `none`) | `server.request.header.forwarded.strategy` (`web-server`, `framework`, `none`) |
+
+**Health:** Spring Boot 4 turns on the liveness and readiness groups, so `/actuator/health` also lists `"groups": ["liveness", "readiness"]`; set `management.endpoint.health.probes.enabled: false` to keep the old answer (OIM does).
+
+`org.springframework.boot:spring-boot-properties-migrator` (runtime scope, for one start) prints any other key of yours that moved. Node and Python applications change nothing.
+
 ## Before upgrading production
 
 1. Read [what's new](/docs/whats-new) since your last upgrade.

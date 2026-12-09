@@ -1,0 +1,52 @@
+---
+title: Delegate managing people
+description: A "Team lead" role that invites and manages the people below it, and can't make anyone an Admin — what no escalation lets each role do, and the 403 when it refuses.
+---
+
+<Parity id="authz.no-escalation" />
+
+An administrator wants a team lead to invite and look after the shop-floor staff, without handing over the whole organization. Nothing to build: give the team lead a role, and the SDK's **no-escalation** rule keeps them inside it.
+
+## 1. Make the role
+
+The team lead needs the people permissions, and **every permission of the roles they will hand out**. In OIM, Staff holds `product.read`, `warehouse.read`, `inventory.read`, `order.read`, `order.create`, `order.cancel` and `customer.read`, so:
+
+```sh
+curl -X POST "$API/egradx/auth/my/roles" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{
+  "name": "Team lead",
+  "description": "Invites and manages Staff",
+  "authorityNames": ["egradx.user.read", "egradx.user.manage",
+    "product.read", "warehouse.read", "inventory.read", "order.read", "order.create", "order.cancel", "customer.read"]
+}'
+```
+
+The administrator creating it must hold all of those themselves. An organization's Admin does. From code that runs with no caller (your organization-created listener), `createSystemRole` makes it for every new organization.
+
+## 2. What the team lead can do
+
+| They try to | Answer |
+|---|---|
+| Invite someone as Staff, resend that invitation | allowed: Staff is within their role |
+| Edit a Staff member, reset their password or two-factor, deactivate them | allowed |
+| Move a Staff member to Team lead | allowed: Team lead is within their own role |
+| Invite someone as Manager or Admin | 403 `PERMISSION_NOT_HELD`, `missing`: what Manager or Admin has that they lack |
+| Change, deactivate or reset an Admin or a Manager | 403 `PERMISSION_NOT_HELD` |
+| Change their own role to Manager | 403 `PERMISSION_NOT_HELD`: Manager has `order.cancel.any` and more |
+| Add a permission to any role | 403 `ACCESS_DENIED`: they hold no `egradx.role.manage` |
+| Make a service account key | 403 `ACCESS_DENIED`: they hold no `egradx.service-account.manage` |
+
+Each `PERMISSION_NOT_HELD` is recorded as `auth.grant.denied`: who tried, what (`invitation.create`, `user.update`…), on whom, and what they lacked.
+
+## 3. Keep the rule in mind when roles change
+
+- **Adding a permission to Staff** that the team lead doesn't hold puts Staff out of their reach: they can no longer invite or change Staff. Add it to Team lead too.
+- **Platform administrators are exempt.** They can manage any organization's people.
+- **One role per person.** A team lead who also needs `order.cancel.any` gets it on the Team lead role.
+
+## 4. In the frontend
+
+Grey out the roles and members out of reach, before the server refuses: `useAccess().withinRole(role)`. See [show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant).
+
+## See also
+
+- [No escalation](/docs/guides/access-control#no-escalation) · [Invite a user](/docs/recipes/invite-a-user) · [Add a permission and give it to a role](/docs/recipes/add-a-permission)

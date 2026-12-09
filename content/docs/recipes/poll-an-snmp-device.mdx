@@ -1,0 +1,90 @@
+---
+title: Poll an SNMP device
+description: A probe script that reads a device's name, uptime and interfaces over SNMP v2c or v3, with the community sent as a secret, run every 5 minutes.
+---
+
+<Parity id="probe.helpers" />
+
+The probe's SNMP helper needs nothing installed: it speaks UDP to the device from the probe's network ([SNMP](/docs/guides/probe-helpers#snmp)). The work is sent as in [sending work to probes](/docs/guides/probe-work).
+
+You need a connected probe that can reach the device on UDP 161, and `egradx.probe.script.manage` and `egradx.probe.manage`.
+
+## 1. Write the script
+
+```js title="snmp-poll.js"
+var B = Java.type('com.egradx.probe.helpers.snmp.SnmpClientBuilder');
+var F = Java.type('com.egradx.probe.helpers.snmp.SnmpField');
+var E = Java.type('com.egradx.probe.helpers.snmp.SnmpEnumField');
+
+var results = new B().withHostPort(serviceParameters.get('host'), 161)
+  .withCommunityString(serviceParameters.get('community'))
+  .withQuery('get', 'system', new F('sysName.0', 'name'), new F('sysUpTime.0', 'uptime'))
+  .withQuery('table', 'interfaces', new F('ifDescr', 'descr'), new E('ifOperStatus', 'status', 'IF-MIB', 'ifOperStatus'),
+             new F('ifInOctets', 'inOctets'))
+  .build().execute();
+
+({ system: results.get(0).get('system'), interfaces: results.get(1).get('interfaces') })
+```
+
+- **`get`** reads the OID itself, so name the instance: `sysName.0`. With two fields it returns a map: `{name: 'router-1', uptime: 8640000}`.
+- **`table`** returns one map per row: `[{descr: 'eth0', status: 'up', inOctets: 123456789}, ...]`.
+- **Counters and TimeTicks** are longs; `SnmpEnumField` turns `ifOperStatus` into its label.
+- The names come built in: SNMPv2-MIB, IF-MIB, HOST-RESOURCES-MIB and ENTITY-MIB. Anything else takes its numeric OID, or a name from `withNames`.
+
+## 2. Register it
+
+```sh
+jq -n --rawfile content snmp-poll.js '{ language: "JavaScript", content: $content }' |
+  curl -s -X POST "$API/egradx/probe/scripts/snmp-poll/versions" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @-
+```
+
+`jq` puts the file's text into the JSON.
+
+## 3. Send it every 5 minutes, with the community as a secret
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "snmp-poll", "parameters": { "host": "10.0.0.5" },
+        "secrets": { "community": "…" },
+        "schedule": { "type": "cron", "cron": "0 0/5 * * * ?" }, "runTimeoutSeconds": 60 }'
+```
+
+The community is a password: send it in `secrets`, never in `parameters`. The script reads both in `serviceParameters`.
+
+## 4. With SNMP v3
+
+Replace the community with a v3 user, and send the passphrases as secrets:
+
+```js
+new B().withHostPort(serviceParameters.get('host'), 161).withVersion(3)
+  .withUsm(serviceParameters.get('user'), '')
+  .withAuthentication('SHA', serviceParameters.get('authPassphrase'))
+  .withPrivacy('AES128', serviceParameters.get('privPassphrase'))
+  // ...the same queries
+```
+
+## 5. When there's no answer
+
+The run fails with `SocketTimeoutException`: "No SNMP answer from … (a wrong community gets no answer either)". Check the community first, then the address, the port and the firewall.
+
+To report the device as unreachable instead of failing the run, catch it:
+
+```js
+var client = new B().withHostPort(serviceParameters.get('host'), 161)
+  .withCommunityString(serviceParameters.get('community'))
+  .withQuery('get', 'name', new F('sysName.0')).build();
+var result;
+try {
+  result = { reachable: true, name: client.execute().get(0).get('name') };
+} catch (e) {
+  log.warn('No answer from ' + serviceParameters.get('host') + ': ' + e.getMessage());
+  result = { reachable: false };
+}
+result
+```
+
+## See also
+
+- [SNMP](/docs/guides/probe-helpers#snmp) · [Run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule) · [Troubleshooting](/docs/operate/troubleshooting#probe-helpers)

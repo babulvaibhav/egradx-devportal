@@ -1,0 +1,76 @@
+---
+title: Take a screenshot with headless Chrome
+description: A probe script that opens a page in headless Chrome, checks it, and returns its title and a screenshot — with the browser always quit, and drivers for sites without internet.
+---
+
+<Parity id="probe.helpers" />
+
+Every script has `chromeDriverFactory` and `firefoxDriverFactory`, on Selenium 4 ([browsers](/docs/guides/probe-helpers#browsers)). The work is sent as in [sending work to probes](/docs/guides/probe-work).
+
+You need a connected probe (full or `helpers` host access: both load Selenium's `OutputType`), and Chrome installed on the probe's machine or in its image.
+
+## 1. Write the script
+
+```js title="page-check.js"
+var OutputType = Java.type('org.openqa.selenium.OutputType');
+var By = Java.type('org.openqa.selenium.By');
+
+var driver = chromeDriverFactory.getDriver();   // headless
+var started = Date.now();
+try {
+  driver.get(serviceParameters.get('url'));
+  var found = driver.findElements(By.cssSelector(serviceParameters.get('expect'))).size() > 0;
+  ({ title: driver.getTitle(), found: found, millis: Date.now() - started,
+     screenshot: driver.getScreenshotAs(OutputType.BASE64) })
+} finally {
+  driver.quit();
+}
+```
+
+- **`getDriver()`** starts Chrome headless, with chromedriver found or downloaded by Selenium Manager.
+- **`driver.quit()` in `finally`** ends the browser even when the page fails. The probe also quits any browser a run leaves open when the run ends, but don't rely on it in a loop.
+- **The screenshot** is a PNG in base64, in the run's result. It can be large: keep it for the runs that need it.
+
+## 2. Your own Chrome options
+
+Pass `ChromeOptions` to `getDriver(options)`. They are used as given, so add `--headless=new` yourself:
+
+```js
+var ChromeOptions = Java.type('org.openqa.selenium.chrome.ChromeOptions');
+var options = new ChromeOptions();
+options.addArguments('--headless=new', '--window-size=1280,1024');
+var driver = chromeDriverFactory.getDriver(options);
+```
+
+`firefoxDriverFactory.getDriver()` does the same with Firefox and geckodriver.
+
+## 3. Register it and send it
+
+Register `page-check.js` as in [poll an SNMP device](/docs/recipes/poll-an-snmp-device#2-register-it), then:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "page-check", "parameters": { "url": "https://intranet.example.com/", "expect": "#sign-in" },
+        "runTimeoutSeconds": 120 }'
+```
+
+## 4. On a site without internet
+
+Selenium Manager can't download drivers there. Put `chromedriver` (and `geckodriver` for Firefox), matching the installed browsers, in a folder on the probe's machine, and point the probe at it:
+
+```sh
+EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH=/opt/egradx-probe/drivers
+```
+
+On Windows the files are `chromedriver.exe` and `geckodriver.exe`. Restart the probe: settings are read at start.
+
+## 5. To watch it run
+
+On a machine with a desktop, `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_HEADLESS=false` starts `getDriver()` browsers with a window.
+
+"Unable to find CDP implementation" in the probe's log is harmless ([troubleshooting](/docs/operate/troubleshooting#unable-to-find-cdp-implementation-in-the-log)).
+
+## See also
+
+- [Browsers](/docs/guides/probe-helpers#browsers) · [Troubleshooting](/docs/operate/troubleshooting#a-browser-doesnt-start-on-a-site-without-internet) · [Keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach)

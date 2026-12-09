@@ -15,13 +15,16 @@ React bindings for [`@babulvaibhav/egradx-client`](/docs/reference/web/egradx-cl
 | `useSignInMethodList(options)` | Headless sign-in methods: which to render (the app's `methods`, `order`, `labels` intersected with the server's options), their actions (`startProvider`, `requestEmailCode`, `resendEmailCode`, `verifyEmailCode`, `signInWithPassword`, `chooseOrganization`, `back`) and state (`loading`, `step`, `pending`, `error`, `retryAfter`, `signupOpen`). See below. |
 | `useProviderSignIn({ returnTo?, invitationToken?, onBeforeNavigate?, disabled? })` | Just the provider buttons' part: `{ going, start(id) }`. `onBeforeNavigate` runs before the browser leaves, and returning `false` keeps it on the page; the invitation is kept for the callback page. |
 | `useSignInOptions()` | What the sign-in page can offer (`data.password`, `data.emailCode`, `data.signup`, `data.providers`), with `loading`, `error` and `reload`. It is public, so unlike the data hooks it loads while signed out. |
+| `useAccess()` | `accessOf` of the current session (see the client): `within`, `canGrant`, `withinRole` and `ownerRuleAllows`, for role editors, role pickers, member actions and record actions. |
 | `<Can authority="..." fallback={...}>` | Shows its children only to a session holding the authority (or any of a list). It is a UX affordance; the server enforces the rule. |
 | `useInbox({ pageSize?, onNotification? })` | The notification inbox: items, unread count, stream status, `loadMore`, `reload`, `markRead` and `markAllRead`. |
 | `useAuditLog(options)`, `useAuditTimeline(type, id)`, `useAuditActions()`, `useAuditRecord()`, `useAuditExport()` | The audit trail with `setFilter` and `loadMore`; one thing's history; the action catalog; one record and the CSV export on demand. |
 | `useNotificationChannels()`, `useNotificationTypes()`, `useDeliveryLog(options)` | Notification administration: channels with `save`, `remove`, `clearSecret`, `test`; the message types; the delivery log with `setFilter`, `setPage`, `requeue`. Each takes `{ platform: true }` for the platform's own. |
 | `useContacts()`, `useNotificationPreferences()` | The signed-in person's addresses (add, remove, make primary, verify) and notification preferences (`save`). |
 | `useSignInMethods()` | The signed-in person's sign-in methods: `data.password`, `data.identities`; `link` (resolves with the URL to send the browser to), `unlink`, `setPassword`. |
-| `useAttachments({ attachedType, attachedId })`, `useFileUpload(options)`, `useFileObjectUrl(file)`, `useProfilePhoto()` | Files: a record's files with `upload`, `remove` and `download`; one upload's `progress`, `error` and `cancel`; a URL to show a file at; the signed-in person's photo with `set` and `remove`. See **Files** below. |
+| `useAttachments({ attachedType, attachedId })`, `useFileUpload(options)`, `useResumableUpload(options)`, `useFileObjectUrl(file)`, `useProfilePhoto()` | Files: a record's files with `upload`, `remove` and `download`; one upload's `progress`, `error` and `cancel`; a large file in parts with `pause` and `resume`; a URL to show a file at; the signed-in person's photo with `set` and `remove`. See **Files** below. |
+| `useProbeClusters()`, `useProbeCluster(id)`, `useProbes(clusterId?)`, `useProbe(id)`, `useProbeSession(id)`, `useProbeTokens(clusterId)`, `useProbeScripts()`, `useProbeScript(name, version?)`, `useProbeWork(clusterId)`, `useProbeWorkItem(id)`, `useProbeRuns(workId)`, `useProbeRunLog(runId)`, `useProbeResults()`, `useProbeLive(options)`, `useProbeLiveLog(probeId)` | Probe administration and live status, through the application's backend only. See **Probes** below. |
+| `useAssistant(options)`, `useAssistantContext({ screen, title, record, hints })`, `useAssistantProfile(screen?)`, `useAssistantSettings()` | The in-app assistant: the panel's state (profile, `ready` and the setup message, the conversation, the answer streaming in, tool lines, pending action cards, citations, usage, error, `send`, `stop`, `newConversation`, `open`, `confirm`, `reject`, the history); what a page shows, as ids and names only (sent with each message); whether it is on for a screen; and the organization's setup (`save`, `setKey`, `removeKey`, `testKey`). |
 | `useAction(fn)` | A change the person makes: `{ run, pending, error, reset }` for its button and message. `error` is an `EgradxApiError`. |
 | `useStore(create, key)` | Binds any `@babulvaibhav/egradx-client` store, including an application's own `createQuery`, the way the hooks above do. |
 
@@ -46,6 +49,64 @@ const photo = useProfilePhoto();
 - **Errors.** `upload.error` and `photo.changeError` carry the server's code: `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED`, `FILE_EMPTY`, `FILE_REJECTED`, `FILE_STORAGE_UNAVAILABLE`, `ACCESS_DENIED`. `accept` and `maxSize` are checked before sending, with the same codes, so one wording covers both. `cancel()` stops an upload without an error.
 - **Showing a file.** A download needs the session. `useFileObjectUrl(idOrContentUrl)` gives a URL for `src` or `href`: with the token in the browser it fetches the bytes with it into an object URL, revoked when the file changes or the component unmounts; behind [`@babulvaibhav/egradx-next`](/docs/reference/web/egradx-next) the cookie goes with the plain URL, which it uses as it is. A Content-Security-Policy must allow `blob:` in `img-src` (and `frame-src` for PDFs) for object URLs.
 - **Progress** comes from XMLHttpRequest in the browser (see the client's **Files**).
+- **Large files.** `useResumableUpload(options)` takes `useFileUpload`'s options (plus `parallel`, `singleUploadUpTo`, `retries`, `retryDelayMs`) and sends files over 8 MB in parts (the client's `uploadResumable`). It adds `pause()`, `resume()`, `paused`, `resumable` (the current file goes in parts), `file` (the one under way, or the one that last failed) and `result`. `upload(file)` resolves once the file is stored, across pauses. `cancel()` stops it and has the server drop its parts, or discards the one that last failed. After a failure, `upload(upload.file)` (or the same file chosen again, even after a reload) sends only the missing parts. Unmounting pauses.
+
+## Probes
+
+The hooks talk only to the application's backend: its REST API under `/egradx/probe`, its live stream, and file storage for run files. The browser never reaches a probe. Each hook returns the store's snapshot (`data`, `loading`, `fetching`, `error`) with `reload` and its actions. An action reloads the data once it is done. Wrap an action in `useAction` for its button's pending state and error.
+
+```tsx
+// A cluster screen: its probes live, its work reloaded as work changes. One stream.
+const work = useProbeWork(clusterId);
+const live = useProbeLive({ clusterId, onWork: () => void work.reload() });
+live.list.map((p) => `${p.name} ${p.connected ? 'connected' : 'offline'} cpu ${p.cpuUsedPercent}%`);
+
+// A probe screen: status and live log on the same stream.
+const probe = useProbeLive({ probeId, logs: true });
+probe.log.lines;                 // oldest first, at most 1000
+probe.log.paused ? probe.resume() : probe.pause();
+
+// Commands are calls to the backend.
+const session = useProbeSession(probeId);
+const end = useAction(session.end);
+<button onClick={() => end.run()} disabled={end.pending}>End session</button>
+```
+
+| Hook | Data and actions |
+|---|---|
+| `useProbeClusters()` | `data`; `create`, `update(id, patch)`, `enable(id)`, `disable(id)` |
+| `useProbeCluster(clusterId)` | `data`; `update(patch)`, `enable()`, `disable()` |
+| `useProbes(clusterId?, { status?, connected?, limit? })` | A cluster's probes, or the organization's; `create({ name, clusterId? })` returns the one-time enrolment token |
+| `useProbe(probeId)` | `data`; `enable()`, `disable()`, `remove()`, `issueEnrolmentToken()`, `issueActivationKey()` (each `value` is shown once) |
+| `useProbeSession(probeId)` | `data` (null when there is no session); `end()` |
+| `useProbeTokens(clusterId)` | `data` (without secrets); `issue({ uses, lifetimeSeconds? })`, `revoke(tokenId)` |
+| `useProbeScripts()`, `useProbeScript(name, version?)` | The scripts with `register(name, version)`; a version's content, stop script and files with `register(version)` |
+| `useProbeWork(clusterId, { status?, limit? })`, `useProbeWorkItem(workId)` | A cluster's work with `send(request)` and `cancel(workId, reason?)`; one piece of work with `cancel(reason?)` |
+| `useProbeRuns(workId)`, `useProbeRunLog(runId)` | A work's runs (files, result); a run's stored log, which is the record |
+| `useProbeResults({ status?, clusterId?, limit? })` | `data`; `retry(id)`, `discard(id)` |
+| `useProbeRunFileDownload()` | `run(file)`: saves a run's file through file storage |
+| `useProbeAdmin()` | Every probe REST call, for anything else |
+| `useProbeLive({ clusterId?, probeId?, logs?, maxLines?, onProbe?, onRun?, onWork? })` | `probes` (map) and `list`, seeded from REST and updated live; `runs`, `work`, `lastRun`, `lastWork`; `status`, `loading`, `error`; with `logs`, `log` plus `pause`, `resume`, `clear`. It reloads from REST on each `open`, since nothing is replayed |
+| `useProbeLiveLog(probeId, { max = 1000 })` | Only the live log: `lines`, `paused`, `held`, `dropped`, `status`; `pause`, `resume`, `clear` |
+
+- **One stream per screen.** Each `useProbeLive` (and `useProbeLiveLog`) opens its own SSE stream, and the backend closes a person's oldest stream past `egradx.probe.live.max-streams-per-user` (5 by default). A probe screen gets its status and its log from one `useProbeLive({ probeId, logs: true })`.
+- **Live log lines are best effort.** They are not stored and never sent again, and `dropped` counts what the rate limit cut. While the log is paused, new lines are held (counted in `held`) up to `max`, and `resume()` shows them.
+- **Gating.** Wrap actions in `<Can authority="egradx.probe.manage">`, and script registration in `egradx.probe.script.manage`. The server enforces both.
+- Copy-in screens built on these hooks are the `probe-admin` block of `@babulvaibhav/egradx-ui`.
+
+## Licensing
+
+`GET /egradx/license` for the signed-in person, read again on window focus and every 60 s (contracts/licensing). A backend without licensing answers 404, which reads as state `UNLICENSED_BACKEND`, active, so nothing is gated.
+
+| Hook or component | What it gives |
+|---|---|
+| `useLicense()` | `state`, `active`, `edition`, `features`, `has(feature)`, `message` (everyone's words and, for holders of `egradx.license.manage`, the administrator's next step), `warnings`, `banners`, `development`, `administrator`, `reload` |
+| `<LicenseGate bypass? licencePage? notice? loading?>` | its children while the licence is active, else the full-page notice ("Licence not found", "Licence expired", ...); `bypass` lets the Licence page and sign-in through |
+| `<Licensed feature fallback?>` | its children only when the licence includes the feature |
+| `<LicenseBanner render?>` | the development warning, licence warnings and messages from EGRADX |
+| `useLicenseDetails()`, `useLicenseAdmin()`, `saveLicenseFile(file)` | the Licence page's details; install (with `dryRun`), activate, check in, the activation request, usage report and command file |
+
+The copy-in Licence page is the `license-page` block of `@babulvaibhav/egradx-ui`.
 
 ## Customize the sign-in methods
 
@@ -161,7 +222,7 @@ Runs it; rejects with the EgradxApiError, which `error` also holds until the nex
 | Property | Type |
 | ------ | ------ |
 | <a id="property-isauthenticated"></a> `isAuthenticated` | `boolean` |
-| <a id="property-session"></a> `session` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` |
+| <a id="property-session"></a> `session` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` |
 | <a id="property-status"></a> `status` | `SessionStatus` |
 
 #### Methods
@@ -178,7 +239,7 @@ Takes over a session the server issued: after accepting an invitation, changing 
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `result` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
+| `result` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
 | `result.accessToken?` | `string` \| `null` | - |
 | `result.authorities?` | `string`[] \| `null` | - |
 | `result.expiresAt?` | `string` \| `null` | Format: date-time |
@@ -189,6 +250,7 @@ Takes over a session the server issued: after accepting an invitation, changing 
 | `result.roleId?` | `string` \| `null` | Format: uuid |
 | `result.roleName?` | `string` \| `null` | - |
 | `result.tokenType?` | `string` \| `null` | - |
+| `result.trustedDevice?` | `string` \| `null` | - |
 | `result.user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ###### Returns
@@ -205,6 +267,7 @@ Takes over a session the server issued: after accepting an invitation, changing 
 | `roleId?` | `string` \| `null` | Format: uuid |
 | `roleName?` | `string` \| `null` | - |
 | `tokenType?` | `string` \| `null` | - |
+| `trustedDevice?` | `string` \| `null` | - |
 | `user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ##### changePassword()
@@ -221,6 +284,7 @@ changePassword(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -254,6 +318,7 @@ Changes the password, or sets a first one without `currentPassword`; carries on 
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -279,6 +344,7 @@ confirmSignup(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -312,6 +378,7 @@ confirmSignup(request): Promise<{
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -337,6 +404,7 @@ exchangeProviderCode(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -370,6 +438,7 @@ Trades the callback page's `code` for a session.
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -429,6 +498,7 @@ login(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -460,6 +530,7 @@ login(request): Promise<{
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -518,6 +589,26 @@ Emails a sign-in code; resolves alike whether or not the address has an account.
 
 `Promise`\<`void`\>
 
+##### sendTwoFactorCode()
+
+```ts
+sendTwoFactorCode(request): Promise<TwoFactorCodeSent>;
+```
+
+After TWO_FACTOR_REQUIRED: sends a code to one of the challenge's methods.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | \{ `challenge`: `string`; `methodId`: `string`; \} |
+| `request.challenge` | `string` |
+| `request.methodId` | `string` |
+
+###### Returns
+
+`Promise`\<`TwoFactorCodeSent`\>
+
 ##### signUpWithProvider()
 
 ```ts
@@ -532,6 +623,7 @@ signUpWithProvider(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -565,6 +657,7 @@ After SIGNUP_REQUIRED: signs up with the provider's email and a new organization
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -613,6 +706,24 @@ Signs up with a new organization: emails the code that `confirmSignup` completes
 
 `Promise`\<`SignupStarted`\>
 
+##### startTwoFactorTotpSetup()
+
+```ts
+startTwoFactorTotpSetup(challenge): Promise<TotpSetup>;
+```
+
+After TWO_FACTOR_REQUIRED with `enrollment`: sets up an authenticator app.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challenge` | `string` |
+
+###### Returns
+
+`Promise`\<`TotpSetup`\>
+
 ##### switchOrganization()
 
 ```ts
@@ -627,6 +738,7 @@ switchOrganization(organizationId): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -658,6 +770,7 @@ switchOrganization(organizationId): Promise<{
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -683,6 +796,7 @@ verifyEmailCode(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -716,6 +830,67 @@ Signs in with the emailed code. ORG_SELECTION_REQUIRED keeps the code: send it a
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
+  `user?`:   \| \{
+     `active?`: `boolean` \| `null`;
+     `createdAt?`: `string` \| `null`;
+     `displayName?`: `string` \| `null`;
+     `email?`: `string` \| `null`;
+     `id?`: `string` \| `null`;
+     `username?`: `string` \| `null`;
+   \}
+     \| `null`;
+\}\>
+
+##### verifyTwoFactor()
+
+```ts
+verifyTwoFactor(request): Promise<{
+  accessToken?: string | null;
+  authorities?: string[] | null;
+  expiresAt?: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  platformOrganization?: boolean | null;
+  refreshToken?: string | null;
+  roleId?: string | null;
+  roleName?: string | null;
+  tokenType?: string | null;
+  trustedDevice?: string | null;
+  user?:   | {
+     active?: boolean | null;
+     createdAt?: string | null;
+     displayName?: string | null;
+     email?: string | null;
+     id?: string | null;
+     username?: string | null;
+   }
+     | null;
+}>;
+```
+
+Finishes a sign-in (or a switch) asked for a second factor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | `TwoFactorVerifyRequest` |
+
+###### Returns
+
+`Promise`\<\{
+  `accessToken?`: `string` \| `null`;
+  `authorities?`: `string`[] \| `null`;
+  `expiresAt?`: `string` \| `null`;
+  `organizationId?`: `string` \| `null`;
+  `organizationName?`: `string` \| `null`;
+  `platformOrganization?`: `boolean` \| `null`;
+  `refreshToken?`: `string` \| `null`;
+  `roleId?`: `string` \| `null`;
+  `roleName?`: `string` \| `null`;
+  `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -765,6 +940,53 @@ Signs in with the emailed code. ORG_SELECTION_REQUIRED keeps the code: send it a
 
 ***
 
+### LicenseBannerProps
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-render"></a> `render?` | (`item`) => `ReactNode` | Render one line yourself. |
+
+***
+
+### LicensedProps
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-children-2"></a> `children?` | `ReactNode` | - |
+| <a id="property-fallback-1"></a> `fallback?` | `ReactNode` | Shown when the licence doesn't include it; default "Not included in your licence — ask your administrator." |
+| <a id="property-feature"></a> `feature` | `string` | - |
+
+***
+
+### LicenseGateProps
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-bypass"></a> `bypass?` | `boolean` | Let these through whatever the state: the sign-in screens and the Licence page. |
+| <a id="property-children-3"></a> `children?` | `ReactNode` | - |
+| <a id="property-licencepage"></a> `licencePage?` | `ReactNode` | The administrator's way to the Licence page, shown in the notice. |
+| <a id="property-loading-1"></a> `loading?` | `ReactNode` | Shown while the first answer loads (default: the children, so nothing flickers). |
+| <a id="property-notice"></a> `notice?` | (`license`) => `ReactNode` | Render your own notice instead of LicenseNoticePage. |
+
+***
+
+### LicenseNoticeProps
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-licencepage-1"></a> `licencePage?` | `ReactNode` | Where an administrator installs the licence: a link or button to the Licence page. |
+| <a id="property-license"></a> `license` | [`UseLicense`](#uselicense) | - |
+
+***
+
 ### ProviderNavigation
 
 A provider sign-in about to leave the page.
@@ -810,6 +1032,121 @@ Leaves for the provider. Resolves false when nothing started (disabled, already 
 
 ***
 
+### ResumableUploadState
+
+#### Extends
+
+- [`UploadState`](#uploadstate)
+
+#### Extended by
+
+- [`ResumableUploadTask`](#resumableuploadtask)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-error-2"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. | [`UploadState`](#uploadstate).`error` |
+| <a id="property-file"></a> `file` | `Blob` \| `undefined` | The file being uploaded or paused, or the one that last failed (`upload(file)` again picks up where it stopped). | - |
+| <a id="property-paused"></a> `paused` | `boolean` | Stopped by `pause()`; `resume()` goes on. | - |
+| <a id="property-progress"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. | [`UploadState`](#uploadstate).`progress` |
+| <a id="property-result"></a> `result` | `EgradxFile` \| `undefined` | The last file stored. | - |
+| <a id="property-resumable"></a> `resumable` | `boolean` | The current file goes in parts, so pausing keeps what has arrived. A small file starts over on resume. | - |
+| <a id="property-uploading"></a> `uploading` | `boolean` | - | [`UploadState`](#uploadstate).`uploading` |
+
+***
+
+### ResumableUploadTask
+
+#### Extends
+
+- [`ResumableUploadState`](#resumableuploadstate)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-error-3"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. | [`ResumableUploadState`](#resumableuploadstate).`error` |
+| <a id="property-file-1"></a> `file` | `Blob` \| `undefined` | The file being uploaded or paused, or the one that last failed (`upload(file)` again picks up where it stopped). | [`ResumableUploadState`](#resumableuploadstate).`file` |
+| <a id="property-paused-1"></a> `paused` | `boolean` | Stopped by `pause()`; `resume()` goes on. | [`ResumableUploadState`](#resumableuploadstate).`paused` |
+| <a id="property-progress-1"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. | [`ResumableUploadState`](#resumableuploadstate).`progress` |
+| <a id="property-result-1"></a> `result` | `EgradxFile` \| `undefined` | The last file stored. | [`ResumableUploadState`](#resumableuploadstate).`result` |
+| <a id="property-resumable-1"></a> `resumable` | `boolean` | The current file goes in parts, so pausing keeps what has arrived. A small file starts over on resume. | [`ResumableUploadState`](#resumableuploadstate).`resumable` |
+| <a id="property-uploading-1"></a> `uploading` | `boolean` | - | [`ResumableUploadState`](#resumableuploadstate).`uploading` |
+
+#### Methods
+
+##### cancel()
+
+```ts
+cancel(): void;
+```
+
+Stops the upload and has the server drop its parts; also discards the one that last failed.
+
+###### Returns
+
+`void`
+
+##### pause()
+
+```ts
+pause(): void;
+```
+
+Stops sending. The parts that arrived wait on the server (24 hours by default).
+
+###### Returns
+
+`void`
+
+##### reset()
+
+```ts
+reset(): void;
+```
+
+Forgets the last error.
+
+###### Returns
+
+`void`
+
+##### resume()
+
+```ts
+resume(): void;
+```
+
+Goes on with a paused upload.
+
+###### Returns
+
+`void`
+
+##### upload()
+
+```ts
+upload(file, options?): Promise<EgradxFile>;
+```
+
+Checks the file against the limits, then uploads it, in parts when it is large. Resolves once it is stored, even
+across pauses; rejects with the EgradxApiError (also kept in `error`), or the AbortError after `cancel()` or a new
+`upload`. The same file again, after a failure or a reload, sends only the parts the server is missing.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `options?` | `ResumableUploadOptions` |
+
+###### Returns
+
+`Promise`\<`EgradxFile`\>
+
+***
+
 ### SignInMethodList
 
 #### Properties
@@ -818,9 +1155,9 @@ Leaves for the provider. Resolves false when nothing started (disabled, already 
 | ------ | ------ | ------ |
 | <a id="property-disabled"></a> `disabled` | `boolean` | - |
 | <a id="property-emailcode"></a> `emailCode` | `SignInMethod` \| `undefined` | - |
-| <a id="property-error-2"></a> `error` | `EgradxApiError` \| `undefined` | Why the last action failed. |
+| <a id="property-error-4"></a> `error` | `EgradxApiError` \| `undefined` | Why the last action failed. |
 | <a id="property-loaderror"></a> `loadError` | `EgradxApiError` \| `undefined` | Why the sign-in options could not be loaded. |
-| <a id="property-loading-1"></a> `loading` | `boolean` | The sign-in options are loading. |
+| <a id="property-loading-2"></a> `loading` | `boolean` | The sign-in options are loading. |
 | <a id="property-methods"></a> `methods` | `SignInMethod`[] | The methods to render, in order: the application's choice, only those enabled. |
 | <a id="property-options"></a> `options` | `SignInOptions` \| `undefined` | What the server enabled, as it said. |
 | <a id="property-password"></a> `password` | `SignInMethod` \| `undefined` | - |
@@ -829,6 +1166,7 @@ Leaves for the provider. Resolves false when nothing started (disabled, already 
 | <a id="property-retryafter"></a> `retryAfter` | `number` \| `undefined` | Seconds to wait, when the last action was rate limited (AUTH_TOO_MANY_ATTEMPTS). |
 | <a id="property-signupopen"></a> `signupOpen` | `boolean` | Anyone may sign up (`signup: 'organization'`): link a sign-up page. |
 | <a id="property-step"></a> `step` | [`SignInStep`](#signinstep) | - |
+| <a id="property-twofactor"></a> `twoFactor` | [`TwoFactorSignIn`](#twofactorsignin) | The `two-factor` step: the methods to choose, a code to send or an app to set up, and verifying. Verified, the sign-in is done (`onSignedIn`). |
 
 #### Methods
 
@@ -838,7 +1176,7 @@ Leaves for the provider. Resolves false when nothing started (disabled, already 
 back(): void;
 ```
 
-Back from the `code` or `organization` step.
+Back from the `code`, `organization` or `two-factor` step.
 
 ###### Returns
 
@@ -859,6 +1197,7 @@ chooseOrganization(organizationId): Promise<
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -894,6 +1233,7 @@ On the `organization` step: sends the same credentials again with the organizati
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -971,6 +1311,7 @@ signInWithPassword(username, password): Promise<
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -1005,6 +1346,7 @@ signInWithPassword(username, password): Promise<
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -1050,6 +1392,7 @@ verifyEmailCode(code): Promise<
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -1085,6 +1428,7 @@ Signs in with the emailed code. Resolves undefined when it failed or an organiza
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -1106,8 +1450,8 @@ Signs in with the emailed code. Resolves undefined when it failed or an organiza
 | Property | Type |
 | ------ | ------ |
 | <a id="property-data"></a> `data` | `SignInOptions` \| `undefined` |
-| <a id="property-error-3"></a> `error` | `EgradxApiError` \| `undefined` |
-| <a id="property-loading-2"></a> `loading` | `boolean` |
+| <a id="property-error-5"></a> `error` | `EgradxApiError` \| `undefined` |
+| <a id="property-loading-3"></a> `loading` | `boolean` |
 
 #### Methods
 
@@ -1123,19 +1467,183 @@ reload(): void;
 
 ***
 
+### TwoFactorSignIn
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-challenge"></a> `challenge` | `TwoFactorChallenge` \| `null` | The challenge being finished, or null. |
+| <a id="property-ended"></a> `ended` | `boolean` | The challenge is used up (expired, or too many wrong codes): sign in again. |
+| <a id="property-error-6"></a> `error` | `EgradxApiError` \| `undefined` | Why the last action failed. |
+| <a id="property-pending-2"></a> `pending` | `"send"` \| `"setup"` \| `"verify"` \| `null` | What is in flight. |
+| <a id="property-stage"></a> `stage` | [`TwoFactorStage`](#twofactorstage) | - |
+
+#### Methods
+
+##### back()
+
+```ts
+back(): void;
+```
+
+Back to choosing a method.
+
+###### Returns
+
+`void`
+
+##### begin()
+
+```ts
+begin(challenge): void;
+```
+
+Starts the second step for a TWO_FACTOR_REQUIRED challenge. A lone authenticator app is chosen at once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challenge` | `TwoFactorChallenge` |
+
+###### Returns
+
+`void`
+
+##### choose()
+
+```ts
+choose(methodId): Promise<boolean>;
+```
+
+Chooses a method: sends its code, or sets up the app. Resolves false when it failed (see `error`).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `methodId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### clearError()
+
+```ts
+clearError(): void;
+```
+
+###### Returns
+
+`void`
+
+##### resend()
+
+```ts
+resend(): Promise<boolean>;
+```
+
+Sends the code again, on the `code` stage of a code method.
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### reset()
+
+```ts
+reset(): void;
+```
+
+Drops the challenge.
+
+###### Returns
+
+`void`
+
+##### verify()
+
+```ts
+verify(code, rememberDevice?): Promise<
+  | {
+  accessToken?: string | null;
+  authorities?: string[] | null;
+  expiresAt?: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  platformOrganization?: boolean | null;
+  refreshToken?: string | null;
+  roleId?: string | null;
+  roleName?: string | null;
+  tokenType?: string | null;
+  trustedDevice?: string | null;
+  user?:   | {
+     active?: boolean | null;
+     createdAt?: string | null;
+     displayName?: string | null;
+     email?: string | null;
+     id?: string | null;
+     username?: string | null;
+   }
+     | null;
+}
+| undefined>;
+```
+
+Verifies the code. Resolves the session, or undefined when it failed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `code` | `string` |
+| `rememberDevice?` | `boolean` |
+
+###### Returns
+
+`Promise`\<
+  \| \{
+  `accessToken?`: `string` \| `null`;
+  `authorities?`: `string`[] \| `null`;
+  `expiresAt?`: `string` \| `null`;
+  `organizationId?`: `string` \| `null`;
+  `organizationName?`: `string` \| `null`;
+  `platformOrganization?`: `boolean` \| `null`;
+  `refreshToken?`: `string` \| `null`;
+  `roleId?`: `string` \| `null`;
+  `roleName?`: `string` \| `null`;
+  `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
+  `user?`:   \| \{
+     `active?`: `boolean` \| `null`;
+     `createdAt?`: `string` \| `null`;
+     `displayName?`: `string` \| `null`;
+     `email?`: `string` \| `null`;
+     `id?`: `string` \| `null`;
+     `username?`: `string` \| `null`;
+   \}
+     \| `null`;
+\}
+  \| `undefined`\>
+
+***
+
 ### UploadState
 
 #### Extended by
 
+- [`ResumableUploadState`](#resumableuploadstate)
 - [`UploadTask`](#uploadtask)
 
 #### Properties
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-error-4"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. |
-| <a id="property-progress"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. |
-| <a id="property-uploading"></a> `uploading` | `boolean` | - |
+| <a id="property-error-7"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. |
+| <a id="property-progress-2"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. |
+| <a id="property-uploading-2"></a> `uploading` | `boolean` | - |
 
 ***
 
@@ -1155,9 +1663,9 @@ reload(): void;
 
 | Property | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-error-5"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. | [`UploadState`](#uploadstate).`error` |
-| <a id="property-progress-1"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. | [`UploadState`](#uploadstate).`progress` |
-| <a id="property-uploading-1"></a> `uploading` | `boolean` | - | [`UploadState`](#uploadstate).`uploading` |
+| <a id="property-error-8"></a> `error` | `EgradxApiError` \| `undefined` | The last upload's refusal (FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED…), or the limits' own check. | [`UploadState`](#uploadstate).`error` |
+| <a id="property-progress-3"></a> `progress` | `UploadProgress` \| `undefined` | How far the current upload is; undefined when none is running. | [`UploadState`](#uploadstate).`progress` |
+| <a id="property-uploading-3"></a> `uploading` | `boolean` | - | [`UploadState`](#uploadstate).`uploading` |
 
 #### Methods
 
@@ -1207,11 +1715,26 @@ AbortError after `cancel()` (which leaves `error` empty).
 
 ***
 
+### UseAssistantOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-historypagesize"></a> `historyPageSize?` | `number` | Conversations per history page. Default 20. |
+| <a id="property-screen"></a> `screen?` | `string` | The screen id for the profile's suggestions; default the one useAssistantContext set. |
+
+***
+
 ### UseFileUploadOptions
 
 #### Extends
 
 - `FileLimits`
+
+#### Extended by
+
+- [`UseResumableUploadOptions`](#useresumableuploadoptions)
 
 #### Properties
 
@@ -1234,6 +1757,75 @@ AbortError after `cancel()` (which leaves `error` empty).
 | ------ | ------ | ------ |
 | <a id="property-onnotification"></a> `onNotification?` | (`item`) => `void` | Called for each item arriving on the live stream, e.g. to show a toast. The latest callback is used. |
 | <a id="property-pagesize"></a> `pageSize?` | `number` | - |
+
+***
+
+### UseLicense
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active"></a> `active` | `boolean` | VALID, EXPIRING or GRACE (or a backend that licenses nothing). False while loading. |
+| <a id="property-administrator"></a> `administrator` | `boolean` | The caller holds egradx.license.manage. |
+| <a id="property-banners"></a> `banners` | `LicenseBannerItem`[] | - |
+| <a id="property-data-1"></a> `data` | `LicenseSummary` \| `undefined` | The summary; undefined before the first answer. |
+| <a id="property-development"></a> `development` | `boolean` | - |
+| <a id="property-edition"></a> `edition` | `string` \| `null` | - |
+| <a id="property-error-9"></a> `error` | `unknown` | - |
+| <a id="property-features"></a> `features` | `LicenseFeature`[] | - |
+| <a id="property-loading-4"></a> `loading` | `boolean` | - |
+| <a id="property-message"></a> `message` | `LicenseMessage` \| `null` | - |
+| <a id="property-state"></a> `state` | `LicenseState` \| `undefined` | VALID, EXPIRING, GRACE, ... MISSING, or UNLICENSED_BACKEND; undefined while loading. |
+| <a id="property-warnings"></a> `warnings` | `LicenseNotice`[] | - |
+
+#### Methods
+
+##### has()
+
+```ts
+has(feature): boolean;
+```
+
+Active and the licence lists the feature. True for a backend that licenses nothing.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### UseProbeLiveOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-clusterid"></a> `clusterId?` | `string` | - |
+| <a id="property-logs"></a> `logs?` | `boolean` | Also the probe's live log (needs `probeId`): `log.lines`, `log.dropped`, with `pause`, `resume`, `clear`. |
+| <a id="property-maxlines"></a> `maxLines?` | `number` | The most log lines kept. Default 1000. |
+| <a id="property-onpack"></a> `onPack?` | (`event`) => `void` | A probe reported a pack's state or progress (also kept in `packs`, by probe and pack). |
+| <a id="property-onpackcatalogue"></a> `onPackCatalogue?` | (`event`) => `void` | The catalogue changed: reload `useProbePacks` on it, say. |
+| <a id="property-onprobe"></a> `onProbe?` | (`state`) => `void` | For each event, after the snapshot took it in: reload a work list on `onWork`, say. The latest callback is used. |
+| <a id="property-onrun"></a> `onRun?` | (`run`) => `void` | - |
+| <a id="property-onwork"></a> `onWork?` | (`work`) => `void` | - |
+| <a id="property-probeid"></a> `probeId?` | `string` | - |
 
 ***
 
@@ -1266,6 +1858,29 @@ AbortError after `cancel()` (which leaves `error` empty).
 
 ***
 
+### UseResumableUploadOptions
+
+#### Extends
+
+- [`UseFileUploadOptions`](#usefileuploadoptions)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-accept-2"></a> `accept?` | `string` \| readonly `string`[] | What the file may be, as an `<input accept>` lists it: media types (`image/png`), families (`image/*`) and extensions (`.pdf`), comma-separated or as an array. | [`UseFileUploadOptions`](#usefileuploadoptions).`accept` |
+| <a id="property-attachedid-1"></a> `attachedId?` | `string` | - | [`UseFileUploadOptions`](#usefileuploadoptions).`attachedId` |
+| <a id="property-attachedtype-1"></a> `attachedType?` | `string` | The record the files belong to: both or neither. | [`UseFileUploadOptions`](#usefileuploadoptions).`attachedType` |
+| <a id="property-maxsize-2"></a> `maxSize?` | `number` | The largest size in bytes. | [`UseFileUploadOptions`](#usefileuploadoptions).`maxSize` |
+| <a id="property-onuploaded-1"></a> `onUploaded?` | (`file`) => `void` | Called with each file stored. The latest callback is used. | [`UseFileUploadOptions`](#usefileuploadoptions).`onUploaded` |
+| <a id="property-parallel"></a> `parallel?` | `number` | Parts sent at a time. Default 3. | - |
+| <a id="property-purpose-1"></a> `purpose?` | `string` | `attachment` when left out. | [`UseFileUploadOptions`](#usefileuploadoptions).`purpose` |
+| <a id="property-retries"></a> `retries?` | `number` | How many times a failed part is sent again. Default 3. | - |
+| <a id="property-retrydelayms"></a> `retryDelayMs?` | `number` | The wait before the first retry, doubled for each one after. Default 1000 ms. | - |
+| <a id="property-singleuploadupto"></a> `singleUploadUpTo?` | `number` | Files up to this size go as a single upload. Default 8 MB, the server's default part size. | - |
+
+***
+
 ### UseSignInMethodListOptions
 
 #### Extends
@@ -1282,10 +1897,21 @@ AbortError after `cancel()` (which leaves `error` empty).
 | <a id="property-methods-1"></a> `methods?` | readonly `SignInMethodId`[] | Which methods to show, in this order. Only those the server enabled are kept: a page can hide a method, never add one. Default: every provider, then the password, then the emailed code. | `SignInMethodChoice.methods` |
 | <a id="property-navigate-1"></a> `navigate?` | (`url`) => `void` | How to leave for the provider. Default: `window.location.assign(url)`; it must be a full navigation. | [`UseProviderSignInOptions`](#useprovidersigninoptions).`navigate` |
 | <a id="property-onbeforenavigate-1"></a> `onBeforeNavigate?` | [`BeforeNavigate`](#beforenavigate) | - | [`UseProviderSignInOptions`](#useprovidersigninoptions).`onBeforeNavigate` |
-| <a id="property-onsignedin"></a> `onSignedIn?` | (`session`) => `void` | Called after every successful sign-in (password, code, organization chosen). | - |
+| <a id="property-onsignedin"></a> `onSignedIn?` | (`session`) => `void` | Called after every successful sign-in (password, code, organization chosen, second factor verified). | - |
 | <a id="property-order"></a> `order?` | readonly `SignInMethodId`[] | Moves these to the front, in this order; the rest keep their places after them. | `SignInMethodChoice.order` |
 | <a id="property-resendintervalms"></a> `resendIntervalMs?` | `number` | The wait before another code may be asked for. Default 60 s, the server's `email-code.resend-interval`. | - |
 | <a id="property-returnto-2"></a> `returnTo?` | `string` \| `null` | A path on this site to land on after the provider. | [`UseProviderSignInOptions`](#useprovidersigninoptions).`returnTo` |
+
+***
+
+### UseTwoFactorSignInOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-disabled-3"></a> `disabled?` | `boolean` | Nothing starts while true. |
+| <a id="property-onsignedin-1"></a> `onSignedIn?` | (`session`) => `void` | Called with the session once the second factor is verified. |
 
 ## Type Aliases
 
@@ -1355,10 +1981,98 @@ type SignInStep =
   | {
   kind: "organization";
   organizations: OrganizationChoice[];
+}
+  | {
+  challenge: TwoFactorChallenge;
+  kind: "two-factor";
 };
 ```
 
-Where the sign-in stands: choosing a method, typing the emailed code, or choosing an organization.
+Where the sign-in stands: choosing a method, typing the emailed code, choosing an organization, or the second factor
+(`twoFactor` runs that step).
+
+***
+
+### TwoFactorSettingsState
+
+```ts
+type TwoFactorSettingsState = ReturnType<typeof useTwoFactorSettings>;
+```
+
+What `useTwoFactorSettings` returns.
+
+***
+
+### TwoFactorStage
+
+```ts
+type TwoFactorStage = 
+  | {
+  kind: "choose";
+}
+  | {
+  kind: "code";
+  methodId: string;
+  option: TwoFactorOption;
+  sent: TwoFactorCodeSent | null;
+}
+  | {
+  kind: "totp-setup";
+  option: TwoFactorOption;
+  setup: TotpSetup;
+};
+```
+
+Where the second step stands.
+
+#### Union Members
+
+##### Type Literal
+
+```ts
+{
+  kind: "choose";
+}
+```
+
+Choosing among the challenge's methods.
+
+***
+
+##### Type Literal
+
+```ts
+{
+  kind: "code";
+  methodId: string;
+  option: TwoFactorOption;
+  sent: TwoFactorCodeSent | null;
+}
+```
+
+Typing a code: from the authenticator app (`sent` null), or the one sent to `sent.hint`.
+
+***
+
+##### Type Literal
+
+```ts
+{
+  kind: "totp-setup";
+  option: TwoFactorOption;
+  setup: TotpSetup;
+}
+```
+
+Setting up an authenticator app: show `setup.uri` as a QR code, then type its first code.
+
+***
+
+### UseAssistant
+
+```ts
+type UseAssistant = ReturnType<typeof useAssistant>;
+```
 
 ***
 
@@ -1369,6 +2083,28 @@ type UseInbox = InboxSnapshot & Pick<Inbox, "loadMore" | "reload" | "markRead" |
 ```
 
 ## Functions
+
+### assistantScreenContext()
+
+```ts
+function assistantScreenContext(input): AssistantScreenContext | undefined;
+```
+
+The screen context as the contract allows it (MessageRequest.context): ids and names only, each within its length.
+Anything else is dropped, so record content never travels this way: the server reads records through tools, as the
+person.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `input` | `AssistantScreenContext` \| `undefined` |
+
+#### Returns
+
+`AssistantScreenContext` \| `undefined`
+
+***
 
 ### Can()
 
@@ -1410,6 +2146,125 @@ Makes an EgradxClient available to the hooks below. Create the client once, outs
 
 ***
 
+### LicenseBanner()
+
+```ts
+function LicenseBanner(__namedParameters): Element | null;
+```
+
+The development warning, licence warnings (expiring, check-in late, clock) and banners from EGRADX, one line each.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `__namedParameters` | [`LicenseBannerProps`](#licensebannerprops) |
+
+#### Returns
+
+`Element` \| `null`
+
+***
+
+### Licensed()
+
+```ts
+function Licensed(__namedParameters): Element | null;
+```
+
+Renders its children only when the licence includes `feature`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `__namedParameters` | [`LicensedProps`](#licensedprops) |
+
+#### Returns
+
+`Element` \| `null`
+
+***
+
+### LicenseGate()
+
+```ts
+function LicenseGate(__namedParameters): Element;
+```
+
+Renders its children while the licence is active, and the full-page notice ("Licence not found", "Licence
+expired", ...) otherwise. Signed out, or on a backend that licenses nothing, it renders the children.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `__namedParameters` | [`LicenseGateProps`](#licensegateprops) |
+
+#### Returns
+
+`Element`
+
+***
+
+### LicenseNoticePage()
+
+```ts
+function LicenseNoticePage(__namedParameters): Element;
+```
+
+The full-page notice for a licence that is not active (design section 6.2).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `__namedParameters` | [`LicenseNoticeProps`](#licensenoticeprops) |
+
+#### Returns
+
+`Element`
+
+***
+
+### saveLicenseFile()
+
+```ts
+function saveLicenseFile(file): void;
+```
+
+Saves a licensing file (activation request, usage report) in the browser.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | \{ `fileName`: `string`; `text`: `string`; \} |
+| `file.fileName` | `string` |
+| `file.text` | `string` |
+
+#### Returns
+
+`void`
+
+***
+
+### useAccess()
+
+```ts
+function useAccess(): Access;
+```
+
+What the signed-in person may grant and change (docs/auth/access-control.md): `within(permissions)`, `canGrant`,
+`withinRole(role)` for role pickers and member actions, `ownerRuleAllows(type, action, ownerId)` for records. Follows
+the session; a UX affordance, the server enforces.
+
+#### Returns
+
+`Access`
+
+***
+
 ### useAction()
 
 ```ts
@@ -1435,6 +2290,142 @@ latest `fn` is used.
 #### Returns
 
 [`Action`](#action)\<`A`, `R`\>
+
+***
+
+### useAssistant()
+
+```ts
+function useAssistant(options?): object;
+```
+
+The assistant for a panel: the profile (is it on and set up), the current conversation and the answer streaming in
+(its text so far, tool status lines, action cards, citations), usage, the error, `send`, `stop`, a new conversation,
+the history, and confirming or rejecting a card. `send` adds the screen from useAssistantContext.
+
+Use it once, in the panel: each call holds its own conversation.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`UseAssistantOptions`](#useassistantoptions) |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `available` | `boolean` | `profile.available` | - |
+| `citations` | `AssistantCitation`[] | - | - |
+| `confirm()` | (`actionId`) => `Promise`\<`AssistantActionOutcome` \| `undefined`\> | `chat.confirm` | Confirms a proposed action; the card follows the outcome. |
+| `conversationId` | `string` \| `null` | `chatSnapshot.conversationId` | - |
+| `error` | `EgradxApiError` \| `undefined` | `chatSnapshot.error` | - |
+| `history` | `object` | - | - |
+| `history.error` | `EgradxApiError` \| `undefined` | `historySnapshot.error` | - |
+| `history.hasMore` | `boolean` | `historySnapshot.hasMore` | - |
+| `history.items` | readonly `AssistantConversation`[] | `historySnapshot.items` | - |
+| `history.loading` | `boolean` | `historySnapshot.loading` | - |
+| `history.loadingMore` | `boolean` | `historySnapshot.loadingMore` | - |
+| `history.loadMore()` | () => `Promise`\<`void`\> | `history.loadMore` | - |
+| `history.reload()` | () => `Promise`\<`void`\> | `history.reload` | - |
+| `history.remove()` | (`conversationId`) => `Promise`\<`void`\> | - | - |
+| `loadingConversation` | `boolean` | `chatSnapshot.loading` | - |
+| `messages` | readonly `AssistantChatMessage`[] | `chatSnapshot.messages` | - |
+| `newConversation()` | () => `void` | `chat.newConversation` | Starts over: the next message opens a new conversation. |
+| `open()` | (`conversationId`) => `Promise`\<`void`\> | `chat.open` | Shows a conversation from the history. |
+| `pendingActions` | `AssistantActionCard`[] | - | Every card still waiting for Confirm or Reject. |
+| `profile` | `AssistantProfile` \| `undefined` | `profile.data` | - |
+| `profileError` | `EgradxApiError` \| `undefined` | `profile.error` | - |
+| `profileLoading` | `boolean` | `profile.loading` | - |
+| `ready` | `boolean` | `profile.ready` | - |
+| `reject()` | (`actionId`) => `Promise`\<`AssistantActionOutcome` \| `undefined`\> | `chat.reject` | - |
+| `reloadProfile()` | () => `Promise`\<`void`\> | `profile.reload` | - |
+| `send()` | (`text`, `screen?`) => `Promise`\<`void`\> | - | - |
+| `setupMessage` | `string` \| `undefined` | - | What to show instead of a chat box when not `ready`. |
+| `stop()` | () => `void` | `chat.stop` | Stops the turn on its way (aborts the request). |
+| `streaming` | `boolean` | `chatSnapshot.streaming` | - |
+| `suggestions` | readonly `AssistantSuggestion`[] | - | - |
+| `text` | `string` | - | The latest answer's text so far. |
+| `title` | `string` \| `null` | `chatSnapshot.title` | - |
+| `tools` | `AssistantToolLine`[] | - | The latest answer's tool status lines. |
+| `usage` | `AssistantUsage` \| `undefined` | `chatSnapshot.usage` | - |
+
+***
+
+### useAssistantContext()
+
+```ts
+function useAssistantContext(context): void;
+```
+
+Tells the assistant which screen this page is: `screen` (an id such as `orders.detail`), `title`, the `record` on
+it (`{ type, id }`) and `hints`. Only ids and names are sent. Cleared when the page unmounts.
+
+  useAssistantContext({ screen: 'orders.detail', title: `Order ${order.number}`, record: { type: 'order', id } });
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `context` | `AssistantScreenContext` |
+
+#### Returns
+
+`void`
+
+***
+
+### useAssistantProfile()
+
+```ts
+function useAssistantProfile(screen?): object;
+```
+
+Whether the assistant is on and set up for the person, for this screen: `data`, `available`, `ready`, `reload`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `screen?` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `available` | `boolean` | - | On, and the person holds egradx.assistant.use: show the assistant's button. |
+| `data` | `AssistantProfile` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `ready` | `boolean` | - | Set up too: show the chat box; otherwise `data.setup.message`. |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useAssistantSettings()
+
+```ts
+function useAssistantSettings(): object;
+```
+
+The organization's assistant setup, for the settings screen: `data` (`settings` and `models`), and `save(patch)`
+(keeping every other settings field as read), `setKey(provider, { apiKey, monthlyBudget })`, `removeKey(provider)`,
+`testKey(provider)`. Each reloads the data. Keys are write-only: only their status ever comes back.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `AssistantSetupData` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `removeKey()` | (`provider`) => `Promise`\<`void`\> | - | - |
+| `save()` | (`patch`) => `Promise`\<`AssistantSettings`\> | - | - |
+| `setKey()` | (`provider`, `change`) => `Promise`\<`AssistantKeyStatus`\> | - | - |
+| `testKey()` | (`provider`) => `Promise`\<`AssistantKeyStatus`\> | - | - |
 
 ***
 
@@ -1638,6 +2629,20 @@ The signed-in person's addresses and the profile options: `data.contacts`, `data
 
 ***
 
+### useCurrentAssistantContext()
+
+```ts
+function useCurrentAssistantContext(): AssistantScreenContext | undefined;
+```
+
+The screen the current page set with useAssistantContext, or undefined.
+
+#### Returns
+
+`AssistantScreenContext` \| `undefined`
+
+***
+
 ### useDeliveryLog()
 
 ```ts
@@ -1749,6 +2754,54 @@ result down (or into a context of the application's own): each call opens its ow
 
 ***
 
+### useLicense()
+
+```ts
+function useLicense(): UseLicense;
+```
+
+This deployment's licence, as the backend reports it to the signed-in person.
+
+#### Returns
+
+[`UseLicense`](#uselicense)
+
+***
+
+### useLicenseAdmin()
+
+```ts
+function useLicenseAdmin(): LicenseAdmin;
+```
+
+Every licensing call, typed (install, activate, check in, the offline files).
+
+#### Returns
+
+`LicenseAdmin`
+
+***
+
+### useLicenseDetails()
+
+```ts
+function useLicenseDetails(): object;
+```
+
+The licence's details for the Licence page (egradx.license.read): `data`, `reload`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `LicenseDetails` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
 ### useNotificationChannels()
 
 ```ts
@@ -1826,6 +2879,705 @@ The kinds of message the application sends.
 
 ***
 
+### useOrganizationSecurity()
+
+```ts
+function useOrganizationSecurity(): object;
+```
+
+The organization's sign-in rules (`egradx.security.manage`): `data.twoFactorRequired`, `data.twoFactorTextCodes`;
+`update(patch)`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `OrganizationSecurity` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `update()` | (`patch`) => `Promise`\<`OrganizationSecurity`\> | `store.update` | Changes the rules; only what is given changes. Requiring two-factor applies from each member's next sign-in. Needs `egradx.security.manage`. Reloads. |
+
+***
+
+### useProbe()
+
+```ts
+function useProbe(probeId): object;
+```
+
+One probe: `data`; `enable()`, `disable()`, `remove()`, `issueEnrolmentToken()` (not enrolled yet) and
+`issueActivationKey()` (enrolled), whose `value` is shown this once.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `Probe` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `disable()` | () => `Promise`\<`Probe`\> | `store.disable` | - |
+| `enable()` | () => `Promise`\<`Probe`\> | `store.enable` | - |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `issueActivationKey()` | () => `Promise`\<`IssuedProbeToken`\> | `store.issueActivationKey` | For an enrolled probe: sign in from another device, or start a new session. `value` is shown this once. |
+| `issueEnrolmentToken()` | (`request?`) => `Promise`\<`IssuedProbeToken`\> | `store.issueEnrolmentToken` | For a probe not enrolled yet. `value` is shown this once. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `remove()` | () => `Promise`\<`void`\> | `store.remove` | Ends its session and removes it, its tokens and keys. Nothing is reloaded: it is gone. |
+
+***
+
+### useProbeAdmin()
+
+```ts
+function useProbeAdmin(): ProbeAdmin;
+```
+
+Every probe REST call, typed, for what the hooks below don't cover.
+
+#### Returns
+
+`ProbeAdmin`
+
+***
+
+### useProbeAssignedPacks()
+
+```ts
+function useProbeAssignedPacks(probeId): object;
+```
+
+One probe's own assignments and excludes, and its install states: `data`; `assign(packId, request?)` (`exclude:
+true` keeps its cluster's pack off it), `unassign(packId)`, `retry(packId)`, `tryIt(packId, parameters?)` and
+`restart()` (Restart now).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `assign()` | (`packId`, `request?`) => `Promise`\<`ProbePackAssignment`\> | `store.assign` | - |
+| `data` | `ProbePackAssignments` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `restart()` | () => `Promise`\<`void`\> | `store.restart` | - |
+| `retry()` | (`packId`) => `Promise`\<`void`\> | `store.retry` | - |
+| `tryIt()` | (`packId`, `parameters?`) => `Promise`\<\{ `workId`: `string`; \}\> | `store.tryIt` | - |
+| `unassign()` | (`packId`) => `Promise`\<`void`\> | `store.unassign` | - |
+
+***
+
+### useProbeCapabilities()
+
+```ts
+function useProbeCapabilities(): object;
+```
+
+The capability names the app knows (`ssh`: "connect over SSH") and the packs that provide them.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeCapability`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeCluster()
+
+```ts
+function useProbeCluster(clusterId): object;
+```
+
+One cluster: `data`; `update(patch)`, `enable()`, `disable()` (which ends its probes' sessions).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeCluster` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `disable()` | () => `Promise`\<`ProbeCluster`\> | `store.disable` | - |
+| `enable()` | () => `Promise`\<`ProbeCluster`\> | `store.enable` | - |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `update()` | (`request`) => `Promise`\<`ProbeCluster`\> | `store.update` | - |
+
+***
+
+### useProbeClusterPacks()
+
+```ts
+function useProbeClusterPacks(clusterId): object;
+```
+
+A cluster's packs and its probes' install states: `data.assignments`, `data.installs`; `assign(packId, request?)`,
+`unassign(packId)`, `retry(probeId, packId)`, `restart(probeId)`. Lay `useProbeLive({ clusterId }).packs` over
+`data.installs` with `withLivePackEvents` for live progress.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `assign()` | (`packId`, `request?`) => `Promise`\<`ProbePackAssignment`\> | `store.assign` | - |
+| `data` | `ProbePackAssignments` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `restart()` | (`probeId`) => `Promise`\<`void`\> | `store.restart` | - |
+| `retry()` | (`probeId`, `packId`) => `Promise`\<`void`\> | `store.retry` | - |
+| `unassign()` | (`packId`) => `Promise`\<`void`\> | `store.unassign` | - |
+
+***
+
+### useProbeClusters()
+
+```ts
+function useProbeClusters(): object;
+```
+
+The organization's clusters: `data`; `create`, `update(id, patch)`, `enable(id)`, `disable(id)`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `create()` | (`request`) => `Promise`\<`ProbeCluster`\> | `store.create` | - |
+| `data` | `ProbeCluster`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `disable()` | (`clusterId`) => `Promise`\<`ProbeCluster`\> | `store.disable` | - |
+| `enable()` | (`clusterId`) => `Promise`\<`ProbeCluster`\> | `store.enable` | - |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `update()` | (`clusterId`, `request`) => `Promise`\<`ProbeCluster`\> | `store.update` | - |
+
+***
+
+### useProbeLive()
+
+```ts
+function useProbeLive(options?): object;
+```
+
+Live probe status, from one SSE stream to the backend: `probes` (a map by id) and `list`, seeded from REST and updated
+live; the latest `runs` and `work` events (`lastRun`, `lastWork`); each probe's latest `pack` event (`packs`, by
+`packEventKey`; lay them over REST with `withLivePackEvents`); the stream's `status`; `loading`, `error`. It
+reloads from REST each time the stream opens, since nothing is replayed. With `logs`, the same stream carries the
+probe's live log, so a probe screen needs only one stream.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`UseProbeLiveOptions`](#useprobeliveoptions) |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `clear()` | () => `void` | `store.clear` | Empties the log and its dropped count. |
+| `error` | `EgradxApiError` \| `undefined` | - | The REST load's failure, or the stream's refusal. |
+| `lastPack` | `ProbePackEvent` \| `undefined` | - | - |
+| `lastPackCatalogue` | `ProbePackCatalogueEvent` \| `undefined` | - | - |
+| `lastRun` | `ProbeRunEvent` \| `undefined` | - | - |
+| `lastWork` | `ProbeWorkEvent` \| `undefined` | - | - |
+| `list` | readonly `Probe`[] | - | The same probes as a list, in the order REST answered (by name), probes first seen live at the end. |
+| `loading` | `boolean` | - | True until the first REST answer for the current session has arrived (or failed). |
+| `log` | `ProbeLiveLog` | - | Only with `logs`. |
+| `packs` | `ReadonlyMap`\<`string`, `ProbePackEvent`\> | - | The latest `pack` event of each probe and pack seen on this stream (by `packEventKey`): lay them over a REST view of install states with `withLivePackEvents`. Each is the newest word from the probe, so it wins over what REST answered before it. |
+| `pause()` | () => `void` | `store.pause` | Stops showing new log lines; they are still kept, up to `maxLines`. |
+| `probes` | `ReadonlyMap`\<`string`, `Probe`\> | - | Each probe in view, by id: its REST view with the latest live figures merged in. |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | Loads the probes from REST again; live figures that arrived meanwhile are kept. |
+| `resume()` | () => `void` | `store.resume` | - |
+| `runs` | readonly `ProbeRunEvent`[] | - | The latest event of each run, newest first, at most `maxEvents`. |
+| `status` | `StreamStatus` | - | - |
+| `work` | readonly `ProbeWorkEvent`[] | - | The latest event of each piece of work, newest first, at most `maxEvents`. |
+
+***
+
+### useProbeLiveLog()
+
+```ts
+function useProbeLiveLog(probeId, __namedParameters?): object;
+```
+
+A probe's live log on its own: a rolling buffer of at most `max` lines (default 1000), oldest first. `pause()` stops
+showing new lines (they are still kept, counted in `held`); `resume()` shows them; `clear()` empties it. `dropped`:
+lines the probe or hub dropped because of the rate limit. Best effort: lines are not stored and never sent again;
+the run's stored log (`useProbeRunLog`) is the record.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `__namedParameters` | \{ `max?`: `number`; \} |
+| `__namedParameters.max?` | `number` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `clear()` | () => `void` | `live.clear` | Empties the log and its dropped count. |
+| `dropped` | `number` | - | Lines the probe or hub reported dropping (`log-dropped`) since the log was cleared. |
+| `error` | `EgradxApiError` \| `undefined` | `live.error` | - |
+| `held` | `number` | - | Lines that arrived while paused; shown on resume (up to `maxLines`). |
+| `lines` | readonly `ProbeLiveLogLine`[] | - | Oldest first, at most `maxLines`. While paused, what was shown when paused. |
+| `pause()` | () => `void` | `live.pause` | Stops showing new log lines; they are still kept, up to `maxLines`. |
+| `paused` | `boolean` | - | - |
+| `resume()` | () => `void` | `live.resume` | - |
+| `status` | `StreamStatus` | `live.status` | - |
+
+***
+
+### useProbePack()
+
+```ts
+function useProbePack(packId): object;
+```
+
+A pack and its versions, newest first, with their manifests.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbePackDetail` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbePackAdmin()
+
+```ts
+function useProbePackAdmin(): ProbePackAdmin;
+```
+
+Every pack REST call, typed, for what the hooks below don't cover.
+
+#### Returns
+
+`ProbePackAdmin`
+
+***
+
+### useProbePackProblems()
+
+```ts
+function useProbePackProblems(): object;
+```
+
+Files the app's pack sources hold that it couldn't use, each with why.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbePackProblem`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbePackPublishers()
+
+```ts
+function useProbePackPublishers(): object;
+```
+
+The publisher keys the app trusts, read-only: they are set in the app's settings.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbePackPublisher`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbePackRequests()
+
+```ts
+function useProbePackRequests(options?): object;
+```
+
+What probe windows asked the app for, newest first, with the answers.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbePackRequest`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbePacks()
+
+```ts
+function useProbePacks(): object;
+```
+
+The catalogue the organization can assign: `data`; `upload(file)`, `sync()`, `withdraw(packId, version)` (with
+`egradx.probe.pack.manage`). For live changes, reload it on `useProbeLive`'s `onPackCatalogue`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbePack`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `sync()` | () => `Promise`\<`ProbePackSyncResult`\> | `store.sync` | - |
+| `upload()` | (`file`, `fileName?`) => `Promise`\<`ProbePackVersion`\> | `store.upload` | - |
+| `withdraw()` | (`packId`, `version`) => `Promise`\<`ProbePackVersion`\> | `store.withdraw` | - |
+
+***
+
+### useProbeResults()
+
+```ts
+function useProbeResults(filter?): object;
+```
+
+Results pending, parked or unhandled, oldest first: `data`; `retry(id)`, `discard(id)` (parked only).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `filter` | `ProbeResultFilter` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeResult`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `discard()` | (`resultId`) => `Promise`\<`void`\> | `store.discard` | - |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `retry()` | (`resultId`) => `Promise`\<`ProbeResult`\> | `store.retry` | - |
+
+***
+
+### useProbeRunFileDownload()
+
+```ts
+function useProbeRunFileDownload(): Action<[Pick<ProbeRunFile, "name" | "storedFileId">], void>;
+```
+
+Saves a run's file, read through egradx-file-storage with the session: `run(file)`, with `pending` and `error`.
+
+#### Returns
+
+[`Action`](#action)\<\[`Pick`\<`ProbeRunFile`, `"name"` \| `"storedFileId"`\>\], `void`\>
+
+***
+
+### useProbeRunLog()
+
+```ts
+function useProbeRunLog(runId): object;
+```
+
+A run's stored log: `data.lines`, `data.logDropped`. The record, unlike the best-effort live log.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `runId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeRunLog` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeRuns()
+
+```ts
+function useProbeRuns(workId, options?): object;
+```
+
+A work's runs, newest first, each with its files and result.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+| `options` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeRun`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbes()
+
+```ts
+function useProbes(clusterId?, filter?): object;
+```
+
+A cluster's probes, or with no `clusterId` every probe in the organization (`filter` then applies): `data`;
+`create({ name, clusterId? })`, answering with the one-time enrolment token. For live figures, `useProbeLive`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId?` | `string` |
+| `filter?` | `ProbeListFilter` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `create()` | (`request`) => `Promise`\<`CreatedProbe`\> | `store.create` | Adds a probe to `clusterId` (the option, or the one given), answering with its one-time enrolment token. |
+| `data` | `Probe`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeScript()
+
+```ts
+function useProbeScript(name, version?): object;
+```
+
+A script's current version, or one `version`, with content, stop script and files: `data`; `register(version)`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `version?` | `number` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeScriptVersion` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `register()` | (`version`) => `Promise`\<`ProbeScriptVersion`\> | `store.register` | Registers a new version of this script, which becomes the current one. |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeScripts()
+
+```ts
+function useProbeScripts(): object;
+```
+
+The organization's scripts: `data`; `register(name, version)`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeScript`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `register()` | (`name`, `version`) => `Promise`\<`ProbeScriptVersion`\> | `store.register` | - |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeSession()
+
+```ts
+function useProbeSession(probeId): object;
+```
+
+A probe's session: `data` (null when it has none); `end()`, which the backend passes on by closing its stream.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeSession` \| `null` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `end()` | () => `Promise`\<`void`\> | `store.end` | Ends it (the backend closes the probe's stream), then reloads. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
+### useProbeTokens()
+
+```ts
+function useProbeTokens(clusterId): object;
+```
+
+A cluster's enrolment tokens and activation keys, without secrets: `data`; `issue({ uses })`, `revoke(id)`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `data` | `ProbeToken`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `issue()` | (`request`) => `Promise`\<`IssuedProbeToken`\> | `store.issue` | A cluster enrolment token. `value` is shown this once. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `revoke()` | (`tokenId`) => `Promise`\<`void`\> | `store.revoke` | - |
+
+***
+
+### useProbeWork()
+
+```ts
+function useProbeWork(clusterId, filter?): object;
+```
+
+A cluster's work, newest first: `data`; `send(request)`, `cancel(workId, reason?)`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `filter` | `ProbeWorkFilter` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `cancel()` | (`workId`, `reason?`) => `Promise`\<`ProbeWork`\> | `store.cancel` | - |
+| `data` | `ProbeWork`[] \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `send()` | (`request`) => `Promise`\<`ProbeWork`\> | `store.send` | - |
+
+***
+
+### useProbeWorkItem()
+
+```ts
+function useProbeWorkItem(workId): object;
+```
+
+One piece of work: `data`; `cancel(reason?)`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `cancel()` | (`reason?`) => `Promise`\<`ProbeWork`\> | `store.cancel` | - |
+| `data` | `ProbeWork` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+
+***
+
 ### useProfilePhoto()
 
 ```ts
@@ -1879,6 +3631,28 @@ Starting a provider sign-in: `onBeforeNavigate`, the invitation kept for the cal
 #### Returns
 
 [`ProviderSignIn`](#providersignin)
+
+***
+
+### useResumableUpload()
+
+```ts
+function useResumableUpload(options?): ResumableUploadTask;
+```
+
+Uploads a large file in parts, with progress, `pause()`, `resume()` and `cancel()`. A dropped connection costs one
+part: the client retries it, and after a failure or a reload, choosing the same file again resumes it. Small files go
+as a single upload. Limits, errors and `onUploaded` are as for `useFileUpload`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`UseResumableUploadOptions`](#useresumableuploadoptions) |
+
+#### Returns
+
+[`ResumableUploadTask`](#resumableuploadtask)
 
 ***
 
@@ -1986,3 +3760,49 @@ re-rendered on every change. The hooks below are this with each store; use it di
 | ------ | ------ |
 | `snapshot` | `ReturnType`\<`T`\[`"getSnapshot"`\]\> |
 | `store` | `T` |
+
+***
+
+### useTwoFactorSettings()
+
+```ts
+function useTwoFactorSettings(): object;
+```
+
+The signed-in person's two-factor sign-in: `data.enabled`, `data.methods`, `data.trustedDevices`,
+`data.requiredBy`, `data.available`; `startTotp`, `startCode`, `confirm`, `remove`, `forgetDevices`.
+
+#### Returns
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `confirm()` | (`methodId`, `code`) => `Promise`\<`TwoFactorMethod`\> | `store.confirm` | Turns a method on with its first code. Every remembered device is forgotten. TWO_FACTOR_CODE_INVALID, TWO_FACTOR_TOO_MANY_ATTEMPTS (ask for a new code). Reloads. |
+| `data` | `TwoFactorStatus` \| `undefined` | - | The latest answer; undefined before the first one, and after the session changed. |
+| `error` | `EgradxApiError` \| `undefined` | - | - |
+| `fetching` | `boolean` | - | True while any request is on its way, the first included. |
+| `forgetDevices()` | () => `Promise`\<`void`\> | `store.forgetDevices` | Forgets every remembered device, this one included: sign-in asks for the second factor again. Reloads. |
+| `loading` | `boolean` | - | True until the first answer for the current session has arrived (or failed). |
+| `reload()` | () => `Promise`\<`void`\> | `store.reload` | - |
+| `remove()` | (`methodId`) => `Promise`\<`void`\> | `store.remove` | Removes a method (or one being set up). Every remembered device is forgotten. TWO_FACTOR_REQUIRED_BY_ORGANIZATION for the last one while an organization requires two-factor. Reloads. |
+| `startCode()` | (`target`) => `Promise`\<`TwoFactorCodeSent`\> | `store.startCode` | Starts setting up codes to a verified contact, or the sign-in email: a code is sent there; `confirm` with it. TWO_FACTOR_METHOD_UNAVAILABLE, TWO_FACTOR_RATE_LIMITED, TWO_FACTOR_METHOD_EXISTS. |
+| `startTotp()` | () => `Promise`\<`TotpSetup`\> | `store.startTotp` | Starts setting up an authenticator app: show `uri` as a QR code, then `confirm` with its first code. Replaces one being set up. TWO_FACTOR_METHOD_EXISTS when one is on already. |
+
+***
+
+### useTwoFactorSignIn()
+
+```ts
+function useTwoFactorSignIn(options?): TwoFactorSignIn;
+```
+
+The second step of a sign-in asked for one. Actions never throw: they resolve false or undefined and set `error`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`UseTwoFactorSignInOptions`](#usetwofactorsigninoptions) |
+
+#### Returns
+
+[`TwoFactorSignIn`](#twofactorsignin)

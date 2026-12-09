@@ -1,41 +1,95 @@
 ---
 title: Keys
-description: The signing keys every application on the SDK makes on its first start, and shares with its other instances — in any language.
+description: The keys your application signs its tokens with — kept in the database, rotated on a schedule or on demand, and published as a JWKS so other services can verify its tokens.
 ---
 
 <Parity id="core.keys" />
 
 ## What it is
 
-Every application on the SDK signs its own access tokens; there is no separate sign-in server. On its first start it creates two RSA-2048 key pairs in a folder — one to sign tokens, one to encrypt — each with a self-signed certificate, and reuses them after. The private keys are encrypted with a passphrase you give it.
+Every application on the SDK signs its own access tokens; there is no separate sign-in server. The keys it signs with live **in its database**, in `egradx_signing_key`, with the private keys sealed by a passphrase you give it. Every instance reads them from there.
 
-| File | What |
-|---|---|
-| `egradx_sig_private_key.pem`, `egradx_sig_cert.der` | the signing key (`egradx-sig-key`, RS256) and its certificate |
-| `egradx_enc_private_key.pem`, `egradx_enc_cert.der` | the encryption key (`egradx-enc-key`, RSA-OAEP) and its certificate |
+- **One key signs** at a time: the current key. Every access token carries its id, `kid`, in its header.
+- **Keys rotate.** A new key every 90 days, or when you ask. The old key keeps verifying until the tokens it signed have expired, so nobody is signed out.
+- **The public keys are published** at `GET /.well-known/jwks.json`, a standard JWKS. Another service verifies this application's tokens with that URL, and needs no copy of any key.
+
+The SDK still keeps a **keys folder**: on its first start it makes an RSA key pair there, and the first time it meets an empty database it imports that pair as the first key. Tokens issued before keys moved into the database keep working.
 
 | | Java | Node | Python |
 |---|---|---|---|
-| The folder | `egradx.security.crypto.keystorePath` | `auth: { keys: { keystorePath } }` | `AuthOptions(keystore_path=…)` |
+| The keys folder | `egradx.security.crypto.keystorePath` | `auth: { keys: { keystorePath } }` | `AuthOptions(keystore_path=…)` |
 | The passphrase | `egradx.security.crypto.passphrase` | `auth: { keys: { passphrase } }` | `AuthOptions(keystore_passphrase=…)` |
 
 The generated projects read them from `EGRADX_KEYSTORE_PATH` (default `./keys`) and `EGRADX_KEY_PASSPHRASE`.
 
+## How it works
+
+<Mermaid chart={`sequenceDiagram
+  participant I as An instance
+  participant D as PostgreSQL
+  participant S as Another service
+  I->>D: at start, under an advisory lock, any keys? If none, import the folder's pair
+  I->>D: current key older than 90 days? make a new one, retire the old one later
+  I->>I: sign each access token with the current key, kid in the header
+  S->>I: GET /.well-known/jwks.json
+  I-->>S: every key not yet retired, the current one first
+  S->>S: verify the token against the key its kid names`} />
+
+**At start**, each instance takes a PostgreSQL advisory lock (the same number in every language, so Java, Node and Python instances take turns). With no keys yet, it imports the folder's pair; with a current key older than `rotation-period`, it rotates. One instance does the work; the others find the keys already there.
+
+**A rotation** makes a new RSA 2048 key and makes it current. The old key stops signing, and stops verifying once the longest-lived token it signed has expired: the access-token lifetime plus 5 minutes. Refresh tokens are not signed with these keys, so a rotation never ends a session.
+
+**Each instance checks every hour** whether the current key is due. It caches the keys for a minute, and reloads at once when a token names a `kid` it doesn't know, so a key rotated on another instance is accepted straight away.
+
+**Verifying:** a token with a `kid` is checked against that key; a token without one, issued before keys had ids, against the imported key. A token whose key is unknown or retired is refused with `SESSION_EXPIRED`, and the client renews it.
+
+## Configuration
+
+| | Java (`egradx.auth.signing-keys.*`) | Node (`auth: { signingKeys }`) | Python (`AuthOptions(signing_keys=SigningKeySettings(…))`) | Default |
+|---|---|---|---|---|
+| Rotate on a schedule | `auto-rotate` | `autoRotate` | `auto_rotate` | true; false: only on demand |
+| How old the current key may get | `rotation-period` | `rotationPeriodMs` | `rotation_period_days` | 90 days |
+| How often each instance checks | `check-interval` | `checkIntervalMs` | `check_interval_seconds` | 1 hour |
+
+## Rotating on demand
+
+The platform administrator (the platform permission `egradx.signing-key.manage`) lists the keys and rotates them:
+
+| Endpoint | Answer |
+|---|---|
+| `GET /egradx/auth/platform/signing-keys` | every key, the current one first, never a private key: `kid`, `algorithm`, `current`, `imported`, `createdAt`, `signingUntil`, `retiresAt` |
+| `POST /egradx/auth/platform/signing-keys/rotate` `{ "retireNow": false }` | **200** the keys, with a new current one |
+
+`retireNow: true` is for a key you think has leaked: every access token it signed is refused at once, and clients renew with their refresh tokens. Each rotation is recorded as `auth.signing_key.rotated`, with `reason` (`schedule` or `manual`) and `retireNow`. See [rotate the signing keys](/docs/recipes/rotate-signing-keys).
+
+## The JWKS
+
+`GET /.well-known/jwks.json` is public, whatever your application's own security says. It answers every key not yet retired, the current one first, with `Cache-Control: public, max-age=300`:
+
+```json
+{ "keys": [ { "kty": "RSA", "kid": "u4Xr…", "alg": "RS256", "use": "sig", "n": "…", "e": "AQAB" } ] }
+```
+
+A `kid` is the key's RFC 7638 thumbprint, so the same key always has the same id. Point another service's JWT library at this URL, and check the issuer: see [verify tokens from another service](/docs/recipes/verify-tokens-with-the-jwks).
+
 ## Rules
 
-- **Every instance of a service shares one folder and one passphrase** — a volume mounted on each. A token signed by one instance is then accepted by all of them.
-- **Start one instance first** on an empty folder, and the others after it has made the keys. Several starting together on an empty folder can each make keys, and the last write wins; an instance still signing with a key no longer on disk issues tokens the others refuse — people see their sessions end.
-- **Keep the passphrase stable, and secret.** A changed passphrase can't read the keys. Back the folder up: losing it signs everyone out (and a new one is made).
-- **Never commit the folder.** The generated projects' `.gitignore` excludes `keys/`.
-- **Any language:** Java, Node and Python read and write the same files in the same formats. Point services in different languages at one folder, with the same passphrase and the same issuer, and they accept each other's tokens.
+- **Every instance uses the same database, passphrase and issuer.** The passphrase unseals the private keys in the database; an instance with another passphrase can't sign. The keys folder no longer has to be shared: it is read only when the database has no keys yet.
+- **Keep the passphrase stable, and secret.** It also seals the authenticator-app secrets of [two-factor sign-in](/docs/guides/two-factor). A changed passphrase can read none of them.
+- **Never commit the keys folder.** The generated projects' `.gitignore` excludes `keys/`. Keep it until the first start on your production database has imported it.
+- **Any language:** Java, Node and Python read and write the same table, in the same formats, under the same lock. Services in different languages on one database, with the same passphrase and issuer, sign with the same keys and accept each other's tokens.
+- **Don't generate keys or JWK sets yourself,** and don't call the key provider: the SDK does both.
 
 ## Guarantees and limits
 
-- **No JWKS endpoint yet:** no service publishes its public keys; tokens carry no `kid`. Services that verify each other's tokens share the folder.
-- **Java writes the private key files with the system's default permissions**; Node and Python restrict them to the owner. Restrict the folder yourself.
-- The keys don't rotate on their own.
+- **No one is signed out by a rotation:** the old key verifies until its tokens have expired. `retireNow` refuses its access tokens at once; refresh still works.
+- **Only one instance creates or rotates,** in any language: the advisory lock and a unique index allow one current key. Instances starting together on an empty database make one key.
+- **Verifying through the JWKS checks the signature only.** The application that issued a token also checks, on every request, that its session is still going and what the role holds now. A service that only verifies the signature sees neither: a token stays good there until it expires (60 minutes by default).
+- **Discovery needs the issuer to be the API's address.** `/.well-known/openid-configuration` names the issuer and the JWKS and token endpoint under it. When the issuer is the API's public URL (context path included), a verifier given only the issuer finds the keys; with a made-up issuer such as `https://notes.local`, give verifiers the JWKS URL.
+- **Java writes the folder's private key files owner-only** where POSIX permissions exist; on Windows, restrict the folder yourself.
 
 ## See also
 
-- [Sign-in & identity](/docs/guides/identity)
+- [Recipe: verify tokens from another service](/docs/recipes/verify-tokens-with-the-jwks) · [rotate the signing keys](/docs/recipes/rotate-signing-keys)
+- [Sign-in & identity](/docs/guides/identity) · [Service accounts](/docs/guides/service-accounts)
 - [Operate: several instances](/docs/operate/multiple-instances)

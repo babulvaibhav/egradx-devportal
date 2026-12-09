@@ -22,10 +22,10 @@ On [`egradx-sdk`](/docs/reference/python/egradx-sdk), install `egradx-sdk[files]
 
 | Name | What it is |
 |---|---|
-| `FilesOptions` | Java's `egradx.files.*`, with its defaults: `backend` (`local` or `s3`), `max_size` (25 MB, in bytes), `allowed_content_types` (empty: any; `image/*` style entries), `local.root` (`./egradx-files`), `s3` (`S3Settings`: `bucket`, `region` `us-east-1`, `endpoint`, `path_style`, `access_key`, `secret_key`, `presigned_downloads`, `presigned_ttl_seconds` 300), `profile_photo` (5 MB; PNG, JPEG, WebP), `cleanup_enabled` and `cleanup_interval_seconds` (hourly). `store`, `policies` and `scanners` are Java's beans: an `EgradxBlobStore` of the application's own, `EgradxFileAccessPolicy`s and `EgradxFileScanner`s. |
+| `FilesOptions` | Java's `egradx.files.*`, with its defaults: `backend` (`local` or `s3`), `max_size` (25 MB, in bytes), `allowed_content_types` (empty: any; `image/*` style entries), `local.root` (`./egradx-files`), `s3` (`S3Settings`: `bucket`, `region` `us-east-1`, `endpoint`, `path_style`, `access_key`, `secret_key`, `presigned_downloads`, `presigned_ttl_seconds` 300), `profile_photo` (5 MB; PNG, JPEG, WebP), `resumable` (`ResumableSettings`: `enabled`, `part_size` 8 MB, at least 5 MB with S3; `max_size` 5 GB; `ttl_seconds` 24 h), `cleanup_enabled` and `cleanup_interval_seconds` (hourly; also abandons resumable uploads past their expiry). `store`, `policies` and `scanners` are Java's beans: an `EgradxBlobStore` of the application's own, `EgradxFileAccessPolicy`s and `EgradxFileScanner`s. |
 | `EgradxFiles(engine, auth, options)` | Contributes `egradx.file.read`, `.write` and `.delete` to every organization's Admin role, registers the audit actions, makes the backend and the service. `start()` starts the clean-up of bytes a delete could not remove (first after a minute); `close()` stops it and closes the S3 client. |
-| `file_routes(files)` | `POST`/`GET /egradx/files`, `GET`/`DELETE /egradx/files/{id}`, `GET /egradx/files/{id}/content` (Range, ETag, disposition, 302 to a pre-signed URL when on), and `PUT`/`DELETE /egradx/auth/my/profile/photo`, which sets the profile's `photoUrl` through egradx-auth. Needs `install_egradx(app, verifier=auth.verifier, resolve=auth.resolve_caller)`. |
-| `files.service` | `EgradxFileService`: `upload`, `list`, `get`, `open`, `delete`, `replace_profile_photo`, `remove_profile_photos`, `remove_pending_bytes`, each naming its `Caller(user_id, organization_id, authorities)`. |
+| `file_routes(files)` | `POST`/`GET /egradx/files`, `GET`/`DELETE /egradx/files/{id}`, `GET /egradx/files/{id}/content` (Range, ETag, disposition, 302 to a pre-signed URL when on), the resumable uploads (`POST /egradx/files/uploads`, `GET`/`DELETE /egradx/files/uploads/{id}`, `PUT /egradx/files/uploads/{id}/parts/{n}` with the raw part as the body and an optional `X-Egradx-Part-Sha256`, `POST /egradx/files/uploads/{id}/complete`), and `PUT`/`DELETE /egradx/auth/my/profile/photo`, which sets the profile's `photoUrl` through egradx-auth. Needs `install_egradx(app, verifier=auth.verifier, resolve=auth.resolve_caller)`. |
+| `files.service` | `EgradxFileService`: `upload`, `list`, `get`, `open`, `delete`, `replace_profile_photo`, `remove_profile_photos`, `remove_pending_bytes`, `start_upload`, `get_upload`, `put_part`, `complete_upload`, `abort_upload`, `abandon_expired_uploads`, each naming its `Caller(user_id, organization_id, authorities)`. |
 | `EgradxFileAccessPolicy(attached_type, decide)` | The application's check for files attached to one kind of its records: `decide(FileAccessRequest)` (plain or a coroutine) answers `FileDecision.ALLOW`, `DENY` or `DEFAULT` (the permissions decide). |
 | `EgradxFileScanner` | `async scan(ScannedUpload) -> str | None`: a reason refuses the upload (`FILE_REJECTED`, 422) and its bytes are removed. |
 | `EgradxFileException` | `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415), `FILE_EMPTY` (400), `FILE_REJECTED` (422), `FILE_STORAGE_UNAVAILABLE` (503). |
@@ -35,7 +35,7 @@ On [`egradx-sdk`](/docs/reference/python/egradx-sdk), install `egradx-sdk[files]
 ## Tests
 
 - **HTTP**, on PostgreSQL and local disk: Java's `EgradxFilesHttpTest` case for case (upload, download headers, ranges and 416, list, delete, another organization's 404, permissions and the uploader, the application's check, size/type/emptiness, the profile photo), plus a stored photo path accepted as `photoUrl`, the clean-up, a scanner's refusal, the routes against `files.yaml`, the error codes against `error-codes.json` and the history table.
-- **S3**, with `EGRADX_TEST_S3_ENDPOINT` (e.g. `http://localhost:9000`, path-style; `EGRADX_TEST_S3_ACCESS_KEY`/`_SECRET_KEY`/`_BUCKET` optional, the bucket created if missing): put, read, ranges, delete, a SigV4 pre-signed download with its disposition, and the service's sha256 of what the client sends.
+- **S3**, with `EGRADX_TEST_S3_ENDPOINT` (e.g. `http://localhost:9000`, path-style; `EGRADX_TEST_S3_ACCESS_KEY`/`_SECRET_KEY`/`_BUCKET` optional, the bucket created if missing): put, read, ranges, delete, a SigV4 pre-signed download with its disposition, the service's sha256 of what the client sends, and resumable uploads through S3's own multipart upload.
 
 Import from `egradx.files`.
 
@@ -143,6 +143,38 @@ A short-lived URL the browser can download from directly, if this store can sign
 async def close() -> None
 ```
 
+#### `start_parts`
+
+```python
+async def start_parts(key: str, content_type: str) -> str | None
+```
+
+Starts a file to be sent in parts and stored under `key`; the store's handle for it (None where it needs none).
+
+#### `put_part`
+
+```python
+async def put_part(key: str, handle: str | None, number: int, content: BinaryIO, size: int) -> str | None
+```
+
+Stores part `number` (`size` bytes of `content`), replacing an earlier copy of it; the store's tag for it.
+
+#### `complete_parts`
+
+```python
+async def complete_parts(key: str, handle: str | None, parts: Sequence[Part], content_type: str) -> None
+```
+
+Joins `parts`, in order, into `key`, and removes the parts.
+
+#### `abort_parts`
+
+```python
+async def abort_parts(key: str, handle: str | None, parts: Sequence[Part]) -> None
+```
+
+Removes the parts of an upload that will not be finished.
+
 ### `EgradxFileAccessPolicy`
 
 ```python
@@ -172,7 +204,9 @@ class EgradxFileException(EgradxError)
 ```
 
 A refusal particular to files, with the HTTP status it answers: `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED`
-(415), `FILE_EMPTY` (400), `FILE_REJECTED` (422), `FILE_STORAGE_UNAVAILABLE` (503).
+(415), `FILE_EMPTY` (400), `FILE_REJECTED` (422), `FILE_STORAGE_UNAVAILABLE` (503); for resumable uploads
+`FILE_PART_INVALID` and `FILE_PART_CHECKSUM_MISMATCH` (400), `FILE_UPLOAD_INCOMPLETE` (409, with
+`details.missingParts`) and `FILE_UPLOAD_EXPIRED` (410).
 
 #### Constructor
 
@@ -234,6 +268,61 @@ async def remove_profile_photos(caller: Caller) -> None
 ```
 
 Deletes the caller's profile photos.
+
+#### `start_upload`
+
+```python
+async def start_upload(caller: Caller, request: StartUpload) -> dict[str, Any]
+```
+
+Starts a file sent in parts: checked as a single upload is, against the resumable limit. The upload's id
+becomes the file's id. Refuses with FILE_EMPTY, FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED, FILE_STORAGE_UNAVAILABLE.
+
+#### `get_upload`
+
+```python
+async def get_upload(caller: Caller, upload_id: str) -> dict[str, Any]
+```
+
+What has arrived of an upload, so a client can send the rest. NotFoundException for an upload that is not the
+caller's; FILE_UPLOAD_EXPIRED.
+
+#### `put_part`
+
+```python
+async def put_part(caller: Caller, upload_id: str, part_number: int, content_length: int, body: AsyncIterator[bytes], sha256: str | None) -> dict[str, Any]
+```
+
+Stores one part, replacing an earlier copy of it, and pushes the upload's expiry back. `content_length`: the
+request's length, or -1 if unknown; a part must be exactly its size. `sha256`: the part's SHA-256 in hex as the
+client computed it, checked when given. Refuses with FILE_PART_INVALID, FILE_PART_CHECKSUM_MISMATCH,
+FILE_UPLOAD_EXPIRED, FILE_STORAGE_UNAVAILABLE.
+
+#### `complete_upload`
+
+```python
+async def complete_upload(caller: Caller, upload_id: str) -> dict[str, Any]
+```
+
+Joins the parts into the file, checks it as a single upload is (scanners, then the record), and ends the
+upload. Refuses with FILE_UPLOAD_INCOMPLETE (details.missingParts), FILE_UPLOAD_EXPIRED, FILE_REJECTED,
+FILE_STORAGE_UNAVAILABLE.
+
+#### `abort_upload`
+
+```python
+async def abort_upload(caller: Caller, upload_id: str) -> None
+```
+
+Abandons an upload: its parts are removed. An expired one may still be abandoned.
+
+#### `abandon_expired_uploads`
+
+```python
+async def abandon_expired_uploads(limit: int) -> int
+```
+
+Abandons uploads left unfinished past their expiry, up to `limit` of them; returns how many were abandoned.
 
 #### `get`
 
@@ -303,7 +392,8 @@ def __init__(engine: AsyncEngine, auth: EgradxAuth, options: FilesOptions | None
 def start() -> None
 ```
 
-Starts the hourly clean-up of bytes whose removal failed (unless cleanup_enabled is False).
+Starts the hourly clean-up of bytes whose removal failed and of resumable uploads left past their expiry (unless
+cleanup_enabled is False).
 
 #### `clean_up`
 
@@ -382,6 +472,30 @@ async def presigned_download(key: str, content_type: str, file_name: str, inline
 async def close() -> None
 ```
 
+#### `start_parts`
+
+```python
+async def start_parts(key: str, content_type: str) -> str | None
+```
+
+#### `put_part`
+
+```python
+async def put_part(key: str, handle: str | None, number: int, content: BinaryIO, size: int) -> str | None
+```
+
+#### `complete_parts`
+
+```python
+async def complete_parts(key: str, handle: str | None, parts: Sequence[Part], content_type: str) -> None
+```
+
+#### `abort_parts`
+
+```python
+async def abort_parts(key: str, handle: str | None, parts: Sequence[Part]) -> None
+```
+
 ### `FileAccessRequest`
 
 ```python
@@ -436,6 +550,7 @@ class FilesOptions
 | `local` | `LocalSettings` | `field(default_factory=LocalSettings)` |
 | `s3` | `S3Settings` | `field(default_factory=S3Settings)` |
 | `profile_photo` | `ProfilePhotoSettings` | `field(default_factory=ProfilePhotoSettings)` |
+| `resumable` | `ResumableSettings` | `field(default_factory=ResumableSettings)` |
 | `cleanup_enabled` | `bool` | `True` |
 | `cleanup_interval_seconds` | `float` | `3600` |
 | `store` | `EgradxBlobStore | None` | `None` |
@@ -447,7 +562,7 @@ class FilesOptions
 #### Constructor
 
 ```python
-def __init__(backend: str = 'local', max_size: int = 25 * MB, allowed_content_types: list[str] = list(), local: LocalSettings = LocalSettings(), s3: S3Settings = S3Settings(), profile_photo: ProfilePhotoSettings = ProfilePhotoSettings(), cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, store: EgradxBlobStore | None = None, policies: list[EgradxFileAccessPolicy] = list(), scanners: list[EgradxFileScanner] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
+def __init__(backend: str = 'local', max_size: int = 25 * MB, allowed_content_types: list[str] = list(), local: LocalSettings = LocalSettings(), s3: S3Settings = S3Settings(), profile_photo: ProfilePhotoSettings = ProfilePhotoSettings(), resumable: ResumableSettings = ResumableSettings(), cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, store: EgradxBlobStore | None = None, policies: list[EgradxFileAccessPolicy] = list(), scanners: list[EgradxFileScanner] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
 ```
 
 ### `LocalSettings`
@@ -464,6 +579,26 @@ class LocalSettings
 
 ```python
 def __init__(root: str = './egradx-files') -> None
+```
+
+### `Part`
+
+```python
+class Part
+```
+
+A part received: its number (from 1), size, and the store's tag for it (None where it has none).
+
+| Field | Type | Default |
+|---|---|---|
+| `number` | `int` |  |
+| `size` | `int` |  |
+| `tag` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(number: int, size: int, tag: str | None) -> None
 ```
 
 ### `ProfilePhotoSettings`
@@ -483,6 +618,27 @@ Profile photos: PUT /egradx/auth/my/profile/photo.
 
 ```python
 def __init__(max_size: int = 5 * MB, content_types: list[str] = (lambda: ['image/png', 'image/jpeg', 'image/webp'])()) -> None
+```
+
+### `ResumableSettings`
+
+```python
+class ResumableSettings
+```
+
+Large files sent in parts that survive a dropped connection: /egradx/files/uploads.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `True` |
+| `part_size` | `int` | `8 * MB` |
+| `max_size` | `int` | `5 * 1024 * MB` |
+| `ttl_seconds` | `float` | `24 * 3600` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = True, part_size: int = 8 * MB, max_size: int = 5 * 1024 * MB, ttl_seconds: float = 24 * 3600) -> None
 ```
 
 ### `S3Settings`
@@ -530,6 +686,29 @@ What a scanner is shown. `open()` gives the stored bytes from the start, each ti
 
 ```python
 def __init__(organization_id: str, name: str, content_type: str, size: int, open: Callable[[], Awaitable[AsyncIterator[bytes]]]) -> None
+```
+
+### `StartUpload`
+
+```python
+class StartUpload
+```
+
+A file to be sent in parts (POST /egradx/files/uploads).
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str | None` |  |
+| `content_type` | `str | None` |  |
+| `size` | `int` |  |
+| `purpose` | `str | None` | `None` |
+| `attached_type` | `str | None` | `None` |
+| `attached_id` | `str | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(name: str | None, content_type: str | None, size: int, purpose: str | None = None, attached_type: str | None = None, attached_id: str | None = None) -> None
 ```
 
 ### `Upload`
@@ -585,6 +764,14 @@ async def migrate_files(database: str, log: Callable[[str], None] | None = None)
 
 Applies egradx-file-storage's migrations, into the history table the Java library uses. Run it after
 migrate_auth, before the application starts.
+
+### `part_key`
+
+```python
+def part_key(key: str, number: int) -> str
+```
+
+Where part `number` of `key` is kept by the default implementation.
 
 ## Constants
 

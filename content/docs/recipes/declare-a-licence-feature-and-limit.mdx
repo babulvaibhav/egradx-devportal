@@ -1,0 +1,127 @@
+---
+title: Declare a licence feature and a limit
+description: Put your app's routes under licence features, count a limit from your own table and check it before a route runs, and guard code a route doesn't cover — then import the catalogue into the licensing portal.
+---
+
+<Parity id="licensing" />
+
+With `egradx-licensing` in your app (Java, Node or Python) every route must belong to a feature, or it is refused ([licensing your
+app](/docs/guides/licensing#declare-features-limits-and-routes)). The SDK modules declare theirs; you declare your app's.
+
+## 1. One catalogue
+
+<Languages>
+<Tab value="Java">
+
+```java
+@Configuration
+class AcmeLicensing {
+
+    @Bean
+    EgradxLicenseCatalog acmeLicenseCatalog(DataSource dataSource) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        return EgradxLicenseCatalog.builder("acme")
+            .feature("acme.core", "Acme", "/v1/orders/**", "/v1/customers/**", "/v1/sites/**")
+            .feature("acme.reports", "Reports", "/v1/reports/**")
+            .limit("acme.sites", "sites", () -> jdbc.queryForObject("SELECT count(*) FROM sites", Long.class))
+            .limitOn("acme.sites", 1, "POST", "/v1/sites")
+            .essential("GET", "/v1/public/status")
+            .build();
+    }
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { EgradxLicenseCatalog, type SqlClient } from '@babulvaibhav/egradx-core';
+
+export const acmeLicenseCatalog = (sql: SqlClient) => EgradxLicenseCatalog.builder('acme')
+  .feature('acme.core', 'Acme', '/v1/orders/**', '/v1/customers/**', '/v1/sites/**')
+  .feature('acme.reports', 'Reports', '/v1/reports/**')
+  .limit('acme.sites', 'sites', async () => Number((await sql.$queryRawUnsafe<{ n: number }[]>('SELECT count(*)::int AS n FROM sites'))[0]!.n))
+  .limitOn('acme.sites', 1, 'POST', '/v1/sites')
+  .essential('GET', '/v1/public/status')
+  .build();
+
+// createLicensing({ prisma, product: 'acme', catalogs: [...modules' catalogues, acmeLicenseCatalog(prisma)], ... })
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from sqlalchemy import text
+from egradx.core.license import EgradxLicenseCatalog
+
+def acme_license_catalog(engine):
+    async def sites() -> int:
+        async with engine.connect() as connection:
+            return (await connection.execute(text("SELECT count(*) FROM sites"))).scalar_one()
+
+    return (EgradxLicenseCatalog.builder("acme")
+            .feature("acme.core", "Acme", "/v1/orders/**", "/v1/customers/**", "/v1/sites/**")
+            .feature("acme.reports", "Reports", "/v1/reports/**")
+            .limit("acme.sites", "sites", sites)
+            .limit_on("acme.sites", 1, "POST", "/v1/sites")
+            .essential("GET", "/v1/public/status")
+            .build())
+
+# Licensing(engine, [...modules' catalogues, acme_license_catalog(engine)], LicenseOptions(product="acme"), ...)
+```
+
+</Tab>
+</Languages>
+
+- Names are lower case and dotted (`acme.reports`); the label is what people read: *Not included in your licence:
+  Reports.*
+- A limit's label is plural (`sites`): *Limit reached: your licence allows 3 sites and 3 are in use.*
+- `limitOn` checks before the route runs; a licence that doesn't list the limit allows 0, `-1` is unlimited.
+- `essential` is only for routes with no business function. They are listed in the portal's product view.
+
+Start the app with `egradx.license.development=true` (`development: true` in Node and Python): a route you forgot fails start-up with its method and path, so add
+it to a feature.
+
+## 2. Code a route doesn't cover
+
+```java
+@Service
+class Reports {
+    @EgradxFeature("acme.reports")              // refused with LICENSE_FEATURE_NOT_INCLUDED unless licensed
+    Report monthly() { … }
+}
+
+@Component
+class NightlyExport {
+    private final EgradxLicenseGuard license;
+    void run() {
+        if (!license.has("acme.reports")) return;   // a job has no route to gate
+        …
+    }
+}
+```
+
+`require` and `requireWithin` throw the refusal itself (403, the envelope, the plain words); the library's handler answers
+it in any controller.
+
+## 3. Show it in the web app
+
+```tsx
+<Licensed feature="acme.reports" fallback={<p>Not included in your licence. Ask your administrator.</p>}>
+  <ReportsCard />
+</Licensed>
+```
+
+## 4. Give the names to the portal
+
+Editions can only use declared names. In the running app, open **Administration → Licence** as someone with
+`egradx.license.manage` and press **Download catalogue** (it saves `acme.catalog.json`), then choose that file on the
+product's page in the portal (**Products → Import catalogue**). Without the Licence page, the same file comes from the
+endpoint:
+
+```sh
+curl -s "$API/egradx/license/catalog" -H "Authorization: Bearer $TOKEN" > acme.catalog.json
+```
+
+The portal says which names were added and which are gone; an edition that still lists a gone name must be changed.

@@ -12,6 +12,9 @@ Several instances of a Node application acting as one, through Redis. It is the 
 | Wrong passwords (egradx-auth's limiter) | each instance counts its own | counted together, in two sorted sets per guess |
 | A change to a role's authorities | other instances see it when their cache entry expires (60 s) | every instance evicts it at once |
 | An in-app notification's live push | only the streams open on the instance that published it | the streams open on every instance |
+| Probe work for a probe whose stream another instance holds (egradx-probe-service) | that instance finds it at its next poll (5 s) | that instance is nudged and sends it at once |
+| A live probe event (egradx-probe-service, `GET /egradx/probe/live`) | only the streams open on the instance where it happened | the streams open on every instance |
+| An entry of the application's own cache, evicted (`redis.caches`) | evicted on this instance; the others keep theirs until it expires | evicted on every instance |
 
 ```ts
 import { createRedisCoordination } from '@babulvaibhav/egradx-redis';
@@ -26,7 +29,7 @@ Without the umbrella, wire each piece yourself:
 ```ts
 const auth = createAuth({ …, limiter: redis.attemptLimiter });
 const notifications = createNotifications({ …, broadcaster: redis.broadcaster });
-redis.connect({ auth, notifications });
+redis.connect({ auth, notifications, probes });   // probes: createProbeService(…), if the application has probes
 await redis.start();
 // …
 await redis.close();
@@ -34,23 +37,25 @@ await redis.close();
 
 | Export | What it is |
 |---|---|
-| `createRedisCoordination({ client \| url, keyPrefix?, enabled?, commandTimeoutMs?, subscribeRetryMs?, log?, metrics? })` | Everything below. `keyPrefix` (default `egradx:`) starts every key and channel: instances that act together use the same one, applications sharing a Redis use different ones. `enabled: false` (Java's `egradx.redis.enabled`) counts in memory and pushes on this instance only, with no Redis at all. A client given is the application's to connect and close; one made from `url` is connected by `start()` and closed by `close()`. |
+| `createRedisCoordination({ client \| url, keyPrefix?, enabled?, commandTimeoutMs?, connectTimeoutMs?, subscribeRetryMs?, log?, metrics? })` | Everything below. `keyPrefix` (default `egradx:`) starts every key and channel: instances that act together use the same one, applications sharing a Redis use different ones. `enabled: false` (Java's `egradx.redis.enabled`) counts in memory and pushes on this instance only, with no Redis at all. A client given is the application's to connect and close; one made from `url` is connected by `start()` and closed by `close()`. |
 | `attemptLimiter` | egradx-auth's `limiter`: a factory auth calls with its `rateLimit` settings (and does not call when `rateLimit.enabled` is false), so Redis counts with the same limits and window. Call it with settings for a limiter on its own (`EgradxRedisAttemptLimiter`). |
 | `broadcaster` | egradx-notification's `broadcaster`: publishes each in-app notification on `<prefix>notification:published`; every instance, this one included, hands what it receives to its own `deliverLocally`. |
-| `connect({ auth?, notifications? })` | Once the libraries exist: a role change that commits on this instance (`auth.roles.onAuthoritiesChanged`) is published on `<prefix>auth:role-authorities-changed`, and every instance evicts it (`auth.roles.evictAuthorities`); received notifications go to `notifications.deliverLocally`. |
+| `caches` | The application's own caches, kept in process and evicted on every instance (Java's `EgradxRedisCacheEvictions`). `register(name, cache)` takes anything with `delete(key)` and `clear()`, such as a `Map`. `evict(name, key)` and `clear(name)` act here at once; once the surrounding `egradxTransaction` commits (at once outside one), this instance evicts again and `<prefix>cache:evict` carries `{instanceId, cache, key}` (`key` null for the whole cache) to every other instance, which skips its own. With `enabled: false`, or `createLocalCacheEvictions()` without a coordination at all, on this instance only. Keys travel as text. |
+| `connect({ auth?, notifications?, probes? })` | Once the libraries exist: a role change that commits on this instance (`auth.roles.onAuthoritiesChanged`) is published on `<prefix>auth:role-authorities-changed`, and every instance evicts it (`auth.roles.evictAuthorities`); received notifications go to `notifications.deliverLocally`. With `probes`, it becomes `probes.work`'s nudge: work or a cancel put in a probe's outbox is announced on `<prefix>probe:nudge` as `{instanceId, probeId}`, and the instance named (`probes.work.instanceId`) sends it (`probes.work.nudged`); the others ignore it. With `probes.live`, it becomes the live events' broadcaster: each event is published on `<prefix>probe:live` as `{instanceId, organizationId, clusterId, probeId, event, data}`, and what arrives goes to `probes.live.deliver`, which skips its own `instanceId`. With `enabled: false`, each instance finds probe work by its poll and live events stay on their instance. |
 | `start()`, `isSubscribed()`, `close()` | The subscriptions run on a connection of their own (`client.duplicate()`), started in the background: `start()` never fails or waits for Redis. While Redis is down they try again every `subscribeRetryMs` (5 s, as Java); once subscribed, node-redis reconnects and resubscribes on its own. |
 | `EgradxRedisMessages` | The channel names, and reading and writing the messages of `contracts/redis/messages.json`. A reader ignores fields it does not know; a message it cannot read is dropped and logged. |
-| `EgradxRedisFailures` | Counts every failure (`egradx.redis.failures`, tagged `operation`: `auth.attempts`, `auth.role-authorities-changed`, `notification.published`, `subscribe`) and logs it at most once a minute per operation. |
+| `EgradxRedisFailures` | Counts every failure (`egradx.redis.failures`, tagged `operation`: `auth.attempts`, `auth.role-authorities-changed`, `notification.published`, `probe.nudge`, `probe.live`, `cache.evict`, `subscribe`) and logs it at most once a minute per operation. |
 
 ## When Redis is unavailable
 
-Nothing fails because Redis does (contracts/redis). Sign-in is allowed and failures are not counted; other instances' caches expire a changed role within their TTL; a notification is pushed on this instance only. A command fails at once while the client has no connection (node-redis would otherwise queue it until there is one) and after `commandTimeoutMs` (2 s) when Redis does not answer, so a sign-in never waits longer than that on Redis. node-redis reports every connection failure as an `'error'` event, which ends a process that has no listener for it; this package listens on the client it is given, as well as on its own.
+Nothing fails because Redis does (contracts/redis). Sign-in is allowed and failures are not counted; other instances' caches expire a changed role within their TTL; a notification is pushed on this instance only; a probe nudge is left to the next poll of the instance holding the probe's stream; a live probe event reaches this instance's streams only; a cache eviction applies on this instance only. A command fails at once while the client has no connection (node-redis would otherwise queue it until there is one) and after `commandTimeoutMs` (2 s) when Redis does not answer, and a client made from `url` gives up connecting after `connectTimeoutMs` (5 s), as Java's and Python's, so a sign-in never waits longer than that on Redis. node-redis reports every connection failure as an `'error'` event, which ends a process that has no listener for it; this package listens on the client it is given, as well as on its own.
 
 ## Tests
 
-- `contract.test.ts`: every message of `contracts/redis/messages.json` read and written back equal (timestamps as instants); unknown fields ignored, unreadable messages refused.
-- `fail-open.test.ts`: against nothing (port 1), start does not wait or throw, the limiter allows and counts its failures, a notification is pushed locally, a role change is evicted locally, and subscribing keeps retrying.
-- `instances.test.ts`, with `EGRADX_TEST_REDIS_URL` (e.g. `redis://localhost:6379`): two instances count, wait and clear together; the keys, members, scores and expiry are exactly the contract's, and a set written as another SDK writes it is counted; a role change reaches the other instance; a notification is pushed once on each.
+- `contract.test.ts`: every message of `contracts/redis/messages.json` read and written back equal (timestamps as instants); unknown fields ignored, unreadable messages refused; a probe nudge published as the contract's message on `<prefix>probe:nudge`, acted on by the instance it names and ignored by another; a live probe event published as the contract's message on `<prefix>probe:live` and handed over as received (with a recording client, as Java's mocks).
+- `caches.test.ts`: the `cache-evict` messages of the contract read and written back, in field order; an eviction or a clear applied here at once and published as the contract's message, applied by another instance and skipped by its own; in a transaction, evicted again and published only once committed; with Redis down (port 1), evicted here, counted as `cache.evict` and logged once; without Redis, here only; with `EGRADX_TEST_REDIS_URL`, two instances evicting and clearing each other's caches.
+- `fail-open.test.ts`: against nothing (port 1), start does not wait or throw, the limiter allows and counts its failures, a notification is pushed locally, a role change is evicted locally, a probe nudge is counted as `probe.nudge` and left to the poll, a live event as `probe.live`, and subscribing keeps retrying.
+- `instances.test.ts`, with `EGRADX_TEST_REDIS_URL` (e.g. `redis://localhost:6379`): two instances count, wait and clear together; the keys, members, scores and expiry are exactly the contract's, and a set written as another SDK writes it is counted; a role change reaches the other instance; a notification is pushed once on each; a live probe event reaches the other instance exactly, and not its own.
 
 ## Classes
 
@@ -294,6 +299,170 @@ Error.constructor
 
 ## Interfaces
 
+### EgradxCacheEvictions
+
+The application's own caches, evicted on every instance (contracts/redis, `cache-evict`), as Java's
+EgradxRedisCacheEvictions. The caches stay in process, so they never wait on Redis; Redis only says what changed. An
+eviction, or a clear, takes effect on this instance at once; once the surrounding transaction (`egradxTransaction`)
+commits, or at once outside one, every other instance evicts the same entry from its cache of that name. Inside a
+transaction this instance evicts again after the commit, so a read between the first eviction and the commit cannot
+leave the old value cached.
+
+  const dashboard = new Map<string, Summary>();
+  redis.caches.register('dashboard', dashboard);
+  redis.caches.evict('dashboard', organizationId);
+
+Without Redis it evicts on this instance only; with Redis down, the failure is counted and logged at most once a
+minute, the caller is never failed, and each other instance's entry expires within its cache's TTL.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-instanceid"></a> `instanceId` | `readonly` | `string` | This instance's id in the messages it publishes; it skips its own. |
+
+#### Methods
+
+##### clear()
+
+```ts
+clear(name): void;
+```
+
+Clears the cache named `name` here at once, and on every instance once committed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`void`
+
+##### evict()
+
+```ts
+evict(name, key): void;
+```
+
+Evicts `key` from the cache named `name` here at once, and on every instance once committed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `key` | `string` |
+
+###### Returns
+
+`void`
+
+##### register()
+
+```ts
+register(name, cache): void;
+```
+
+The cache this instance keeps under `name`, the same name on every instance. A name registered again replaces it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `cache` | [`EgradxEvictableCache`](#egradxevictablecache) |
+
+###### Returns
+
+`void`
+
+***
+
+### EgradxCacheEvictMessage
+
+An entry of one of the application's caches to evict on every instance, or the whole cache when `key` is null (contracts/redis, `cache-evict`).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-cache"></a> `cache` | `string` |
+| <a id="property-instanceid-1"></a> `instanceId` | `string` |
+| <a id="property-key"></a> `key` | `string` \| `null` |
+
+***
+
+### EgradxEvictableCache
+
+One of the application's caches, as far as eviction goes: a `Map` satisfies it.
+
+#### Methods
+
+##### clear()
+
+```ts
+clear(): unknown;
+```
+
+###### Returns
+
+`unknown`
+
+##### delete()
+
+```ts
+delete(key): unknown;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+
+###### Returns
+
+`unknown`
+
+***
+
+### EgradxLicenseHook
+
+What `connect` needs of @babulvaibhav/egradx-licensing: the licence satisfies it. Its changes are announced on
+`<prefix>license:changed`; another instance's announcement makes this one re-read the licensing tables at once
+(`nudged`), instead of at its next 60 s re-read.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-instanceid-2"></a> `instanceId` | `readonly` | `string` | - |
+| <a id="property-portal"></a> `portal` | `readonly` | `object` | The licence's portal link, whose nudged() re-reads the tables now. |
+| `portal.nudged` | `public` | `void` | - |
+
+#### Methods
+
+##### setNudge()
+
+```ts
+setNudge(nudge): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `nudge` | \| \{ `changed`: `void`; \} \| `null` |
+
+###### Returns
+
+`void`
+
+***
+
 ### EgradxLocalDelivery
 
 What `connect` needs of egradx-notification: `createNotifications(…)` satisfies it.
@@ -315,6 +484,132 @@ deliverLocally(published): void;
 ###### Returns
 
 `void`
+
+***
+
+### EgradxProbeLiveHook
+
+What `connect` needs of egradx-probe-service's live events: `probes.live` satisfies it. Each event it publishes goes to
+every instance; what the subscription receives is handed to `deliver`, which skips this instance's own by `instanceId`.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-instanceid-3"></a> `instanceId` | `readonly` | `string` |
+
+#### Methods
+
+##### deliver()
+
+```ts
+deliver(event): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | [`EgradxProbeLiveMessage`](#egradxprobelivemessage) |
+
+###### Returns
+
+`void`
+
+##### setBroadcaster()
+
+```ts
+setBroadcaster(broadcaster): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `broadcaster` | \| \{ `publish`: `void`; \} \| `null` |
+
+###### Returns
+
+`void`
+
+***
+
+### EgradxProbeLiveMessage
+
+A live event about a probe (contracts/redis, `probe-live`), as @babulvaibhav/egradx-probe-service's EgradxProbeLiveEvent:
+`event` is the SSE event name and `data` its JSON text.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-clusterid"></a> `clusterId` | `string` \| `null` |
+| <a id="property-data"></a> `data` | `string` |
+| <a id="property-event"></a> `event` | `string` |
+| <a id="property-instanceid-4"></a> `instanceId` | `string` |
+| <a id="property-organizationid"></a> `organizationId` | `string` |
+| <a id="property-probeid"></a> `probeId` | `string` \| `null` |
+
+***
+
+### EgradxProbeNudgeHook
+
+What `connect` needs of egradx-probe-service's work: `probes.work` satisfies it. Its nudges go to the instance holding
+a probe's stream; the nudges naming this instance are handed back to `nudged`.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-instanceid-5"></a> `instanceId` | `readonly` | `string` |
+
+#### Methods
+
+##### nudged()
+
+```ts
+nudged(probeId): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`void`
+
+##### setNudge()
+
+```ts
+setNudge(nudge): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `nudge` | \{ `nudge`: `void`; \} |
+| `nudge.nudge` |
+
+###### Returns
+
+`void`
+
+***
+
+### EgradxProbeNudgeMessage
+
+A probe has work or a cancel to receive, from the instance holding its stream (contracts/redis, `probe-nudge`).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-instanceid-6"></a> `instanceId` | `string` |
+| <a id="property-probeid-1"></a> `probeId` | `string` |
 
 ***
 
@@ -523,6 +818,7 @@ onAuthoritiesChanged(listener): () => void;
 | ------ | ------ | ------ | ------ |
 | <a id="property-attemptlimiter"></a> `attemptLimiter` | `readonly` | (`settings`) => [`EgradxAttemptLimiter`](/docs/reference/node/egradx-sdk#egradxattemptlimiter) | egradx-auth's `limiter`: a factory that auth calls with its `rateLimit` settings, giving a limiter that counts in Redis (in memory when `enabled` is false). Call it yourself for a limiter on its own. |
 | <a id="property-broadcaster"></a> `broadcaster` | `readonly` | (`published`) => `void` | egradx-notification's `broadcaster`: publishes each in-app notification to every instance, this one included, whose subscription hands it to `deliverLocally`. Without Redis, it delivers on this instance only. |
+| <a id="property-caches"></a> `caches` | `readonly` | [`EgradxCacheEvictions`](#egradxcacheevictions) | The application's own caches, evicted on every instance: `register` a cache (a `Map` will do) by name, then `evict` or `clear` it. Here at once, and on every other instance once the transaction commits, over `<prefix>cache:evict`. With `enabled` false, on this instance only. |
 
 #### Methods
 
@@ -545,16 +841,22 @@ connect(libraries): void;
 ```
 
 Connects the libraries once created: a role change committed here is announced to every instance, and each evicts it
-from `auth.roles`' cache; what the subscription receives is handed to `notifications.deliverLocally`. Pass either.
+from `auth.roles`' cache; what the subscription receives is handed to `notifications.deliverLocally`; probe work
+nudges the instance holding a probe's stream (`<prefix>probe:nudge`); the probes' live events reach every instance's
+live streams (`<prefix>probe:live`). Pass any of them.
 
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `libraries` | \{ `auth?`: \{ `roles`: [`EgradxRoleAuthoritiesHook`](#egradxroleauthoritieshook); \}; `notifications?`: [`EgradxLocalDelivery`](#egradxlocaldelivery); \} |
+| `libraries` | \{ `auth?`: \{ `roles`: [`EgradxRoleAuthoritiesHook`](#egradxroleauthoritieshook); \}; `license?`: [`EgradxLicenseHook`](#egradxlicensehook); `notifications?`: [`EgradxLocalDelivery`](#egradxlocaldelivery); `probes?`: \{ `live?`: [`EgradxProbeLiveHook`](#egradxprobelivehook) \| `null`; `work`: [`EgradxProbeNudgeHook`](#egradxprobenudgehook); \}; \} |
 | `libraries.auth?` | \{ `roles`: [`EgradxRoleAuthoritiesHook`](#egradxroleauthoritieshook); \} |
 | `libraries.auth.roles` | [`EgradxRoleAuthoritiesHook`](#egradxroleauthoritieshook) |
+| `libraries.license?` | [`EgradxLicenseHook`](#egradxlicensehook) |
 | `libraries.notifications?` | [`EgradxLocalDelivery`](#egradxlocaldelivery) |
+| `libraries.probes?` | \{ `live?`: [`EgradxProbeLiveHook`](#egradxprobelivehook) \| `null`; `work`: [`EgradxProbeNudgeHook`](#egradxprobenudgehook); \} |
+| `libraries.probes.live?` | [`EgradxProbeLiveHook`](#egradxprobelivehook) \| `null` |
+| `libraries.probes.work` | [`EgradxProbeNudgeHook`](#egradxprobenudgehook) |
 
 ###### Returns
 
@@ -594,6 +896,7 @@ Starts the subscriptions (and connects a client made from `url`) in the backgrou
 | ------ | ------ | ------ |
 | <a id="property-client"></a> `client?` | [`EgradxRedisClient`](#egradxredisclient) | The Redis server: a node-redis client (`createClient()` from `redis`), which the application connects and closes, or a URL (`redis://localhost:6379`), for a client this creates, connects in `start()` and closes in `close()`. |
 | <a id="property-commandtimeoutms"></a> `commandTimeoutMs?` | `number` | How long a command may take before it counts as failed and the caller carries on without Redis. Default 2000 ms. |
+| <a id="property-connecttimeoutms"></a> `connectTimeoutMs?` | `number` | How long connecting to Redis may take, for a client made from `url` (Java: 5 s). Default 5000 ms. |
 | <a id="property-enabled"></a> `enabled?` | `boolean` | Whether the libraries coordinate through Redis (Java: egradx.redis.enabled). Off, each instance counts, caches and pushes on its own. Default true. |
 | <a id="property-keyprefix"></a> `keyPrefix?` | `string` | Starts every key and channel (Java: egradx.redis.key-prefix). Instances that must act together use the same prefix; applications sharing one Redis use different ones. Default `egradx:`. |
 | <a id="property-log"></a> `log?` | [`EgradxRedisLog`](#egradxredislog) | Default: the console. |
@@ -616,14 +919,40 @@ not know and throws on a message it cannot read, which the subscriber drops, log
 
 | Name | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-cacheevictchannel"></a> `cacheEvictChannel()` | (`keyPrefix`) => `string` | - |
+| <a id="property-licensechangedchannel"></a> `licenseChangedChannel()` | (`keyPrefix`) => `string` | - |
 | <a id="property-notificationpublishedchannel"></a> `notificationPublishedChannel()` | (`keyPrefix`) => `string` | - |
+| <a id="property-probelivechannel"></a> `probeLiveChannel()` | (`keyPrefix`) => `string` | - |
+| <a id="property-probenudgechannel"></a> `probeNudgeChannel()` | (`keyPrefix`) => `string` | - |
 | <a id="property-roleauthoritieschangedchannel"></a> `roleAuthoritiesChangedChannel()` | (`keyPrefix`) => `string` | - |
+| `readCacheEvict()` | (`text`) => [`EgradxCacheEvictMessage`](#egradxcacheevictmessage) | - |
+| `readLicenseChanged()` | (`text`) => `object` | - |
 | `readNotificationPublished()` | (`text`) => [`EgradxInAppNotificationPublished`](/docs/reference/node/egradx-sdk#egradxinappnotificationpublished) | - |
+| `readProbeLive()` | (`text`) => [`EgradxProbeLiveMessage`](#egradxprobelivemessage) | The event, its `data` back on one line, exactly as the live stream sends it. |
+| `readProbeNudge()` | (`text`) => [`EgradxProbeNudgeMessage`](#egradxprobenudgemessage) | - |
 | `readRoleAuthoritiesChanged()` | (`text`) => `string` | The role's id. |
+| `writeCacheEvict()` | (`message`) => `string` | `{"instanceId": "<id>", "cache": "<name>", "key": "<key>" | null}`: null clears the whole cache. |
+| `writeLicenseChanged()` | (`message`) => `string` | `{"instanceId", "deploymentId", "reason"}` (contracts/redis, `license-changed`): only a nudge; the receiver re-reads and verifies everything. |
 | `writeNotificationPublished()` | (`published`) => `string` | `{"item": <inbox item>, "recipientUserId": "<uuid>" | null}` |
+| `writeProbeLive()` | (`live`) => `string` | `{"instanceId", "organizationId", "clusterId", "probeId", "event", "data"}`: `data` is the event's JSON object, written as it is, not as text. |
+| `writeProbeNudge()` | (`nudge`) => `string` | `{"instanceId": "<id>", "probeId": "<uuid>"}`: the instance holding the probe's stream, and the probe. |
 | `writeRoleAuthoritiesChanged()` | (`roleId`) => `string` | `{"roleId": "<uuid>"}` |
 
 ## Functions
+
+### createLocalCacheEvictions()
+
+```ts
+function createLocalCacheEvictions(): EgradxCacheEvictions;
+```
+
+Evictions on this instance only: what an application without Redis uses.
+
+#### Returns
+
+[`EgradxCacheEvictions`](#egradxcacheevictions)
+
+***
 
 ### createRedisCoordination()
 
@@ -632,8 +961,9 @@ function createRedisCoordination(options?): RedisCoordination;
 ```
 
 Makes several instances of an application act as one, through Redis, as Java's egradx-redis does when added: the
-attempt limiter counts in Redis, role changes are relayed to every instance's cache, and in-app notifications are
-pushed live on every instance (contracts/redis). Every Redis failure is counted and logged, and the instance carries on
+attempt limiter counts in Redis, role changes are relayed to every instance's cache, in-app notifications are pushed
+live on every instance, probe work nudges the instance holding the probe's stream, the probes' live events reach
+every instance's live streams, and the application's own caches are evicted on every instance (contracts/redis). Every Redis failure is counted and logged, and the instance carries on
 as if it were alone.
 
   const redis = createRedisCoordination({ url: process.env.REDIS_URL });

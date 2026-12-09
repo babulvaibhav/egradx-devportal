@@ -1,0 +1,130 @@
+---
+title: Run hubs on several instances with Redis for live status
+description: With several instances of your app, let every admin screen see every probe live — egradx-redis carries live events on probe:live — and what a screen sees without it.
+---
+
+<Parity id="probe.live" />
+
+Each probe holds its stream on one instance: the one it connected to. A person's screen may be on another. Redis carries live events between them ([live status](/docs/guides/probe-admin-screens)).
+
+| | Without Redis | With `egradx-redis` |
+|---|---|---|
+| A live event (`probe`, `run`, `work`, `log`, `log-dropped`) | Reaches only the streams open on the instance where it happened | Reaches the matching streams on every instance |
+| The REST views | Correct on every instance | Correct on every instance |
+| Work for a probe held elsewhere | Found by that instance's poll, within 5 seconds | Sent at once, after a nudge |
+
+So without Redis, a screen shows live only the probes on its own instance. The others look still until the screen reloads. Nothing is wrong in the database.
+
+## 1. Point every instance at one Redis
+
+<Languages>
+<Tab value="Java">
+
+```xml title="pom.xml"
+<dependency><groupId>com.egradx</groupId><artifactId>egradx-redis</artifactId></dependency>
+```
+
+```yaml title="application.yml"
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+```
+
+That is all. `egradx-redis` carries the probe service's live events by itself while `egradx.probe.live.enabled` is on, and the work nudge too.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/app.ts"
+import { createRedisCoordination } from '@babulvaibhav/egradx-redis';
+
+const redis = createRedisCoordination({ url: process.env.REDIS_URL });
+const egradx = createEgradx({ prisma, auth: { … }, redis });          // starts and closes it with the SDK
+const probes = createProbeService({ prisma, auth: egradx.auth, passphrase });
+redis.connect({ probes });   // probes.work: the nudge; probes.live: live events on <prefix>probe:live
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/__main__.py"
+from egradx.redis import EgradxRedisCoordination
+
+redis = EgradxRedisCoordination(os.environ["REDIS_URL"])
+sdk = EgradxSdk(engine, SdkOptions(auth=AuthOptions(...), redis=redis))   # pip install "egradx-sdk[redis]"
+probes = EgradxProbeService(sdk.engine, sdk.auth, ProbeOptions(passphrase=keys_passphrase))
+redis.connect(probe_work=probes.work, probe_live=probes.live)            # before start()
+```
+
+`probes.live` is None when live status is off; `connect` then leaves live events alone.
+
+</Tab>
+</Languages>
+
+Every instance needs the same Redis and the same key prefix (`egradx.redis.key-prefix`, Node `keyPrefix`, Python `key_prefix`; `egradx:` by default). Applications sharing one Redis use different prefixes.
+
+## 2. Check it
+
+1. Start two instances behind your load balancer, and a probe. It connects to one of them.
+2. Open the probe's screen, or its stream, on the **other** instance:
+
+   ```sh
+   curl -N "$OTHER_INSTANCE/egradx/probe/live?probeId=$PROBE_ID" -H "Authorization: Bearer $TOKEN"
+   ```
+
+3. A `probe` event arrives on each heartbeat. Without Redis, only `:ping` would.
+
+## In OIM
+
+OIM, the example application, does this in all three backends, with `REDIS_HOST` and `REDIS_PORT` ([two instances: in OIM](/docs/recipes/two-instances#in-oim)). Two instances of one backend on one database and one Redis were checked as in step 2: a probe connected to the first, a live stream on the second, and its `probe` events arrived on the second through Redis. With Redis off, none did.
+
+<Languages>
+<Tab value="Java">
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/resources/application.yml" region="redis-wiring" title="backend/src/main/resources/application.yml (spring.data)" />
+
+With `egradx-redis` on the classpath (`pom.xml`), that is all: the probe service's live events and the work nudge go through it by themselves.
+
+</Tab>
+<Tab value="Node">
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/runtime.ts" region="redis-wiring" title="backend-node/src/runtime.ts" />
+
+The wiring then passes `redis` to `createEgradx` and connects the probe service before anything starts:
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/runtime.ts" region="sdk-wiring" title="backend-node/src/runtime.ts" />
+
+</Tab>
+<Tab value="Python">
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/main.py" region="redis-wiring" title="backend-python/src/egradx_oim/main.py" />
+
+The wiring then passes `redis` to `SdkOptions` and connects the probe service before `sdk.start()`:
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/main.py" region="sdk-wiring" title="backend-python/src/egradx_oim/main.py" />
+
+</Tab>
+</Languages>
+
+## What travels
+
+The instance where the event happens delivers it to its own streams first, then publishes on `<prefix>probe:live`:
+
+```json title="<prefix>probe:live"
+{ "instanceId": "3c2b…", "organizationId": "0e4f…", "clusterId": "9a1e…", "probeId": "5f0c…",
+  "event": "probe", "data": { "probeId": "5f0c…", "connected": true, "…": "…" } }
+```
+
+`data` is the event's JSON, exactly as the stream sends it. Every instance hands it to its own matching streams, and skips the messages it published itself. Instances in different languages behind one Redis act together: the message is the same in every SDK (`contracts/redis/messages.json`, `probe-live`).
+
+## Good to know
+
+- **It fails open.** While Redis is down, each instance delivers to its own streams only. The failure is counted (`egradx.redis.failures`, operation `probe.live`) and logged at most once a minute. Subscriptions come back by themselves.
+- **Streams per person are counted per instance:** five on each.
+- **Live events are best effort,** with or without Redis. A screen reloads from REST each time its stream opens, so it is right again after a reconnect.
+- **The load balancer needs no sticky sessions** for the live stream. It does need buffering off and a read timeout longer than the heartbeat ([behind nginx](/docs/guides/probe-admin-screens#behind-nginx)).
+
+## See also
+
+- [Across instances](/docs/guides/probe-admin-screens#across-instances) · [Run two instances behind a load balancer](/docs/recipes/two-instances) · [Several instances](/docs/operate/multiple-instances)

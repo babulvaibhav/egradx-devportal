@@ -1,0 +1,207 @@
+---
+title: Call the resumable upload API directly
+description: Send a large file in parts from a script, a job or another service — start, PUT each part with its SHA-256, check which arrived, finish — with curl, Java, Node or Python.
+---
+
+<Parity id="files.resumable" />
+
+In the browser, `client.files.uploadResumable` does all of this ([upload large files](/docs/recipes/upload-large-files)). The Java, Node and Python libraries have no upload client, so a script, a scheduled job or another service calls the five endpoints itself. They are the same in every language ([HTTP reference](/docs/reference/http/files)).
+
+Every request needs a caller in an organization: a signed-in user's access token, or a [service account's key](/docs/recipes/call-with-a-service-account) whose role may write the files (`egradx.file.write`, or the record's access policy).
+
+## 1. Start
+
+Say what the file will be. The answer says how to cut it:
+
+```sh
+API=https://api.example.com
+FILE=survey.zip
+SIZE=$(stat -c %s "$FILE")
+
+curl -X POST "$API/egradx/files/uploads" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "{\"name\":\"$FILE\",\"contentType\":\"application/zip\",\"size\":$SIZE,\"attachedType\":\"order\",\"attachedId\":\"$ORDER_ID\"}"
+```
+
+```json title="201 Created"
+{
+  "id": "0f4c…",
+  "name": "survey.zip",
+  "contentType": "application/zip",
+  "size": 734003200,
+  "partSize": 8388608,
+  "partCount": 88,
+  "receivedParts": [],
+  "expiresAt": "2026-11-04T09:12:00Z"
+}
+```
+
+`purpose`, `attachedType` and `attachedId` are optional, as for a single upload. The checks run now: a file over `resumable.max-size` is `FILE_TOO_LARGE`, a type not allowed is `FILE_TYPE_NOT_ALLOWED`, no permission is `ACCESS_DENIED`. **Keep the `id`**: it is the upload's, and the file's once finished.
+
+## 2. Send each part
+
+Part `n` (from 1) is the bytes from `(n - 1) × partSize`, `partSize` long; the last holds the rest. Send it as the body, with its SHA-256 in hex:
+
+```sh
+ID=0f4c…; PART_SIZE=8388608; PARTS=88
+
+for n in $(seq 1 "$PARTS"); do
+  dd if="$FILE" of=part.bin bs="$PART_SIZE" skip=$((n - 1)) count=1 status=none
+  curl -sf -X PUT "$API/egradx/files/uploads/$ID/parts/$n" \
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" \
+    -H "X-Egradx-Part-Sha256: $(sha256sum part.bin | cut -d' ' -f1)" \
+    --data-binary @part.bin || echo "part $n failed: send it again"
+done
+```
+
+Each answers `200 { "partNumber": 1, "size": 8388608, "sha256": "…" }`. Parts may go in any order and several at a time; sending one again replaces it. Set `Content-Type` with curl: without it, curl sends a form type.
+
+## 3. Check which arrived
+
+After a failure, or to resume tomorrow, ask:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" "$API/egradx/files/uploads/$ID"
+```
+
+`receivedParts` lists the part numbers the server has. Send the others. Each part pushes `expiresAt` back by 24 hours.
+
+## 4. Finish
+
+```sh
+curl -X POST -H "Authorization: Bearer $TOKEN" "$API/egradx/files/uploads/$ID/complete"
+```
+
+It joins the parts, checks the whole file and runs the scanners, then answers **201** with the file, as `POST /egradx/files` does. With parts missing, it answers `409 FILE_UPLOAD_INCOMPLETE` and names them:
+
+```json
+{ "success": false, "error": { "code": "FILE_UPLOAD_INCOMPLETE", "message": "Some parts have not arrived yet", "details": { "missingParts": [17, 42] }, "timestamp": "…" } }
+```
+
+To give up instead: `DELETE /egradx/files/uploads/$ID` (204) removes the parts.
+
+## The same in code
+
+<Languages>
+<Tab value="Java">
+
+```java title="LargeFileUploader.java"
+HttpClient http = HttpClient.newHttpClient();
+JsonMapper json = JsonMapper.builder().build(); // Jackson 3: tools.jackson.databind
+Path file = Path.of("survey.zip");
+long size = Files.size(file);
+
+HttpRequest start = HttpRequest.newBuilder(URI.create(api + "/egradx/files/uploads"))
+        .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+        .POST(BodyPublishers.ofString(json.writeValueAsString(Map.of("name", "survey.zip",
+                "contentType", "application/zip", "size", size, "attachedType", "order", "attachedId", orderId))))
+        .build();
+JsonNode upload = json.readTree(http.send(start, BodyHandlers.ofString()).body());
+String id = upload.get("id").asString();
+long partSize = upload.get("partSize").asLong();
+
+try (FileChannel channel = FileChannel.open(file)) {
+    for (int n = 1; n <= upload.get("partCount").asInt(); n++) {
+        long from = (n - 1) * partSize;
+        ByteBuffer part = ByteBuffer.allocate((int) Math.min(partSize, size - from));
+        while (part.hasRemaining() && channel.read(part, from + part.position()) >= 0) { }
+        byte[] bytes = part.array();
+        String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        HttpResponse<String> sent = http.send(HttpRequest.newBuilder(URI.create(api + "/egradx/files/uploads/" + id + "/parts/" + n))
+                .header("Authorization", "Bearer " + token).header("X-Egradx-Part-Sha256", sha256)
+                .PUT(BodyPublishers.ofByteArray(bytes)).build(), BodyHandlers.ofString());
+        if (sent.statusCode() != 200) {
+            throw new IllegalStateException("part " + n + ": " + sent.body()); // or send it again
+        }
+    }
+}
+HttpResponse<String> stored = http.send(HttpRequest.newBuilder(URI.create(api + "/egradx/files/uploads/" + id + "/complete"))
+        .header("Authorization", "Bearer " + token).POST(BodyPublishers.noBody()).build(), BodyHandlers.ofString());
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="upload-large-file.ts"
+import { createHash } from 'node:crypto';
+import { open, stat } from 'node:fs/promises';
+
+const auth = { Authorization: `Bearer ${token}` };
+const { size } = await stat('survey.zip');
+const upload = await (await fetch(`${api}/egradx/files/uploads`, {
+  method: 'POST',
+  headers: { ...auth, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ name: 'survey.zip', contentType: 'application/zip', size, attachedType: 'order', attachedId: orderId }),
+})).json();
+
+const file = await open('survey.zip');
+try {
+  for (let n = 1; n <= upload.partCount; n++) {
+    const from = (n - 1) * upload.partSize;
+    const part = Buffer.alloc(Math.min(upload.partSize, size - from));
+    await file.read(part, 0, part.length, from);
+    const sent = await fetch(`${api}/egradx/files/uploads/${upload.id}/parts/${n}`, {
+      method: 'PUT',
+      headers: { ...auth, 'X-Egradx-Part-Sha256': createHash('sha256').update(part).digest('hex') },
+      body: part,
+    });
+    if (sent.status !== 200) throw new Error(`part ${n}: ${await sent.text()}`); // or send it again
+  }
+} finally {
+  await file.close();
+}
+const stored = await (await fetch(`${api}/egradx/files/uploads/${upload.id}/complete`, { method: 'POST', headers: auth })).json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="upload_large_file.py"
+import hashlib
+import os
+
+import httpx
+
+size = os.path.getsize("survey.zip")
+with httpx.Client(base_url=api, headers={"Authorization": f"Bearer {token}"}, timeout=60) as http:
+    upload = http.post("/egradx/files/uploads", json={
+        "name": "survey.zip", "contentType": "application/zip", "size": size,
+        "attachedType": "order", "attachedId": order_id,
+    }).raise_for_status().json()
+
+    with open("survey.zip", "rb") as file:
+        for n in range(1, upload["partCount"] + 1):
+            file.seek((n - 1) * upload["partSize"])
+            part = file.read(upload["partSize"])
+            http.put(f"/egradx/files/uploads/{upload['id']}/parts/{n}", content=part,
+                     headers={"X-Egradx-Part-Sha256": hashlib.sha256(part).hexdigest()}).raise_for_status()  # or send it again
+
+    stored = http.post(f"/egradx/files/uploads/{upload['id']}/complete").raise_for_status().json()
+```
+
+</Tab>
+</Languages>
+
+These send one part at a time and stop at the first failure. To make them sturdy, do what the browser client does: send 2 or 3 parts at once, send a part again after a network error, a 5xx or `FILE_PART_CHECKSUM_MISMATCH` (waiting longer each time), and, after a crash, `GET` the upload and send only the parts not in `receivedParts`.
+
+## How it behaves
+
+- **An upload is its starter's alone:** the same token, or the same user or service account, must send its parts. Anyone else gets 404.
+- **The header is optional**, but without it a part damaged on the way is kept as it arrived. Send it.
+- **The part size is the server's.** Use `partSize` from the answer, never your own: a part of another size is `FILE_PART_INVALID`.
+- **A proxy in front** must allow bodies above the part size (8 MB).
+
+## What can go wrong
+
+| Code | When |
+|---|---|
+| `FILE_PART_INVALID` (400) | a part number below 1 or above `partCount`, or a part of the wrong size, or cut short |
+| `FILE_PART_CHECKSUM_MISMATCH` (400) | the bytes don't match `X-Egradx-Part-Sha256`: send the part again |
+| `FILE_UPLOAD_INCOMPLETE` (409) | finishing with parts missing: send `details.missingParts`, then finish again |
+| `FILE_UPLOAD_EXPIRED` (410) | no part for 24 hours: start a new upload |
+| `NOT_FOUND` (404) | no such upload, someone else's, or already finished (the upload's id is now the file's: `GET /egradx/files/{id}`) |
+| `INVALID_REQUEST` (400) | resumable upload is turned off on that server: send the file to `POST /egradx/files` |
+
+## See also
+
+- [Files: resumable upload](/docs/guides/files#large-files-resumable-upload) · [HTTP: file storage](/docs/reference/http/files) · [Error codes](/docs/reference/errors#file-storage) · [Upload large files](/docs/recipes/upload-large-files)

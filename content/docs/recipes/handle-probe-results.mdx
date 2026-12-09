@@ -1,0 +1,140 @@
+---
+title: Handle probe results in your app
+description: Register a handler for a script, save each finished run once in your own table, handle its parts and missed runs, and test it — in Java, Node and Python.
+---
+
+<Parity id="probe.results" />
+
+Each run's result goes to a handler you register for its script, in order, at least once ([probe results](/docs/guides/probe-results)).
+
+You need the [probe service](/docs/guides/probes) wired in, and a script that probes run ([send work to a cluster](/docs/recipes/send-work-to-a-cluster)). The example handles the script `check-disk`, which returns `{ path, free }`.
+
+## 1. A table keyed by the run
+
+A handler can run more than once for the same result. Key what it writes by the run, so a second time does nothing.
+
+```sql
+CREATE TABLE disk_check (
+  run_id     UUID PRIMARY KEY,
+  status     TEXT NOT NULL,
+  free_bytes BIGINT,
+  checked_at TIMESTAMPTZ
+);
+```
+
+## 2. Register the handler
+
+<Languages>
+<Tab value="Java">
+
+```java
+@Component
+class DiskChecks implements EgradxProbeResultHandler {
+
+    private final JdbcTemplate jdbc;
+
+    DiskChecks(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public String script() {
+        return "check-disk";
+    }
+
+    @Override
+    public void finished(EgradxProbeResult result) {
+        Long free = result.result() == null ? null : result.result().path("free").asLong();
+        jdbc.update("INSERT INTO disk_check (run_id, status, free_bytes, checked_at) VALUES (?, ?, ?, ?)"
+            + " ON CONFLICT (run_id) DO NOTHING",
+            result.runId(), result.status(), free, Timestamp.from(result.finishedAt()));
+    }
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { egradxTransaction } from '@babulvaibhav/egradx-core';
+
+probes.onResult('check-disk', {
+  finished: async (result) => {
+    const free = (result.result as { free?: number } | null)?.free ?? null;
+    await egradxTransaction(prisma, (tx) => tx.$executeRawUnsafe(
+      `INSERT INTO disk_check (run_id, status, free_bytes, checked_at) VALUES ($1::uuid, $2, $3, $4)
+       ON CONFLICT (run_id) DO NOTHING`,
+      result.runId, result.status, free, result.finishedAt));
+  },
+});
+await probes.start();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from sqlalchemy import text
+from egradx.core import egradx_connection
+
+
+class DiskChecks:
+    def __init__(self, engine):
+        self.engine = engine
+
+    async def finished(self, result):
+        free = (result.result or {}).get("free")
+        async with egradx_connection(self.engine) as connection:
+            await connection.execute(text(
+                "INSERT INTO disk_check (run_id, status, free_bytes, checked_at) VALUES (:run, :status, :free, :at)"
+                " ON CONFLICT (run_id) DO NOTHING"),
+                {"run": result.run_id, "status": result.status, "free": free, "at": result.finished_at})
+
+
+probes.on_result("check-disk", DiskChecks(engine))   # before await probes.start()
+```
+
+</Tab>
+</Languages>
+
+The handler runs in the transaction that marks the result delivered. The insert joins it: Java through the application's transaction manager, Node through `egradxTransaction`, Python through `egradx_connection`. So the row and the mark commit together.
+
+- `status` is `succeeded`, `failed`, `cancelled` or `timed_out`. For `failed`, `error` says why, and `result` is usually null.
+- `correlation` is the work's own value: use it to find your record ([correlation](/docs/guides/probe-work#correlation)).
+
+## 3. Parts and missed runs, if you need them
+
+Add `partial` for the parts a script sends before it ends (`probeClient.sendInterimData`), and `missed` for runs that didn't happen. Both are optional.
+
+```ts title="Node"
+probes.onResult('check-disk', {
+  finished: async (result) => { /* as above */ },
+  partial: async (part) => console.log(part.runId, part.sequence, part.data, part.end),
+  missed: async (missed) => console.log(missed.workId, missed.count, missed.reason),
+});
+```
+
+Java overrides `partial(EgradxProbePartial)` and `missed(EgradxProbeMissedRuns)`; Python adds `async def partial(self, part)` and `async def missed(self, missed)`. A run's parts come in `sequence` order, and its finish after them.
+
+## 4. Every other script
+
+One handler may take every script without its own, with the name `"*"` (Java `EgradxProbeResultHandler.ALL`). Without one, results of scripts with no handler are marked `unhandled`, and wait. They can be read with their `payload`, and retried once a handler is registered ([results no handler took](/docs/recipes/retry-a-parked-probe-result#results-no-handler-took)).
+
+## 5. Test it
+
+Send the work, and let the dispatcher deliver what is due at once:
+
+- Java: `results.deliverDue()` on `EgradxProbeResults`;
+- Node: `await probes.results.deliverDue()`;
+- Python: `await probes.results.deliver_due()`.
+
+It returns how many it delivered. Then check `disk_check` has one row per run.
+
+## When the handler throws
+
+It is tried again after 5 seconds, then 10, doubling up to an hour. After 10 attempts the result is parked, and the later results of that run wait. See [retry a parked result](/docs/recipes/retry-a-parked-probe-result).
+
+## See also
+
+- [Handling results](/docs/guides/probe-results#handling-results) · [Order and at-least-once delivery](/docs/guides/probe-results#order-and-at-least-once-delivery)
+- [Collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) · [Send work that keeps running offline](/docs/recipes/send-work-that-runs-offline)

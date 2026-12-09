@@ -1,0 +1,111 @@
+---
+title: Verify tokens from another service with the JWKS
+description: Let a service that doesn't share your database accept your application's access tokens — its JWT library, your JWKS URL, and your issuer.
+---
+
+<Parity id="core.keys" />
+
+Your application publishes its public keys at `GET /.well-known/jwks.json`. A service that receives its tokens verifies them against that URL: no shared keys folder, no copy of a key, and rotations need nothing from it.
+
+**First, decide whether you need this.** A service on the SDK that shares your database, passphrase and issuer already accepts your tokens, and checks the session and the role on every request ([call another service](/docs/recipes/service-token)). Verifying through the JWKS is for a service that doesn't share them: another team's, or one not on the SDK.
+
+## 1. The two values
+
+| | |
+|---|---|
+| JWKS URL | your API's public address + `/.well-known/jwks.json`, e.g. `https://notes.example.com/.well-known/jwks.json` |
+| Issuer | your `issuer-uri` / `issuer`, e.g. `https://notes.local`: every token's `iss` |
+
+Give the verifier the JWKS URL. If your issuer is the API's public URL (context path included), a verifier can instead find it from `<issuer>/.well-known/openid-configuration`, which also names the token endpoint.
+
+## 2. Verify
+
+<Languages>
+<Tab value="Java">
+
+Spring Security's resource server (`spring-boot-starter-security-oauth2-resource-server`, which `egradx-web-security` brings) reads the keys from the URL, follows rotations by `kid`, and checks the issuer:
+
+```yaml title="application.yml"
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: https://notes.example.com/.well-known/jwks.json
+          issuer-uri: https://notes.local   # checked against iss; with jwk-set-uri set, nothing is discovered from it
+```
+
+```java
+@Bean
+SecurityFilterChain api(HttpSecurity http) throws Exception {
+  return http
+      .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+      .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
+      .build();
+}
+
+@GetMapping("/api/stock")
+List<Stock> stock(@AuthenticationPrincipal Jwt jwt) {
+  UUID organizationId = UUID.fromString(jwt.getClaimAsString("organizationId"));
+  return stock.forOrganization(organizationId);
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { createTokenVerifier, TokenRejectedException } from '@babulvaibhav/egradx-security';
+
+const verifier = createTokenVerifier({
+  issuer: 'https://notes.local',
+  jwksUri: 'https://notes.example.com/.well-known/jwks.json',
+});
+
+app.use('/api', async (request, response, next) => {
+  try {
+    response.locals.caller = await verifier.verify(request.get('authorization') ?? '');
+    next();
+  } catch (error) {
+    if (error instanceof TokenRejectedException) return void response.status(401).end();
+    next(error);
+  }
+});
+```
+
+`caller.userId`, `caller.organizationId`, `caller.userType` and `caller.sessionId` are the token's claims. Keys are fetched once, cached, and fetched again when a token names a key not seen yet.
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.security import TokenRejectedException, create_token_verifier
+
+verifier = create_token_verifier("https://notes.local", jwks_uri="https://notes.example.com/.well-known/jwks.json")
+
+
+async def caller(request: Request):
+    try:
+        return await verifier.verify(request.headers.get("authorization", ""))
+    except TokenRejectedException:
+        raise HTTPException(401)
+```
+
+`caller.user_id`, `caller.organization_id`, `caller.user_type` and `caller.session_id` are the token's claims.
+
+</Tab>
+</Languages>
+
+## 3. Decide from the claims
+
+The token says **who** (`sub`), **which session** (`sid`), **which organization** (`organizationId`), its role's id, and `userType` (`Service` for a [service account's client-credentials token](/docs/recipes/call-with-a-service-account)). It never carries authorities: your service decides what that caller may do, and filters by `organizationId`.
+
+## How it behaves
+
+- **Rotations need nothing.** A new key is in the JWKS as soon as it signs, and an old one stays there until its tokens have expired. Verifiers fetch the keys again when a token names a `kid` they haven't seen.
+- **The signature only.** The issuing application also checks, on every request, that the session is still going, the person active and the organization not suspended. A service that only verifies the signature can't: a token stays good there until it expires (60 minutes by default; 15 minutes for client-credentials tokens).
+- **A key retired at once** (`retireNow`, after a leak) disappears from the JWKS; verifiers refuse its tokens once their cached copy of the keys is refreshed. The JWKS is cached for up to 5 minutes.
+
+## See also
+
+- [Keys](/docs/guides/keys#the-jwks) · [Rotate the signing keys](/docs/recipes/rotate-signing-keys) · [Headers and tokens](/docs/reference/headers-and-tokens)

@@ -124,6 +124,91 @@ The bytes, with `Content-Disposition` (inline for images and PDF), `ETag` and `A
 | 200 OK | string (binary) |
 
 
+## Resumable uploads
+
+Send a large file in parts: start, send each part (in any order, and again if one fails), see which have arrived, then finish. Needs a signed-in session in an organization; an upload is its starter's alone.
+
+### Start a resumable upload
+
+```http
+POST /egradx/files/uploads
+```
+
+Says what the file will be: `name`, `contentType`, `size`, and optionally `purpose`, `attachedType` and `attachedId`, as for a single upload. Answers how to cut it: `partSize` and `partCount`. Checked as a single upload is, against `egradx.files.resumable.max-size`; refuses with `FILE_EMPTY` (400), `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415) and `FILE_STORAGE_UNAVAILABLE` (503).
+
+**Body:** [StartUpload](#startupload)
+
+| Answer | Body |
+|---|---|
+| 201 Created | [EgradxFileUploadDto](#egradxfileuploaddto) |
+
+### See which parts have arrived
+
+```http
+GET /egradx/files/uploads/{uploadId}
+```
+
+To resume: send the parts not in `receivedParts`. Refuses with `NOT_FOUND` (404) and `FILE_UPLOAD_EXPIRED` (410).
+
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uploadId` | path | string (uuid) | yes |
+
+| Answer | Body |
+|---|---|
+| 200 OK | [EgradxFileUploadDto](#egradxfileuploaddto) |
+
+### Abandon a resumable upload
+
+```http
+DELETE /egradx/files/uploads/{uploadId}
+```
+
+Its parts are removed. Refuses with `NOT_FOUND` (404).
+
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uploadId` | path | string (uuid) | yes |
+
+| Answer | Body |
+|---|---|
+| 204 No Content | — |
+
+### Finish a resumable upload
+
+```http
+POST /egradx/files/uploads/{uploadId}/complete
+```
+
+Joins the parts into the file and answers it, as a single upload does. Refuses with `FILE_UPLOAD_INCOMPLETE` (409, the missing parts in `details.missingParts`), `NOT_FOUND` (404), `FILE_UPLOAD_EXPIRED` (410), `FILE_REJECTED` (422) and `FILE_STORAGE_UNAVAILABLE` (503).
+
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uploadId` | path | string (uuid) | yes |
+
+| Answer | Body |
+|---|---|
+| 201 Created | [EgradxFileDto](#egradxfiledto) |
+
+### Send a part
+
+```http
+PUT /egradx/files/uploads/{uploadId}/parts/{partNumber}
+```
+
+The part's bytes as the body (any content type), numbered from 1; every part is `partSize` but the last, which holds the rest. Send its SHA-256 in `X-Egradx-Part-Sha256` to have it checked. Sending a part again replaces it. Refuses with `FILE_PART_INVALID` and `FILE_PART_CHECKSUM_MISMATCH` (400), `NOT_FOUND` (404), `FILE_UPLOAD_EXPIRED` (410) and `FILE_STORAGE_UNAVAILABLE` (503).
+
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uploadId` | path | string (uuid) | yes |
+| `partNumber` | path | integer (int32) | yes |
+| `X-Egradx-Part-Sha256` | header | string |  |
+
+| Answer | Body |
+|---|---|
+| 200 OK | [EgradxFilePartDto](#egradxfilepartdto) |
+
+
 ## Schemas
 
 ### EgradxContactDto
@@ -158,6 +243,27 @@ The bytes, with `Content-Disposition` (inline for images and PDF), `ETag` and `A
 | `size` | integer (int64) |  |
 | `uploadedBy` | string (uuid) |  |
 
+### EgradxFilePartDto
+
+| Field | Type | Required |
+|---|---|---|
+| `partNumber` | integer (int32) |  |
+| `sha256` | string |  |
+| `size` | integer (int64) |  |
+
+### EgradxFileUploadDto
+
+| Field | Type | Required |
+|---|---|---|
+| `contentType` | string |  |
+| `expiresAt` | string (date-time) |  |
+| `id` | string (uuid) |  |
+| `name` | string |  |
+| `partCount` | integer (int32) |  |
+| `partSize` | integer (int64) |  |
+| `receivedParts` | array of integer (int32) |  |
+| `size` | integer (int64) |  |
+
 ### EgradxPostalAddressDto
 
 | Field | Type | Required |
@@ -187,3 +293,14 @@ The bytes, with `Content-Disposition` (inline for images and PDF), `ETag` and `A
 | `updatedAt` | string (date-time) |  |
 | `userId` | string (uuid) |  |
 | `username` | string |  |
+
+### StartUpload
+
+| Field | Type | Required |
+|---|---|---|
+| `attachedId` | string |  |
+| `attachedType` | string |  |
+| `contentType` | string |  |
+| `name` | string |  |
+| `purpose` | string |  |
+| `size` | integer (int64) |  |

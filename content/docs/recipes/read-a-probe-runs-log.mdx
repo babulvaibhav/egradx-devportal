@@ -1,0 +1,67 @@
+---
+title: Read a run's log
+description: Log from a probe script with its log, then read the lines a run kept — INFO and above, up to 1,000 lines or 1 MiB — from the admin API or your code.
+---
+
+<Parity id="probe.results" />
+
+A script's `log` lines at INFO and above are kept for the run, and sent with its finish ([probe results](/docs/guides/probe-results)).
+
+You need `egradx.probe.view`.
+
+## 1. Log from the script
+
+```js title="check-disk (JavaScript)"
+var path = serviceParameters.get('path');
+log.info('Checking ' + path);
+var File = Java.type('java.io.File');
+var free = new File(path).getUsableSpace();
+if (free < 1e9) {
+  log.warn(path + ' has less than 1 GB free');
+}
+log.debug('Not kept for the run');
+({ path: path, free: free })
+```
+
+`log` is a commons-logging logger, as before. Every line still goes to the probe's own log, under `egradx.probe.script.<script>`.
+
+| Level | Kept for the run |
+|---|---|
+| `info`, `warn`, `error` | Yes |
+| `fatal` | Yes, as `ERROR` |
+| `debug`, `trace` | No |
+
+## 2. Find the run
+
+```sh
+curl -s "$API/egradx/probe/work/$WORK_ID/runs" -H "Authorization: Bearer $TOKEN"
+```
+
+Each run has its `id`, and `logDropped`: the lines past the cap. A result handler has the id too, as `runId`.
+
+## 3. Read its log
+
+```sh
+curl -s "$API/egradx/probe/runs/$RUN_ID/log" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+{ "runId": "7b1d…", "logDropped": 0,
+  "lines": [ { "at": "2026-11-10T09:12:00.120Z", "level": "INFO", "message": "Checking /data" },
+             { "at": "2026-11-10T09:12:00.480Z", "level": "WARN", "message": "/data has less than 1 GB free" } ] }
+```
+
+`at` is when the probe wrote the line. A run of another organization is 404 `NOT_FOUND`.
+
+From your code: Java `results.log(caller, runId)` on `EgradxProbeResults`, Node `await probes.results.log(caller, runId)`, Python `await probes.results.log(caller, run_id)`.
+
+## Limits
+
+- **At most 1,000 lines or 1 MiB per run.** Each line is cut at 8 KiB. Lines past the cap are counted in `logDropped`, not kept. Log less, or put a summary in the result.
+- **Kept 30 days** after the run (`egradx.probe.results.log-retention`). After that, `lines` is empty.
+- **After the run only.** The log arrives with the run's finish, so a run still going, or one waiting offline in the probe's outbox, has none yet. To see lines while the run goes, [watch the probe live](/docs/recipes/watch-a-probe-live): best effort, while the probe is connected.
+- A stop script's lines go to the probe's own log only.
+
+## See also
+
+- [Run logs](/docs/guides/probe-results#run-logs) · [Watch a probe live](/docs/recipes/watch-a-probe-live) · [Writing probe scripts](/docs/guides/probe-scripts#what-a-script-sees) · [The probe program](/docs/guides/probe-program)

@@ -152,7 +152,7 @@ new BadRequestException(
 
 ###### Inherited from
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-15)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-18)
 
 #### Properties
 
@@ -863,6 +863,302 @@ new EgradxInternalException(
 
 ***
 
+### EgradxLicenseCatalog
+
+A module's or the application's declarations: features with their routes, limits with their counters, the routes
+that must stay within a limit before they run, and extra essentials (routes with no business function, open in every
+state). Paths are as the application serves them, without its context path (OIM's /api); in patterns `*` or `{name}`
+match one segment and a last `**` any number.
+
+  EgradxLicenseCatalog.builder('oim')
+    .feature('oim.core', 'OIM', '/v1/inventory/**', '/v1/orders/**')
+    .limit('oim.warehouses', 'warehouses', () => prisma.warehouse.count())
+    .limitOn('oim.warehouses', 1, 'POST', '/v1/warehouses')
+    .build();
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-essentials"></a> `essentials` | `readonly` | readonly [`EgradxLicenseEssential`](#egradxlicenseessential)[] | - |
+| <a id="property-features"></a> `features` | `readonly` | readonly [`EgradxLicenseFeature`](#egradxlicensefeature)[] | - |
+| <a id="property-limitguards"></a> `limitGuards` | `readonly` | readonly [`EgradxLicenseLimitGuard`](#egradxlicenselimitguard)[] | - |
+| <a id="property-limits"></a> `limits` | `readonly` | readonly [`EgradxLicenseLimit`](#egradxlicenselimit)[] | - |
+| <a id="property-source"></a> `source` | `readonly` | `string` | Who declares it, for messages: a module (`egradx-auth`) or the application (`oim`). |
+
+#### Methods
+
+##### builder()
+
+```ts
+static builder(source): EgradxLicenseCatalogBuilder;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `source` | `string` |
+
+###### Returns
+
+`EgradxLicenseCatalogBuilder`
+
+***
+
+### EgradxLicenseCatalogBuilder
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxLicenseCatalogBuilder(source): EgradxLicenseCatalogBuilder;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `source` | `string` |
+
+###### Returns
+
+`EgradxLicenseCatalogBuilder`
+
+#### Methods
+
+##### build()
+
+```ts
+build(): EgradxLicenseCatalog;
+```
+
+###### Returns
+
+[`EgradxLicenseCatalog`](#egradxlicensecatalog)
+
+##### essential()
+
+```ts
+essential(method, pattern): this;
+```
+
+A route open in every state. Only for routes with no business function: a public health check, a landing page,
+static files. They are listed in the portal's product view.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `method` | `string` |
+| `pattern` | `string` |
+
+###### Returns
+
+`this`
+
+##### feature()
+
+```ts
+feature(
+   name, 
+   label, 
+   ...routes
+): this;
+```
+
+A feature and the routes that belong to it; a feature may have no routes (code checks it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `label` | `string` |
+| ...`routes` | `string`[] |
+
+###### Returns
+
+`this`
+
+##### limit()
+
+```ts
+limit(
+   name, 
+   label, 
+   counter
+): this;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `label` | `string` |
+| `counter` | (() => `number` \| `Promise`\<`number`\>) \| `null` |
+
+###### Returns
+
+`this`
+
+##### limitOn()
+
+```ts
+limitOn(
+   limit, 
+   add, 
+   method, 
+   pattern
+): this;
+```
+
+Before `method pattern` runs, the limit's count plus `add` must be within the licence.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `limit` | `string` |
+| `add` | `number` |
+| `method` | `string` |
+| `pattern` | `string` |
+
+###### Returns
+
+`this`
+
+***
+
+### EgradxSseClosedError
+
+The client went away, or the writer was closed: the caller ends its work.
+
+#### Extends
+
+- `Error`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSseClosedError(): EgradxSseClosedError;
+```
+
+###### Returns
+
+[`EgradxSseClosedError`](#egradxsseclosederror)
+
+###### Overrides
+
+```ts
+Error.constructor
+```
+
+***
+
+### EgradxSseWriter
+
+Writes events to a response whose headers it sets on the first write. `send` throws EgradxSseClosedError once the
+client has gone, and the keep-alive stops. Writes go out in the order made.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSseWriter(response, keepAliveMs?): EgradxSseWriter;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `response` | `ServerResponse` | `undefined` | - |
+| `keepAliveMs` | `number` | `15_000` | how long without an event before a keep-alive comment; 0 for none |
+
+###### Returns
+
+[`EgradxSseWriter`](#egradxssewriter)
+
+#### Accessors
+
+##### closed
+
+###### Get Signature
+
+```ts
+get closed(): boolean;
+```
+
+###### Returns
+
+`boolean`
+
+#### Methods
+
+##### close()
+
+```ts
+close(): void;
+```
+
+Stops the keep-alive. Ending the response is the caller's.
+
+###### Returns
+
+`void`
+
+##### comment()
+
+```ts
+comment(text): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+###### Returns
+
+`void`
+
+##### send()
+
+```ts
+send(event, json): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | `string` |
+| `json` | `string` |
+
+###### Returns
+
+`void`
+
+##### start()
+
+```ts
+start(): void;
+```
+
+Sets the status and the stream's headers and sends them, so the client sees the stream open.
+
+###### Returns
+
+`void`
+
+***
+
 ### NotFoundException
 
 404 NOT_FOUND.
@@ -1296,6 +1592,19 @@ How an event joins a database transaction: an object the audit library knows how
 
 ***
 
+### EgradxAuditVia
+
+As Java's EgradxAuditVia: `assistant` (the in-app assistant, viaRef its conversation) or `assistant-job`.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-via"></a> `via` | `readonly` | `"assistant"` \| `"assistant-job"` |
+| <a id="property-viaref"></a> `viaRef` | `readonly` | `string` \| `null` |
+
+***
+
 ### EgradxErrorBody
 
 The body of every non-2xx response (contracts/schemas/error.json).
@@ -1315,6 +1624,143 @@ The body of every non-2xx response (contracts/schemas/error.json).
 
 ***
 
+### EgradxLicenseEssential
+
+A route open in every state.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-method"></a> `method` | `readonly` | `string` |
+| <a id="property-pattern"></a> `pattern` | `readonly` | `string` |
+
+***
+
+### EgradxLicenseFeature
+
+A feature: its name, the words people read, and its route patterns (every method).
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-label-1"></a> `label` | `readonly` | `string` |
+| <a id="property-name"></a> `name` | `readonly` | `string` |
+| <a id="property-routes"></a> `routes` | `readonly` | readonly `string`[] |
+
+***
+
+### EgradxLicenseGuard
+
+What a library or application asks the licence (contracts/licensing/README.md, "States"). @babulvaibhav/egradx-licensing
+provides the one implementation; a module that may run without it takes an optional guard and skips the check when
+there is none. Every name asked about must be declared in a catalogue; asking about one that is not is a programming
+error and throws.
+
+#### Methods
+
+##### has()
+
+```ts
+has(feature): boolean;
+```
+
+Active and the licence lists the feature.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### isActive()
+
+```ts
+isActive(): boolean;
+```
+
+VALID, EXPIRING or GRACE.
+
+###### Returns
+
+`boolean`
+
+##### require()
+
+```ts
+require(feature): void;
+```
+
+Refuses with the state's LICENSE_* code when not active, else LICENSE_FEATURE_NOT_INCLUDED when the licence does not
+list the feature: an EgradxError, 403.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`void`
+
+##### requireWithin()
+
+```ts
+requireWithin(limit, add): Promise<void>;
+```
+
+Refuses when not active, else with LICENSE_LIMIT_REACHED when the limit's counter plus `add` is above what the
+licence allows (a limit not listed is 0, -1 is unlimited). Two requests at once may go over by one.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `limit` | `string` |
+| `add` | `number` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### EgradxLicenseLimit
+
+A limit: its name, the words people read (plural, lower case: "users"), and its counter (null counts 0). The count is
+taken at the moment of the action, from the application's own data.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-counter"></a> `counter` | `readonly` | (() => `number` \| `Promise`\<`number`\>) \| `null` |
+| <a id="property-label-2"></a> `label` | `readonly` | `string` |
+| <a id="property-name-1"></a> `name` | `readonly` | `string` |
+
+***
+
+### EgradxLicenseLimitGuard
+
+A route that must stay within a limit before it runs: `requireWithin(limit, add)`.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-add"></a> `add` | `readonly` | `number` |
+| <a id="property-limit"></a> `limit` | `readonly` | `string` |
+| <a id="property-method-1"></a> `method` | `readonly` | `string` |
+| <a id="property-pattern-1"></a> `pattern` | `readonly` | `string` |
+
+***
+
 ### EgradxRequestContext
 
 What the SDK knows about the request being handled. Framework adapters create it at the start of a
@@ -1331,6 +1777,7 @@ The user is typed by whoever sets it (@babulvaibhav/egradx-security's token cont
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
+| <a id="property-auditvia"></a> `auditVia?` | `public` | [`EgradxAuditVia`](#egradxauditvia) | Who acted through what (contracts/assistant/audit-via.md): put here only by egradx-assistant, after it verified the request's signed call marker; egradx-audit reads it and never the request's headers. Absent: a direct action. |
 | <a id="property-clientaddress"></a> `clientAddress?` | `readonly` | `string` | The client's address as the framework resolves it (Express: `request.ip`, which honours `trust proxy`). |
 | <a id="property-locale"></a> `locale` | `readonly` | `string` \| `undefined` | - |
 | <a id="property-rejectedtoken"></a> `rejectedToken` | `public` | `boolean` | A bearer token was presented and refused (expired, bad signature): "signed out", not "never signed in". |
@@ -1526,6 +1973,14 @@ $queryRawUnsafe<T>(query, ...values): Promise<T>;
 
 ## Type Aliases
 
+### AssistantErrorCode
+
+```ts
+type AssistantErrorCode = typeof ASSISTANT_ERROR_CODES[number];
+```
+
+***
+
 ### AuditErrorCode
 
 ```ts
@@ -1582,7 +2037,10 @@ type EgradxErrorCode =
   | AuthErrorCode
   | AuditErrorCode
   | NotificationErrorCode
-  | FilesErrorCode;
+  | FilesErrorCode
+  | ProbeErrorCode
+  | AssistantErrorCode
+  | LicensingErrorCode;
 ```
 
 Every code the SDK defines. An application may use codes of its own too.
@@ -1621,6 +2079,14 @@ type GenericErrorCode = typeof GENERIC_ERROR_CODES[number];
 
 ***
 
+### LicensingErrorCode
+
+```ts
+type LicensingErrorCode = typeof LICENSING_ERROR_CODES[number];
+```
+
+***
+
 ### Micros
 
 ```ts
@@ -1651,6 +2117,14 @@ type OtpMedium = typeof OtpMedium[number];
 
 ```ts
 type ProbeClusterType = typeof ProbeClusterType[number];
+```
+
+***
+
+### ProbeErrorCode
+
+```ts
+type ProbeErrorCode = typeof PROBE_ERROR_CODES[number];
 ```
 
 ***
@@ -1723,6 +2197,14 @@ one environment configures an application in any SDK alike.
 
 ***
 
+### ASSISTANT\_ERROR\_CODES
+
+```ts
+const ASSISTANT_ERROR_CODES: readonly ["ASSISTANT_NOT_CONFIGURED", "ASSISTANT_DISABLED", "ASSISTANT_KEY_REFUSED", "ASSISTANT_BUDGET_REACHED", "ASSISTANT_ACTION_USED", "ASSISTANT_ACTION_EXPIRED", "ASSISTANT_ACTION_CHANGED"];
+```
+
+***
+
 ### AUDIT\_ERROR\_CODES
 
 ```ts
@@ -1734,7 +2216,7 @@ const AUDIT_ERROR_CODES: readonly [];
 ### AUTH\_ERROR\_CODES
 
 ```ts
-const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED"];
+const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD"];
 ```
 
 ***
@@ -1758,7 +2240,7 @@ const EgradxOutboxEventStatus: readonly ["NEW", "PUBLISHING", "PUBLISHED", "FAIL
 ### FILES\_ERROR\_CODES
 
 ```ts
-const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE"];
+const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"];
 ```
 
 ***
@@ -1767,6 +2249,14 @@ const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "F
 
 ```ts
 const GENERIC_ERROR_CODES: readonly ["NOT_AUTHENTICATED", "ACCESS_DENIED", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST", "INTERNAL_ERROR"];
+```
+
+***
+
+### LICENSING\_ERROR\_CODES
+
+```ts
+const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"];
 ```
 
 ***
@@ -1783,6 +2273,14 @@ const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_IN
 
 ```ts
 const OtpMedium: readonly ["EMAIL", "SMS"];
+```
+
+***
+
+### PROBE\_ERROR\_CODES
+
+```ts
+const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"];
 ```
 
 ***
@@ -1834,6 +2332,16 @@ const SoftwareAccessibility: readonly ["SHARED", "PRIVATE", "SYSTEM"];
 ```ts
 const SoftwareStatus: readonly ["UNDER_DEVELOPMENT", "READY_TO_USE", "UAT_DEPLOYEMENT_PENDING", "UAT_DEPLOYEMENT_COMPLETE", "PROD_DEPLOYEMENT_PENDING", "PROD_DEPLOYEMENT_COMPLETE"];
 ```
+
+***
+
+### SSE\_HEADERS
+
+```ts
+const SSE_HEADERS: readonly readonly [string, string][];
+```
+
+The headers a stream answers with.
 
 ***
 
@@ -2138,6 +2646,29 @@ function isUuid(value): value is string;
 
 ***
 
+### javaHostAddress()
+
+```ts
+function javaHostAddress(address): string;
+```
+
+An address as Java's InetAddress.getHostAddress writes it, so audit records and attempt limits read the
+same whichever SDK served the request: an IPv4 client on a dual-stack socket as plain IPv4
+(`::ffff:127.0.0.1` → `127.0.0.1`), IPv6 as eight groups without compression or leading zeros
+(`::1` → `0:0:0:0:0:0:0:1`), a zone kept. Anything unparseable is returned unchanged.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `address` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
 ### logFields()
 
 ```ts
@@ -2363,6 +2894,27 @@ SQL selecting a timestamptz column as microseconds since the epoch, exactly (int
 | Parameter | Type |
 | ------ | ------ |
 | `column` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### sseFrame()
+
+```ts
+function sseFrame(event, json): string;
+```
+
+One event's text: `event: name` LF `data: json` LF LF. The data is one line of JSON the caller has written.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | `string` |
+| `json` | `string` |
 
 #### Returns
 

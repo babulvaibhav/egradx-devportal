@@ -1,0 +1,108 @@
+---
+title: Collect files from a probe script
+description: Have a script upload a file with probeClient.uploadFile, wire file storage into the hub, get the stored file's id in your handler, and download it — with what happens to a file the hub refuses.
+---
+
+<Parity id="probe.results" />
+
+A script uploads a file with `probeClient`'s calls. The probe keeps it sealed, sends it in parts that resume after a cut, and the hub stores it with [file storage](/docs/guides/files), attached to the run ([probe results](/docs/guides/probe-results)).
+
+## 1. Give the hub file storage
+
+<Languages>
+<Tab value="Java">
+
+Add `egradx-file-storage` to the application. The probe service finds it, and adds the access rule for files attached to probe runs.
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { createFiles } from '@babulvaibhav/egradx-file-storage';
+import { createProbeService, probeFileAccessPolicy } from '@babulvaibhav/egradx-probe-service';
+
+const files = createFiles({ prisma, auth, policies: [probeFileAccessPolicy(prisma)] });
+const probes = createProbeService({ prisma, auth, passphrase, files: files.service });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.files import EgradxFiles, FilesOptions
+from egradx.probe_service import EgradxProbeService, ProbeOptions, probe_file_access_policy
+
+files = EgradxFiles(engine, auth, FilesOptions(policies=[probe_file_access_policy(engine)]))
+probes = EgradxProbeService(engine, auth, ProbeOptions(passphrase=passphrase), files=files)
+```
+
+Install `egradx-probe-service[files]`. The service refuses file storage without `probe_file_access_policy`.
+
+</Tab>
+</Languages>
+
+Without file storage, every file a script uploads is refused with `PROBE_FILE_REFUSED`. The run still reports.
+
+## 2. Upload from the script
+
+```js title="collect-logs (JavaScript)"
+var path = serviceParameters.get('path');            // such as /var/log/app/today.log
+var file = probeClient.uploadFile(path);              // copied and sealed now; uploaded when connected
+log.info('Kept ' + file.get('resourceName') + ' (' + file.get('resourceSize') + ' bytes)');
+({ collected: file.get('resourceId') })
+```
+
+- `uploadFile(path)` returns the file's description: `resourceId` (the probe's id for the file), `resourceName`, `resourceType`, `resourceSize`.
+- `variableMap.put('uploadFile', path)` or `variableMap.put('uploadFiles', [path1, path2])` do the same when the run ends.
+- `probeClient.sendInterimFile(path, end)` sends the file with a part, before the run ends.
+
+The probe copies the file at once, so the script may delete or change it afterwards.
+
+## 3. Get it in your handler
+
+The run's finish waits until each of its files is stored, or refused. So the handler sees each file's `storedFileId`:
+
+```ts title="Node"
+probes.onResult('collect-logs', {
+  finished: async (result) => {
+    for (const file of result.files) {
+      if (file.storedFileId) {
+        // Keep the id with your record: file.name, file.size, file.sha256 are there too.
+      } else {
+        console.warn(`${file.name} was not stored: ${file.error}`);
+      }
+    }
+  },
+});
+```
+
+Java reads `result.files()`, each an `EgradxProbeRunFile` with `storedFileId()` and `error()`; Python reads `result.files`, with `stored_file_id` and `error`.
+
+## 4. Download it
+
+Anyone in the organization with `egradx.probe.view` may read a run's files:
+
+```sh
+curl -s "$API/egradx/files?attachedType=probe_run&attachedId=$RUN_ID" -H "Authorization: Bearer $TOKEN"
+curl -s -o today.log "$API/egradx/files/$STORED_FILE_ID/content" -H "Authorization: Bearer $TOKEN"
+```
+
+The stored file has purpose `probe-result`, is attached to `probe_run` and the run's id, and was uploaded by the probe. A run's view (`GET /egradx/probe/work/{workId}/runs`) also lists its `files`.
+
+## Refused files
+
+The file's `error` says why, and it has no `storedFileId`:
+
+| Cause | What to do |
+|---|---|
+| Larger than the limit (100 MB by default) | Raise `egradx.probe.results.max-file-size` (Node `results.maxFileSize`, Python `ProbeResultsSettings(max_file_size=...)`), or compress the file in the script |
+| A type file storage doesn't allow, or a scanner refused it | Check file storage's `allowed-content-types` and scanner ([file storage](/docs/guides/files#limits-and-types)) |
+| No file storage on the hub | Step 1 |
+| Missing or unreadable on the probe | Check the path, and that the probe's user may read it |
+
+A probe knows the hub's limit, and refuses a larger file before keeping it.
+
+## See also
+
+- [Files](/docs/guides/probe-results#files) · [Writing probe scripts](/docs/guides/probe-scripts#probeclient) · [File storage](/docs/guides/files)
+- [Troubleshooting](/docs/operate/troubleshooting#a-files-error-is-probe_file_refused)

@@ -1,0 +1,109 @@
+---
+title: Send work that keeps running offline
+description: Send repeating work that a probe keeps running while it can't reach the hub, set the cluster's offline window, and see the results — and the missed runs — arrive when it reconnects.
+---
+
+<Parity id="probe.results" />
+
+A probe keeps its work on its disk. Work with `runOffline` keeps running on schedule while the probe is offline, and its results arrive when it reconnects ([probe results](/docs/guides/probe-results)).
+
+You need a probe connected in the cluster, `egradx.probe.manage`, and a [result handler](/docs/recipes/handle-probe-results) for the script, if you want the results in your own code.
+
+## 1. Set the offline window
+
+The cluster's offline window is how long its probes may work offline: 7 days by default. Past it, offline work stops and its runs are missed. Set it to fit how long your customers' links may be down:
+
+```sh
+curl -s -X PATCH "$API/egradx/probe/clusters/$CLUSTER_ID" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "offlineWindowSeconds": 1209600 }'
+```
+
+14 days. A probe's session also lasts the window plus a margin, so a probe away for the whole window still resumes its session.
+
+## 2. Send the work
+
+Standard work runs offline by default (`runOffline: true`). Say so anyway, to make it plain:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "check-disk", "kind": "standard", "runOffline": true,
+        "schedule": { "type": "repeat", "interval": 5, "intervalUnit": "minutes", "repeatCount": 0 },
+        "parameters": { "path": "/data" } }'
+```
+
+The answer shows `"runOffline": true` and `"missedRuns": 0`.
+
+| You want | Send |
+|---|---|
+| Runs offline too, results later | `standard`, `runOffline` true (the default) |
+| Runs only while online | `standard`, `runOffline: false`: offline runs are missed |
+| A quick question now, or nothing | `lightweight`: `runOffline` false by default |
+
+## 3. What the probe does offline
+
+The probe is offline once it has been cut off for more than 60 seconds (`EGRADX_PROBE_CLIENT_WORK_ONLINEGRACE`).
+
+- **Within the window,** each run happens. Its results wait in the probe's outbox, sealed.
+- **Past the window,** runs are missed, with reason `offline_window`.
+- **Work without `runOffline`** misses its runs, with reason `offline`.
+- **If the outbox reaches its limit** (1 GB, `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT`), runs are missed with `outbox_full`. Nothing saved is dropped.
+
+## 4. After it reconnects
+
+The probe sends its outbox oldest first. The hub records each result once, even if the probe sends it twice. Your handler then gets:
+
+- each run's `finished`, in order within the run, with its real `startedAt` and `finishedAt`;
+- for each stretch of missed runs, one `missed`, with `count`, `firstDueAt`, `lastDueAt` and `reason`.
+
+```sh
+curl -s "$API/egradx/probe/work/$WORK_ID" -H "Authorization: Bearer $TOKEN"        # missedRuns: the total so far
+curl -s "$API/egradx/probe/work/$WORK_ID/runs" -H "Authorization: Bearer $TOKEN"   # the runs made offline
+```
+
+Missed runs are not made up later: the schedule carries on.
+
+## From your code
+
+<Languages>
+<Tab value="Java">
+
+```java
+work.send(caller, new EgradxProbeWork.WorkRequest(clusterId, null, "standard", "check-disk",
+    new EgradxProbeWork.ScheduleSpec("repeat", 5L, "minutes", 0, null, null, null, null),
+    Map.of("path", "/data"), null, null, null, null, true));     // runOffline
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await probes.work.send(caller, {
+  clusterId, script: 'check-disk', runOffline: true,
+  schedule: { type: 'repeat', interval: 5, intervalUnit: 'minutes', repeatCount: 0 },
+  parameters: { path: '/data' },
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+await probes.work.send(caller, WorkRequest(
+    cluster_id, "check-disk", run_offline=True,
+    schedule=ScheduleSpec(type="repeat", interval=5, interval_unit="minutes", repeat_count=0),
+    parameters={"path": "/data"}))
+```
+
+</Tab>
+</Languages>
+
+## A script it has never run
+
+Offline, a probe runs the newest version of the script it has. A probe that has never had the script can't run it offline: the run fails. Let each probe run new work once while connected.
+
+## See also
+
+- [Offline work](/docs/guides/probe-results#offline-work) · [Missed runs](/docs/guides/probe-results#missed-runs) · [The outbox limit](/docs/guides/probe-results#the-outbox-limit)
+- [Run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule) · [Handle probe results in your app](/docs/recipes/handle-probe-results)

@@ -1,0 +1,86 @@
+---
+title: Clear a cache on every instance
+description: Keep your own cache in process, and let egradx-redis evict an entry on every instance when the data behind it changes — never waiting on Redis, and carrying on without it.
+---
+
+A cache in process is fast and never waits on another server. With several instances, each keeps its own copy, so a change on one instance leaves the others serving old values until their entries expire. `egradx-redis` fixes that without moving the cache anywhere. You evict through it, and every instance evicts the same entry. This is the pattern the SDK uses for its own role-authorities cache.
+
+| | What happens |
+|---|---|
+| You evict (or clear) | The entry goes from this instance's cache at once. |
+| The transaction commits | This instance evicts it again, so a read in between cannot cache the old value. Then `<prefix>cache:evict` tells every other instance to evict it too. Outside a transaction, this happens at once. |
+| Redis is down, or not configured | The entry is evicted on this instance only, and nothing fails. The failure is logged at most once a minute. The other instances' entries expire within their TTL. |
+
+The message is `{instanceId, cache, key}` (`contracts/redis` in the repository), with `key: null` to clear the whole cache. Java, Node and Python instances behind one Redis evict each other's entries, as long as they use the same cache name and the same keys. Keys travel as text.
+
+## 1. Keep the cache in process, under a name
+
+<Languages>
+<Tab value="Java">
+
+Add your cache to the SDK's cache manager with a `CacheManagerCustomizer`. Don't declare a `CacheManager` of your own: it would displace the SDK's, and the role-authorities cache with it.
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/common/config/CacheConfig.java" region="dashboard-cache-config" title="CacheConfig.java" />
+
+Then cache with `@Cacheable("dashboard")` and a text key, as usual ([OIM's dashboard](/docs/showcase/dashboard-cache)).
+
+</Tab>
+<Tab value="Node">
+
+Register the cache with `redis.caches` under its name. Anything with `delete(key)` and `clear()` will do, such as a `Map`. Without Redis, `createLocalCacheEvictions()` gives the same calls on this instance alone.
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/oim.ts" region="dashboard-cache" title="src/oim.ts" />
+
+OIM makes it with `new DashboardCache(redis?.caches)`, where `redis` is its `createRedisCoordination(…)` or undefined in the `local` profile.
+
+</Tab>
+<Tab value="Python">
+
+Register the cache with `redis.caches` under its name. Anything with `pop(key, default)` and `clear()` will do, such as a `dict`. Without Redis, `EgradxCacheEvictions()` gives the same calls on this instance alone.
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/oim.py" region="dashboard-cache" title="oim.py" />
+
+OIM makes it with `DashboardCache(redis.caches if redis is not None else None)`.
+
+</Tab>
+</Languages>
+
+## 2. Evict through egradx-redis
+
+Call it after the change, inside its transaction. It waits for the commit by itself.
+
+<Languages>
+<Tab value="Java">
+
+`EgradxRedisCacheEvictions` is always there once `egradx-redis` is a dependency. With `egradx.redis.enabled=false`, or no Redis configured, it evicts on this instance only.
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/dashboard/application/DashboardCacheEvictor.java" region="dashboard-evictor" title="DashboardCacheEvictor.java" />
+
+</Tab>
+<Tab value="Node">
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/oim.ts" region="dashboard-evict" title="src/oim.ts" />
+
+It joins the SDK's transaction (`egradxTransaction`), as the audit trail does.
+
+</Tab>
+<Tab value="Python">
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/oim.py" region="dashboard-evict" title="oim.py" />
+
+It joins the SDK's transaction (`egradx_transaction`), as the audit trail does.
+
+</Tab>
+</Languages>
+
+`clear(name)` (Java `clear(cache)`) empties the whole cache on every instance.
+
+## Watch out
+
+- **Same name, same key, everywhere.** An instance evicts only from the cache it has under that name, and only the key as written. OIM keys the dashboard `dashboard:<organizationId>:summary` in all three backends.
+- **Keep a TTL.** Messages published while an instance was not subscribed are not sent again. The TTL limits how stale an entry can get then.
+- **Don't put the cache in Redis to share it.** Then every read waits on Redis, and fails with it. [If Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down) explains why the SDK keeps caches in process.
+
+## See also
+
+- [Several instances: if Redis goes down](/docs/operate/multiple-instances#if-redis-goes-down) · [The dashboard cache](/docs/showcase/dashboard-cache) · [Run two instances](/docs/recipes/two-instances)

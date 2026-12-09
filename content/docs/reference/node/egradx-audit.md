@@ -18,7 +18,7 @@ The audit trail for Node, the counterpart of the Java `egradx-audit`, with the s
 | `migrateAudit(databaseUrl)` | Applies `contracts/db/postgresql/audit` into `egradx_audit_schema_history`, the history table the Java library uses. |
 | `@babulvaibhav/egradx-audit/express`: `auditRoutes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`: `/egradx/audit/**` for one's own organization, `/egradx/audit/platform/**` across them, plus the CSV export. |
 
-**Who is signed in** comes from the `actors` resolver, as in Java from `egradx-audit-auth`. Without one, records made in a request name no one and the endpoints answer 401.
+**Who is signed in** comes from the `actors` resolver, as in Java from `egradx-audit-auth`. Without one, records made in a request name no one and the endpoints answer 401. An actor with a `systemLabel` (a service account, or code run as a system caller) is recorded as a `SYSTEM` actor with that label and its `userId`, if it has one.
 
 **Metrics and traces:** `egradx.audit.recorded`, `.write.failed`, `.suppressed` and `.sink.failed` are counted as Java counts them (the guide). Pass `metrics` to `createAuditor`; by default it uses the global OpenTelemetry meter provider. Each record stores the request id from the logging context and the trace id of the current span, as Java's does.
 
@@ -199,7 +199,10 @@ Who is signed in to the current request, and what they hold.
 | ------ | ------ | ------ |
 | <a id="property-authorities"></a> `authorities` | `ReadonlySet`\<`string`\> | - |
 | <a id="property-organizationid-2"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
-| <a id="property-userid-1"></a> `userId` | `string` | - |
+| <a id="property-systemlabel"></a> `systemLabel?` | `string` \| `null` | Not a person: a service account or code running as a system caller, recorded as a SYSTEM actor with this label (and userId, if it has one). Null or absent for a person. As Java's EgradxAuditActorResolver.Actor.systemLabel. |
+| <a id="property-userid-1"></a> `userId` | `string` \| `null` | Who: a person's id, or a service account's; null only for a system caller with no account (systemLabel set). |
+| <a id="property-via"></a> `via?` | `string` \| `null` | Through what the person acted, when a resolver knows it (contracts/assistant/audit-via.md): `assistant` or `assistant-job`, with its conversation or job as viaRef. Without it, the request's verified via (core's request context `auditVia`, put there only by egradx-assistant's call marker check) is used. As Java's EgradxAuditActorResolver.Actor.via. |
+| <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | - |
 
 ***
 
@@ -599,6 +602,7 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-platformonly"></a> `platformOnly?` | `boolean` | With `platform`: only records that belong to no organization. |
 | <a id="property-text"></a> `text?` | `string` | A fragment of the entity's or actor's label, the entity id, or the action. |
 | <a id="property-to"></a> `to?` | `Date` | Exclusive. |
+| <a id="property-vias"></a> `vias?` | `string`[] | Through what: `assistant`, `assistant-job`, or `none` for direct actions (contracts/assistant/audit-via.md). |
 
 ***
 
@@ -606,36 +610,38 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-action-1"></a> `action` | `string` |
-| <a id="property-actor-1"></a> `actor` | `object` |
-| `actor.id` | `string` \| `null` |
-| `actor.label` | `string` \| `null` |
-| `actor.name` | `string` \| `null` |
-| `actor.organizationId` | `string` \| `null` |
-| `actor.type` | [`EgradxAuditActorType`](/docs/reference/node/egradx-sdk#egradxauditactortype) |
-| <a id="property-after-1"></a> `after` | `unknown` |
-| <a id="property-before-1"></a> `before` | `unknown` |
-| <a id="property-category-1"></a> `category` | `string` |
-| <a id="property-changedfields"></a> `changedFields` | `string`[] \| `null` |
-| <a id="property-clientaddress"></a> `clientAddress` | `string` \| `null` |
-| <a id="property-details-1"></a> `details` | `unknown` |
-| <a id="property-entity"></a> `entity` | `object` |
-| `entity.id` | `string` \| `null` |
-| `entity.label` | `string` \| `null` |
-| `entity.type` | `string` \| `null` |
-| <a id="property-id"></a> `id` | `string` |
-| <a id="property-occurredat-1"></a> `occurredAt` | `string` |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` |
-| <a id="property-organizationname"></a> `organizationName` | `string` \| `null` |
-| <a id="property-outcome-1"></a> `outcome` | [`EgradxAuditOutcome`](/docs/reference/node/egradx-sdk#egradxauditoutcome) |
-| <a id="property-reason-1"></a> `reason` | `string` \| `null` |
-| <a id="property-recordedat"></a> `recordedAt` | `string` |
-| <a id="property-requestid"></a> `requestId` | `string` \| `null` |
-| <a id="property-seq"></a> `seq` | `number` |
-| <a id="property-traceid"></a> `traceId` | `string` \| `null` |
-| <a id="property-useragent"></a> `userAgent` | `string` \| `null` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-action-1"></a> `action` | `string` | - |
+| <a id="property-actor-1"></a> `actor` | `object` | `via` and `viaRef` are present only when the person acted through the assistant (contracts/assistant/audit-via.md). |
+| `actor.id` | `string` \| `null` | - |
+| `actor.label` | `string` \| `null` | - |
+| `actor.name` | `string` \| `null` | - |
+| `actor.organizationId` | `string` \| `null` | - |
+| `actor.type` | [`EgradxAuditActorType`](/docs/reference/node/egradx-sdk#egradxauditactortype) | - |
+| `actor.via?` | `string` | - |
+| `actor.viaRef?` | `string` | - |
+| <a id="property-after-1"></a> `after` | `unknown` | - |
+| <a id="property-before-1"></a> `before` | `unknown` | - |
+| <a id="property-category-1"></a> `category` | `string` | - |
+| <a id="property-changedfields"></a> `changedFields` | `string`[] \| `null` | - |
+| <a id="property-clientaddress"></a> `clientAddress` | `string` \| `null` | - |
+| <a id="property-details-1"></a> `details` | `unknown` | - |
+| <a id="property-entity"></a> `entity` | `object` | - |
+| `entity.id` | `string` \| `null` | - |
+| `entity.label` | `string` \| `null` | - |
+| `entity.type` | `string` \| `null` | - |
+| <a id="property-id"></a> `id` | `string` | - |
+| <a id="property-occurredat-1"></a> `occurredAt` | `string` | - |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationname"></a> `organizationName` | `string` \| `null` | - |
+| <a id="property-outcome-1"></a> `outcome` | [`EgradxAuditOutcome`](/docs/reference/node/egradx-sdk#egradxauditoutcome) | - |
+| <a id="property-reason-1"></a> `reason` | `string` \| `null` | - |
+| <a id="property-recordedat"></a> `recordedAt` | `string` | - |
+| <a id="property-requestid"></a> `requestId` | `string` \| `null` | - |
+| <a id="property-seq"></a> `seq` | `number` | - |
+| <a id="property-traceid"></a> `traceId` | `string` \| `null` | - |
+| <a id="property-useragent"></a> `userAgent` | `string` \| `null` | - |
 
 ***
 
@@ -809,6 +815,26 @@ Told about each record once it is stored (after its transaction commits). Best e
 
 ## Variables
 
+### AUDIT\_VIA\_NONE
+
+```ts
+const AUDIT_VIA_NONE: "none" = 'none';
+```
+
+`via=none` in a query: direct actions, without a via. As Java's EgradxAuditQuery.VIA_NONE.
+
+***
+
+### AUDIT\_VIAS
+
+```ts
+const AUDIT_VIAS: readonly string[];
+```
+
+The vias the audit contract allows (contracts/assistant/audit-via.md). As Java's EgradxAuditVia.VALUES.
+
+***
+
 ### EgradxAuditActions
 
 ```ts
@@ -842,6 +868,18 @@ The authorities the audit endpoints check (Java: EgradxAuditAuthorities).
 | <a id="property-read"></a> `READ` | `"egradx.audit.read"` | `'egradx.audit.read'` | Read the audit trail of one's own organization. |
 
 ## Functions
+
+### auditLicenseCatalog()
+
+```ts
+function auditLicenseCatalog(): EgradxLicenseCatalog;
+```
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
 
 ### createAuditor()
 

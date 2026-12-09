@@ -1,0 +1,401 @@
+---
+title: Licensing your app
+description: Licence an EGRADX app with egradx-licensing — a signed licence bound to one deployment, the route gate and limits, the states and their messages, the Licence page, activation with a code from the EGRADX licensing portal, check-ins and commands, offline files, and exactly what is reported. In Java, Node and Python.
+---
+
+<Parity id="licensing" />
+
+<Callout type="info" title="Java, Node and Python (phase L2, 2026-11-29)">
+`egradx-licensing` is built in Java (phase L1), and now in Node (`@babulvaibhav/egradx-licensing`) and Python
+(`egradx-licensing`), each from the contract on its own and checked against the same 236 cases. The licensing portal
+(`apps/egradx-license-portal`) stays Java only. All three OIM backends are licensed and pass the same licensing
+conformance run against the portal. The `egradx-license` command line is Java's only.
+</Callout>
+
+## In short
+
+- **One deployment, one licence.** A deployment is one installed copy of an app: all its instances and its database.
+  Its licence names it, and no other deployment can use it.
+- **The licence is one signed text file:** a compact JWS signed with Ed25519, with plain JSON inside. Anyone can read
+  it; only an EGRADX licence key can make one. Change one character and it is refused.
+- **No licence, no work.** Without a valid licence, signing in and the Licence page still work; every other call answers
+  403 `LICENSE_NOT_FOUND` and every screen says *Licence not found*, with the next step for an administrator.
+- **An allow-list.** A feature the licence doesn't list is off; a limit it doesn't list is 0. Every route of the app maps
+  to a feature, and a route that maps to none is refused.
+- **Outbound only.** A connected deployment checks in with the licensing portal over HTTPS every 15 minutes, holds a
+  long-poll so commands arrive within seconds, and picks up signed commands (a new licence, suspend, resume, a banner).
+  The portal never connects in.
+- **Air-gapped sites** use files: an activation request out, a licence file in, a usage report out now and then.
+- **Redis is never needed.** Everything lives in the app's own database, and each instance re-reads it every 60 s.
+  With Redis, a `license:changed` nudge only makes other instances see a change sooner.
+
+## Add it
+
+For a new project, the Initializr's **Licensing** choice ([/start?caps=licensing](/start?caps=licensing)) makes one with all of this wired, in any of the three languages: a catalogue with one feature for its own API, the development licence turned on for local runs (its README says how to switch to a real portal), and, with a frontend, the Licence page and the licence banner. To add it to an existing application:
+
+<Languages>
+<Tab value="Java">
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-licensing</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+It configures itself: its tables (migrated into `egradx_license_schema_history`), the route gate after Spring Security,
+the Licence endpoints, `@EgradxFeature` and the link to the portal. It needs `egradx.security.crypto.passphrase`, which
+seals the deployment's own licensing key.
+
+```yaml title="application.yml"
+egradx:
+  license:
+    product: oim                       # required: the product your licences name
+    portal:
+      url: https://licensing.egradx.example   # the portal activation and check-ins use
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `egradx.license.enabled` | `true` | `false` turns licensing off entirely (no gate, nothing licensed), but only together with `egradx.license.development=true`; anywhere else it is ignored with a warning, so a customer can't switch licensing off |
+| `egradx.license.product` | — | the product this app is, as licences name it (`oim`). Required |
+| `egradx.license.file` | — | a licence file installed at start when it is newer than the installed one; `EGRADX_LICENSE` holds the text itself |
+| `egradx.license.portal.url` | — | the licensing portal's address |
+| `egradx.license.portal.wait` | `true` | hold the long-poll; `false` for sites that dislike held connections (the 15-minute check-in still brings commands) |
+| `egradx.license.portal.proxy` | `HTTPS_PROXY` | an HTTPS proxy, `host:port` |
+| `egradx.license.portal.enabled` | `true` | `false`: no background calls (activation and **Check in now** still work) |
+| `egradx.license.unmapped-routes` | `fail` in development, else `log` | a route that maps to no feature: fail start-up, or list it in the log. Refused either way |
+| `egradx.license.development` | `false` | trust the published TEST keys; everyone sees *Development licence: not for real use.* Never in production |
+| `egradx.license.development-license` | `false` | in development only: the app signs itself a licence with the TEST key, every declared feature, no limits |
+| `egradx.license.development-keys` | — | in development only: more keys to trust, such as a local portal's own (its **Keys** page gives the snippet) |
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-licensing
+```
+
+`createLicensing` makes the licence and its portal link; the gate goes after authentication (so 401 comes first) and
+before your routes, and `checkRoutes` lists or fails on unmapped routes once they are all added.
+
+```ts title="server.ts"
+import { createLicensing, licenseAuthorityContributor, migrateLicensing } from '@babulvaibhav/egradx-licensing';
+import { checkRoutes, licenseGate, licenseRoutes } from '@babulvaibhav/egradx-licensing/express';
+import { auditLicenseCatalog, authLicenseCatalog, notificationLicenseCatalog } from '@babulvaibhav/egradx-sdk';
+
+await migrateLicensing(databaseUrl);                          // into egradx_license_schema_history, as Java
+const license = createLicensing({
+  prisma, product: 'oim', passphrase,                         // the passphrase seals the deployment's own key
+  portal: { url: 'https://licensing.egradx.example' },
+  catalogs: [authLicenseCatalog(prisma), auditLicenseCatalog(), notificationLicenseCatalog(), oimLicenseCatalog(prisma)],
+});
+egradx.auth.contribute(licenseAuthorityContributor);          // before auth starts
+await egradx.start();
+await license.start();                                        // reads the tables, starts the portal link
+
+api.use(authenticateWith(egradx.auth));
+api.use(licenseGate(license, { router: api }));               // paths no route serves still answer 404
+api.use(licenseRoutes(license));                              // /egradx/license/**
+// … your routes …
+checkRoutes(license, api);                                    // fails in development, logs otherwise
+```
+
+The options are Java's settings in camelCase (`enabled`, `development`, `developmentLicense`, `developmentKeys`,
+`file`, `unmappedRoutes`, `portal.wait`, `portal.proxy`, `portal.enabled`); `EGRADX_LICENSE` is read as in Java.
+With Redis, `redis.connect({ license })` adds the `license:changed` nudge.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-licensing[fastapi]"
+```
+
+```python title="main.py"
+from egradx.licensing import LICENSE_AUTHORITIES, EgradxLicenseLink, LicenseOptions, Licensing, PortalSettings, migrate_licensing
+from egradx.licensing.fastapi import install_licensing
+from egradx.auth.licensing import auth_license_catalog
+from egradx.audit.licensing import audit_license_catalog
+from egradx.notification.licensing import notification_license_catalog
+
+await migrate_licensing(database_url)                       # into egradx_license_schema_history, as Java
+license = Licensing(engine, [auth_license_catalog(engine), audit_license_catalog(), notification_license_catalog(),
+                             oim_license_catalog(engine)],
+                    LicenseOptions(product="oim", portal=PortalSettings(url="https://licensing.egradx.example")),
+                    passphrase=passphrase)                  # seals the deployment's own key
+link = EgradxLicenseLink(license)
+auth.contribute(LICENSE_AUTHORITIES)                        # before auth starts
+await license.start(); link.start()
+
+install_licensing(app, license)   # the gate after authentication, /egradx/license/**, and the unmapped-route check
+```
+
+`LicenseOptions` takes Java's settings in snake case (`enabled`, `development`, `development_license`,
+`development_keys`, `file`, `unmapped_routes`, `portal.wait`, `portal.proxy`, `portal.enabled`); `EGRADX_LICENSE` is
+read as in Java. With Redis, `redis.connect(license=license)` adds the `license:changed` nudge.
+
+</Tab>
+</Languages>
+
+The deployment's own key lives sealed in the database, so every instance shares it; a key from a secret store or KMS
+comes with phase L3.
+
+## Declare features, limits and routes
+
+Each module and your app declare what they bring, as an `EgradxLicenseCatalog` (in each language's core: Java's
+`com.egradx.core.license`, Node's `@babulvaibhav/egradx-core`, Python's `egradx.core.license`), so a module declares
+without depending on the licensing library. In Java it is a bean; in Node and Python you pass the catalogues to the
+licence. The patterns are your app's paths without the context path; `*` or `{name}` is one segment, a last `**` any number.
+
+<Languages>
+<Tab value="Java">
+
+```java
+@Bean
+EgradxLicenseCatalog oimLicensing(DataSource dataSource) {
+    JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+    return EgradxLicenseCatalog.builder("oim")
+        .feature("oim.core", "Order and inventory management", "/v1/products/**", "/v1/orders/**")
+        .feature("oim.narcotics", "Narcotics register", "/v1/narcotics/**")
+        .limit("oim.warehouses", "warehouses", () -> jdbc.queryForObject("SELECT count(*) FROM warehouses", Long.class))
+        .limitOn("oim.warehouses", 1, "POST", "/v1/warehouses")   // checked before the route runs
+        .essential("GET", "/api-docs/**")                         // open in every state; no business function
+        .build();
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { EgradxLicenseCatalog, type SqlClient } from '@babulvaibhav/egradx-core';
+
+export const oimLicenseCatalog = (sql: SqlClient) => EgradxLicenseCatalog.builder('oim')
+  .feature('oim.core', 'Order and inventory management', '/v1/products/**', '/v1/orders/**')
+  .feature('oim.narcotics', 'Narcotics register', '/v1/narcotics/**')
+  .limit('oim.warehouses', 'warehouses', async () => Number((await sql.$queryRawUnsafe<{ n: number }[]>('SELECT count(*)::int AS n FROM warehouses'))[0]!.n))
+  .limitOn('oim.warehouses', 1, 'POST', '/v1/warehouses')    // checked before the route runs
+  .essential('GET', '/api-docs/**')                          // open in every state; no business function
+  .build();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.core.license import EgradxLicenseCatalog
+
+def oim_license_catalog(engine):
+    async def warehouses() -> int:
+        async with engine.connect() as connection:
+            return (await connection.execute(text("SELECT count(*) FROM warehouses"))).scalar_one()
+
+    return (EgradxLicenseCatalog.builder("oim")
+            .feature("oim.core", "Order and inventory management", "/v1/products/**", "/v1/orders/**")
+            .feature("oim.narcotics", "Narcotics register", "/v1/narcotics/**")
+            .limit("oim.warehouses", "warehouses", warehouses)
+            .limit_on("oim.warehouses", 1, "POST", "/v1/warehouses")   # checked before the route runs
+            .essential("GET", "/api-docs/**")                          # open in every state
+            .build())
+```
+
+</Tab>
+</Languages>
+
+- **The route gate** gives each request the feature whose pattern matches with the most literal segments. A route that
+  maps to no feature and is not an essential is refused with `LICENSE_FEATURE_NOT_INCLUDED`; in development it fails
+  start-up, so you find a forgotten mapping before a customer does.
+- **`limitOn`** runs `requireWithin(limit, add)` before the route: the count comes from your counter at that moment, not
+  a cache. Two requests at once can go over by one, which the stats show.
+- **Code a route doesn't cover** (a scheduled job, a narrower feature inside a route) uses `@EgradxFeature("oim.narcotics")`
+  on a method or class, or the `EgradxLicenseGuard` bean (`egradxLicense`):
+
+```java
+license.has("oim.narcotics");                // false unless listed and the licence is active
+license.require("oim.narcotics");            // throws the right LICENSE_* refusal (403)
+license.requireWithin("egradx.probes", 1);   // LICENSE_LIMIT_REACHED with details.limit, used, max
+```
+
+In Node the same calls are `license.has`, `license.require` and `await license.requireWithin`, and
+`requireFeature(license, 'oim.narcotics')` guards one route; in Python `license.has`, `license.require`,
+`await license.require_within` and `Depends(requires_feature(license, "oim.narcotics"))`.
+
+A module that may run without licensing asks for an `ObjectProvider<EgradxLicenseGuard>` (in Node and Python, takes an
+optional guard) and skips the check when there is none. Asking about a name nobody declared throws; a name in a licence that nothing declares is ignored with one warning.
+
+### What the SDK modules declare
+
+| Module | Features | Limits (and where they are checked) |
+|---|---|---|
+| egradx-auth | `egradx.auth.admin` (users, roles, organizations: every `/egradx/auth/**` route but sign-in and one's own account), `egradx.auth.oidc` | `egradx.users` (active users, not the platform administrator: adding, inviting, sign-up), `egradx.organizations` (not the platform organization) |
+| egradx-probe-service | `egradx.probe` (`/egradx/probe/**`); without it the hub sends no new work, keeps results coming and probes enrolled | `egradx.probes` (making a probe or an enrolment token) |
+| egradx-file-storage | `egradx.files` (`/egradx/files/**`) | `egradx.files.gb` (stored GB, rounded up; checked before an upload) |
+| egradx-audit | `egradx.audit`, `egradx.audit.export` (the CSV export) | `egradx.audit.days` (shown; no counter) |
+| egradx-notification | `egradx.notification` (`/egradx/notifications/**`) | — |
+| egradx-licensing | `egradx.actuator` (every actuator endpoint but health, info and prometheus, which are essentials: `/actuator/env`, `/loggers`, `/metrics/**` and the rest) | — |
+| egradx-assistant | `egradx.assistant` (`/egradx/assistant/**`) | — |
+
+In Node and Python each module exports its catalogue: `authLicenseCatalog(sql)` / `auth_license_catalog(engine)`,
+`probeLicenseCatalog` / `probe_license_catalog`, `filesLicenseCatalog` / `files_license_catalog`,
+`auditLicenseCatalog` / `audit_license_catalog`, `notificationLicenseCatalog` / `notification_license_catalog` and
+`assistantLicenseCatalog` / `assistant_license_catalog`; the licensing library adds `egradx.actuator` itself. The probe
+hub's "no new work" is `probes.work.setLicensed(() => license.has('egradx.probe'))` (`set_licensed` in Python). All
+three languages give OIM the same catalogue, names and labels alike, so the portal's product view is the same whichever
+backend it was imported from.
+
+Every route the app serves is gated, actuator endpoints and RouterFunctions included; the static files a backend serves
+are not (declare them as essentials, as the contract says). One's own profile, contacts and preferences
+(`/egradx/auth/my/profile/**`) are essentials, so a user keeps their account in order whatever the licence says;
+another member's profile is administration.
+
+## States and what people see
+
+| State | When | What works | Code |
+|---|---|---|---|
+| Valid | within the licence's dates | what the licence grants | `LICENSE_FEATURE_NOT_INCLUDED`, `LICENSE_LIMIT_REACHED` |
+| Expiring | the last 30 days | the same; administrators see the date | as Valid |
+| Grace | after expiry, for the licence's grace days (0 unless EGRADX sets them) | the same; everyone sees a banner | as Valid |
+| Check-in overdue | a connected licence that hasn't reached the portal for 30 days (warned after 72 hours) | sign-in and the Licence page | `LICENSE_CHECK_IN_OVERDUE` |
+| Expired | after expiry and any grace | sign-in and the Licence page | `LICENSE_EXPIRED` |
+| Suspended / Revoked | a signed command from EGRADX | sign-in and the Licence page | `LICENSE_SUSPENDED`, `LICENSE_REVOKED` |
+| Not yet valid | before its start date | sign-in and the Licence page | `LICENSE_NOT_YET_VALID` |
+| Missing | nothing installed, or nothing that verifies | sign-in and the Licence page | `LICENSE_NOT_FOUND` |
+
+Every message names the state and the next step, for everyone and, with more, for administrators: *"Licence expired on
+1 December 2027. Ask your administrator to renew it."* A licence file refused at install is 400 `LICENSE_INVALID` with
+`details.reason` (`signature`, `deployment`, `seq`, …); a failed activation is 400 `LICENSE_ACTIVATION_FAILED`
+(`code_used`, `code_expired`, `portal_unreachable`, `wrong_portal`, …). The words are fixed by the contract, so every
+language says the same ([errors](/docs/reference/errors)). Data is never deleted, and a valid licence brings everything
+back at once, without a restart. A clock set back can't extend a licence: licensing uses the latest time it has seen.
+
+The essentials, open in every state: signing in and out, refresh, two-factor at sign-in, forgotten and reset passwords,
+invitations, OpenID Connect start and callback, `GET /egradx/auth/me` and one's own profile and organizations,
+`/egradx/license/**`, health, info and Prometheus, plus your catalogue's own `essential(...)` routes.
+
+## The Licence endpoints
+
+| Endpoint | Who | What |
+|---|---|---|
+| `GET /egradx/license` | every signed-in user | state, edition, features, banners, warnings and the message for this caller |
+| `GET /egradx/license/details` | `egradx.license.read` | limits with use, dates, customer, deployment, the portal link, history, commands, the last check-in as sent |
+| `PUT /egradx/license` (`?dryRun=true`) | `egradx.license.manage` | install a pasted or uploaded licence file; a dry run only checks it and says what changes |
+| `POST /egradx/license/activate` | `egradx.license.manage` | `{"code": "egla_…"}`: connect with an activation code |
+| `POST /egradx/license/check-in` | `egradx.license.manage` | check in now |
+| `GET /egradx/license/activation-request?name=` | `egradx.license.manage` | the offline activation request file |
+| `GET /egradx/license/usage-report` | `egradx.license.manage` | the offline usage report, signed, readable before sending |
+| `POST /egradx/license/commands` | `egradx.license.manage` | import a command file from EGRADX |
+| `GET /egradx/license/catalog` | `egradx.license.manage` | the declared features, limits and extra essentials, for the portal's catalogue import |
+
+`egradx.license.read` and `egradx.license.manage` are platform-only: the licence belongs to the whole deployment, so the
+platform administrator holds them. Everything is audited: `license.installed`, `license.replaced`, `license.activated`,
+`license.state_changed`, `license.command_applied`, `license.limit_reached`, `license.clock_rollback`,
+`license.possible_copy`. Metrics: `egradx.license.days_left`, `egradx.license.limit.used` and `.max` by limit,
+`egradx.license.refused` by code, `egradx.license.check_in` by outcome.
+
+## The web side
+
+`@babulvaibhav/egradx-react` has the pieces, and the registry has the page:
+
+```tsx
+import { LicenseGate, LicenseBanner, Licensed, useLicense } from '@babulvaibhav/egradx-react';
+
+<LicenseBanner />                                         {/* development, warnings, messages from EGRADX */}
+<LicenseGate bypass={path === '/licence'} licencePage="/licence">
+  <Outlet />                                              {/* "Licence not found" and the next step instead, when not active */}
+</LicenseGate>
+<Licensed feature="oim.narcotics" fallback={<p>Not included in your licence. Ask your administrator.</p>}>
+  <NarcoticsRegister />
+</Licensed>
+```
+
+`useLicense()` gives `state`, `active`, `has(feature)`, `message`, `warnings`, `banners`, `administrator` and `reload`,
+refreshed on focus and every 60 s. Copy the Licence page in with `npx shadcn@latest add https://<this portal>/r/license-page.json`: with
+nothing installed it offers **Connect with an activation code**, **Install a licence file** and, for a server that can't
+reach the internet, the activation request; once installed it shows the state, features, limits as bars, the portal link
+with **Check in now**, **What we send to EGRADX**, the history and the offline files. For holders of
+`egradx.license.manage` it also has **Download catalogue**: the app's declared features and limits as
+`<product>.catalog.json`, the file the licensing portal's **Products → Import catalogue** takes (`admin.catalogFile()`
+in `@babulvaibhav/egradx-client` gives the same file).
+
+## The link to the portal
+
+The administrator pastes an activation code from EGRADX (`egla_<secret>.<portal key fingerprint>`, single use, 7 days).
+The app makes its own Ed25519 key, proves it holds it, and accepts the answer only from the portal key the code names. It
+then checks in every 15 minutes with its stats and holds a long-poll (answered within 55 s), so a suspend, resume, banner
+or new licence arrives within seconds and is acknowledged at the next check-in. One instance at a time talks to the
+portal, by a lease on the licensing row; another takes over within two minutes.
+
+Behind nginx: the deployment API `/portal/v1/**` is public; set `proxy_read_timeout` above 60 s for `/portal/v1/wait`.
+TLS ends at nginx, as everywhere; the signatures prove who sent what.
+
+## Offline servers
+
+An administrator downloads the **activation request** (the app makes its key and deployment id), EGRADX issues an
+offline licence from it, and the administrator installs the **licence file**. Now and then they download a **usage
+report** (the same stats as a check-in, signed) and send it; EGRADX can send a **command file** to import. Offline
+licences never block on missing reports; renewal is a new file. See [license an offline server with
+files](/docs/recipes/license-an-offline-server).
+
+## What is reported, and what never is
+
+A check-in sends versions and counts only: app and SDK versions, instances and uptime, the health of the database,
+Redis, broker, file storage and notifications, the count of each declared limit, calls per feature, refusals by code,
+and 5xx answers. **Never** names, e-mail addresses, user or organization ids, IP addresses of users, record contents,
+file names, error messages or stack traces. The schema (`contracts/licensing/stats.schema.json`) refuses anything else,
+and the Licence page shows the last check-in exactly as sent.
+
+## Copies, the clock, and the command line
+
+- **A copied database** (a restored backup, a staging copy) checks in with an old sequence number; the portal marks the
+  deployment **Possible copy** and does not block it. Make a staging copy its own deployment: set
+  `EGRADX_LICENSE_RESET_DEPLOYMENT` (`egradx.license.reset-deployment`) to the deployment id the copy shows on its
+  Licence page (`dep_...`) and start it. Before licensing reads the tables, the copy forgets that identity and its
+  licence, starts at *Licence not found* with a new identity, and logs one WARN line saying so; activate it with its own
+  code. The setting must name the deployment, so it resets only once: after the reset it names nothing here, and
+  leaving it set changes nothing (remove it all the same). `true` is refused with a line naming the id to use. The same in
+  Java, Node (`resetDeployment` option, default the variable) and Python (`LicenseOptions.reset_deployment`, default
+  the variable).
+- **The clock mark** (`clock_high_water`) is the latest time licensing has seen, so a clock set back can't revive a
+  licence. A connected server corrects a mark that was set ahead by mistake at its next check-in (the portal's verified
+  time lowers it when it is more than 24 hours ahead), and never stores a local clock more than 24 hours ahead of the
+  last portal time. An offline server has only its clock: [the repair](/docs/operate/troubleshooting#licensing).
+- **A connected server keeps its identity.** A code for another deployment is refused while it has a licence in force
+  (`CONFLICT`, `other_deployment`); only *Licence not found* or *revoked* lets it take a new one, and a suspension is
+  never lifted by that.
+- **The `egradx-license` command line** (Java only) still does both jobs by hand, though the reset setting above and
+  the Licence page's **Download catalogue** are easier and work in every language. It runs from your app's jar, which
+  has the database driver:
+
+```sh
+java -cp app.jar -Dloader.main=com.egradx.licensing.cli.EgradxLicenseCli \
+  org.springframework.boot.loader.launch.PropertiesLauncher inspect egradx.license          # read a file, check its signature
+#   catalog --url http://localhost:8080/api      (EGRADX_TOKEN: a user with egradx.license.manage)
+#   reset-deployment --jdbc-url jdbc:postgresql://host/db --user app --yes   (EGRADX_DB_PASSWORD)
+```
+
+## In development
+
+`egradx.license.development=true` trusts the published TEST keys and shows *Development licence: not for real use.* to
+everyone. With `egradx.license.development-license=true` too, the app licenses itself: every declared feature, no
+limits, a year at a time. OIM's `local` profile and its docker-compose do exactly that (`EGRADX_LICENSE_DEVELOPMENT`,
+`EGRADX_LICENSE_DEVELOPMENT_LICENSE`), so it works on a workstation without a portal; a production OIM starts at
+*Licence not found*. To try the real flow, [run a development licensing portal](/docs/recipes/run-a-development-licensing-portal).
+
+## The contract
+
+| File | What it pins |
+|---|---|
+| `contracts/licensing/README.md` | every rule: the file format and checks, states, essentials, route gating, commands, check-in, offline files, stats |
+| `contracts/licensing/*.schema.json` | each payload; unknown fields are refused |
+| `contracts/licensing/keys.json` | the keys every SDK builds in: the TEST keys, trusted only in development, until a real portal's keys are published |
+| `contracts/test-vectors/licensing.json` | the cases and their exact outcomes, checked by each library's own code: Java's `com.egradx.licensing.rules`, Node's `src/rules`, Python's `egradx.licensing.rules` (236 cases each) |
+| `contracts/openapi/license-portal.yaml` | the portal's deployment API ([reference](/docs/reference/http/license-portal)) |
+| `contracts/db/postgresql/licensing/` | the app's tables ([database](/docs/reference/database)) |
+
+**Conformance:** `conformance/scripts/licensing.mjs` (`--node`, `--python`, Java by default) runs one OIM backend against
+the real portal with Redis configured but down: *Licence not found*, activation, a lowered limit, suspend and resume,
+re-activation and revocation, expiry, the portal unreachable and back, a copied database, and an offline server.
+
+The design behind it, with the owner's decisions, is `docs/licensing/licensing-design-proposal.md` in the repository.

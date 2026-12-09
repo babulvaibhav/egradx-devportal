@@ -13,6 +13,8 @@ The SDK decides **who** is calling and **what they hold**; your application deci
 - **Every endpoint states what it needs.** The SDK lets every request through to your code — signed in or not — so an endpoint without a check is public.
 - A frontend can hide a button for those who lack an authority, but only the server's check counts.
 
+Two questions go further than a permission: "may this person give out this role?" and "may this person do this **to this record**?". The SDK answers the first for you (no escalation), and answers the second with an access policy you register. Both are in [access control within an organization](/docs/guides/access-control).
+
 ## Protecting an endpoint
 
 <Languages>
@@ -48,8 +50,11 @@ The SDK decides **who** is calling and **what they hold**; your application deci
 | No token | 401 `NOT_AUTHENTICATED` |
 | A token sent but refused (expired, sessions ended, organization suspended) | 401 `SESSION_EXPIRED`: renew it, or sign in again |
 | Signed in, without the authority | 403 `ACCESS_DENIED` |
+| Giving out a role or permission they don't hold themselves (the SDK's role and member endpoints) | 403 `PERMISSION_NOT_HELD`, naming them in `details.missing` ([no escalation](/docs/guides/access-control#no-escalation)) |
 
 The browser client renews the token on a 401 by itself and gives up on a refusal of the renewal (`SESSION_REVOKED`); a coded 403 is a decision, never retried.
+
+gRPC methods are checked the same way, with the same codes, as `UNAUTHENTICATED` and `PERMISSION_DENIED` ([require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method)).
 
 ## Your application's permissions
 
@@ -82,7 +87,7 @@ Authorities live in a catalog in the SDK's tables. Your application adds its own
 
 ## Checking in code
 
-Some decisions depend on the request — "cancelling needs `order.cancel`, other status changes `order.create`". Check the caller's authorities where you decide:
+Some decisions depend on the request — "cancelling needs `order.cancel`, other status changes `order.create`". Check the caller's authorities where you decide. A decision that depends on **the record** ("only your own orders") is a [record rule](/docs/guides/access-control#record-rules): don't compare owners in the endpoint.
 
 | | Java | Node | Python |
 |---|---|---|---|
@@ -97,20 +102,28 @@ Some decisions depend on the request — "cancelling needs `order.cancel`, other
 | `egradx.role.read`, `egradx.role.manage` | see, and manage, its roles | yes |
 | `egradx.audit.read` | read and export its audit trail | yes |
 | `egradx.notification.read`, `egradx.notification.manage` | see, and set up, its channels, templates and delivery log | yes |
+| `egradx.file.read`, `.write`, `.delete` | read, upload and delete the organization's files ([files](/docs/guides/files)) | yes |
+| `egradx.security.manage` | set its sign-in rules: require [two-factor](/docs/guides/two-factor), allow SMS and WhatsApp codes | yes |
+| `egradx.service-account.manage` | manage its [service accounts](/docs/guides/service-accounts) and their keys | yes |
 | `egradx.organization.read`, `.manage`, `egradx.audit.platform.read`, `egradx.notification.broadcast` | the same across every organization | no: the platform organization only |
+| `egradx.signing-key.manage` | list and rotate the [signing keys](/docs/guides/keys#rotating-on-demand) | no: the platform organization only |
 
 [The permissions reference](/docs/reference/permissions) lists them with their descriptions.
+
+A [service account](/docs/guides/service-accounts) holds a role like a person, so these checks apply to it unchanged. Your own scheduled jobs run as a [system caller](/docs/recipes/run-a-job-as-a-system-caller) holding the authorities you name.
 
 ## Guarantees and limits
 
 - **Checked against now:** the role a person holds and what it contains are read on every request, so a change applies to their next request (up to 60 seconds later on other instances, where a role's authorities are cached).
 - **Someone removed from an organization** keeps a session there, holding nothing, until it ends. Gate every route on an authority, not on "signed in".
 - **The platform administrator** holds none of your authorities.
-- **The frontend:** `<Can authority="note.write">` and `hasAuthority(...)` decide what to show from the session's snapshot. They are never the check.
+- **No escalation:** a person with `egradx.role.manage` or `egradx.user.manage` can give out only the permissions they hold, and change only members whose role is within theirs ([access control](/docs/guides/access-control#no-escalation)).
+- **One role per person** per organization. Give a role every permission its holders need.
+- **The frontend:** `<Can authority="note.write">` and `hasAuthority(...)` decide what to show from the session's snapshot. They are never the check. `useAccess()` adds what the person may grant, and the owner rule.
 
 ## In OIM
 
-OIM has eleven permissions of its own, and gives each new organization a Manager and a Staff role beside the SDK's Admin:
+OIM has twelve permissions of its own, and gives each new organization a Manager and a Staff role beside the SDK's Admin:
 
 <Languages>
 <Tab value="Java">
@@ -136,7 +149,10 @@ OIM has eleven permissions of its own, and gives each new organization a Manager
 </Tab>
 </Languages>
 
+`order.cancel` cancels only your own orders and `order.cancel.any` anyone's: OIM's one [record rule](/docs/guides/access-control#in-oim).
+
 ## See also
 
 - [Multi-tenancy](/docs/guides/multi-tenancy): an authority is per organization; your data must be too.
 - [Recipe: add a permission and give it to a role](/docs/recipes/add-a-permission).
+- [Access control within an organization](/docs/guides/access-control): no escalation, record rules, the owner rule. Recipes: [let people act only on their own records](/docs/recipes/act-only-on-own-records), [delegate managing people](/docs/recipes/delegate-managing-people).

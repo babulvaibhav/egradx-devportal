@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-02T06:23:55.018Z",
+  "capturedAt": "2026-11-04T05:20:25.406Z",
   "sdkVersion": "1.0.0",
   "languages": {
     "java": [
@@ -17,9 +17,9 @@
             "error": {
               "code": "NOTE_NOT_FOUND",
               "message": "There is no note 00000000-0000-4000-8000-000000000000",
-              "timestamp": "2026-11-02T06:23:42.240840700Z",
-              "requestId": "2c837c53-a243-44f7-8bc3-d95795a0ff9f",
-              "traceId": "d151ca9ab6088d33a5541a6d3c532a10"
+              "timestamp": "2026-11-04T05:20:13.789966Z",
+              "requestId": "91ff5c4b-2740-467f-9e04-ce8d121f1412",
+              "traceId": "a990fc1f23e969d62345aacf7a34226c"
             }
           }
         }
@@ -41,9 +41,9 @@
             "error": {
               "code": "NOTE_TITLE_REQUIRED",
               "message": "A note needs a title",
-              "timestamp": "2026-11-02T06:23:42.261855Z",
-              "requestId": "31ea0181-0652-40bd-ab93-8592a88cb815",
-              "traceId": "eafd0bdffaac616d946acf6695a9e972"
+              "timestamp": "2026-11-04T05:20:13.807964200Z",
+              "requestId": "2d87f3d9-96ba-43f0-a762-84828cdd556a",
+              "traceId": "d64a497aaa12fe4a86a7dba433cfddce"
             }
           }
         }
@@ -62,9 +62,9 @@
             "error": {
               "code": "INVALID_REQUEST",
               "message": "Invalid value for 'id': not-an-id",
-              "timestamp": "2026-11-02T06:23:42.282933900Z",
-              "requestId": "ee7a8eb6-0e4a-4126-b4ae-846c1623eb9d",
-              "traceId": "4f50fc3911768b177c79c2d7e1d08ee0"
+              "timestamp": "2026-11-04T05:20:13.829945600Z",
+              "requestId": "fd4c6b5d-5c42-4a02-a3ff-25271e29627f",
+              "traceId": "036295f6b5497d23838d6ca7f8623df8"
             }
           }
         }
@@ -83,9 +83,9 @@
             "error": {
               "code": "NOT_FOUND",
               "message": "No endpoint GET /api/nothing-here",
-              "timestamp": "2026-11-02T06:23:42.302009500Z",
-              "requestId": "f35edc68-2b8c-4a81-99e5-34e67f31ea64",
-              "traceId": "0410a7ce71fd66c248774b363432bc8d"
+              "timestamp": "2026-11-04T05:20:13.851976300Z",
+              "requestId": "205d2188-9f3f-41d7-812e-f0470413bee7",
+              "traceId": "dd0465d9a7c909940d44a3cd2793b163"
             }
           }
         }
@@ -105,9 +105,9 @@
             "error": {
               "code": "SESSION_EXPIRED",
               "message": "Your session has ended — sign in again",
-              "timestamp": "2026-11-02T06:23:42.311031700Z",
-              "requestId": "d0580182-6f2f-43a1-9bd2-28d0e5f88ff8",
-              "traceId": "003b93f1c641235899dcd2e849018731"
+              "timestamp": "2026-11-04T05:20:13.862289300Z",
+              "requestId": "36f45122-4628-45d5-b82a-ee8528b25d6a",
+              "traceId": "4b47d52f07be23e326fd1cec9f7ebb65"
             }
           }
         }
@@ -130,9 +130,9 @@
             "error": {
               "code": "AUTH_INVALID_CREDENTIALS",
               "message": "Invalid username or password",
-              "timestamp": "2026-11-02T06:23:42.350549500Z",
-              "requestId": "a0740a6f-ef57-4494-a4b9-bf03a6db31ed",
-              "traceId": "c0356b97019ac5c3e31724e8c8977054"
+              "timestamp": "2026-11-04T05:20:13.920134400Z",
+              "requestId": "f684797a-3a3c-42cd-8650-50e3724c23ce",
+              "traceId": "4ba2db0311e2877c2ec04f60619a0d0a"
             }
           }
         }
@@ -153,9 +153,9 @@
             "error": {
               "code": "NOTE_NOT_FOUND",
               "message": "There is no note 00000000-0000-4000-8000-000000000000",
-              "timestamp": "2026-11-02T06:23:48.029Z",
-              "requestId": "f6155cc0-44bf-4099-ac41-9b67f70fec21",
-              "traceId": "990836f252719f1b5d48d12c3526ba74"
+              "timestamp": "2026-11-04T05:20:19.595Z",
+              "requestId": "fdaf0a32-31ac-402f-9433-e12ea5d18335",
+              "traceId": "e44605a454b6dbfb87fcb86e4285b323"
             }
           }
         }
@@ -177,9 +177,9 @@
             "error": {
               "code": "NOTE_TITLE_REQUIRED",
               "message": "A note needs a title",
-              "timestamp": "2026-11-02T06:23:48.037Z",
-              "requestId": "a76a71ae-7207-4eb0-928f-cd73dc5595a7",
-              "traceId": "010c4edb9132332eb49ef849024d104f"
+              "timestamp": "2026-11-04T05:20:19.602Z",
+              "requestId": "a7d683f9-09e5-4c82-abad-626d6ef269da",
+              "traceId": "e1594bdb0abf4ecb93273ef148baa3a2"
             }
           }
         }
@@ -198,9 +198,9 @@
             "error": {
               "code": "INVALID_REQUEST",
               "message": "Invalid value for 'id': not-an-id",
-              "timestamp": "2026-11-02T06:23:48.044Z",
-              "requestId": "bfc39134-f061-43f7-94bf-551befd24578",
-              "traceId": "441233d8556dc4df8984ef3121050dfb"
+              "timestamp": "2026-11-04T05:20:19.607Z",
+              "requestId": "c7050117-a3f9-410c-8617-d3c653515bef",
+              "traceId": "2bd554c4a9c4007f90ea4a25c5d3eff9"
             }
           }
         }
@@ -219,9 +219,9 @@
             "error": {
               "code": "NOT_FOUND",
               "message": "No endpoint GET /api/nothing-here",
-              "timestamp": "2026-11-02T06:23:48.050Z",
-              "requestId": "682d7fc5-1d0e-4356-9264-d893e00a56e2",
-              "traceId": "b3acaa95551dae21541e236571b386e1"
+              "timestamp": "2026-11-04T05:20:19.614Z",
+              "requestId": "2d7c4c0f-6340-472d-a7be-b740661265d7",
+              "traceId": "0780ce1149662864c79b1b123d806b66"
             }
           }
         }
@@ -241,9 +241,9 @@
             "error": {
               "code": "SESSION_EXPIRED",
               "message": "Your session has ended — sign in again",
-              "timestamp": "2026-11-02T06:23:48.052Z",
-              "requestId": "084bf8de-6666-464a-9ca8-db3ca3e21b75",
-              "traceId": "9740104b7717ef732b12ab9688b74da9"
+              "timestamp": "2026-11-04T05:20:19.615Z",
+              "requestId": "1a661140-bd60-40d3-ba5e-b67f1c7e7c55",
+              "traceId": "3a768a208c34d436dad488d90bf494ba"
             }
           }
         }
@@ -266,9 +266,9 @@
             "error": {
               "code": "AUTH_INVALID_CREDENTIALS",
               "message": "Invalid username or password",
-              "timestamp": "2026-11-02T06:23:48.129Z",
-              "requestId": "91c0114b-6a59-4d44-a687-c880535ac566",
-              "traceId": "a1a99f7b91dedf7fa6d2ad2d2c2f0436"
+              "timestamp": "2026-11-04T05:20:19.662Z",
+              "requestId": "70b36250-654e-406c-9336-43813f5cd6ad",
+              "traceId": "359f5c9d8fc9bee865789dbe1082cbf4"
             }
           }
         }
@@ -289,9 +289,9 @@
             "error": {
               "code": "NOTE_NOT_FOUND",
               "message": "There is no note 00000000-0000-4000-8000-000000000000",
-              "timestamp": "2026-11-02T06:23:54.408Z",
-              "requestId": "54c6de4a-3fd8-42f8-89fd-e0ff7ed08f65",
-              "traceId": "534b66de2f1871de56897244fef3c3f7"
+              "timestamp": "2026-11-04T05:20:24.828Z",
+              "requestId": "58c917e9-7ae7-49c1-9c19-6c084e03be6a",
+              "traceId": "e770daed08b5d2c6f4b3e9ed495b62ad"
             }
           }
         }
@@ -313,9 +313,9 @@
             "error": {
               "code": "NOTE_TITLE_REQUIRED",
               "message": "A note needs a title",
-              "timestamp": "2026-11-02T06:23:54.415Z",
-              "requestId": "c16eecd1-3ece-43da-bec2-09e998e8b2fa",
-              "traceId": "ce3c8022da2d342fae7f977781f2e911"
+              "timestamp": "2026-11-04T05:20:24.834Z",
+              "requestId": "88547052-3128-4145-978f-3c48f0d52fa5",
+              "traceId": "9264158a9c2f722964ecafad6e842b59"
             }
           }
         }
@@ -334,9 +334,9 @@
             "error": {
               "code": "INVALID_REQUEST",
               "message": "id Input should be a valid UUID, invalid character: found `n` at 1",
-              "timestamp": "2026-11-02T06:23:54.420Z",
-              "requestId": "efc29421-2d39-4e5b-bcd3-a7e324fd5c4c",
-              "traceId": "7a95d9e27a4881a819635adaa96a0447"
+              "timestamp": "2026-11-04T05:20:24.840Z",
+              "requestId": "377d2798-d173-4dbb-82ad-65130bcba944",
+              "traceId": "76788b1b50590ddecade7d1a46809ef8"
             }
           }
         }
@@ -355,9 +355,9 @@
             "error": {
               "code": "NOT_FOUND",
               "message": "No endpoint GET /api/nothing-here",
-              "timestamp": "2026-11-02T06:23:54.427Z",
-              "requestId": "3e357ed7-fe78-442e-9664-5e94c21de51b",
-              "traceId": "0624972a364c333aea5e655280cf97ec"
+              "timestamp": "2026-11-04T05:20:24.848Z",
+              "requestId": "b4936b24-3dfd-4289-93e3-42c7de1c314b",
+              "traceId": "46c61a504bac227f91c97df31ab5d067"
             }
           }
         }
@@ -377,9 +377,9 @@
             "error": {
               "code": "SESSION_EXPIRED",
               "message": "Your session has ended — sign in again",
-              "timestamp": "2026-11-02T06:23:54.430Z",
-              "requestId": "82256362-76d2-46de-8afa-1607956f0631",
-              "traceId": "748cd9e172244e9c14ae7551ba1c55a0"
+              "timestamp": "2026-11-04T05:20:24.851Z",
+              "requestId": "55ddab2e-26d5-438e-bba1-44e51db48c7e",
+              "traceId": "4cb2f1d024797fb99495a63dd6a91691"
             }
           }
         }
@@ -402,9 +402,9 @@
             "error": {
               "code": "AUTH_INVALID_CREDENTIALS",
               "message": "Invalid username or password",
-              "timestamp": "2026-11-02T06:23:54.464Z",
-              "requestId": "25f7aae9-892c-43cb-a9db-4187f3f75b40",
-              "traceId": "61aa22c3de8e5e371ab1afc7537e4a6f"
+              "timestamp": "2026-11-04T05:20:24.891Z",
+              "requestId": "7ecb4443-a982-4b4e-8df4-41842cc70928",
+              "traceId": "de7d236cb0527209f88bbac3df603d59"
             }
           }
         }

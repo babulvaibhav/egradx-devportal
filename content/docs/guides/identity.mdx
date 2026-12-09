@@ -14,6 +14,8 @@ Every application needs people who sign in, the organizations they work for, and
 - A **session** acts in one organization at a time. Switching organization issues new tokens.
 - One organization is special: the **platform organization**, whose administrator manages the others.
 - People sign in with a password, an **emailed code**, or a provider such as **Google or Zoho**; with sign-up open, they make their own account and organization. See [sign-up and sign-in methods](/docs/guides/sign-in-methods).
+- After a password or emailed code, sign-in can ask for a **second factor**: an authenticator app, or a code by email, SMS or WhatsApp. A person turns it on; an organization can require it. See [two-factor sign-in](/docs/guides/two-factor).
+- Callers that are not people — another service, a script, your own scheduled jobs — are **service accounts** with a role and a key, or **system callers**. See [service accounts & system callers](/docs/guides/service-accounts).
 
 ## How it works
 
@@ -106,6 +108,8 @@ All of these are SDK endpoints; the [HTTP reference](/docs/reference/http) has e
 |---|---|---|
 | What the sign-in page can offer | `GET /egradx/auth/sign-in-options` | Public: password, emailed code, sign-up mode, providers. |
 | Sign in, renew, sign out | `POST /egradx/auth/login`, `/refresh`, `/logout` | Someone in several organizations gets `400 ORG_SELECTION_REQUIRED` with `details.organizations`, then signs in again naming one. Every refresh returns a new refresh token: store it ([sessions](#sessions)). |
+| Finish a sign-in with a second factor | `POST /egradx/auth/two-factor/send`, `/totp-setup`, `/verify` | After `403 TWO_FACTOR_REQUIRED`. [Two-factor sign-in](/docs/guides/two-factor). |
+| Your two-factor methods | `/egradx/auth/my/two-factor/**` | An authenticator app or codes to a verified address; remembered devices. [Recipe](/docs/recipes/turn-on-two-factor). |
 | Sign in with an emailed code | `POST /egradx/auth/email-code`, `/email-code/verify` | Always 204 for the request, so it reveals no accounts. [Recipe](/docs/recipes/sign-in-with-an-emailed-code). |
 | Sign in with Google, Zoho, another provider | `GET /egradx/auth/oidc/{id}/start`, `/callback`; `POST /egradx/auth/oidc/exchange`, `/oidc/signup` | The browser lands on your `/auth/callback` page. [Recipe](/docs/recipes/sign-in-with-google-and-zoho). |
 | Sign up, with a new organization | `POST /egradx/auth/signup`, `/signup/confirm` | Only with `signup.mode: organization`; confirmed by an emailed code. [Recipe](/docs/recipes/let-people-sign-up). |
@@ -120,13 +124,18 @@ All of these are SDK endpoints; the [HTTP reference](/docs/reference/http) has e
 | Change sign-in email | `/egradx/auth/my/email`, `/my/email/confirm` | A six-digit code to the new address. |
 | Profiles, addresses, preferences | `/egradx/auth/my/profile/**` | Addresses are verified with a code before use. `photoUrl` is an `http(s)` URL, or a photo stored by file storage. |
 | Your profile photo | `PUT` / `DELETE /egradx/auth/my/profile/photo` | Served by [`egradx-file-storage`](/docs/guides/files#profile-photos) when it is installed: an upload that sets `photoUrl`, one per person, readable in the organization. [Recipe](/docs/recipes/set-a-profile-photo). |
-| Users and roles of an organization | `/egradx/auth/my/users/**`, `/my/roles/**` | Its administrators manage them. |
+| Users and roles of an organization | `/egradx/auth/my/users/**`, `/my/roles/**` | Its administrators manage them. `DELETE /my/users/{userId}/two-factor` resets a member's second factor ([recipe](/docs/recipes/reset-two-factor)). Nobody gives out permissions they don't hold: 403 `PERMISSION_NOT_HELD` ([no escalation](/docs/guides/access-control#no-escalation)). |
+| The organization's sign-in rules | `GET` / `PATCH /egradx/auth/my/organization/security` | Require two-factor; allow SMS and WhatsApp codes. `egradx.security.manage`. [Recipe](/docs/recipes/require-two-factor). |
+| Service accounts and their keys | `/egradx/auth/my/service-accounts/**` | `egradx.service-account.manage`. [Service accounts](/docs/guides/service-accounts). |
+| Client credentials | `POST /egradx/auth/oauth/token` | A service account's key for a 15-minute token. Public. [Recipe](/docs/recipes/call-with-a-service-account). |
+| The public signing keys | `GET /.well-known/jwks.json` | Public. Other services verify your tokens with it. [Keys](/docs/guides/keys#the-jwks). |
+| Rotate the signing keys | `GET /egradx/auth/platform/signing-keys`, `POST …/rotate` | The platform administrator. [Recipe](/docs/recipes/rotate-signing-keys). |
 
-The emails these flows send (reset link, invitation, sign-in and sign-up codes) are [notification types](/docs/guides/notifications) of the SDK's, sent through the same outbox as yours. The links point at `links.base-url` plus `/reset-password?token=…` and `/accept-invite?token=…`: your frontend serves those pages.
+The emails these flows send (reset link, invitation, sign-in, sign-up and two-factor codes) are [notification types](/docs/guides/notifications) of the SDK's, sent through the same outbox as yours. The links point at `links.base-url` plus `/reset-password?token=…` and `/accept-invite?token=…`: your frontend serves those pages.
 
 ## Sessions
 
-Sessions as described here come with the next republish of `egradx-auth` and `@babulvaibhav/egradx-next` 1.0.0 ([what's new](/docs/whats-new)).
+Sessions as described here are in `egradx-auth` and `@babulvaibhav/egradx-next` 1.0.0 as republished on 2026-11-29; a copy fetched before then lacks them ([fetch 1.0.0 again](/docs/get-started/access#4-after-a-republish-fetch-100-again)).
 
 - **A session is one sign-in on one device.** It lasts 7 days from sign-in (`refresh-token-ttl-days`); refreshing never extends it. The access token's `sid` is the session's id, checked on every request.
 - **Every refresh replaces the refresh token.** `POST /egradx/auth/refresh` returns a new access token **and a new refresh token**; store both. The one sent still renews the session for 30 seconds (the reuse grace), so two tabs, or a Next.js page and its route handler, refreshing with it at once both carry on.
@@ -149,6 +158,9 @@ Sessions as described here come with the next republish of `egradx-auth` and `@b
 | Sign-in attempt limit | `rate-limit.*` (5 per account and address, 100 per address, 15 min) | `rateLimit: {…}` | `rate_limit=RateLimitSettings(…)` (`None` turns it off) | on |
 | Platform organization and administrator | `platform.*` | `platform: {…}` | `platform=PlatformSettings(…)` | see above |
 | Sign-up, emailed codes, providers | `signup.*`, `email-code.*`, `oidc.*` | `signup`, `emailCode`, `oidc` | `signup=SignupSettings(…)`, `email_code=EmailCodeSettings(…)`, `oidc=OidcSettings(…)` | invitation only; codes on; no providers ([details](/docs/guides/sign-in-methods#configuration)) |
+| Two-factor sign-in | `two-factor.*` | `twoFactor` | `two_factor=TwoFactorSettings(…)` | on ([details](/docs/guides/two-factor#configuration)) |
+| Service accounts | `service-accounts.*` | `serviceAccounts` | `service_accounts=ServiceAccountSettings(…)` | on; 15-minute tokens ([details](/docs/guides/service-accounts#configuration)) |
+| Signing-key rotation | `signing-keys.*` | `signingKeys` | `signing_keys=SigningKeySettings(…)` | every 90 days ([details](/docs/guides/keys#configuration)) |
 | Contact channels people may add | `profile.channels` | `profile: { channels }` | `profile=ProfileSettings(channels=…)` | email, sms, whatsapp, slack |
 
 Java reads environment variables through Spring (`EGRADX_AUTH_ISSUERURI`…); Node and Python read none themselves — the application passes values, as the examples do. The [configuration reference](/docs/reference/configuration) lists every key.
@@ -160,9 +172,9 @@ Java reads environment variables through Spring (`EGRADX_AUTH_ISSUERURI`…); No
 - **Deactivation is global**: a person deactivated by one organization's administrator can no longer use any organization.
 - **Per instance, without `egradx-redis`:** the sign-in attempt limit counts on each instance separately ([two instances](/docs/recipes/two-instances)).
 - **Refresh tokens rotate**, with reuse detection; a stolen refresh token used after its replacement ends the session it belongs to ([sessions](#sessions)).
-- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML, a second factor. Sign-up, emailed codes and application-wide providers are built ([sign-in methods](/docs/guides/sign-in-methods)).
+- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML, recovery codes or passkeys for two-factor. Sign-up, emailed codes, application-wide providers and [two-factor sign-in](/docs/guides/two-factor) are built.
 - **`POST /egradx/auth/register` is deprecated.** It creates an account in no organization, and answers `SIGNUP_DISABLED` unless `signup.legacy-register` is on. Use [sign-up](/docs/recipes/let-people-sign-up).
-- **Several instances, several languages:** they must share the keys folder and the issuer. Then a token issued by one is accepted by all — even across Java, Node and Python. See [keys](/docs/guides/keys).
+- **Several instances, several languages:** they must share the database, the keys passphrase and the issuer. Then a token issued by one is accepted by all — even across Java, Node and Python. The signing keys are in the database and rotate; other services verify tokens through the JWKS. See [keys](/docs/guides/keys).
 
 ## In OIM
 
@@ -195,6 +207,9 @@ OIM has no sign-in code at all: both its frontends call the SDK's endpoints dire
 ## See also
 
 - [Sign-up and sign-in methods](/docs/guides/sign-in-methods): sign-up, emailed codes, Google, Zoho and other providers.
+- [Two-factor sign-in](/docs/guides/two-factor): authenticator apps, codes, the organization's rule.
+- [Service accounts & system callers](/docs/guides/service-accounts): API keys, client credentials, scheduled jobs.
+- [Keys](/docs/guides/keys): rotation and the JWKS.
 - [Authorization](/docs/guides/authorization): your permissions and who holds them.
 - [Web](/docs/guides/web): sign-in, renewal and organization choice in the browser.
 - [Files](/docs/guides/files#profile-photos): profile photos, uploaded and shown.

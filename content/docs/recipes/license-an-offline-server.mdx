@@ -1,0 +1,56 @@
+---
+title: License an offline server with files
+description: For a server that can't reach the internet — the activation request out, the licence file in, usage reports out and command files in, with the screens and calls for each.
+---
+
+<Parity id="licensing" />
+
+An air-gapped deployment never calls the portal. The same signed objects travel as files instead, and an offline licence
+never blocks on missing reports ([licensing your app](/docs/guides/licensing#offline-servers)).
+
+## 1. The activation request (app → EGRADX)
+
+On the app's Licence page: **This server can't reach the internet** → a name for it → **Download activation request**.
+The app makes its own key and deployment id and signs the request with it.
+
+```sh
+curl -s "$API/egradx/license/activation-request?name=Acme%20plant%202" -H "Authorization: Bearer $TOKEN" -o acme-plant-2.activation-request
+```
+
+Send the file to EGRADX. It holds the product, versions, the deployment id and the public key; nothing secret.
+
+## 2. The licence file (EGRADX → app)
+
+In the portal: **Issue a licence** → **New offline deployment** → paste or upload the request (the portal shows what it
+read) → edition, term → **Issue** → **Download licence file**. On the app: **Install a licence file** → paste or choose →
+the page shows what will change → **Install**.
+
+```sh
+curl -s -X PUT "$API/egradx/license?dryRun=true" -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/plain" --data-binary @egradx.license
+curl -s -X PUT "$API/egradx/license"             -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/plain" --data-binary @egradx.license
+```
+
+A file for another deployment, an older version or one changed after signing is refused with 400 `LICENSE_INVALID` and
+the reason in plain words. A container can take the file from `egradx.license.file` or the `EGRADX_LICENSE` variable at
+start instead. Renewal is a new file.
+
+## 3. Usage reports (app → EGRADX), now and then
+
+**Download usage report** on the Licence page gives the same stats as a check-in, signed by the deployment's key. Open it
+and read it before you send it: only versions and counts. In the portal: the deployment → **More → Upload usage report**.
+
+```sh
+curl -s "$API/egradx/license/usage-report" -H "Authorization: Bearer $TOKEN" -o acme-plant-2.usage-report
+```
+
+The portal checks it against the enrolled key and its sequence number, so the same report twice is refused, and a copied
+database is noticed. After 90 days without one the portal shows *report overdue*.
+
+## 4. Command files (EGRADX → app)
+
+A suspension, a banner or a revocation for an offline server: in the portal, **More → Download command file**; on the
+app, **Import command file**. Each command in it is checked as any command is (signature, deployment, order).
+
+```sh
+curl -s -X POST "$API/egradx/license/commands" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @dep_….commands
+```

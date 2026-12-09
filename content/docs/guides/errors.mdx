@@ -66,6 +66,8 @@ Node and Python exceptions also take `details`. Better than a code at each throw
 
 <RecordedRun name="errors" />
 
+Over gRPC the same exceptions answer the matching gRPC status (404 → `NOT_FOUND`, 403 → `PERMISSION_DENIED`…), with the code in the `egradx-error-code` trailer and this envelope in `egradx-error-bin` ([serve gRPC](/docs/guides/grpc#what-callers-get)).
+
 ## Wiring the envelope in
 
 <Languages>
@@ -92,20 +94,44 @@ Generated projects have an advice of their own, `ApiExceptionHandler`. It is opt
 
 An advice of yours extends `EgradxExceptionHandlerSupport` to answer by the same rules: override `handleBeanValidation` for your own wording; add handlers for exceptions of yours that don't extend the core ones, using `respond(status, code, message[, details])`.
 
-The fallback comes with the next republish of `egradx-sdk` 1.0.0 ([what's new](/docs/whats-new)). Until your build has it, keep the generated advice: without one, `egradx-sdk` answers your endpoints' failures in Spring Boot's format (a `NotFoundException` becomes a 500).
+The fallback is in `egradx-sdk` 1.0.0 as republished on 2026-11-29. A copy fetched before then lacks it: [fetch 1.0.0 again](/docs/get-started/access#4-after-a-republish-fetch-100-again), or keep the generated advice: without one, `egradx-sdk` answers your endpoints' failures in Spring Boot's format (a `NotFoundException` becomes a 500).
 
 </Tab>
 <Tab value="Node">
 
 `app.use(...egradxErrors())`, after every route, answers everything: the SDK's exceptions, an unreadable body, an unknown path (404), anything else (500, logged). See `src/app.ts`. Node has no validation library of its own: check bodies and throw `ValidationException`.
 
+For a route that takes a JSON body, mount `jsonBody()` (from `@babulvaibhav/egradx-sdk/express`) instead of `express.json()`: it reads `application/json` and `application/*+json`, and answers a body sent without a `Content-Type`, or as anything else, with Java's 415 `INVALID_REQUEST` ("Content-Type 'text/plain;charset=UTF-8' is not supported"), and JSON that does not parse with 400 "The request body could not be read". Both are thrown when your route reads `request.body`, as Spring refuses a body when it binds it: read path and query values first, and a malformed id is answered first, as in Java. OIM's Node backend mounts it on `/v1`. For a path or query id, `uuidPathValue(name, value)` and `uuidQueryValue(name, value)` from the core read it as Java does (see [ids and JSON bodies](#ids-and-json-bodies)).
+
 </Tab>
 <Tab value="Python">
 
 `sdk.install(app)` registers the handlers: the SDK's exceptions, pydantic's validation errors (400 `INVALID_REQUEST`, naming the field), unknown paths and methods, and anything else (500, logged).
 
+A body model's body sent without a `Content-Type`, or as anything but `application/json` or `application/*+json`, is Java's 415 `INVALID_REQUEST` ("Content-Type 'text/plain;charset=UTF-8' is not supported") rather than a validation error; JSON that does not parse, no body, or a body that is not the model's kind (an array for an object) is 400 "The request body could not be read", Java's words. For a path or query id, `uuid_path_value(name, value)` and `uuid_query_value(name, value)` from `egradx.core` read it as Java does (see [ids and JSON bodies](#ids-and-json-bodies)).
+
 </Tab>
 </Languages>
+
+## Ids and JSON bodies
+
+Every SDK reads a request's values as Java's Spring MVC does, so all three backends answer the same:
+
+- **A path or query UUID** is read as `java.util.UUID.fromString` reads it, after trimming: besides the usual
+  `8-4-4-4-12` form it takes short forms such as `1-1-1-1-1` (`00000001-0001-0001-0001-000000000001`) and capitals, and
+  the endpoint gets the canonical lower-case form. A malformed one is 400 `INVALID_REQUEST` "Invalid value for 'id': …";
+  one of only spaces is "Required URI template variable 'id' for method parameter type UUID is present but converted to
+  null". Pinned by `contracts/test-vectors/uuid-parse.json`. Ids inside a JSON body keep the strict form.
+- **A JSON body** is read from `application/json` or `application/*+json`, any case, any parameters. One sent without a
+  `Content-Type`, or as anything else, on POST, PUT or PATCH, is 415 `INVALID_REQUEST` ("Content-Type
+  'application/octet-stream' is not supported", "Content-Type 'text/plain;charset=UTF-8' is not supported": a type
+  that names no charset is reported with Spring Boot's request encoding added); no body and no `Content-Type` is no
+  body. JSON that does not parse, or a required body that is missing or not an object, is 400 `INVALID_REQUEST` "The
+  request body could not be read". The SDK's own endpoints do this in every language.
+- **The order:** a request's path, query and body values are read first, in that order, and only then is the caller
+  checked, as Spring binds a controller method's arguments before `@PreAuthorize` or the method's own check. So a
+  malformed id or body is 400 (or 415) even for someone not signed in or without the permission; a well-formed request
+  from them is 401 or 403. Pinned for every SDK module by `contracts/test-vectors/*-request-order.json`.
 
 ## In the browser
 

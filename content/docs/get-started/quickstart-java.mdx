@@ -8,7 +8,7 @@ You need Java 21, Maven, a PostgreSQL database ([local environment](/docs/get-st
 The code on this page is the portal's Java example application, `examples/java` — a small *notes* application built on the published packages and run by the portal's build checks. You can copy it whole. Its code is in `backend/`, grouped by feature as OIM is; run the commands below from there.
 
 <Callout title="Or generate it">
-  [The Initializr](/start?lang=java) makes this project, and more, as a zip: choose what you need, and it builds and passes its tests as generated. This page builds it by hand, so you see each part.
+  [The Initializr](/start?lang=java) makes this project, and more, as a zip: choose what you need, licensing and the in-app assistant included, and it builds and passes its tests as generated. This page builds it by hand, so you see each part.
 </Callout>
 
 <Steps>
@@ -16,7 +16,7 @@ The code on this page is the portal's Java example application, `examples/java` 
 
 ### Create the project
 
-A Spring Boot 3.4 project (the SDK is built on 3.4.9), with the SDK's bill of materials so you never write an EGRADX version twice:
+A Spring Boot 4.2 project (the SDK is built on 4.2.0, with Jackson 3), with the SDK's bill of materials so you never write an EGRADX version twice:
 
 <RepoSnippet file="apps/egradx-devportal/examples/java/backend/pom.xml" region="pom" title="backend/pom.xml" />
 

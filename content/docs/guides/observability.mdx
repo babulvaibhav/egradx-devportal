@@ -49,7 +49,7 @@ The SDK records through the standard APIs — Micrometer's Observation API in Ja
 <Languages>
 <Tab value="Java">
 
-Add `spring-boot-starter-actuator`, `micrometer-registry-prometheus`, `micrometer-tracing-bridge-otel` and `opentelemetry-exporter-otlp`, then:
+Add `spring-boot-starter-actuator`, `micrometer-registry-prometheus`, `spring-boot-micrometer-tracing-opentelemetry` (Spring Boot 4's OpenTelemetry tracing module), `micrometer-tracing-bridge-otel` and `opentelemetry-exporter-otlp`, then:
 
 <RepoSnippet file="apps/egradx-devportal/examples/java/backend/src/main/resources/application.yml" region="telemetry" title="backend/src/main/resources/application.yml" />
 
@@ -124,6 +124,7 @@ The SDK has none of its own yet. Java applications use Actuator's `/actuator/hea
 
 - **The same ids in every language**: a request that crosses a Java and a Node service is one trace, and its request id follows it into event handlers.
 - **Untrusted ids are refused**: an incoming request id must be 1–64 characters of letters, digits, `.`, `_`, `-`; otherwise a new one is made.
+- **gRPC calls too**: the `x-request-id` metadata is read and sent back the same way, and is on every log line of the call ([serve gRPC](/docs/guides/grpc)).
 - **No metrics for dead events yet**: watch the outbox's `dead_at`, `<queue>.dead` and `.DLT`.
 
 ## In OIM

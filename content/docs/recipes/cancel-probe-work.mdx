@@ -1,0 +1,56 @@
+---
+title: Cancel work
+description: Stop work on a probe — waiting work ends at once, a probe's work runs its stop script and then stops the running script — and what the statuses show.
+---
+
+<Parity id="probe.work" />
+
+Cancelling stops the work for good: no more runs, and a run going on is stopped ([sending work to probes](/docs/guides/probe-work)).
+
+You need `egradx.probe.manage`.
+
+## 1. Cancel it
+
+```sh
+curl -s -X POST "$API/egradx/probe/work/$WORK_ID/cancel" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "reason": "Order 42 was cancelled" }'
+```
+
+200 with the work. The reason is optional; it shows as the work's `statusReason` and in the audit trail (`probe.work.cancelled`).
+
+| The work was | Now |
+|---|---|
+| `waiting` (no probe had it) | `cancelled`, at once |
+| with a probe (`delivered` or `accepted`) | `cancelling`, until the probe has stopped it |
+| `finished`, `cancelled` or `expired` | unchanged |
+
+## 2. What the probe does
+
+1. It runs no more of the work.
+2. If the script has a **stop script**, it runs it ([the stop script](/docs/guides/probe-scripts#the-stop-script)).
+3. It stops the running script, if one is running. That run ends as `cancelled`.
+4. It tells the hub, and the work becomes `cancelled`.
+
+A probe that is offline gets the cancel when it reconnects; the work stays `cancelling` until then.
+
+## 3. Check it
+
+```sh
+curl -s "$API/egradx/probe/work/$WORK_ID" -H "Authorization: Bearer $TOKEN"
+curl -s "$API/egradx/probe/work/$WORK_ID/runs" -H "Authorization: Bearer $TOKEN"
+```
+
+## From your code
+
+Java `work.cancel(caller, workId, "Order 42 was cancelled")`, Node `await probes.work.cancel(caller, workId, reason)`, Python `await probes.work.cancel(caller, work_id, reason)`.
+
+## Other ways work ends
+
+- **Disabling or deleting the probe** that holds it cancels its open work.
+- **Standard work no probe took** in time becomes `expired`.
+- **A run past its time limit** ends as `timed_out`; the work goes on with its next run.
+
+## See also
+
+- [Cancelling](/docs/guides/probe-work#cancelling) · [Send work to a cluster](/docs/recipes/send-work-to-a-cluster)

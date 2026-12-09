@@ -1,0 +1,56 @@
+---
+title: Reset a member's two-factor
+description: Let an administrator help someone who lost their phone — every second factor and remembered device of theirs removed, so they can sign in and set up a new one.
+---
+
+<Parity id="identity.two-factor" />
+
+There are no recovery codes. Someone who has lost their only second factor asks an administrator of their organization, who resets it. The SDK removes their methods and remembered devices; you add the button.
+
+## 1. Check who is asking
+
+Make sure, outside the application, that the person asking is the member. A reset lets whoever holds their password sign in with no second factor (or set up a new one, where it is required).
+
+## 2. The button
+
+It needs `egradx.user.manage`, which every organization's `Admin` role holds. Put it on the members list:
+
+```tsx title="frontend/src/modules/users/ResetTwoFactorButton.tsx"
+import { resetMemberTwoFactor } from '@babulvaibhav/egradx-client';
+import { Can, useAction, useEgradxClient } from '@babulvaibhav/egradx-react';
+
+export function ResetTwoFactorButton({ userId, name }: { userId: string; name: string }) {
+  const client = useEgradxClient();
+  const reset = useAction(() => resetMemberTwoFactor(client, userId));
+  return (
+    <Can authority="egradx.user.manage">
+      <button disabled={reset.pending} onClick={() => {
+        if (confirm(`Reset ${name}'s two-factor sign-in?`)) void reset.run().catch(() => {});
+      }}>
+        Reset two-factor
+      </button>
+    </Can>
+  );
+}
+```
+
+Over HTTP it is `DELETE /egradx/auth/my/users/{userId}/two-factor`, which answers 204.
+
+## 3. What happens next
+
+- **Every method and remembered device of theirs goes,** for all their organizations: their two-factor is off.
+- **Where their organization requires two-factor,** they set up a new method at their next sign-in, as part of it.
+- **Elsewhere,** they sign in with their password alone, and can turn two-factor on again from their account.
+- **Their other organizations' rules still apply.**
+- It is recorded as `auth.two_factor.reset`, naming the administrator and the member.
+
+## What can go wrong
+
+| Answer | When |
+|---|---|
+| 403 `ACCESS_DENIED` | the administrator lacks `egradx.user.manage` |
+| 404 `NOT_FOUND` | no such member in the administrator's organization |
+
+## See also
+
+- [Two-factor sign-in](/docs/guides/two-factor#the-organizations-rule) · [Require two-factor for an organization](/docs/recipes/require-two-factor)

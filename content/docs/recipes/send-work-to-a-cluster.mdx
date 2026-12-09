@@ -1,0 +1,101 @@
+---
+title: Send work to a cluster
+description: Register a script, send it to a cluster's least busy probe with parameters and a sealed secret, and read its run — with the admin API, or from your code.
+---
+
+<Parity id="probe.work" />
+
+The hub picks one of the cluster's connected probes, the probe runs the script, and the hub records the run. Your backend sends it in code or through the admin REST API ([sending work to probes](/docs/guides/probe-work)); [the probe program](/docs/guides/probe-program) on the machine is built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+
+You need a probe enrolled and connected in the cluster ([enrol a probe](/docs/recipes/enrol-a-probe)), and a signed-in person holding `egradx.probe.script.manage` and `egradx.probe.manage` (every organization's Admin role has both). The examples use an access token in `$TOKEN` and your API's base URL in `$API`.
+
+## 1. Register the script
+
+```sh
+curl -s -X POST "$API/egradx/probe/scripts/check-host/versions" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "language": "JavaScript",
+        "content": "var host = serviceParameters.get(\"host\");\n({ host: host, checked: new Date().toISOString() })" }'
+```
+
+201 with version 1. The last expression is the result ([writing probe scripts](/docs/guides/probe-scripts#returning-a-result)).
+
+## 2. Send it
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "check-host", "parameters": { "host": "10.0.0.5" },
+        "secrets": { "password": "…" }, "correlation": "ticket-1234" }'
+```
+
+```json title="201"
+{ "id": "e0a4…", "clusterId": "9a1e…", "kind": "standard", "probeId": "5f0c…", "script": "check-host", "scriptVersion": 1,
+  "parameters": { "host": "10.0.0.5" }, "hasSecrets": true, "runTimeoutMs": 600000, "correlation": "ticket-1234",
+  "status": "delivered", "deliverBy": "2026-11-07T11:00:00Z", "runCount": 0 }
+```
+
+- **`status`** is `delivered` when a probe took it, `waiting` when none is connected yet. Waiting work goes to the first suitable probe of the cluster that connects within the hour (`deliverWithinSeconds`), or becomes `expired`.
+- **`secrets`** never come back: only `hasSecrets`. The script sees them in `serviceParameters` with the parameters.
+- **`correlation`** is yours, to find the work again from your own records.
+
+## 3. Read the run
+
+```sh
+curl -s "$API/egradx/probe/work/$WORK_ID/runs" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+[ { "id": "7b1d…", "probeId": "5f0c…", "scriptVersion": 1, "status": "succeeded",
+    "result": "{\"host\":\"10.0.0.5\",\"checked\":\"2026-11-07T10:00:01Z\"}", "error": null, "partials": 0 } ]
+```
+
+The work itself is now `finished` (`GET /egradx/probe/work/$WORK_ID`).
+
+## From your code
+
+<Languages>
+<Tab value="Java">
+
+```java
+EgradxProbeWork.WorkView sent = work.send(caller, new EgradxProbeWork.WorkRequest(
+    clusterId, null, null, "check-host", null,
+    Map.of("host", "10.0.0.5"), Map.of("password", password), null, null, "ticket-1234"));
+List<EgradxProbeWorkStore.Run> runs = work.runs(caller, sent.id(), 10);
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const sent = await probes.work.send(caller, {
+  clusterId, script: 'check-host',
+  parameters: { host: '10.0.0.5' }, secrets: { password }, correlation: 'ticket-1234',
+});
+const runs = await probes.work.runs(caller, sent.id, 10);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+sent = await probes.work.send(caller, WorkRequest(
+    cluster_id, "check-host",
+    parameters={"host": "10.0.0.5"}, secrets={"password": password}, correlation="ticket-1234"))
+runs = await probes.work.runs(caller, sent.id)
+```
+
+</Tab>
+</Languages>
+
+## A quick question instead
+
+For a question whose answer is useless later, send `"kind": "lightweight"`. With no probe connected it answers 409 `PROBE_NOT_ONLINE` at once instead of waiting ([standard or lightweight](/docs/guides/probe-work#standard-or-lightweight)).
+
+## To one probe
+
+Add `"probeId": "…"` to send it only to that probe of the cluster.
+
+## See also
+
+- [Sending work to probes](/docs/guides/probe-work) · [Run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule) · [Cancel work](/docs/recipes/cancel-probe-work)

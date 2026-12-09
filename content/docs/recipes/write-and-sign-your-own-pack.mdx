@@ -1,0 +1,215 @@
+---
+title: Write and sign your own pack
+description: Make a publisher key, write a capability pack's manifest, build the .egpack, sign it and check it with egradx-pack — and check it from Java, Node or Python.
+---
+
+<Parity id="probe.packs" />
+
+A [capability pack](/docs/guides/capability-packs) adds something a probe can do. This makes one: a key, a manifest, a
+folder of files, then build, sign and verify. Probes load packs, and the app sends and serves them; you can also try
+one on a probe with `egradx-probe packs install-file`. `egradx-pack` is built in the SDK's repository,
+`probes/egradx-pack-tool`, and distributed by your EGRADX contact or team, not in a package registry, like the probe
+itself ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). For a pack with Java code, see
+[writing a pack's Java code](/docs/guides/capability-packs#writing-a-packs-java-code).
+
+## 0. Build egradx-pack
+
+From the SDK's repository (Java 21):
+
+```sh
+mvn -f probes/pom.xml -pl egradx-pack-tool -am clean package -DskipTests
+alias egradx-pack='java -jar probes/egradx-pack-tool/target/egradx-pack-tool-1.0.0-exec.jar'
+```
+
+`egradx-pack help` lists the commands. Exit codes: 0 done, 1 refused (with the reason in words), 2 a mistake in the
+command.
+
+## 1. Make your publisher key, once
+
+```sh
+egradx-pack keygen --name "Example Ltd" --out example
+```
+
+It asks for a passphrase twice (at least 8 characters), and writes:
+
+- **`example.private.pem`**: your private key, encrypted with the passphrase and readable only by you. Keep it in a
+  safe place (a secret store, a hardware token's backup); never commit it, never send it to a hub or a probe.
+  `keygen` never replaces an existing key.
+- **`example.public.json`**: your public key and its **key id**. This is what you give away.
+
+With no terminal (a build server), the passphrase comes from `EGRADX_PACK_KEY_PASSPHRASE`. `--no-passphrase` writes
+the key unencrypted: only for a throw-away test key.
+
+**To have probes trust it,** give `example.public.json` to whoever runs the app: they add it to the app's settings, and
+the hub passes it to its probes (from step 7c). Organization administrators can't add keys.
+
+## 2. Write the manifest and the files
+
+Keep the files exactly as they go in the pack, and the manifest beside them. The repository's sample,
+`probes/egradx-pack-tool/sample`, is a pack to copy:
+
+```text
+sample/
+├── pack.json
+└── files/
+    ├── icon.svg
+    ├── README.md
+    └── samples/
+        ├── hello.js
+        └── hello.json
+```
+
+```json title="sample/pack.json"
+{
+  "schema": "egradx-pack/1",
+  "id": "example.hello",
+  "version": "1.0.0",
+  "name": "Hello",
+  "icon": "icon.svg",
+  "summary": "Say hello from a probe: a sample pack to copy.",
+  "description": "A sample capability pack: one Try it script and nothing else. Copy this folder to start your own.",
+  "requiresCore": ">=1.0.0 <2.0.0",
+  "platforms": [ { "os": "any", "arch": "any" } ],
+  "session": "any",
+  "access": [],
+  "provides": [ "example.hello" ],
+  "contributes": { "scriptHelpers": false, "scriptLanguages": [], "lifecycle": false, "checks": false },
+  "load": "hot",
+  "samples": [
+    {
+      "name": "hello", "script": "samples/hello.js", "settings": "samples/hello.json", "title": "Say hello", "tryIt": true,
+      "parameters": { "type": "object", "properties": { "name": { "type": "string", "title": "Your name" } } }
+    }
+  ],
+  "files": []
+}
+```
+
+- **Pick your own id**, lower case with a dot: your organization, then the capability (`acme.inventory`). `egradx.*`
+  is only for EGRADX's packs, and is refused with any other key.
+- **Say what it reaches** in `access`, one entry per kind with an id from `contracts/probe/capabilities.json`
+  (`network.ssh`, `files.read`, `machine.inventory` …) and your own plain words. People see them before they add it.
+- **`load: restart`** if the pack has a `native/` folder or adds a script language; otherwise `hot`.
+- **Leave `files` empty** and `publisher` out: the build fills them.
+
+The whole format is in the [guide](/docs/guides/capability-packs#the-manifest-packjson) and
+`contracts/probe/pack-manifest.schema.json`.
+
+## 3. Build it
+
+```sh
+egradx-pack build --manifest sample/pack.json --dir sample/files --publisher example.public.json
+```
+
+```text
+Built example.hello-1.0.0.egpack: Hello 1.0.0, 4 files, not signed yet.
+```
+
+It lists every file of the folder in `files` with its SHA-256 and size, sets `publisher` from your public key file,
+checks the manifest, and writes `<id>-<version>.egpack`. A manifest that isn't valid is refused with where:
+"This pack's manifest isn't valid (at /provides/0)."
+
+## 4. Sign it
+
+```sh
+egradx-pack sign --key example.private.pem example.hello-1.0.0.egpack
+```
+
+```text
+Signed example.hello-1.0.0.egpack: Hello 1.0.0, key id bi7jLv_NCgOw8MPbOHaUovtyosVkNvzor1ig6kmZkfg.
+```
+
+It checks the pack's layout first, then adds `pack.sig`. The key must be the one `pack.json` names as its publisher.
+Signing again (a new key, say) replaces the signature; changing any file afterwards means building and signing again.
+
+## 5. Check it
+
+```sh
+egradx-pack verify --key example.public.json example.hello-1.0.0.egpack
+```
+
+```text
+OK  Hello 1.0.0 (example.hello)
+    Say hello from a probe: a sample pack to copy.
+    Signed by Example Ltd, key id bi7jLv_… (signature checked with example.public.json)
+    Provides: example.hello
+    Access: none stated
+    Runs on: any/any; needs probe >=1.0.0 <2.0.0; installs without a restart
+    Files: 4, every one as signed
+```
+
+Every check a probe makes except whether it trusts your key. A pack changed after signing is refused in the words
+people will see: "This pack has been changed since it was signed (README.md doesn't match). Download it again from its
+publisher."
+
+## Or build and sign it with Maven
+
+A pack with Java code is easier as a Maven module, as the EGRADX packs are (`probes/packs` in the SDK's repository). Put
+the manifest at `src/pack/pack.json` (with `"version": "${project.version}"`), the icon, README and `samples/` beside it,
+depend on `com.egradx:egradx-probe-core`, and add the Maven step:
+
+```xml
+<plugin>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-pack-maven-plugin</artifactId>
+  <version>1.0.0</version>
+  <executions><execution><goals><goal>pack</goal></goals></execution></executions>
+</plugin>
+```
+
+```sh
+EGRADX_PACK_KEY_PASSPHRASE=… mvn package -Degradx.pack.key=/secure/example.private.pem
+```
+
+It writes `target/<id>-<version>.egpack`: your jar and its libraries in `lib/` (less everything the probe core has),
+everything under `src/pack` but the manifest, the manifest's `files` and `publisher` filled in (from the
+`example.public.json` beside the key), signed and checked. The key is always a path (`-Degradx.pack.key` or
+`EGRADX_PACK_KEY`), never a value in the pom; without one the pack is built unsigned and the build says so.
+`-Degradx.pack.release=true` makes a missing key, or a key named as a development key, fail the build.
+
+## Check a pack from your own code
+
+The same checks in each language, for a tool or a test of your own:
+
+<Languages>
+<Tab value="Java">
+
+```java
+var publisher = EgradxProbePackKeys.readPublisherFile(Files.readAllBytes(Path.of("example.public.json")));
+var trust = EgradxProbePackTrust.of(new EgradxProbePackTrust.Key(publisher.keyId(), publisher.name(),
+    publisher.publicKey(), "app", "active"));
+EgradxProbePack pack = EgradxProbePacks.check(Path.of("example.hello-1.0.0.egpack"), trust, EgradxProbePacks.Purpose.IMPORT);
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const publisher = EgradxProbePackKeys.readPublisherFile(readFileSync('example.public.json'));
+const trust = new EgradxProbePackTrust([{ ...publisher, origin: 'app', status: 'active' }]);
+const pack = EgradxProbePacks.check('example.hello-1.0.0.egpack', trust, 'import');
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+publisher = read_publisher_file(Path("example.public.json").read_bytes())
+trust = PackTrust([TrustedKey(publisher.key_id, publisher.name, publisher.public_key, "app", "active")])
+pack = check_pack("example.hello-1.0.0.egpack", trust, "import")
+```
+
+</Tab>
+</Languages>
+
+A refused pack raises `EgradxProbePackException` (Java), `EgradxProbePackError` (Node) or `PackRefused` (Python), each
+with the reason, the error code (`PROBE_PACK_INVALID`, `PROBE_PACK_UNTRUSTED`) and the words.
+
+## Keep your key safe
+
+- **Lost or leaked?** Ask whoever runs the app to block its key id: every pack it signed is turned off on every probe.
+  Make a new key and sign your packs again.
+- **Changing keys on purpose:** add the new public key to the app's settings, sign new versions with the new key, then
+  have the old one removed (it becomes retired: packs it signed stay valid, new ones are refused).
+- **Signing in a build:** keep the private key in the build server's secret store and pass the passphrase in
+  `EGRADX_PACK_KEY_PASSPHRASE`; never put either in a repository, a build file or a log.

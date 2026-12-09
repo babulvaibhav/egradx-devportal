@@ -9,10 +9,10 @@ description: The browser side — a client that signs in and renews tokens, Reac
 
 | Package | What it gives | Use it in |
 |---|---|---|
-| `@babulvaibhav/egradx-client` | the session (sign in with a password, an emailed code or a provider, sign up, renew, sign out, switch organization), a fetch that adds the token and an `X-Request-ID` and renews once on a 401, typed calls for every SDK endpoint, the live notification stream, stores for the inbox, audit trail and settings, file uploads with progress and downloads with the session | any browser code, any framework |
-| `@babulvaibhav/egradx-react` | `EgradxProvider`, `useAuth`, `useSession`, `<Can>`, `useSignInOptions`, `useSignInMethodList`, `useSignInMethods`, `useInbox`, `useAuditLog`, `useAttachments`, `useFileUpload`, `useProfilePhoto`, and hooks for every store | React |
+| `@babulvaibhav/egradx-client` | the session (sign in with a password, an emailed code or a provider, sign up, renew, sign out, switch organization), a fetch that adds the token and an `X-Request-ID` and renews once on a 401, typed calls for every SDK endpoint, the live notification stream, the live probe stream, stores for the inbox, audit trail, settings and probes, file uploads with progress and downloads with the session | any browser code, any framework |
+| `@babulvaibhav/egradx-react` | `EgradxProvider`, `useAuth`, `useSession`, `<Can>`, `useSignInOptions`, `useSignInMethodList`, `useSignInMethods`, `useInbox`, `useAuditLog`, `useAttachments`, `useFileUpload`, `useResumableUpload`, `useProfilePhoto`, `useProbeLive`, and hooks for every store | React |
 | `@babulvaibhav/egradx-next` | a backend-for-frontend: route handlers that hold the tokens in HttpOnly cookies, a page guard, `getSession`, `serverFetch` | Next.js |
-| copy-in screens | sign-in (and its methods picker), sign-up, the provider callback page, sign-in methods, the bell, the audit log, notification settings, channel settings, file upload, attachments, the profile photo — source you copy in with shadcn | React with shadcn/ui |
+| copy-in screens | sign-in (and its methods picker), sign-up, the provider callback page, sign-in methods, the bell, the audit log, notification settings, channel settings, file upload, attachments, the profile photo, probe administration with live status — source you copy in with shadcn | React with shadcn/ui |
 
 The [Initializr](/start) generates either frontend wired to your backend. The code below is what it generates.
 
@@ -44,7 +44,7 @@ With axios: `attachEgradx(axiosInstance, egradx)` from `@babulvaibhav/egradx-cli
 
 <RepoSnippet file="apps/egradx-devportal/examples/web-vite/src/components/Bell.tsx" region="web-bell" title="frontend/src/components/Bell.tsx" />
 
-In development, Vite proxies `/api` and `/egradx` to the backend (`vite.config.ts`). In production, put a reverse proxy in front that does the same — and turns buffering off for `/egradx/notifications/stream`, the live stream.
+In development, Vite proxies `/api` and `/egradx` to the backend (`vite.config.ts`). In production, put a reverse proxy in front that does the same — and turns buffering off for `/egradx/notifications/stream`, the live stream, and for `/egradx/probe/live` if you show probes.
 
 ## Next.js with the backend-for-frontend
 
@@ -85,17 +85,34 @@ Each call that returns a session stores it, as `login` does.
 
 Register `{callback-base-url}/egradx/auth/oidc/{id}/callback` with each provider, and make `/auth/callback` and `/sign-up` public: `bff.guard(request, { signInPath: '/login', publicPaths: ['/auth/callback', '/sign-up'] })`.
 
+## Two-factor sign-in
+
+When a person has [two-factor sign-in](/docs/guides/two-factor) on, or their organization requires it, `login`, `verifyEmailCode` and `switchOrganization` throw `TWO_FACTOR_REQUIRED` instead of answering a session:
+
+- **The second step.** `twoFactorChallenge(error)` reads the challenge. `useTwoFactorSignIn({ onSignedIn })` runs it: `begin(challenge)`, `choose(methodId)` (sends a code, or sets up an authenticator app when the organization requires one of someone who has none), `resend()`, `verify(code, rememberDevice)`; `stage` says what to draw (`choose`, `code`, `totp-setup`), and `ended` that the challenge is used up. `useSignInMethodList` has it built in, as its `two-factor` step and `twoFactor`. Without React: `session.sendTwoFactorCode`, `startTwoFactorTotpSetup` and `verifyTwoFactor`.
+- **The person's settings.** `useTwoFactorSettings()`: `data`, `startTotp()`, `startCode(target)`, `confirm(methodId, code)`, `remove(methodId)`, `forgetDevices()` (`createTwoFactorSettings(client)` without React).
+- **The organization's rule.** `useOrganizationSecurity()`: `data`, `update({ twoFactorRequired, twoFactorTextCodes })` (`createOrganizationSecurity(client)`).
+- **An administrator's reset.** `resetMemberTwoFactor(client, userId)`.
+- **"Remember this device".** With tokens in the browser, the client keeps the device token in the token store (`egradx.trustedDevice`) and sends it on sign-in; `session.rememberedDevice` says whether it holds one, and `forgetRememberedDevice()` drops it. **With Next.js** the backend-for-frontend keeps it in an HttpOnly cookie, `egradx-device`, which no script can read: it adds it to sign-in, emailed-code sign-in and switching, and clears it when the person forgets their devices. The two-factor endpoints pass through the catch-all route with nothing to wire.
+
+The [recipe](/docs/recipes/turn-on-two-factor) has a sign-in form with the step, and an authenticator set-up with its QR code.
+
+## Access control
+
+What the signed-in person may grant and touch, from the session ([access control](/docs/guides/access-control#the-browser)). `useAccess()` (`accessOf(session)` without React) answers `canGrant(permission)` for a role editor, `withinRole(role)` for role pickers and member actions, and `ownerRuleAllows(type, action, ownerId)` for a record's buttons. `permissionsNotHeld(error)` reads a 403 `PERMISSION_NOT_HELD`; the copy-in screens word it with `permissionNotHeldText`. They decide what to show: the server decides what happens. See [show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant).
+
 ## Files
 
 When the API has [file storage](/docs/guides/files), the same client uploads and downloads with the session:
 
 - **Uploading.** `client.files.upload(file, { attachedType, attachedId, onProgress, signal })`, or `useFileUpload(options)` with `progress`, `error` and `cancel`. Progress comes from XMLHttpRequest in the browser.
+- **Large files.** `client.files.uploadResumable(file, options)`, or `useResumableUpload(options)` with `pause`, `resume` and `cancel`: files over 8 MB go in parts, 3 at a time, each checked with SHA-256 and retried, and the same file chosen again, even after a reload, sends only the parts the server is missing. `abandonUpload` drops an interrupted one ([resumable upload](/docs/guides/files#in-the-browser)).
 - **A record's files.** `useAttachments({ attachedType, attachedId })` (`createAttachments` without React): `files`, `upload`, `remove`, `download`, `reload`.
 - **Showing one.** A plain `<img src>` carries no bearer token. `useFileObjectUrl(file)` (`client.files.displayUrl`) downloads it into a `blob:` URL, revoked when it changes or unmounts; allow `blob:` in the Content-Security-Policy's `img-src`. Behind the Next.js backend-for-frontend the cookie goes with the plain URL, which is used as it is.
 - **The profile photo.** `useProfilePhoto()`: `url`, `set(file)`, `remove()`; every use follows a change made in another.
 - **Before sending.** `checkFile(file, { accept, maxSize })`, and the hooks' `accept` and `maxSize`, refuse with the server's own codes (`FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED`, `FILE_EMPTY`).
 
-**With Next.js**, uploads and downloads pass through the catch-all route: a multipart body goes on byte for byte, and a download streams back with its headers, `Range` and 206 included. Keep the BFF's path out of `proxy.ts`'s matcher, as the generated one does (`/((?!bff/|_next/|favicon.ico).*)`): a request the proxy matches has its body cut at `experimental.proxyClientMaxBodySize` (10 MB by default). The BFF holds an upload in memory while it passes, so that it can send it again after a refresh.
+**With Next.js**, uploads and downloads pass through the catch-all route: a multipart body goes on byte for byte, and a download streams back with its headers, `Range` and 206 included. Keep the BFF's path out of `proxy.ts`'s matcher, as the generated one does (`/((?!bff/|_next/|favicon.ico).*)`): a request the proxy matches has its body cut at `experimental.proxyClientMaxBodySize` (10 MB by default). The BFF holds an upload in memory while it passes, so that it can send it again after a refresh. A resumable upload's parts pass the same way, one 8 MB request each.
 
 ## What the client does for you
 
@@ -115,24 +132,27 @@ npx shadcn@latest add https://<this portal>/r/notification-bell.json
 
 | Item | What you get |
 |---|---|
-| [`/r/sign-in.json`](/r/sign-in.json) | `SignIn`: a card around `SignInMethodsPicker` — a button per provider, email and password, "email me a code", the organization picker — and a link to sign up when it is open. Follows the server's sign-in options and takes every picker prop |
+| [`/r/sign-in.json`](/r/sign-in.json) | `SignIn`: a card around `SignInMethodsPicker` — a button per provider, email and password, "email me a code", the organization picker, the second step of two-factor sign-in — and a link to sign up when it is open. Follows the server's sign-in options and takes every picker prop |
 | [`/r/sign-in-methods-picker.json`](/r/sign-in-methods-picker.json) | `SignInMethodsPicker`: just the sign-in methods, for a sign-in page of your own. `methods`, `order`, `labels`, `layout`, `icons` and `classNames` choose which appear and how; never one the server has off. Handles the emailed code and the organization choice |
 | [`/r/sign-up.json`](/r/sign-up.json) | `SignUp`: email, name, organization name and an optional password, then the emailed code; the provider buttons sign up too |
 | [`/r/auth-callback.json`](/r/auth-callback.json) | `AuthCallback`: the `/auth/callback` page. Exchanges the code once, asks for the organization or an organization name, confirms a provider linked from the profile, words every refusal. Make it public |
 | [`/r/sign-in-methods.json`](/r/sign-in-methods.json) | `SignInMethodsCard`, for the profile: the password (or a first one), the linked providers with unlink, a button to link each other provider |
+| [`/r/two-factor-settings.json`](/r/two-factor-settings.json) | `TwoFactorCard`, for the profile: the person's second factors, adding an authenticator app from its QR code or codes to a verified address, removing one, forgetting remembered devices. Brings `TwoFactorStep` and `QrCode` |
+| [`/r/organization-security.json`](/r/organization-security.json) | `OrganizationSecurityCard`, for administrators (`egradx.security.manage`): require two-factor of every member, allow SMS and WhatsApp codes |
 | [`/r/notification-bell.json`](/r/notification-bell.json) | `NotificationBell`: unread count, live arrivals, older pages, read state |
 | [`/r/audit-log.json`](/r/audit-log.json) | `AuditLog` with search and filters (kept in the address if you like), each record in full, the CSV export; `AuditTimeline` and `AuditHistoryButton` for detail pages |
 | [`/r/notification-settings.json`](/r/notification-settings.json) | `NotificationSettings`: a person's addresses, verified by code, and which messages they get where |
-| [`/r/file-upload.json`](/r/file-upload.json) | `FileUpload`: a drop zone and a button, with progress and cancel; `accept` and `maxSize` checked before sending |
+| [`/r/file-upload.json`](/r/file-upload.json) | `FileUpload`: a drop zone and a button, with progress and cancel; files over 8 MB in parts, with pause and resume; `accept` and `maxSize` checked before sending |
 | [`/r/attachments.json`](/r/attachments.json) | `Attachments`: a record's files with download and delete, and `FileUpload` above |
 | [`/r/avatar-upload.json`](/r/avatar-upload.json) | `AvatarUpload` for the account page, and `ProfilePhoto` (the photo or the initials) for the header |
 | [`/r/notification-channels.json`](/r/notification-channels.json) | `NotificationChannels`: each channel's settings and write-only secret, a test message, the delivery log with retry |
+| [`/r/probe-admin.json`](/r/probe-admin.json) | Six probe screens: `ProbeClusters`, `ProbeCluster` (its probes live), `ProbeDetail` (live status and live log), `ProbeScripts`, `ProbeWorkDetail`, `ProbeResults`. Every change gated with `<Can>` ([probe admin screens](/docs/guides/probe-admin-screens#the-copy-in-screens)) |
 
 They need a shadcn-initialised project (`components.json`, Tailwind). Answer **no** when asked to overwrite primitives you already have. Messages reach you through an `onNotify` callback: wire it to your toasts once. The sign-in items also bring `auth/auth-shared.tsx`: the wording of every sign-in error, the provider buttons, the organization picker and the code field. The organization switcher and the other account pages are not among them — copy those from OIM, or start from the generated frontend.
 
 ## In OIM
 
-OIM's two frontends are built on these packages: the Vite one with hand-written screens on the hooks, the Next.js one with the copy-in screens. The same 12 browser tests pass on both, against all three backends.
+OIM's two frontends are built on these packages: the Vite one with hand-written screens on the hooks, the Next.js one with the copy-in screens. The same 16 browser tests, two-factor sign-in among them, pass on both, against all three backends.
 
 <Screenshot name="oim-notification-bell" alt="OIM's dashboard with the notification bell open" caption="OIM's bell: a notice published by the API arrives while the page is open." />
 
@@ -141,6 +161,8 @@ OIM's two frontends are built on these packages: the Vite one with hand-written 
 ## See also
 
 - [Recipe: add Sign in with Google and Zoho](/docs/recipes/sign-in-with-google-and-zoho) · [let people sign up](/docs/recipes/let-people-sign-up) · [link a provider](/docs/recipes/link-a-provider)
+- [Recipe: turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) · [require it for an organization](/docs/recipes/require-two-factor) · [reset a member's two-factor](/docs/recipes/reset-two-factor)
 - [Recipe: attach files to your records](/docs/recipes/attach-files-to-records) · [let people set a profile photo](/docs/recipes/set-a-profile-photo)
+- [Recipe: add the probe admin screens](/docs/recipes/add-the-probe-admin-screens) · [build your own live probe view](/docs/recipes/build-a-live-probe-view)
 - [Recipe: show the bell](/docs/recipes/show-the-bell) · [switch organization](/docs/recipes/switch-organization) · [handle SESSION_REVOKED](/docs/recipes/handle-session-revoked)
 - [Web API reference](/docs/reference/web)

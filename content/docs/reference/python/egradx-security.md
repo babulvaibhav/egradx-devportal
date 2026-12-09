@@ -9,13 +9,83 @@ Access-token verification and service-to-service tokens for Python, imported as 
 
 | Export | What it is |
 |---|---|
-| `create_token_verifier(issuer, public_key=None, jwks_uri=None, clock_tolerance_seconds=0)` | Verifies RS256 access tokens from `issuer`. The key is given as a PEM, read from a JWKS, or found through the issuer's discovery document. Keys are cached, and refetched (at most every 30 seconds) when a token names one not seen before. `await verifier.verify(token)` returns an `EgradxUserTokenContext`, or raises `TokenRejectedException` (401) with Java's reason. |
+| `create_token_verifier(issuer, public_key=None, jwks_uri=None, clock_tolerance_seconds=0, key_resolver=None)` | Verifies RS256 access tokens from `issuer`. The key is given as a PEM, looked up by `key_resolver(kid)` (an async function; None refuses the token: egradx-auth passes its rotating signing keys), read from a JWKS, or found through the issuer's discovery document. Keys are cached, and refetched (at most every 30 seconds) when a token names one not seen before. `await verifier.verify(token)` returns an `EgradxUserTokenContext`, or raises `TokenRejectedException` (401) with Java's reason. |
 | `EgradxUserTokenContext` | The caller, with Java's fields in snake_case: `user_id`, `session_id`, `user_type`, `organization_id`, `role_id`, `platform_roles`, `scope`, and more. |
+| `EgradxCallerAuthenticator(verifier, resolve=None)` | The caller check REST (egradx-fastapi) and gRPC (egradx-grpc) share, as Java's `EgradxCallerAuthenticator`. `await callers.authenticate(authorization)` is `Anonymous()` (no `Bearer` credentials, or `resolve` found no one), `Rejected(reason)` (the token, or `resolve`, raised `TokenRejectedException`) or `Authenticated(caller)` (what `resolve` returned, or the verified token without one). egradx-auth gives one as `auth.callers`. `CallerAuthenticator` is the protocol, for a stand-in in tests. |
 | `ServiceTokenManager(client_id, client_secret, issuer=… or token_endpoint=…)` | `await tokens.get_access_token()`: a client-credentials token, cached and renewed shortly before expiry. Concurrent callers share one request. |
 
 Import from `egradx.security`.
 
 ## Classes
+
+### `Anonymous`
+
+```python
+class Anonymous
+```
+
+No credentials were sent, or a kind this authenticator does not handle.
+
+#### Constructor
+
+```python
+def __init__() -> None
+```
+
+### `Authenticated`
+
+```python
+class Authenticated
+```
+
+A known caller: egradx-auth's EgradxCaller (with its current `authorities`), or the verified token itself
+when no `resolve` is given.
+
+| Field | Type | Default |
+|---|---|---|
+| `caller` | `Any` |  |
+
+#### Constructor
+
+```python
+def __init__(caller: Any) -> None
+```
+
+### `CallerAuthenticator`
+
+```python
+class CallerAuthenticator(Protocol)
+```
+
+#### `authenticate`
+
+```python
+async def authenticate(authorization: str | None) -> CallerResult
+```
+
+What an `Authorization` value amounts to.
+
+### `EgradxCallerAuthenticator`
+
+```python
+class EgradxCallerAuthenticator
+```
+
+Checks `Authorization: Bearer <token>`: the token (or API key) is verified by `verifier`, then the caller
+is looked up again by `resolve`, so a role change or an ended session applies to the very next call.
+egradx-auth gives one as `auth.callers`.
+
+#### Constructor
+
+```python
+def __init__(verifier: TokenVerifier, resolve: Resolve | None = None) -> None
+```
+
+#### `authenticate`
+
+```python
+async def authenticate(authorization: str | None) -> CallerResult
+```
 
 ### `EgradxUserTokenContext`
 
@@ -46,6 +116,24 @@ The caller, from a verified access token. The same fields as the Java SDK's Egra
 
 ```python
 def __init__(token: str, issuer: str, user_id: str, session_id: str, user_type: UserType, primary_account_id: str | None, active_account_id: str | None, organization_id: str | None, role_id: str | None, platform_roles: frozenset[str], scope: frozenset[str], issued_at: datetime, expires_at: datetime, claims: dict[str, Any] = dict()) -> None
+```
+
+### `Rejected`
+
+```python
+class Rejected
+```
+
+Credentials were sent and refused: bad, expired, or no longer current (the session ended).
+
+| Field | Type | Default |
+|---|---|---|
+| `reason` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(reason: str) -> None
 ```
 
 ### `ServiceTokenManager`
@@ -102,11 +190,20 @@ Verifies a token (with or without its `Bearer ` prefix). Raises TokenRejectedExc
 ### `create_token_verifier`
 
 ```python
-def create_token_verifier(issuer: str, public_key: str | RSAPublicKey | None = None, jwks_uri: str | None = None, clock_tolerance_seconds: int = 0, http: httpx.AsyncClient | None = None) -> TokenVerifier
+def create_token_verifier(issuer: str, public_key: str | RSAPublicKey | None = None, jwks_uri: str | None = None, clock_tolerance_seconds: int = 0, http: httpx.AsyncClient | None = None, key_resolver: KeyResolver | None = None) -> TokenVerifier
 ```
 
 A verifier for tokens `issuer` signs with RS256.
 
 `public_key`: the issuer's RSA public key (PEM SPKI, or a key), when this application issued the
-tokens itself or was given the key. Otherwise the keys come from `jwks_uri`, or are discovered from
+tokens itself or was given the key. `key_resolver`: instead, the key a token names in its `kid` header,
+looked up by the application (egradx-auth's rotating signing keys); None from it refuses the token.
+Otherwise the keys come from `jwks_uri`, or are discovered from
 `{issuer}/.well-known/openid-configuration`. `clock_tolerance_seconds`: default 0, as the Java SDK.
+
+## Constants
+
+| Name | Value |
+|---|---|
+| `CallerResult` | `Anonymous \| Rejected \| Authenticated` |
+| `Resolve` | `Callable[[EgradxUserTokenContext], Awaitable[Any \| None]]` |

@@ -1,0 +1,172 @@
+---
+title: Ship probe scripts with your app
+description: Keep your probe scripts as files in your application, registered into every organization once per change, and send work from your own code by the script's name, with no person signed in — in Java, Node and Python.
+---
+
+<Parity id="probe.work" />
+
+Your feature depends on a script, such as "collect this machine's details". The script should ship with the application, not be pasted into a screen. Keep it as a file. The SDK registers it into each organization and adds a version only when the file changes. Your code then sends work by the script's name ([sending work to probes](/docs/guides/probe-work)).
+
+OIM, the example application, does exactly this with `device-info` and `network-info`. The code below is OIM's.
+
+## 1. Put the scripts in a folder
+
+One file per script at the top of the folder: `<name>.js` (JavaScript) or `<name>.py` (Python). A `<name>.json` beside it is optional and holds its settings:
+
+```text
+probe-scripts/
+├── device-info.js
+├── device-info.json
+├── network-info.js
+├── network-info.json
+└── stop/            stop scripts, resources and libraries go in subfolders
+```
+
+OIM's `device-info.json`:
+
+```json title="probe-scripts/device-info.json"
+{
+  "description": "What the machine the probe runs on is: host, OS, CPU, memory, disks, uptime, user, time zone and Java. Read-only.",
+  "work": {
+    "kind": "standard",
+    "runTimeoutSeconds": 120,
+    "parameters": { "commandTimeoutSeconds": 10 }
+  }
+}
+```
+
+| Setting | What it is |
+|---|---|
+| `language` | `JavaScript` or `Python`. Without it, the extension decides |
+| `description` | Shown in the admin screens |
+| `stopScript` | A path such as `stop/device-info.js`: run when the work is cancelled |
+| `resources`, `libraries` | Lists of paths: files the script reads, and jars on its class loader, attached under their file names |
+| `retainClassloader` | Keep the libraries' class loader between runs |
+| `work` | Default work options: `kind`, `runTimeoutSeconds`, `deliverWithinSeconds`, `runOffline`, `parameters` |
+
+- **Paths** are relative to the folder, with `/`, and always in a subfolder (never `..`). So an attachment is never taken for a script.
+- **An unknown setting is refused.** So is a broken folder, with one message naming the file: two scripts with one name, a `.json` with no script, an empty script, or a missing attachment. At startup that stops the application, so a mistake shows in the deploy, not in production weeks later.
+- **The format** is `contracts/probe/script-settings.schema.json`, in the repository and in the [AI context pack](/docs/ai-assistants).
+
+OIM keeps one folder for its three backends, `apps/egradx-oim/backend/src/main/resources/probe-scripts`. The Java backend reads it from its classpath, and Node and Python read it by path.
+
+## 2. Point the probe service at it
+
+<Languages>
+<Tab value="Java">
+
+```yaml title="application.yml"
+egradx:
+  probe:
+    scripts:
+      location: ${EGRADX_PROBE_SCRIPTS_LOCATION:classpath:probe-scripts/}
+```
+
+`classpath:` reads `src/main/resources/probe-scripts/`, inside the jar. `file:/srv/probe-scripts/` or a plain path reads a folder on disk.
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const probes = createProbeService({
+  prisma, auth, passphrase, log,
+  scripts: { location: process.env.EGRADX_PROBE_SCRIPTS_LOCATION ?? './probe-scripts' },
+});
+await probes.start();   // syncs the folder
+```
+
+A path, or a `file:` URL.
+
+</Tab>
+<Tab value="Python">
+
+```python
+probes = EgradxProbeService(engine, sdk.auth, ProbeOptions(
+    passphrase=passphrase, logger=log,
+    scripts_location="probe-scripts",        # or EGRADX_PROBE_SCRIPTS_LOCATION
+))
+await probes.start()                         # syncs the folder
+```
+
+A path, or a `file:` URL.
+
+</Tab>
+</Languages>
+
+## 3. Which organizations get them, and when
+
+Scripts belong to an organization, and your files belong to the application, so **every tenant gets the same scripts**:
+
+- **at startup**, into every organization that has a probe cluster;
+- **at once into an organization when it adds a cluster**, so an organization's first cluster brings the scripts with it;
+- **on demand**, with `POST /egradx/probe/scripts/sync-files` (needs `egradx.probe.script.manage`) for the caller's organization, or `syncFiles()` from code for all of them.
+
+An organization without a cluster can't run work, so it doesn't need them.
+
+**A version is added only when a file changes.** The SDK keeps a hash of the files each script was last registered from, and compares it under the script's row lock. So restarts, several instances starting together and repeated syncs add nothing:
+
+```sh
+curl -s -X POST "$API/egradx/probe/scripts/sync-files" -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+[
+  { "name": "device-info", "version": 1, "status": "unchanged" },
+  { "name": "network-info", "version": 2, "status": "registered" }
+]
+```
+
+**Changing a script** is a deploy: change the file, ship the application. On its next start, each organization gets one new version. Work already on probes runs it from its next run, as with any [new version](/docs/recipes/update-a-probe-script).
+
+**In the admin screens** these scripts are marked **From the app's files**.
+- A person may still register a version there, for an urgent fix. It stays current, through restarts, until the file changes.
+- Then the file's version wins.
+- Put the fix in the file too.
+
+## 4. Send work from your own code
+
+Send work by the script's name, with the organization's id in place of a signed-in person:
+- **No permission applies.** The code is your application's own.
+- **The probe or cluster must still be the organization's.** Otherwise the answer is `NOT_FOUND`.
+- **With only a probe given,** its cluster is used.
+- **Left out**, the kind, time limits, `runOffline` and parameters come from the script's `work` defaults. Parameters you give are merged over the default ones.
+
+OIM's `POST /api/v1/probe-demo/collect-device-info?probeId=` does this:
+
+<Languages>
+<Tab value="Java">
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/probe/ProbeDemoController.java" region="send-work-from-code" title="ProbeDemoController.java" />
+
+`EgradxProbeWork.send(UUID organizationId, WorkRequest)`. The arguments are `clusterId` (null: the probe's), `probeId`, `kind` (null: the script's default), `script`, `schedule`, `parameters`, `secrets`, `runTimeout`, `deliverWithin` and `correlation`. To register a script from code, `EgradxProbeScripts.register(UUID organizationId, ScriptRequest)`.
+
+</Tab>
+<Tab value="Node">
+
+<RepoSnippet file="apps/egradx-oim/backend-node/src/probeDemo.ts" region="send-work-from-code" title="src/probeDemo.ts" />
+
+`probes.work.send(organizationId, request)`: the same method a route calls with the signed-in caller, given the organization's id instead. To register a script from code, `probes.scripts.register(organizationId, request)`; to sync, `probes.scripts.syncFiles(organizationId?)`.
+
+</Tab>
+<Tab value="Python">
+
+<RepoSnippet file="apps/egradx-oim/backend-python/src/egradx_oim/probe_demo.py" region="send-work-from-code" title="src/egradx_oim/probe_demo.py" />
+
+`await probes.work.send(organization_id, request)`. To register a script from code, `await probes.scripts.register(organization_id, request)`; to sync, `await probes.scripts.sync_files(organization_id=None)`.
+
+</Tab>
+</Languages>
+
+The answer is the work, as `POST /egradx/probe/clusters/{clusterId}/work` gives it:
+- `waiting` until a probe takes it;
+- `kind: "standard"`, `runTimeoutMs: 120000` and `parameters: { "commandTimeoutSeconds": 10 }`, from `device-info.json`.
+
+Its results reach your [result handler](/docs/recipes/handle-probe-results) as any work's do. Use `correlation` to find your own record.
+
+## 5. Check the audit trail
+
+The work is recorded as `probe.work.sent`, and each version from your files as `probe.script.registered` with `source: files`. Both are by the system actor `application` (actor type `SYSTEM`), the way a [system caller](/docs/recipes/run-a-job-as-a-system-caller) is recorded. The work's `created_by` is empty. A sync someone asks for over REST is recorded as that person.
+
+## See also
+
+- [Writing probe scripts](/docs/guides/probe-scripts#ship-scripts-as-files) · [Sending work to probes](/docs/guides/probe-work#from-your-own-code) · [Update a script without resending work](/docs/recipes/update-a-probe-script) · [Handle probe results](/docs/recipes/handle-probe-results) · [Admin screens](/docs/guides/probe-admin-screens#scripts-from-the-apps-files)

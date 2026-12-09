@@ -1,0 +1,156 @@
+---
+title: Write a rule of your own for a record type
+description: An access policy that answers ALLOW, DENY or DEFAULT for one kind of record — here, nobody approves their own expense claim — registered once and asked by every endpoint.
+---
+
+<Parity id="authz.record-rules" />
+
+The [owner rule](/docs/recipes/act-only-on-own-records) covers "your own, or anyone's with `.any`". Other rules are a policy you write. The example: anyone holding `expense.approve` approves expense claims, **except their own**. Every other action on an expense is left to its permission.
+
+## 1. Decide the answers
+
+A policy gets the caller, the action and the record's id, and answers one of three:
+
+| Answer | Means |
+|---|---|
+| `ALLOW` | allowed, whatever the permissions |
+| `DENY` | refused, whatever the permissions |
+| `DEFAULT` | the permission `<type>.<action>` decides: `expense.approve` |
+
+Answer `DEFAULT` wherever the permission should still count. Here: `DENY` for your own claim and for an id not in your organization, `DEFAULT` for everything else. So approving still needs `expense.approve`.
+
+## 2. Write the policy
+
+Look the record up **in the caller's organization**: the id comes from the browser.
+
+<Languages>
+<Tab value="Java">
+
+```java title="expense/infrastructure/ExpenseAccess.java"
+import com.egradx.auth.access.EgradxAccessPolicy;
+import com.egradx.auth.access.EgradxAccessPolicy.Decision;
+
+@Configuration
+class ExpenseAccess {
+
+    @Bean
+    EgradxAccessPolicy expenseAccessPolicy(ExpenseRepository expenses) {
+        return EgradxAccessPolicy.of("expense", request -> {
+            if (!request.action().equals("approve")) {
+                return Decision.DEFAULT;
+            }
+            UUID id;
+            try {
+                id = UUID.fromString(request.resourceId());
+            } catch (IllegalArgumentException | NullPointerException e) {
+                return Decision.DENY;
+            }
+            return expenses.findByIdAndOrganizationId(id, request.organizationId())
+                .map(expense -> expense.getSubmittedBy().equals(request.userId()) ? Decision.DENY : Decision.DEFAULT)
+                .orElse(Decision.DENY);
+        });
+    }
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/expense/access.ts"
+import { accessPolicy, isUuid } from '@babulvaibhav/egradx-sdk';
+
+export const expenseAccess = (prisma: PrismaClient) =>
+  accessPolicy('expense', async (request) => {
+    if (request.action !== 'approve') return 'DEFAULT';
+    if (!request.resourceId || !isUuid(request.resourceId)) return 'DENY';
+    const expense = await prisma.expense.findFirst({
+      where: { id: request.resourceId, organizationId: request.organizationId }, select: { submittedBy: true } });
+    if (!expense) return 'DENY';
+    return expense.submittedBy === request.userId ? 'DENY' : 'DEFAULT';
+  });
+```
+
+```ts title="src/app.ts"
+auth: { issuer, keys, accessPolicies: [orderAccess(prisma), expenseAccess(prisma)] },
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/expense/access.py"
+from sqlalchemy import text
+
+from egradx.core import is_uuid
+from egradx.sdk import AccessDecision, AccessRequest, EgradxAccessPolicy
+
+
+def expense_access(engine) -> EgradxAccessPolicy:
+    async def decide(request: AccessRequest) -> AccessDecision:
+        if request.action != "approve":
+            return AccessDecision.DEFAULT
+        if not is_uuid(request.resource_id):
+            return AccessDecision.DENY
+        async with engine.connect() as connection:
+            row = (await connection.execute(
+                text("SELECT submitted_by::text FROM expenses WHERE id = CAST(:id AS uuid) AND organization_id = CAST(:org AS uuid)"),
+                {"id": request.resource_id, "org": request.organization_id})).first()
+        if row is None:
+            return AccessDecision.DENY
+        return AccessDecision.DENY if row[0] == request.user_id else AccessDecision.DEFAULT
+
+    return EgradxAccessPolicy("expense", decide)
+```
+
+```python title="src/<module>/app.py"
+AuthOptions(..., access_policies=[order_access(engine), expense_access(engine)])
+```
+
+`decide` may be async or not.
+
+</Tab>
+</Languages>
+
+One policy per type: a second one for `expense` fails at start-up. To add one after start-up, call `auth.access.register(policy)` (Node, Python).
+
+## 3. Ask it
+
+<Languages>
+<Tab value="Java">
+
+```java
+@PostMapping("/{id}/approve")
+@PreAuthorize("@egradxAccess.can('expense', #id, 'approve')")
+public ExpenseResponse approve(@PathVariable UUID id) { … }
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+router.post('/:id/approve', requireAccess('expense', (req) => req.params.id, 'approve'), approve);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+@router.post("/{id}/approve", dependencies=[requires_access("expense", "id", "approve")])
+async def approve(id: str) -> ExpenseResponse: ...
+```
+
+</Tab>
+</Languages>
+
+Endpoints for the other actions can ask too (`can('expense', #id, 'read')`): with `DEFAULT`, that is `hasAuthority('expense.read')`, and a rule added later applies without touching them.
+
+## Tips
+
+- **Callers that aren't people:** `systemLabel` is set for a service account and for a system caller. `userId` is the service account's id, and empty for a system caller. Decide on purpose what they may do.
+- **A policy that throws** is a refusal (403), and the error is logged. Return `DENY` for the cases you expect.
+- **Lists** aren't filtered by a policy. Put the condition in a function that the policy and the list query share.
+- **Keep it fast:** it runs on every request that asks. One indexed lookup is fine.
+- **No browser twin:** the browser can't run your policy. Show the action, and word the 403 when it comes.
+
+## See also
+
+- [Access control within an organization](/docs/guides/access-control#a-rule-of-your-own) · [Let people act only on their own records](/docs/recipes/act-only-on-own-records)

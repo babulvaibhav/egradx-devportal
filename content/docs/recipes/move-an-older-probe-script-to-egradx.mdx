@@ -1,0 +1,111 @@
+---
+title: Move an older probe script to EGRADX
+description: Port a probe script from the previous platform that uses SNMP, SSH, WMI or other helper classes — change the package, check the results that changed, move credentials into secrets, and try it on one probe.
+---
+
+<Parity id="probe.helpers" />
+
+Most of the names a script sees (`serviceParameters`, `variableMap`, `cacheService`, `log`, …) are bound as before, and so are the browser factories ([writing probe scripts](/docs/guides/probe-scripts#moving-older-scripts)). What changes is the name of the client object, the package of the helper classes, and some of their results, because old bugs are fixed ([moving older scripts](/docs/guides/probe-helpers#moving-older-scripts)).
+
+## 1. Rename the client object to `probeClient`
+
+Scripts from the previous platform used a different name for the client object (the one with `sendInterimData`, `sendInterimFile` and `uploadFile`). In EGRADX it is bound only as **`probeClient`**; there is no alias for the old name, so a script that still uses it fails (a `ReferenceError` in JavaScript, a `NameError` in Python). Rename every use, in the script and in its stop script, JavaScript or Python:
+
+```js title="After"
+probeClient.sendInterimData({ step: 1 }, false);
+var file = probeClient.uploadFile(path);
+```
+
+The methods and their arguments are unchanged.
+
+## 2. Change the package
+
+Find the helper classes the script loads:
+
+```sh
+grep -n "Java.type(" *.js | grep -v "com.egradx"
+```
+
+Keep each simple class name, and put it under its EGRADX package ([the table](/docs/guides/probe-helpers#moving-older-scripts)):
+
+| Classes | EGRADX package |
+|---|---|
+| `SnmpClientBuilder`, `SnmpClient`, and the field classes from the old `snmp.query` package | `com.egradx.probe.helpers.snmp` |
+| `ShellScriptExecutor`, `ShellScriptExecutor2`, `ShellScript` | `com.egradx.probe.helpers.ssh` (`ShellScriptExecutor2` becomes `ShellScriptExecutor`) |
+| `WmiClientBuilder`, `WindowsScriptExecutorBuilder`, `WindowsScriptBuilder`, … | `com.egradx.probe.helpers.windows` |
+| `ImUtil` | `com.egradx.probe.helpers.net` |
+| `AutoItX`, `JavaAccessBridgeController` | `com.egradx.probe.helpers.robotics` |
+| `ExtensionUtilities` | `com.egradx.probe.helpers.ext` |
+
+```js title="After"
+var SnmpClientBuilder = Java.type('com.egradx.probe.helpers.snmp.SnmpClientBuilder');
+var SnmpField = Java.type('com.egradx.probe.helpers.snmp.SnmpField');   // was in snmp.query
+var ShellScriptExecutor = Java.type('com.egradx.probe.helpers.ssh.ShellScriptExecutor');
+```
+
+`chromeDriverFactory` and `firefoxDriverFactory` need no change.
+
+## 3. Check what changed
+
+Go through the script for each helper it uses.
+
+**SNMP**
+- **`get` reads the OID itself.** The old one read the next one. Name the instance: `sysName.0`, not `sysName`.
+- **No answer throws** `SocketTimeoutException`, and an agent's error throws `IOException`. A script that tested for null wraps the call in `try … catch` instead.
+- **`.mib` files aren't loaded.** For a vendor MIB, give the OIDs you use as `withNames({ name: 'oid' })`, or a names file with `withMib(name, file)`.
+
+```js title="Before: it returned null"
+var r = client.execute();
+if (r == null) { /* unreachable */ }
+```
+
+```js title="After: it throws"
+var r;
+try { r = client.execute(); } catch (e) { r = null; log.warn(e.getMessage()); }
+```
+
+**SSH**
+- **`ShellScriptExecutor2` becomes `ShellScriptExecutor`,** with the same key constructor: `(host, port, user, keyContent, passphrase, true)`.
+- **Results that were null** with `sudo -S` now hold the output: stdout is parsed even when the script wrote to stderr. `-p ""` keeps sudo's prompt out of `stderr`.
+- **Each result has `scriptName` and `exitStatus`,** and `stderr` when there was any. A script that checked `results.get(0).size()` sees more keys.
+- **A failed connection throws** `ShellScriptException`. The old v2 returned `[{EXCEPTION: e}]`.
+- **Host keys are checked:** the first key is trusted and kept. A server whose key changes is refused.
+
+**Numbers, from SSH and Windows scripts**
+- **Whole numbers stay whole:** `42`, not `42.0` as before. A script that turned them into text, or compared text, changes.
+
+**WMI and Windows scripts**
+- **They go over WinRM.** Each target needs WinRM over HTTPS, set up once ([query WMI on a Windows server](/docs/recipes/query-wmi-on-a-windows-server#1-set-up-winrm-on-the-server)). There is no SMB share; `withRemoteDirectoryDetails` is ignored.
+- **WMI dates** are ISO 8601 strings, such as `2026-11-01T06:12:44.5000000+00:00`, not `20261101061244.500000+000`. Numbers stay numbers.
+- **A remote host needs credentials.** Without them it is refused, not queried locally.
+- **Each Windows script result** has `exitStatus` and `stderr` too.
+- **A Windows script that reports its own failure** prints `EGRADX Error`. Older scripts printed a different marker; change it, or their failure output is parsed like any other.
+
+## 4. Move credentials into secrets
+
+The previous platform kept target passwords in plain text. Send passwords, communities and keys in the work's `secrets`: they are sealed at rest, never returned, and the script still reads them with `serviceParameters.get(...)`. The script itself doesn't change.
+
+```json
+{ "script": "router-poll", "parameters": { "host": "10.0.0.5" }, "secrets": { "community": "…" } }
+```
+
+## 5. Try it on one probe
+
+Register the ported script as a new version ([update a script](/docs/recipes/update-a-probe-script)), then send it once to one probe with `probeId`:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "router-poll", "probeId": "'"$PROBE_ID"'", "parameters": { "host": "10.0.0.5" },
+        "secrets": { "community": "…" } }'
+```
+
+Read its run (`GET /egradx/probe/work/$WORK_ID/runs`) and compare the result with the old one. A failed run has the exception in `error` ([troubleshooting](/docs/operate/troubleshooting#probe-helpers)).
+
+## 6. If the probe runs with `helpers` host access
+
+The helper classes still load there, with `org.snmp4j.smi.*` and Selenium's `org.openqa.selenium.*`. Any other class the script loads by name (`java.io.File`, `java.lang.ProcessBuilder`, …) needs a probe with full host access ([host access](/docs/guides/probe-helpers#host-access)).
+
+## See also
+
+- [Probe helpers](/docs/guides/probe-helpers) · [Writing probe scripts](/docs/guides/probe-scripts#moving-older-scripts) · [Poll an SNMP device](/docs/recipes/poll-an-snmp-device) · [Run a command over SSH](/docs/recipes/run-a-command-over-ssh)

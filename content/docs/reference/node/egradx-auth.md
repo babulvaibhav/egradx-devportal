@@ -10,7 +10,7 @@ Sign-in and identity for Node, the counterpart of the Java `egradx-auth`. It has
 | Export | What it is |
 |---|---|
 | `createAuth({ prisma, issuer, keys, … })` | Everything, on the application's own `PrismaClient`. Defaults are Java's: 60-minute access tokens, 7-day sessions (`refreshTokenTtlDays`), a 30-second reuse grace for a replaced refresh token (`refreshTokenReuseGraceSeconds`), a 60-second role cache, the `Admin` role, 5/100 wrong passwords per 15 minutes. |
-| `auth.start()`, `close()`, `purge()` | `start()` seeds the platform organization and its administrator, then starts the cleanup of expired sessions, refresh tokens, reset links, email-change codes, emailed codes and provider sign-ins. `purge()` runs it once and returns `{ sessions, refreshTokens, passwordResets, emailChanges, emailCodes, oidcFlows }`. |
+| `auth.start()`, `close()`, `purge()` | `start()` settles the signing keys (see below), seeds the platform organization and its administrator, then starts the cleanup of expired sessions, refresh tokens, reset links, email-change codes, emailed codes and provider sign-ins. `purge()` runs it once and returns `{ sessions, refreshTokens, passwordResets, emailChanges, emailCodes, oidcFlows }`. |
 | `auth.authService` | Sign-in (asking which organization when there are several), register, refresh (rotating the refresh token within its session), sign-out (ending the session), switching organization (ending the session left). |
 | `auth.organizations`, `provisioning`, `roles`, `users`, `sessions` | Organizations, and provisioning one with its administrator (with `onOrganizationCreated` listeners in the same transaction); roles and the authority catalog; users; a person's sessions: `listMine`, `endMine` (one device), `signOutEverywhere`. |
 | `auth.passwords`, `emailChanges`, `invitations`, `profiles` | Reset links, email change by code, invitations, and profiles with contacts verified by code and preferences. The messages go through `setAccountMessageSender` / `setContactVerificationSender`, which `@babulvaibhav/egradx-notification-auth` provides. |
@@ -19,7 +19,8 @@ Sign-in and identity for Node, the counterpart of the Java `egradx-auth`. It has
 | `auth.contribute(contributor)` | Adds a library's authorities to the catalog, as Java's `EgradxAuthorityContributor` beans. |
 | `migrateAuth(databaseUrl)` | Applies `contracts/db/postgresql/auth` into `egradx_auth_schema_history`, the history table Java uses. It adopts tables an application created itself. Run it before the application's own migrations, whose tables reference `egradx_organization`. |
 | `argon2PasswordEncoder` | Spring's Argon2 encoding (`defaultsForSpringSecurity_v5_8`). |
-| `keys: { keystorePath, passphrase }` | The signing key pair, from [`@babulvaibhav/egradx-tls-provider`](/docs/reference/node/egradx-tls-provider)'s keystore, as Java's egradx-auth takes it from egradx-tls-provider. Or pass a key pair (`SigningKeys`). |
+| `keys: { keystorePath, passphrase }` | The signing key pair, from [`@babulvaibhav/egradx-tls-provider`](/docs/reference/node/egradx-tls-provider)'s keystore, as Java's egradx-auth takes it from egradx-tls-provider. Or pass a key pair (`SigningKeys`) and `passphrase`, which seals the signing keys kept in the database (Java's `egradx.security.crypto.passphrase`; by default `keys.passphrase`). |
+| `auth.authenticateCaller(authorization)`, `requireCaller()`, `requireAuthorities(...)` | The caller check every transport uses (Java's `EgradxCallerAuthenticator`): a person's token, a service account's token or an API key, read afresh, as `{ kind: 'anonymous' }`, `{ kind: 'rejected' }` or `{ kind: 'authenticated', caller }`. `authenticateWith` and `@babulvaibhav/egradx-grpc` are built on it. `requireCaller()` and `requireAuthorities()` check the current request's or call's caller, throwing 401 / 403 errors, whichever transport it came by. |
 | `@babulvaibhav/egradx-auth/express`: `authenticateWith(auth)`, `authRoutes(auth)`, `requireAuthority(...)`, `currentCaller()` | Authentication that reads the caller afresh on each request: current authorities, and refusal once the person is deactivated, the organization suspended, or the token's session (`sid`) or all their sessions ended. The caller carries `sessionId`. Also the endpoints of `contracts/openapi/auth.yaml`. |
 
 **Several instances.** The wrong-password counts and the role cache are this instance's own. To act as one with other instances, `@babulvaibhav/egradx-redis` uses two hooks:
@@ -50,8 +51,9 @@ class GitHubSignInProvider implements EgradxSignInProvider {
   }
 
   async complete({ code, redirectUri }: EgradxSignInCallback): Promise<EgradxProviderIdentity> {
-    const user = await fetchGitHubUser(code, redirectUri, this.clientId, this.clientSecret); // throws EgradxSignInProviderException
-    return { issuer: 'https://github.com', subject: String(user.id), email: user.email, emailVerified: null, name: user.name };
+    // Exchange the code, read /user and /user/emails; throws EgradxSignInProviderException if it fails.
+    const { user, primary } = await fetchGitHubUser(code, redirectUri, this.clientId, this.clientSecret);
+    return { issuer: 'https://github.com', subject: String(user.id), email: primary.email, emailVerified: primary.verified, name: user.name };
   }
 }
 
@@ -69,7 +71,34 @@ createAuth({ /* … */ oidc: { callbackBaseUrl, providerFactories: [github],
   providers: { github: { type: 'github', clientId: CLIENT_ID, clientSecret: CLIENT_SECRET } } } });
 ```
 
-**Tokens** are RS256 with Java's claims. They carry no authorities; those are read from the database on each request, so a role change takes effect at once.
+**Tokens** are RS256 with Java's claims, and a `kid` header naming their signing key. They carry no authorities; those are read from the database on each request, so a role change takes effect at once.
+
+**Signing keys** (docs/auth/signing-keys.md, as Java's `EgradxSigningKeys`). The keys tokens are signed with live in `egradx_signing_key`, the private keys sealed with the passphrase in the cross-language envelope, so an application of any language on the same database signs and verifies with the same keys.
+- `start()` imports the keystore's key pair as the first key into an empty table (`imported`), and rotates a current key older than the period. It runs under `pg_advisory_xact_lock(7366623000201)`, the number every SDK uses, so only one instance, of any language, creates or rotates. Each instance then checks every `checkIntervalMs`.
+- `signingKeys: { autoRotate, rotationPeriodMs, checkIntervalMs }`: defaults true, 90 days, 1 hour (Java's `egradx.auth.signing-keys.*`). With `autoRotate: false`, only the endpoint rotates.
+- A rotation makes a new RSA 2048 key, its `kid` its RFC 7638 thumbprint. The old key stops signing and keeps verifying for the access-token lifetime and 5 minutes, so nobody is signed out; `retireNow` stops it (and every earlier key) at once, after a leak: its access tokens are refused with `SESSION_EXPIRED` and clients renew with their refresh tokens. Each rotation is audited as `auth.signing_key.rotated` (`reason` `schedule` or `manual`, `retireNow`, `previousKid`).
+- A token with a `kid` is checked against that key; one without, issued before keys had ids, against the imported key. Keys are cached for a minute; an unknown `kid` reloads them at once (at most once a second), so a key another instance rotated to is accepted straight away.
+- `auth.signingKeys`: `current()`, `verificationKey(kid)`, `jwks()`, `list()`, `rotate(retireNow, byUserId)`, `ensure()`, and `settings`.
+- Endpoints: `GET /.well-known/jwks.json` (public, `Cache-Control: max-age=300, public`; every key not yet retired, the current one first). An application with a gate of its own in front of `authRoutes` must let `JWKS_PATH` through, as Java leaves it outside security. `GET /egradx/auth/platform/signing-keys` and `POST /egradx/auth/platform/signing-keys/rotate` `{ "retireNow": false }` need `egradx.signing-key.manage`, which only a platform role may hold.
+- Another service verifies these tokens against the JWKS: `createTokenVerifier({ issuer, jwksUri })` from `@babulvaibhav/egradx-security`.
+
+**Service accounts** (docs/auth/service-accounts.md, as Java's `EgradxServiceAccountService`). A service account is a machine caller of one organization holding one of its roles, so its permissions are its role's, read on every request with the same cache as for people.
+- Keys are `egx_<12 alphanumerics>_<43 base64url>`, shown once when created; only the SHA-256 of the secret part is kept (compared in constant time), and `egx_<selector>` (`prefix`) names a key in lists. A key works until revoked or past its `expiresAt`, while its account is active and its organization not suspended; `lastUsedAt` is updated at most once a minute.
+- **API key:** `Authorization: Bearer egx_…` on any request; `authenticateWith(auth)` recognises it. A key that doesn't work is no caller (401 `SESSION_EXPIRED` where one is needed).
+- **Client credentials:** `POST /egradx/auth/oauth/token` (public; form or JSON, or HTTP Basic) with `grant_type=client_credentials`, `client_id` (the account id) and `client_secret` (a key) answers `{ access_token, token_type: "Bearer", expires_in }` with `Cache-Control: no-store`. The token is signed with the current key (`kid`), `sub` the account, `sid` the key, `userType: Service`, `organizationId`. Failures are the RFC's `{ "error": "invalid_client" }` (401, audited as a failed `auth.service_token.issued`) and `{ "error": "unsupported_grant_type" }` (400). Each request with the token checks the account and key again, so revoking the key ends it.
+- The caller is an `EgradxCaller` with `userType: 'Service'`, `userId` the account, `sessionId` the key, and `systemLabel` `service-account:<name>`, which the audit trail records as a `SYSTEM` actor.
+- Endpoints, needing `egradx.service-account.manage` (every organization's Admin holds it): `GET`/`POST` (201) `/egradx/auth/my/service-accounts`, `PATCH`/`DELETE` (204) `/{id}`, `GET`/`POST` (201, with `secret`) `/{id}/keys`, `DELETE` (204) `/{id}/keys/{keyId}`. Refusals: `SERVICE_ACCOUNT_NAME_IN_USE` (409), `ROLE_NOT_FOUND` (400), `NOT_FOUND` for another organization's account. Audited as `auth.service_account.created/updated/deleted` and `auth.service_key.created/revoked`.
+- `serviceAccounts: { enabled, tokenTtlMs }`: defaults true and 15 minutes (Java's `egradx.auth.service-accounts.*`). `auth.serviceAccounts` is the service.
+
+**Probes** (docs/probe/phase-2-design.md, as Java's `EgradxProbeCallers`). `@babulvaibhav/egradx-probe-service` signs probes in and connects itself to egradx-auth:
+- `auth.tokenIssuer.issueProbeToken(probeId, organizationId, sessionId)` issues a probe's access token: `sub` the probe, `sid` its session, `userType: Remote`, `organizationId`, `typ: access`, with the access-token lifetime.
+- `auth.setProbeCallers({ byToken(probeId, sessionId) })` (or the `probeCallers` option) is how such a token is checked on every call, REST or gRPC: the probe service answers while the session is the probe's live one and the probe and its cluster are active. The caller is an `EgradxCaller` with `userType: 'Remote'`, `userId` the probe, `sessionId` its session, no authorities, and `systemLabel` `probe:<name>`. Without a hook, or once it says no, the token is refused (401 `SESSION_EXPIRED`, or gRPC `UNAUTHENTICATED`).
+
+**Running as a system caller.** Code inside the application (a scheduled job, a queue consumer) needs no key: `runAs.system(name, organizationId, authorities, fn)` (also `auth.runAs`) runs `fn` with a caller named `name`, in `organizationId` (or none), holding exactly `authorities`, as Java's `EgradxRunAs`. `currentCaller()`, `requireAuthority` and the audit trail see it (a `SYSTEM` actor labelled `name`, with no id; its `userId` is `''`). It lives in an `AsyncLocalStorage`, so it covers everything `fn` awaits, nests, and never reaches concurrent work outside it.
+
+```ts
+await runAs.system('low-stock-alerts', organizationId, ['product.read'], () => alerts.scan());
+```
 
 **Sessions.** A session is one sign-in on one device (`egradx_session`); an access token's `sid` is its id, and every request checks it is still going, so ending a session refuses its access tokens on their next request. It lasts `refreshTokenTtlDays` from sign-in, however often it refreshes. Each refresh returns a new refresh token in place of the one presented. The replaced token still renews the session for `refreshTokenReuseGraceSeconds` (two tabs refreshing at once both carry on); presented after that, it is taken as a stolen copy: the whole session ends (`auth.session.reused`) and both tokens are refused with `SESSION_REVOKED`. `GET /egradx/auth/my/sessions` lists the person's sessions still going (most recently used first, the asking one marked `current`); `DELETE /egradx/auth/my/sessions/{sessionId}` ends one (204; `NOT_FOUND` when it is not theirs or no longer going).
 
@@ -80,6 +109,102 @@ createAuth({ /* … */ oidc: { callbackBaseUrl, providerFactories: [github],
 **What is not ported:** Spring Security's integration, which is Express middleware here.
 
 ## Classes
+
+### EgradxAccess
+
+Asks the record rules (docs/auth/access-control.md): may the current caller do this action to this record? The
+policy for the type decides; on DEFAULT, or with no policy for the type, the permission `<type>.<action>` does. No
+caller in an organization is never allowed. A denial is recorded as auth.access.denied. As Java's EgradxAccess.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxAccess(policies?, warn?): EgradxAccess;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `policies` | `Iterable`\<[`EgradxAccessPolicy`](#egradxaccesspolicy)\> | `[]` |
+| `warn` | (`message`) => `void` | `console.warn` |
+
+###### Returns
+
+[`EgradxAccess`](#egradxaccess)
+
+#### Methods
+
+##### can()
+
+```ts
+can(
+   type, 
+   id, 
+   action
+): Promise<boolean>;
+```
+
+Whether the current caller may do `action` to the record; a denial is recorded.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `id` | `unknown` |
+| `action` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### register()
+
+```ts
+register(policy): void;
+```
+
+Adds the policy for a type; a second one for the same type is an error.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `policy` | [`EgradxAccessPolicy`](#egradxaccesspolicy) |
+
+###### Returns
+
+`void`
+
+##### require()
+
+```ts
+require(
+   type, 
+   id, 
+   action
+): Promise<void>;
+```
+
+Refuses unless the current caller may do `action` to the record, as a refused permission check does: 403
+ACCESS_DENIED when signed in, 401 (NOT_AUTHENTICATED, or SESSION_EXPIRED for a refused token) when not.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `id` | `unknown` |
+| `action` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
 
 ### EgradxAccountLinks
 
@@ -243,6 +368,36 @@ new EgradxAuthService(
 
 #### Methods
 
+##### completeSecondFactor()
+
+```ts
+completeSecondFactor(
+   userId, 
+   organizationId, 
+   firstFactor, 
+   secondFactor, 
+   leavingSessionId
+): Promise<EgradxAuthResult>;
+```
+
+Finishes a sign-in, or an organization switch, that was asked for a second factor and gave it (two-factor verify).
+`firstFactor` is how the first factor was proved, or `session` for a switch, whose `leavingSessionId` ends now;
+`secondFactor` is totp, email, sms or whatsapp.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+| `firstFactor` | `string` |
+| `secondFactor` | `string` |
+| `leavingSessionId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxAuthResult`](#egradxauthresult)\>
+
 ##### currentUser()
 
 ```ts
@@ -287,7 +442,7 @@ issueSession(userId, organizationId): Promise<EgradxAuthResult>;
 ```
 
 A new session for someone already proved to be who they are (an invitation accepted, a password
-changed, another organization chosen).
+changed, another organization chosen). A session continuing the caller's own carries its second factor.
 
 ###### Parameters
 
@@ -400,6 +555,24 @@ A person with no organization yet: someone else adds them to one.
 ###### Returns
 
 `Promise`\<[`EgradxUserDto`](#egradxuserdto)\>
+
+##### setTwoFactor()
+
+```ts
+setTwoFactor(twoFactor): void;
+```
+
+Two-factor sign-in (docs/auth/two-factor.md); without it, sign-in never asks for a second factor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `twoFactor` | [`EgradxTwoFactorService`](#egradxtwofactorservice) \| `undefined` |
+
+###### Returns
+
+`void`
 
 ##### signInVerified()
 
@@ -853,7 +1026,7 @@ new EgradxGoogleSignInProvider(settings, client): EgradxGoogleSignInProvider;
 
 ###### Inherited from
 
-[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-10)
+[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-13)
 
 #### Properties
 
@@ -1048,6 +1221,108 @@ Settings from configuration, with a provider type's defaults for what is left ou
 
 ***
 
+### EgradxGrantGuard
+
+"You can't give what you don't have" (docs/auth/access-control.md): a caller grants only permissions they hold, and
+assigns or changes only roles whose permissions they hold. A platform session is exempt, and so is a call with no
+caller (start-up, seeding, provisioning). A system caller is checked against the authorities it runs with. As Java's
+EgradxGrantGuard.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxGrantGuard(prisma, roles): EgradxGrantGuard;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
+| `roles` | [`EgradxRoleService`](#egradxroleservice) |
+
+###### Returns
+
+[`EgradxGrantGuard`](#egradxgrantguard)
+
+#### Methods
+
+##### requireWithin()
+
+```ts
+requireWithin(
+   permissions, 
+   attempted, 
+   target
+): Promise<void>;
+```
+
+Refuses unless the caller holds every one of `permissions`: 403 PERMISSION_NOT_HELD with details.missing.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `permissions` | `Iterable`\<`string`\> | - |
+| `attempted` | `string` | what is being done, for the refusal and the audit: role.create, user.role … |
+| `target` | `unknown` | what it is done to (a role or user id), for the audit |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### requireWithinMember()
+
+```ts
+requireWithinMember(
+   organizationId, 
+   userId, 
+   attempted
+): Promise<void>;
+```
+
+Refuses unless the caller is within the permissions of the role `userId` holds in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `userId` | `string` |
+| `attempted` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### requireWithinRole()
+
+```ts
+requireWithinRole(
+   roleId, 
+   attempted, 
+   target
+): Promise<void>;
+```
+
+Refuses unless the caller is within the permissions of `roleId`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `roleId` | `string` \| `null` \| `undefined` |
+| `attempted` | `string` |
+| `target` | `unknown` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
 ### EgradxInMemoryAttemptLimiter
 
 Counts in memory: with several instances each counts on its own. Behind a proxy, set Express's
@@ -1142,6 +1417,34 @@ succeeded(key, clientAddress): void;
 ###### Implementation of
 
 [`EgradxAttemptLimiter`](#egradxattemptlimiter).[`succeeded`](#succeeded-1)
+
+***
+
+### EgradxInvalidClientException
+
+Client credentials refused: the RFC 6749 `invalid_client`.
+
+#### Extends
+
+- `Error`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxInvalidClientException(): EgradxInvalidClientException;
+```
+
+###### Returns
+
+[`EgradxInvalidClientException`](#egradxinvalidclientexception)
+
+###### Overrides
+
+```ts
+Error.constructor
+```
 
 ***
 
@@ -1311,6 +1614,24 @@ revoke(organizationId, invitationId): Promise<void>;
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### setGrantGuard()
+
+```ts
+setGrantGuard(grants): void;
+```
+
+"You can't give what you don't have" (docs/auth/access-control.md); set by createAuth.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `grants` | [`EgradxGrantGuard`](#egradxgrantguard) |
+
+###### Returns
+
+`void`
 
 ***
 
@@ -1918,7 +2239,7 @@ new EgradxOrganizationSelectionRequiredException(organizations): EgradxOrganizat
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -3311,6 +3632,288 @@ The one role a user holds in the organization; undefined if no membership there.
 
 ***
 
+### EgradxServiceAccountService
+
+Service accounts: machine callers of one organization, holding one of its roles, with keys used as API keys
+(`Authorization: Bearer egx_…`) or as the client secret of OAuth client credentials (docs/auth/service-accounts.md).
+As Java's EgradxServiceAccountService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxServiceAccountService(
+   prisma, 
+   roles, 
+   signingKey, 
+   issuer, 
+   settings
+): EgradxServiceAccountService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
+| `roles` | [`EgradxRoleService`](#egradxroleservice) |
+| `signingKey` | () => `Promise`\<\{ `kid`: `string` \| `null`; `privateKey`: `KeyObject`; \}\> |
+| `issuer` | `string` |
+| `settings` | [`ServiceAccountSettings`](#serviceaccountsettings) |
+
+###### Returns
+
+[`EgradxServiceAccountService`](#egradxserviceaccountservice)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-settings"></a> `settings` | `readonly` | [`ServiceAccountSettings`](#serviceaccountsettings) |
+
+#### Methods
+
+##### byKey()
+
+```ts
+byKey(raw): Promise<EgradxServiceCaller | undefined>;
+```
+
+The caller an API key belongs to, if it is a working key of an active account in an active organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `raw` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceCaller`](#egradxservicecaller) \| `undefined`\>
+
+##### byToken()
+
+```ts
+byToken(accountId, keyId): Promise<EgradxServiceCaller | undefined>;
+```
+
+The same, for a client-credentials token: still the account's, the key not revoked, both active.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `accountId` | `string` |
+| `keyId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceCaller`](#egradxservicecaller) \| `undefined`\>
+
+##### create()
+
+```ts
+create(
+   organizationId, 
+   byUserId, 
+   request
+): Promise<EgradxServiceAccountDto>;
+```
+
+Refuses with SERVICE_ACCOUNT_NAME_IN_USE (409) and ROLE_NOT_FOUND (400).
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `organizationId` | `string` | - |
+| `byUserId` | `string` \| `null` | the person creating it, if a person |
+| `request` | [`EgradxCreateServiceAccountRequest`](#egradxcreateserviceaccountrequest) | - |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceAccountDto`](#egradxserviceaccountdto)\>
+
+##### createKey()
+
+```ts
+createKey(
+   organizationId, 
+   byUserId, 
+   accountId, 
+   request
+): Promise<EgradxServiceKeyDto>;
+```
+
+A new key; the answer is the only time its secret is shown.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `byUserId` | `string` \| `null` |
+| `accountId` | `string` |
+| `request` | [`EgradxCreateServiceKeyRequest`](#egradxcreateservicekeyrequest) |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceKeyDto`](#egradxservicekeydto)\>
+
+##### delete()
+
+```ts
+delete(
+   organizationId, 
+   byUserId, 
+   accountId
+): Promise<void>;
+```
+
+The account and its keys go.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `byUserId` | `string` \| `null` |
+| `accountId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### issueToken()
+
+```ts
+issueToken(clientId, clientSecret): Promise<{
+  accessToken: string;
+  expiresIn: number;
+}>;
+```
+
+Client credentials: a short-lived access token for the account whose key `clientSecret` is. Throws
+EgradxInvalidClientException when the id and secret don't name a working key of an active account.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clientId` | `string` \| `null` \| `undefined` |
+| `clientSecret` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<\{
+  `accessToken`: `string`;
+  `expiresIn`: `number`;
+\}\>
+
+##### list()
+
+```ts
+list(organizationId): Promise<EgradxServiceAccountDto[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceAccountDto`](#egradxserviceaccountdto)[]\>
+
+##### listKeys()
+
+```ts
+listKeys(organizationId, accountId): Promise<EgradxServiceKeyDto[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `accountId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceKeyDto`](#egradxservicekeydto)[]\>
+
+##### revokeKey()
+
+```ts
+revokeKey(
+   organizationId, 
+   byUserId, 
+   accountId, 
+   keyId
+): Promise<void>;
+```
+
+Revoked at once: its API key use, and tokens issued from it, stop on their next request.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `byUserId` | `string` \| `null` |
+| `accountId` | `string` |
+| `keyId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### setGrantGuard()
+
+```ts
+setGrantGuard(grants): void;
+```
+
+"You can't give what you don't have" (docs/auth/access-control.md); set by createAuth.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `grants` | [`EgradxGrantGuard`](#egradxgrantguard) |
+
+###### Returns
+
+`void`
+
+##### update()
+
+```ts
+update(
+   organizationId, 
+   byUserId, 
+   accountId, 
+   request
+): Promise<EgradxServiceAccountDto>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `byUserId` | `string` \| `null` |
+| `accountId` | `string` |
+| `request` | [`EgradxUpdateServiceAccountRequest`](#egradxupdateserviceaccountrequest) |
+
+###### Returns
+
+`Promise`\<[`EgradxServiceAccountDto`](#egradxserviceaccountdto)\>
+
+***
+
 ### EgradxSessionService
 
 A person's sessions: listing them, ending one, ending every one on every device at once. Ending a session revokes its
@@ -3430,6 +4033,172 @@ signOutEverywhere(userId, organizationId): Promise<EgradxAuthResult>;
 ###### Returns
 
 `Promise`\<[`EgradxAuthResult`](#egradxauthresult)\>
+
+***
+
+### EgradxSigningKeys
+
+The keys access tokens are signed with (docs/auth/signing-keys.md): kept in egradx_signing_key, the private keys sealed
+with the keystore passphrase; one current key signs, rotated ones keep verifying until their tokens have expired;
+published as a JWKS. As Java's EgradxSigningKeys.
+
+Creating and rotating happen under one PostgreSQL advisory lock, the same number in every SDK, so instances in any
+language take turns and only one creates a key. Each instance keeps the keys for a minute, and reloads at once when a
+token names a key it has not seen.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSigningKeys(
+   prisma, 
+   keystoreKey, 
+   passphrase, 
+   accessTokenTtlMs, 
+   settings?, 
+   log?
+): EgradxSigningKeys;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | `undefined` | - |
+| `keystoreKey` | [`SigningKeys`](#signingkeys) | `undefined` | the key pair from the keystore folder (egradx-tls-provider), imported as the first key |
+| `passphrase` | `string` | `undefined` | Java's egradx.security.crypto.passphrase, sealing the stored private keys |
+| `accessTokenTtlMs` | `number` | `undefined` | - |
+| `settings` | `Partial`\<[`SigningKeySettings`](#signingkeysettings)\> | `{}` | - |
+| `log` | \{ `info`: `void`; `warn`: `void`; \} | `console` | - |
+| `log.info` | `undefined` | - |
+| `log.warn` | `undefined` | - |
+
+###### Returns
+
+[`EgradxSigningKeys`](#egradxsigningkeys)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-settings-1"></a> `settings` | `readonly` | [`SigningKeySettings`](#signingkeysettings) | The settings in force; changing them takes effect at the next check. |
+
+#### Methods
+
+##### current()
+
+```ts
+current(): Promise<EgradxCurrentSigningKey>;
+```
+
+The key to sign with now.
+
+###### Returns
+
+`Promise`\<[`EgradxCurrentSigningKey`](#egradxcurrentsigningkey)\>
+
+##### ensure()
+
+```ts
+ensure(): Promise<void>;
+```
+
+Settles the keys: imports the keystore's key if there are none, and rotates the current one if it is due. Run at
+start and every checkIntervalMs; one instance at a time.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### jwks()
+
+```ts
+jwks(): Promise<{
+  keys: Record<string, unknown>[];
+}>;
+```
+
+`{ keys: [...] }`: every key not yet retired, the current one first.
+
+###### Returns
+
+`Promise`\<\{
+  `keys`: `Record`\<`string`, `unknown`\>[];
+\}\>
+
+##### list()
+
+```ts
+list(): Promise<EgradxSigningKeyDto[]>;
+```
+
+Every key, the current first, then the newest.
+
+###### Returns
+
+`Promise`\<[`EgradxSigningKeyDto`](#egradxsigningkeydto)[]\>
+
+##### rotate()
+
+```ts
+rotate(retireNow, byUserId): Promise<EgradxSigningKeyDto[]>;
+```
+
+Rotates now: a new current key; the old one keeps verifying until its tokens have expired, or, with retireNow, stops
+at once, refusing every access token it signed.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `retireNow` | `boolean` | - |
+| `byUserId` | `string` \| `null` | who asked; null for the system |
+
+###### Returns
+
+`Promise`\<[`EgradxSigningKeyDto`](#egradxsigningkeydto)[]\>
+
+##### start()
+
+```ts
+start(): Promise<void>;
+```
+
+Settles the keys, then checks every checkIntervalMs. Before anything else: the keys exist before the first token.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+##### verificationKey()
+
+```ts
+verificationKey(kid): Promise<KeyObject | null>;
+```
+
+The public key a token names in its kid, or the imported key for a token with none; null if it is unknown or
+retired.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `kid` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<`KeyObject` \| `null`\>
 
 ***
 
@@ -3634,11 +4403,11 @@ new EgradxTokenIssuer(
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `keys` | [`SigningKeys`](#signingkeys) |
-| `issuer` | `string` |
-| `ttlMs` | `number` |
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `keys` | \| [`SigningKeys`](#signingkeys) \| (() => `Promise`\<\{ `kid`: `string` \| `null`; `privateKey`: `KeyObject`; \}\>) | the current key, asked for on every token so a rotation takes effect at once (EgradxSigningKeys.current); or always the one key pair, with no kid in the header |
+| `issuer` | `string` | - |
+| `ttlMs` | `number` | - |
 
 ###### Returns
 
@@ -3668,6 +4437,37 @@ issue(
 | `organizationId` | `string` \| `null` | - |
 | `roleId` | `string` \| `null` | - |
 | `sessionId` | `string` | the session (egradx_session) the token belongs to, its sid: ending the session refuses the token. |
+
+###### Returns
+
+`Promise`\<\{
+  `expiresAt`: `Date`;
+  `token`: `string`;
+\}\>
+
+##### issueProbeToken()
+
+```ts
+issueProbeToken(
+   probeId, 
+   organizationId, 
+   sessionId
+): Promise<{
+  expiresAt: Date;
+  token: string;
+}>;
+```
+
+A probe's access token, for opening its stream (docs/probe/phase-2-design.md): `sub` is the probe, `sid` its session
+(so ending the session refuses it), `userType: Remote`, with the access-token lifetime.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `organizationId` | `string` |
+| `sessionId` | `string` |
 
 ###### Returns
 
@@ -3706,7 +4506,7 @@ new EgradxTooManyAttemptsException(retryAfterMs): EgradxTooManyAttemptsException
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -3717,6 +4517,483 @@ new EgradxTooManyAttemptsException(retryAfterMs): EgradxTooManyAttemptsException
 | <a id="property-retryafterms"></a> `retryAfterMs` | `readonly` | `number` | - | - |
 | <a id="property-retryafterseconds"></a> `retryAfterSeconds` | `readonly` | `number` | Whole seconds, rounded up: what Retry-After carries. | - |
 | <a id="property-status-2"></a> `status` | `readonly` | `number` | - | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
+
+***
+
+### EgradxTwoFactorRequiredException
+
+The first factor is proved, and a second is needed (docs/auth/two-factor.md): a 403 TWO_FACTOR_REQUIRED whose details
+carry the challenge to finish with and the methods to choose from. As Java's EgradxTwoFactorRequiredException.
+
+#### Extends
+
+- [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxTwoFactorRequiredException(
+   challenge, 
+   expiresAt, 
+   enrollment, 
+   methods
+): EgradxTwoFactorRequiredException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challenge` | `string` |
+| `expiresAt` | `string` |
+| `enrollment` | `boolean` |
+| `methods` | readonly [`EgradxTwoFactorOptionDto`](#egradxtwofactoroptiondto)[] |
+
+###### Returns
+
+[`EgradxTwoFactorRequiredException`](#egradxtwofactorrequiredexception)
+
+###### Overrides
+
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-challenge"></a> `challenge` | `readonly` | `string` | - |
+| <a id="property-code-3"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-3"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-3"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
+
+***
+
+### EgradxTwoFactorService
+
+Two-factor sign-in (docs/auth/two-factor.md): whether a sign-in needs a second factor, the challenge it gets instead of
+a session, the codes and authenticator apps that finish it, remembered devices, and a person's own methods. As Java's
+EgradxTwoFactorService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxTwoFactorService(
+   prisma, 
+   passwords, 
+   codes, 
+   passphrase, 
+   settings
+): EgradxTwoFactorService;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | - |
+| `passwords` | [`PasswordEncoder`](#passwordencoder) | - |
+| `codes` | \{ `sender?`: [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender); \} | the code sender, which may be set later |
+| `codes.sender?` | [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender) | - |
+| `passphrase` | `string` | seals authenticator secrets, as it seals the signing keys |
+| `settings` | [`TwoFactorSettings`](#twofactorsettings) | - |
+
+###### Returns
+
+[`EgradxTwoFactorService`](#egradxtwofactorservice)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-settings-2"></a> `settings` | `readonly` | [`TwoFactorSettings`](#twofactorsettings) |
+
+#### Accessors
+
+##### enabled
+
+###### Get Signature
+
+```ts
+get enabled(): boolean;
+```
+
+###### Returns
+
+`boolean`
+
+#### Methods
+
+##### confirm()
+
+```ts
+confirm(
+   userId, 
+   organizationId, 
+   methodId, 
+   code
+): Promise<EgradxTwoFactorMethodDto>;
+```
+
+Turns on a method being set up, with its first code.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+| `methodId` | `string` |
+| `code` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxTwoFactorMethodDto`](#egradxtwofactormethoddto)\>
+
+##### forgetDevices()
+
+```ts
+forgetDevices(userId, organizationId): Promise<void>;
+```
+
+Forgets every remembered device: sign-in asks for the second factor again everywhere.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### remove()
+
+```ts
+remove(
+   userId, 
+   organizationId, 
+   methodId
+): Promise<void>;
+```
+
+Removes a method. The last one cannot go while an organization the person belongs to requires two-factor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+| `methodId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### requiredBy()
+
+```ts
+requiredBy(userId): Promise<string[]>;
+```
+
+The names of the organizations the person belongs to that require two-factor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<`string`[]\>
+
+##### requireForSwitch()
+
+```ts
+requireForSwitch(
+   user, 
+   organizationId, 
+   carried, 
+   leavingSessionId
+): Promise<string | null>;
+```
+
+Called when a signed-in person switches into `organizationId`: only that organization's requirement matters, and a
+session already proved by a second factor (`carried`) carries it over. Answers the new session's second factor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `UserRow` |
+| `organizationId` | `string` |
+| `carried` | `string` \| `null` |
+| `leavingSessionId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+##### requireSecondFactor()
+
+```ts
+requireSecondFactor(
+   user, 
+   organizationId, 
+   firstFactor
+): Promise<string | null>;
+```
+
+Called by sign-in once the first factor is proved and the organization chosen. Null if no second factor is needed,
+`device` for a remembered device; else throws EgradxTwoFactorRequiredException: the person has two-factor on, or the
+organization requires it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `UserRow` |
+| `organizationId` | `string` \| `null` |
+| `firstFactor` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+##### reset()
+
+```ts
+reset(
+   organizationId, 
+   actorId, 
+   actorLabel, 
+   userId
+): Promise<void>;
+```
+
+An administrator resets a member's two-factor: all their methods and remembered devices go. Where it is required, they
+set it up again at their next sign-in. NOT_FOUND if `userId` is not a member of `organizationId`.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `organizationId` | `string` \| `null` | - |
+| `actorId` | `string` \| `null` | the administrator, or null for a service account or system caller (recorded by actorLabel) |
+| `actorLabel` | `string` \| `null` | - |
+| `userId` | `string` | - |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### security()
+
+```ts
+security(organizationId): Promise<EgradxOrganizationSecurityDto>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOrganizationSecurityDto`](#egradxorganizationsecuritydto)\>
+
+##### send()
+
+```ts
+send(challengeToken, methodId): Promise<EgradxTwoFactorCodeSentDto>;
+```
+
+Sends a code to one of the challenge's methods.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challengeToken` | `string` |
+| `methodId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxTwoFactorCodeSentDto`](#egradxtwofactorcodesentdto)\>
+
+##### setAuthService()
+
+```ts
+setAuthService(authService): void;
+```
+
+Sign-in calls this service, and this service finishes sign-in.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authService` | [`EgradxAuthService`](#egradxauthservice) |
+
+###### Returns
+
+`void`
+
+##### setGrantGuard()
+
+```ts
+setGrantGuard(grants): void;
+```
+
+"You can't give what you don't have" (docs/auth/access-control.md); set by createAuth.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `grants` | [`EgradxGrantGuard`](#egradxgrantguard) |
+
+###### Returns
+
+`void`
+
+##### startCodeMethod()
+
+```ts
+startCodeMethod(
+   userId, 
+   organizationId, 
+   request
+): Promise<EgradxTwoFactorCodeSentDto>;
+```
+
+Codes to an address: a verified contact (contactId) or the sign-in email (type 'email'). A code is sent there now, and confirm() turns the method on.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+| `request` | \{ `contactId?`: `string` \| `null`; `type?`: `string` \| `null`; \} |
+| `request.contactId?` | `string` \| `null` |
+| `request.type?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxTwoFactorCodeSentDto`](#egradxtwofactorcodesentdto)\>
+
+##### startTotp()
+
+```ts
+startTotp(userId): Promise<EgradxTotpSetupDto>;
+```
+
+An authenticator app to add, confirmed by confirm(). Replaces one being set up. TWO_FACTOR_METHOD_EXISTS if one is on.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxTotpSetupDto`](#egradxtotpsetupdto)\>
+
+##### status()
+
+```ts
+status(userId, organizationId): Promise<EgradxTwoFactorStatusDto>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxTwoFactorStatusDto`](#egradxtwofactorstatusdto)\>
+
+##### totpSetup()
+
+```ts
+totpSetup(challengeToken): Promise<EgradxTotpSetupDto>;
+```
+
+While setting up during sign-in: an authenticator app to add, confirmed by verify.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challengeToken` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxTotpSetupDto`](#egradxtotpsetupdto)\>
+
+##### updateSecurity()
+
+```ts
+updateSecurity(
+   organizationId, 
+   actorId, 
+   actorLabel, 
+   request
+): Promise<EgradxOrganizationSecurityDto>;
+```
+
+Only what is given changes.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `actorId` | `string` \| `null` |
+| `actorLabel` | `string` \| `null` |
+| `request` | \{ `twoFactorRequired?`: `boolean` \| `null`; `twoFactorTextCodes?`: `boolean` \| `null`; \} |
+| `request.twoFactorRequired?` | `boolean` \| `null` |
+| `request.twoFactorTextCodes?` | `boolean` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOrganizationSecurityDto`](#egradxorganizationsecuritydto)\>
+
+##### verify()
+
+```ts
+verify(request): Promise<EgradxAuthResult>;
+```
+
+Finishes signing in: checks the code, ends the challenge, and starts the session; with `rememberDevice`, the answer
+also carries the remembered device.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | \{ `challenge`: `string`; `code`: `string`; `methodId`: `string`; `rememberDevice`: `boolean`; \} |
+| `request.challenge` | `string` |
+| `request.code` | `string` |
+| `request.methodId` | `string` |
+| `request.rememberDevice` | `boolean` |
+
+###### Returns
+
+`Promise`\<[`EgradxAuthResult`](#egradxauthresult)\>
 
 ***
 
@@ -3878,7 +5155,7 @@ new EgradxZohoSignInProvider(settings, client): EgradxZohoSignInProvider;
 
 ###### Inherited from
 
-[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-10)
+[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-13)
 
 #### Properties
 
@@ -4102,7 +5379,7 @@ new OidcException(message, options?): OidcException;
 
 ###### Inherited from
 
-[`EgradxSignInProviderException`](#egradxsigninproviderexception).[`constructor`](#constructor-20)
+[`EgradxSignInProviderException`](#egradxsigninproviderexception).[`constructor`](#constructor-25)
 
 ## Interfaces
 
@@ -4128,9 +5405,13 @@ new OidcException(message, options?): OidcException;
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
+| <a id="property-access"></a> `access` | `readonly` | [`EgradxAccess`](#egradxaccess) | Record rules: may the current caller do this action to this record? (docs/auth/access-control.md) |
+| <a id="property-authenticatecaller"></a> `authenticateCaller` | `readonly` | [`EgradxCallerAuthenticator`](#egradxcallerauthenticator) | The caller an `Authorization` value names (a person's token, a service account's token or an API key), checked afresh: the one check behind authenticateWith() and the gRPC server, so both transports accept and refuse the same callers. |
 | <a id="property-authservice"></a> `authService` | `readonly` | [`EgradxAuthService`](#egradxauthservice) | - |
+| <a id="property-discovery"></a> `discovery` | `readonly` | `Record`\<`string`, `unknown`\> | The discovery document served at /.well-known/openid-configuration: the issuer, and the JWKS and token endpoint under it. It only helps another service when the issuer is this application's public URL. |
 | <a id="property-emailchanges"></a> `emailChanges` | `readonly` | [`EgradxEmailChangeService`](#egradxemailchangeservice) | - |
 | <a id="property-emailcodes"></a> `emailCodes` | `readonly` | [`EgradxEmailCodeService`](#egradxemailcodeservice) | Signing in by an emailed code, and signing up. |
+| <a id="property-grants"></a> `grants` | `readonly` | [`EgradxGrantGuard`](#egradxgrantguard) | "You can't give what you don't have": what the IAM endpoints check before granting or assigning permissions. |
 | <a id="property-invitations"></a> `invitations` | `readonly` | [`EgradxInvitationService`](#egradxinvitationservice) | - |
 | <a id="property-oidc"></a> `oidc` | `readonly` | [`EgradxOidcService`](#egradxoidcservice) | Signing in with OpenID Connect providers, and linking them from the profile. |
 | <a id="property-organizations-1"></a> `organizations` | `readonly` | [`EgradxOrganizationService`](#egradxorganizationservice) | - |
@@ -4142,10 +5423,16 @@ new OidcException(message, options?): OidcException;
 | <a id="property-provisioning"></a> `provisioning` | `readonly` | [`EgradxOrganizationProvisioningService`](#egradxorganizationprovisioningservice) | - |
 | <a id="property-resolvecaller"></a> `resolveCaller` | `readonly` | (`token`) => `Promise`\<[`EgradxCaller`](#egradxcaller) \| `null`\> | For @babulvaibhav/egradx-express's authenticate(): resolves each request's caller afresh. |
 | <a id="property-roles"></a> `roles` | `readonly` | [`EgradxRoleService`](#egradxroleservice) | - |
+| <a id="property-runas"></a> `runAs` | `readonly` | `object` | Runs application code (a scheduled job, a queue consumer) as a named system caller: runAs.system(name, organizationId, authorities, fn). |
+| `runAs.system` | `public` | `T` | - |
+| <a id="property-serviceaccounts"></a> `serviceAccounts` | `readonly` | [`EgradxServiceAccountService`](#egradxserviceaccountservice) | The organization's service accounts and their keys; recognising API keys and client credentials. |
 | <a id="property-sessions"></a> `sessions` | `readonly` | [`EgradxSessionService`](#egradxsessionservice) | - |
+| <a id="property-signingkeys"></a> `signingKeys` | `readonly` | [`EgradxSigningKeys`](#egradxsigningkeys) | The keys tokens are signed with: the current one, rotating it, the JWKS (docs/auth/signing-keys.md). |
 | <a id="property-signup"></a> `signup` | `readonly` | `Readonly`\<[`SignupSettings`](#signupsettings)\> | The sign-up settings in force (with their defaults). |
+| <a id="property-tokenissuer"></a> `tokenIssuer` | `readonly` | [`EgradxTokenIssuer`](#egradxtokenissuer) | Issues access tokens: a person's at sign-in, and a probe's (issueProbeToken) for the probe service. |
+| <a id="property-twofactor"></a> `twoFactor` | `readonly` | [`EgradxTwoFactorService`](#egradxtwofactorservice) | Two-factor sign-in: challenges, a person's methods, remembered devices, the organization's rule (docs/auth/two-factor.md). |
 | <a id="property-users"></a> `users` | `readonly` | [`EgradxUserService`](#egradxuserservice) | - |
-| <a id="property-verifier"></a> `verifier` | `readonly` | `TokenVerifier` | Verifies access tokens issued here (and by a Java application sharing the keys and issuer). |
+| <a id="property-verifier"></a> `verifier` | `readonly` | `TokenVerifier` | Verifies access tokens issued here (and by an application of another language sharing the database and issuer). |
 
 #### Methods
 
@@ -4247,13 +5534,49 @@ setContactVerificationSender(sender): void;
 
 `void`
 
+##### setProbeCallers()
+
+```ts
+setProbeCallers(callers): void;
+```
+
+Who recognises probes' tokens on every call; the probe service sets it. As Java's EgradxProbeCallers bean.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `callers` | [`EgradxProbeCallers`](#egradxprobecallers) \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### setTwoFactorCodeSender()
+
+```ts
+setTwoFactorCodeSender(sender): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sender` | [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender) \| `undefined` |
+
+###### Returns
+
+`void`
+
 ##### start()
 
 ```ts
 start(): Promise<void>;
 ```
 
-Seeds the catalog, the platform organization and its administrator (unless disabled), and starts the cleanup.
+Settles the signing keys (importing the keystore key into an empty database, rotating a key that is due) and checks
+them on a schedule; seeds the catalog, the platform organization and its administrator (unless disabled), and starts
+the cleanup.
 
 ###### Returns
 
@@ -4267,6 +5590,7 @@ Seeds the catalog, the platform organization and its administrator (unless disab
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-accesspolicies"></a> `accessPolicies?` | [`EgradxAccessPolicy`](#egradxaccesspolicy)[] | Record rules (docs/auth/access-control.md): one policy per record type, asked by auth.access.can/require and requireAccess(); more can be added with auth.access.register(). As Java's EgradxAccessPolicy beans. |
 | <a id="property-accesstokenttlminutes"></a> `accessTokenTtlMinutes?` | `number` | - |
 | <a id="property-account"></a> `account?` | `Partial`\<[`AccountSettings`](#accountsettings)\> | - |
 | <a id="property-accountmessages"></a> `accountMessages?` | [`EgradxAccountMessageSender`](#egradxaccountmessagesender) | Account messages (reset links, invitations, email-change codes); the notification bridge provides one. |
@@ -4294,9 +5618,11 @@ Seeds the catalog, the platform organization and its administrator (unless disab
 | `oidc.providerFactories?` | [`SignInProviderFactory`](#signinproviderfactory)[] | - |
 | `oidc.providers?` | `Record`\<`string`, [`OidcProviderSettings`](#oidcprovidersettings)\> | - |
 | <a id="property-onorganizationcreated"></a> `onOrganizationCreated?` | [`OrganizationCreatedListener`](#organizationcreatedlistener)[] | Run inside the transaction creating an organization: add the application's own default roles. |
+| <a id="property-passphrase"></a> `passphrase?` | `string` | Seals the signing keys kept in the database (Java: egradx.security.crypto.passphrase). Default: keys.passphrase; required when keys is a key pair. |
 | <a id="property-passwordencoder"></a> `passwordEncoder?` | [`PasswordEncoder`](#passwordencoder) | - |
 | <a id="property-platform-1"></a> `platform?` | `Partial`\<[`PlatformSettings`](#platformsettings)\> | - |
 | <a id="property-prisma"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | The application's PrismaClient. |
+| <a id="property-probecallers"></a> `probeCallers?` | [`EgradxProbeCallers`](#egradxprobecallers) | Recognises probes' tokens; the probe service sets it (also with setProbeCallers()). Without it a probe's token is refused. |
 | <a id="property-profile"></a> `profile?` | `Partial`\<[`ProfileSettings`](#profilesettings)\> | - |
 | <a id="property-ratelimit"></a> `rateLimit?` | `object` | Limits on wrong passwords; or `limiter` to count somewhere shared across instances. |
 | `rateLimit.enabled?` | `boolean` | - |
@@ -4307,7 +5633,81 @@ Seeds the catalog, the platform organization and its administrator (unless disab
 | <a id="property-refreshtokenreusegraceseconds"></a> `refreshTokenReuseGraceSeconds?` | `number` | How long a refresh token replaced by a refresh still renews its session, in seconds, so that two callers refreshing with it at once both carry on; presented after that, it ends the session as a stolen copy. Default 30. |
 | <a id="property-refreshtokenttldays"></a> `refreshTokenTtlDays?` | `number` | How long a session lasts, in days: its refresh tokens stop working this long after sign-in, however often they rotate. |
 | <a id="property-roleauthoritiescachettlseconds"></a> `roleAuthoritiesCacheTtlSeconds?` | `number` | How long a role's authorities are cached before being read again, even without an edit evicting them. |
+| <a id="property-serviceaccounts-1"></a> `serviceAccounts?` | `Partial`\<[`ServiceAccountSettings`](#serviceaccountsettings)\> | Service accounts (docs/auth/service-accounts.md): `enabled` (default true) accepts API keys and client-credentials tokens at all; `tokenTtlMs` (15 minutes) is how long a client-credentials access token lasts. Java: egradx.auth.service-accounts.*. |
+| <a id="property-signingkeys-1"></a> `signingKeys?` | `Partial`\<[`SigningKeySettings`](#signingkeysettings)\> | The keys tokens are signed with, kept in the database, rotated and published as a JWKS (docs/auth/signing-keys.md): `autoRotate` (default true), `rotationPeriodMs` (90 days), `checkIntervalMs` (1 hour). Java: egradx.auth.signing-keys.*. |
 | <a id="property-signup-1"></a> `signup?` | `Partial`\<[`SignupSettings`](#signupsettings)\> | Who may make an account of their own (docs/auth/sign-in-methods.md): `mode` `invitation` (the default) or `organization` (anyone may sign up, with a new organization they administer), `allowedEmailDomains` (empty allows any), and `legacyRegister` to keep the deprecated POST /egradx/auth/register (default false: SIGNUP_DISABLED). |
+| <a id="property-twofactor-1"></a> `twoFactor?` | `Partial`\<[`TwoFactorSettings`](#twofactorsettings)\> | Two-factor sign-in (docs/auth/two-factor.md): `enabled` (default true), `methods` (totp, email, sms, whatsapp), `issuer` (EGRADX, what an authenticator app shows), `challengeTtlMs` (10 minutes), `codeTtlMs` (10 minutes), `resendIntervalMs` (60 s), `maxAttempts` (5), `rememberDeviceMs` (30 days; 0 turns remembering off). Java: egradx.auth.two-factor.*. |
+| <a id="property-twofactorcodes"></a> `twoFactorCodes?` | [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender) | Sends two-factor codes by email, SMS or WhatsApp; the notification bridge provides one. Without one, only authenticator apps. |
+
+***
+
+### EgradxAccessPolicy
+
+The application's rule for one kind of its records (`order`, `ticket` …): may this caller do this action to this
+record? One per type (docs/auth/access-control.md). As Java's EgradxAccessPolicy.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-resourcetype"></a> `resourceType` | `readonly` | `string` |
+
+#### Methods
+
+##### decide()
+
+```ts
+decide(request): 
+  | EgradxAccessDecision
+| Promise<EgradxAccessDecision>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxAccessRequest`](#egradxaccessrequest) |
+
+###### Returns
+
+  \| [`EgradxAccessDecision`](#egradxaccessdecision)
+  \| `Promise`\<[`EgradxAccessDecision`](#egradxaccessdecision)\>
+
+***
+
+### EgradxAccessRequest
+
+Who wants to do what, to which record. As Java's EgradxAccessPolicy.Request.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-action"></a> `action` | `readonly` | `string` | What the endpoint does: read, cancel, approve … |
+| <a id="property-authorities"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | - |
+| <a id="property-organizationid"></a> `organizationId` | `readonly` | `string` | - |
+| <a id="property-resourceid"></a> `resourceId` | `readonly` | `string` \| `null` | The record's id, as the endpoint has it. |
+| <a id="property-resourcetype-1"></a> `resourceType` | `readonly` | `string` | - |
+| <a id="property-systemlabel"></a> `systemLabel` | `readonly` | `string` \| `null` | Set for a service account or a system caller, null for a person. |
+| <a id="property-userid"></a> `userId` | `readonly` | `string` \| `null` | The person or service account; null for a runAs.system caller. |
+
+#### Methods
+
+##### has()
+
+```ts
+has(authority): boolean;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authority` | `string` |
+
+###### Returns
+
+`boolean`
 
 ***
 
@@ -4585,7 +5985,7 @@ application: egradx-audit's and egradx-notification's arrive this way. As Java's
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-authorities"></a> `authorities` | readonly [`EgradxAuthorityDefinition`](#egradxauthoritydefinition)[] | Seeded at startup, if absent. |
+| <a id="property-authorities-1"></a> `authorities` | readonly [`EgradxAuthorityDefinition`](#egradxauthoritydefinition)[] | Seeded at startup, if absent. |
 | <a id="property-organizationadmin-1"></a> `organizationAdmin?` | readonly `string`[] | Of those, the ones every organization's Admin role holds. |
 | <a id="property-platformonly-1"></a> `platformOnly?` | readonly `string`[] | Of those, the ones only a role in the platform organization may hold. |
 
@@ -4624,19 +6024,20 @@ What sign-in, refresh and switching organization return. As Java's EgradxAuthRes
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-accesstoken"></a> `accessToken` | `string` |
-| <a id="property-authorities-1"></a> `authorities` | `string`[] |
-| <a id="property-expiresat"></a> `expiresAt` | `string` |
-| <a id="property-organizationid"></a> `organizationId` | `string` \| `null` |
-| <a id="property-organizationname-1"></a> `organizationName` | `string` \| `null` |
-| <a id="property-platformorganization"></a> `platformOrganization` | `boolean` |
-| <a id="property-refreshtoken"></a> `refreshToken` | `string` |
-| <a id="property-roleid"></a> `roleId` | `string` \| `null` |
-| <a id="property-rolename"></a> `roleName` | `string` \| `null` |
-| <a id="property-tokentype"></a> `tokenType` | `"Bearer"` |
-| <a id="property-user"></a> `user` | [`EgradxUserDto`](#egradxuserdto) |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-accesstoken"></a> `accessToken` | `string` | - |
+| <a id="property-authorities-2"></a> `authorities` | `string`[] | - |
+| <a id="property-expiresat"></a> `expiresAt` | `string` | - |
+| <a id="property-organizationid-1"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationname-1"></a> `organizationName` | `string` \| `null` | - |
+| <a id="property-platformorganization"></a> `platformOrganization` | `boolean` | - |
+| <a id="property-refreshtoken"></a> `refreshToken` | `string` | - |
+| <a id="property-roleid"></a> `roleId` | `string` \| `null` | - |
+| <a id="property-rolename"></a> `roleName` | `string` \| `null` | - |
+| <a id="property-tokentype"></a> `tokenType` | `"Bearer"` | - |
+| <a id="property-trusteddevice"></a> `trustedDevice?` | `string` | Only after a second factor with "remember this device": the token to send as X-Egradx-Trusted-Device on later sign-ins (docs/auth/two-factor.md). Absent otherwise. |
+| <a id="property-user"></a> `user` | [`EgradxUserDto`](#egradxuserdto) | - |
 
 ***
 
@@ -4655,20 +6056,21 @@ EgradxTenantContext together.
 | Property | Modifier | Type | Description | Overrides | Inherited from |
 | ------ | ------ | ------ | ------ | ------ | ------ |
 | <a id="property-activeaccountid"></a> `activeAccountId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`activeAccountId`](/docs/reference/node/egradx-express) |
-| <a id="property-authorities-2"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The current authorities of the caller's role in that organization; never from the token. | - | - |
+| <a id="property-authorities-3"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The current authorities of the caller's role in that organization; never from the token. | - | - |
 | <a id="property-claims"></a> `claims` | `readonly` | `Readonly`\<`Record`\<`string`, `unknown`\>\> | The free-form `claims` claim, or {}. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`claims`](/docs/reference/node/egradx-express) |
 | <a id="property-expiresat-1"></a> `expiresAt` | `readonly` | `Date` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`expiresAt`](/docs/reference/node/egradx-express) |
 | <a id="property-issuedat"></a> `issuedAt` | `readonly` | `Date` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`issuedAt`](/docs/reference/node/egradx-express) |
 | <a id="property-issuer-3"></a> `issuer` | `readonly` | `string` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`issuer`](/docs/reference/node/egradx-express) |
-| <a id="property-organizationid-1"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in, null if none. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`organizationId`](/docs/reference/node/egradx-express) | - |
+| <a id="property-organizationid-2"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in, null if none. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`organizationId`](/docs/reference/node/egradx-express) | - |
 | <a id="property-platformroles"></a> `platformRoles` | `readonly` | `ReadonlySet`\<`string`\> | From `platformAccess.roles`, which egradx-auth doesn't issue (see docs/architecture/restructure-log.md R2). | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`platformRoles`](/docs/reference/node/egradx-express) |
 | <a id="property-platformsession"></a> `platformSession` | `readonly` | `boolean` | Whether this session is scoped to the platform organization: platform powers are per session. | - | - |
 | <a id="property-primaryaccountid"></a> `primaryAccountId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`primaryAccountId`](/docs/reference/node/egradx-express) |
 | <a id="property-roleid-1"></a> `roleId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`roleId`](/docs/reference/node/egradx-express) |
 | <a id="property-scope"></a> `scope` | `readonly` | `ReadonlySet`\<`string`\> | From the comma-delimited `scope` claim. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`scope`](/docs/reference/node/egradx-express) |
 | <a id="property-sessionid"></a> `sessionId` | `readonly` | `string` | The session the token belongs to (its sid), checked live on this request. As Java's EgradxAuthenticatedPrincipal.sessionId. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`sessionId`](/docs/reference/node/egradx-express) | - |
+| <a id="property-systemlabel-1"></a> `systemLabel?` | `readonly` | `string` | Not a person: a service account (`service-account:<name>`; userId is its id, sessionId its key's) or code running as a system caller (runAs.system; userId is empty). The audit trail records it as a SYSTEM actor with this label. As Java's EgradxTenantContext.systemLabel. Absent for a person. | - | - |
 | <a id="property-token"></a> `token` | `readonly` | `string` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`token`](/docs/reference/node/egradx-express) |
-| <a id="property-userid"></a> `userId` | `readonly` | `string` | The `sub` claim. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`userId`](/docs/reference/node/egradx-express) |
+| <a id="property-userid-1"></a> `userId` | `readonly` | `string` | The `sub` claim. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`userId`](/docs/reference/node/egradx-express) |
 | <a id="property-username"></a> `username` | `readonly` | `string` | - | - | - |
 | <a id="property-usertype"></a> `userType` | `readonly` | `"Human"` \| `"Remote"` \| `"System"` \| `"Service"` \| `"Guest"` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`userType`](/docs/reference/node/egradx-express) |
 
@@ -4698,7 +6100,7 @@ EgradxTenantContext together.
 | <a id="property-createdat"></a> `createdAt` | `string` |
 | <a id="property-id-1"></a> `id` | `string` |
 | <a id="property-label"></a> `label` | `string` \| `null` |
-| <a id="property-organizationid-2"></a> `organizationId` | `string` \| `null` |
+| <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` |
 | <a id="property-primary"></a> `primary` | `boolean` |
 | <a id="property-updatedat"></a> `updatedAt` | `string` |
 | <a id="property-verified"></a> `verified` | `boolean` |
@@ -4782,15 +6184,82 @@ send(challenge): Promise<void>;
 
 ***
 
+### EgradxCreateServiceAccountRequest
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-description-2"></a> `description?` | `string` \| `null` |
+| <a id="property-name-4"></a> `name` | `string` |
+| <a id="property-roleid-3"></a> `roleId` | `string` |
+
+***
+
+### EgradxCreateServiceKeyRequest
+
+`expiresAt`: optional, an ISO-8601 instant; a key without one works until revoked.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-expiresat-2"></a> `expiresAt?` | `string` \| `null` |
+| <a id="property-name-5"></a> `name` | `string` |
+
+***
+
+### EgradxCurrentSigningKey
+
+The key to sign with now, and its id.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-kid"></a> `kid` | `string` |
+| <a id="property-privatekey"></a> `privateKey` | `KeyObject` |
+
+***
+
 ### EgradxEmailChangeStartedDto
 
 #### Properties
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-expiresat-2"></a> `expiresAt` | `string` |
+| <a id="property-expiresat-3"></a> `expiresAt` | `string` |
 | <a id="property-newemail"></a> `newEmail` | `string` |
 | <a id="property-resendavailableat"></a> `resendAvailableAt` | `string` |
+
+***
+
+### EgradxGuardAccess
+
+One record rule a route asks: `can(type, <path parameter idParam>, action)`, held by default as `type.action`.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-action-1"></a> `action` | `readonly` | `string` |
+| <a id="property-authority"></a> `authority` | `readonly` | `string` |
+| <a id="property-idparam"></a> `idParam` | `readonly` | `string` |
+| <a id="property-type"></a> `type` | `readonly` | `string` |
+
+***
+
+### EgradxGuardMetadata
+
+What a guard (or a route's guards together) checks: every one of `all`, one of `any` when not empty, each record rule.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-access-1"></a> `access` | `readonly` | readonly [`EgradxGuardAccess`](#egradxguardaccess)[] |
+| <a id="property-all"></a> `all` | `readonly` | readonly `string`[] |
+| <a id="property-any"></a> `any` | `readonly` | readonly `string`[] |
 
 ***
 
@@ -4803,16 +6272,16 @@ send(challenge): Promise<void>;
 | <a id="property-acceptedat"></a> `acceptedAt` | `string` \| `null` |
 | <a id="property-createdat-1"></a> `createdAt` | `string` |
 | <a id="property-email-1"></a> `email` | `string` |
-| <a id="property-expiresat-3"></a> `expiresAt` | `string` |
+| <a id="property-expiresat-4"></a> `expiresAt` | `string` |
 | <a id="property-id-2"></a> `id` | `string` |
 | <a id="property-invitedbyname"></a> `invitedByName` | `string` \| `null` |
 | <a id="property-invitedbyuserid"></a> `invitedByUserId` | `string` \| `null` |
 | <a id="property-lastsentat"></a> `lastSentAt` | `string` |
-| <a id="property-organizationid-3"></a> `organizationId` | `string` |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` |
 | <a id="property-resendavailableat-1"></a> `resendAvailableAt` | `string` |
-| <a id="property-roleid-3"></a> `roleId` | `string` |
+| <a id="property-roleid-4"></a> `roleId` | `string` |
 | <a id="property-rolename-1"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-3"></a> `status` | `string` |
+| <a id="property-status-4"></a> `status` | `string` |
 
 ***
 
@@ -4824,9 +6293,9 @@ send(challenge): Promise<void>;
 | ------ | ------ |
 | <a id="property-accountexists"></a> `accountExists` | `boolean` |
 | <a id="property-email-2"></a> `email` | `string` |
-| <a id="property-expiresat-4"></a> `expiresAt` | `string` |
+| <a id="property-expiresat-5"></a> `expiresAt` | `string` |
 | <a id="property-invitername"></a> `inviterName` | `string` \| `null` |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` |
+| <a id="property-organizationid-5"></a> `organizationId` | `string` |
 | <a id="property-organizationname-2"></a> `organizationName` | `string` |
 | <a id="property-rolename-2"></a> `roleName` | `string` \| `null` |
 
@@ -4841,12 +6310,12 @@ An organization the person belongs to, for a picker.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-current"></a> `current` | `boolean` |
-| <a id="property-name-4"></a> `name` | `string` |
-| <a id="property-organizationid-5"></a> `organizationId` | `string` |
+| <a id="property-name-6"></a> `name` | `string` |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` |
 | <a id="property-platformorganization-1"></a> `platformOrganization` | `boolean` |
-| <a id="property-roleid-4"></a> `roleId` | `string` |
+| <a id="property-roleid-5"></a> `roleId` | `string` |
 | <a id="property-rolename-3"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-4"></a> `status` | `string` |
+| <a id="property-status-5"></a> `status` | `string` |
 
 ***
 
@@ -4862,7 +6331,7 @@ The settings of one OpenID Connect provider. As Java's EgradxOidcSignInProvider.
 | <a id="property-clientsecret"></a> `clientSecret` | `readonly` | `string` |
 | <a id="property-id-3"></a> `id` | `readonly` | `string` |
 | <a id="property-issuer-4"></a> `issuer` | `readonly` | `string` |
-| <a id="property-name-5"></a> `name` | `readonly` | `string` |
+| <a id="property-name-7"></a> `name` | `readonly` | `string` |
 | <a id="property-scopes"></a> `scopes` | `readonly` | readonly `string`[] |
 | <a id="property-trustemail"></a> `trustEmail` | `readonly` | `boolean` |
 
@@ -4877,7 +6346,7 @@ Told when an organization is created, inside its transaction: add the applicatio
 | Property | Type |
 | ------ | ------ |
 | <a id="property-adminrolename"></a> `adminRoleName` | `string` |
-| <a id="property-organizationid-6"></a> `organizationId` | `string` |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` |
 | <a id="property-organizationname-3"></a> `organizationName` | `string` |
 
 ***
@@ -4890,9 +6359,20 @@ Told when an organization is created, inside its transaction: add the applicatio
 | ------ | ------ |
 | <a id="property-createdat-2"></a> `createdAt` | `string` |
 | <a id="property-id-4"></a> `id` | `string` |
-| <a id="property-name-6"></a> `name` | `string` |
-| <a id="property-status-5"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
+| <a id="property-name-8"></a> `name` | `string` |
+| <a id="property-status-6"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
 | <a id="property-updatedat-1"></a> `updatedAt` | `string` |
+
+***
+
+### EgradxOrganizationSecurityDto
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-twofactorrequired"></a> `twoFactorRequired` | `boolean` |
+| <a id="property-twofactortextcodes"></a> `twoFactorTextCodes` | `boolean` |
 
 ***
 
@@ -4906,9 +6386,9 @@ Told when an organization is created, inside its transaction: add the applicatio
 | <a id="property-createdat-3"></a> `createdAt` | `string` | - |
 | <a id="property-email-3"></a> `email` | `string` | - |
 | <a id="property-id-5"></a> `id` | `string` | - |
-| <a id="property-name-7"></a> `name` | `string` | The display name, or the username when there is none. |
-| <a id="property-organizationid-7"></a> `organizationId` | `string` | - |
-| <a id="property-roleid-5"></a> `roleId` | `string` | - |
+| <a id="property-name-9"></a> `name` | `string` | The display name, or the username when there is none. |
+| <a id="property-organizationid-8"></a> `organizationId` | `string` | - |
+| <a id="property-roleid-6"></a> `roleId` | `string` | - |
 | <a id="property-rolename-4"></a> `roleName` | `string` \| `null` | - |
 | <a id="property-updatedat-2"></a> `updatedAt` | `string` | - |
 | <a id="property-username-2"></a> `username` | `string` | - |
@@ -4930,6 +6410,51 @@ Told when an organization is created, inside its transaction: add the applicatio
 
 ***
 
+### EgradxProbeCaller
+
+A probe calling, in its live session. As Java's EgradxProbeCallers.ProbeCaller.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-clusterid"></a> `clusterId` | `readonly` | `string` |
+| <a id="property-name-10"></a> `name` | `readonly` | `string` |
+| <a id="property-organizationid-9"></a> `organizationId` | `readonly` | `string` |
+| <a id="property-probeid"></a> `probeId` | `readonly` | `string` |
+| <a id="property-sessionid-1"></a> `sessionId` | `readonly` | `string` |
+
+***
+
+### EgradxProbeCallers
+
+Recognises probes calling with their access token (`userType: Remote`, docs/probe/phase-2-design.md). The probe
+service provides it (auth.setProbeCallers); without one, no probe is recognised and a probe's token is refused. As
+Java's EgradxProbeCallers.
+
+#### Methods
+
+##### byToken()
+
+```ts
+byToken(probeId, sessionId): Promise<EgradxProbeCaller | undefined>;
+```
+
+The probe, if the session is still its live one and the probe and its cluster are active.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `sessionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeCaller`](#egradxprobecaller) \| `undefined`\>
+
+***
+
 ### EgradxProviderIdentity
 
 Who a provider says signed in. As Java's EgradxProviderIdentity.
@@ -4941,7 +6466,7 @@ Who a provider says signed in. As Java's EgradxProviderIdentity.
 | <a id="property-email-4"></a> `email` | `string` \| `null` | Their email, if the provider gives one. |
 | <a id="property-emailverified"></a> `emailVerified` | `boolean` \| `null` | Whether the provider says it checked the email; null if it does not say, in which case `trustEmail` decides. |
 | <a id="property-issuer-5"></a> `issuer` | `string` | Who vouches for the subject: the OpenID Connect issuer, or a fixed address for another kind of provider (`https://github.com`); with `subject`, the stable identity linked to an account. |
-| <a id="property-name-8"></a> `name` | `string` \| `null` | Their name, if given. |
+| <a id="property-name-11"></a> `name` | `string` \| `null` | Their name, if given. |
 | <a id="property-subject"></a> `subject` | `string` | The provider's own id for the person, never reused. |
 
 ***
@@ -4952,12 +6477,71 @@ Who a provider says signed in. As Java's EgradxProviderIdentity.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-description-2"></a> `description` | `string` \| `null` |
+| <a id="property-description-3"></a> `description` | `string` \| `null` |
 | <a id="property-id-6"></a> `id` | `string` |
 | <a id="property-issystem"></a> `isSystem` | `boolean` |
-| <a id="property-name-9"></a> `name` | `string` |
-| <a id="property-organizationid-8"></a> `organizationId` | `string` |
+| <a id="property-name-12"></a> `name` | `string` |
+| <a id="property-organizationid-10"></a> `organizationId` | `string` |
 | <a id="property-permissions"></a> `permissions` | [`EgradxAuthorityDto`](#egradxauthoritydto)[] |
+
+***
+
+### EgradxServiceAccountDto
+
+A service account (docs/auth/service-accounts.md). As Java's EgradxServiceAccountDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-active-1"></a> `active` | `boolean` |
+| <a id="property-createdat-4"></a> `createdAt` | `string` |
+| <a id="property-description-4"></a> `description` | `string` \| `null` |
+| <a id="property-id-7"></a> `id` | `string` |
+| <a id="property-name-13"></a> `name` | `string` |
+| <a id="property-organizationid-11"></a> `organizationId` | `string` |
+| <a id="property-roleid-7"></a> `roleId` | `string` |
+| <a id="property-rolename-5"></a> `roleName` | `string` \| `null` |
+| <a id="property-updatedat-3"></a> `updatedAt` | `string` |
+
+***
+
+### EgradxServiceCaller
+
+A service account calling, with the authorities of its role now. As Java's EgradxServiceCallers.ServiceCaller.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-accountid"></a> `accountId` | `string` | - |
+| <a id="property-authorities-4"></a> `authorities` | `Set`\<`string`\> | - |
+| <a id="property-keyid"></a> `keyId` | `string` | - |
+| <a id="property-label-2"></a> `label` | `string` | How the audit trail names it: `service-account:<name>`. |
+| <a id="property-name-14"></a> `name` | `string` | - |
+| <a id="property-organizationid-12"></a> `organizationId` | `string` | - |
+| <a id="property-roleid-8"></a> `roleId` | `string` | - |
+
+***
+
+### EgradxServiceKeyDto
+
+A service account's key. `prefix` (`egx_<selector>`) names it in lists and logs; `secret` is the whole key, present only
+in the answer that creates it (null otherwise). As Java's EgradxServiceKeyDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-createdat-5"></a> `createdAt` | `string` |
+| <a id="property-expiresat-6"></a> `expiresAt` | `string` \| `null` |
+| <a id="property-id-8"></a> `id` | `string` |
+| <a id="property-lastusedat"></a> `lastUsedAt` | `string` \| `null` |
+| <a id="property-name-15"></a> `name` | `string` |
+| <a id="property-prefix"></a> `prefix` | `string` |
+| <a id="property-revokedat"></a> `revokedAt` | `string` \| `null` |
+| <a id="property-secret"></a> `secret` | `string` \| `null` |
+| <a id="property-serviceaccountid"></a> `serviceAccountId` | `string` |
 
 ***
 
@@ -4969,13 +6553,13 @@ One of a person's sessions, for a "where you're signed in" screen. As Java's Egr
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-createdat-4"></a> `createdAt` | `string` | - |
+| <a id="property-createdat-6"></a> `createdAt` | `string` | - |
 | <a id="property-current-1"></a> `current` | `boolean` | Whether it is the session of the request asking. |
-| <a id="property-expiresat-5"></a> `expiresAt` | `string` | When it ends of itself; refreshing never moves this. |
-| <a id="property-id-7"></a> `id` | `string` | - |
+| <a id="property-expiresat-7"></a> `expiresAt` | `string` | When it ends of itself; refreshing never moves this. |
+| <a id="property-id-9"></a> `id` | `string` | - |
 | <a id="property-ipaddress"></a> `ipAddress` | `string` \| `null` | The address it signed in from. |
-| <a id="property-lastusedat"></a> `lastUsedAt` | `string` | Sign-in or its last refresh. |
-| <a id="property-organizationid-9"></a> `organizationId` | `string` \| `null` | The organization it acts in; null for a person in none. |
+| <a id="property-lastusedat-1"></a> `lastUsedAt` | `string` | Sign-in or its last refresh. |
+| <a id="property-organizationid-13"></a> `organizationId` | `string` \| `null` | The organization it acts in; null for a person in none. |
 | <a id="property-organizationname-4"></a> `organizationName` | `string` \| `null` | That organization's name now. |
 | <a id="property-useragent"></a> `userAgent` | `string` \| `null` | The browser or app it was signed in from, as it said; null if it said nothing. |
 
@@ -5006,11 +6590,29 @@ The provider's callback. As Java's EgradxSignInProvider.Callback.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-3"></a> `code` | `readonly` | `string` | The authorization code. |
+| <a id="property-code-4"></a> `code` | `readonly` | `string` | The authorization code. |
 | <a id="property-codeverifier"></a> `codeVerifier` | `readonly` | `string` | The PKCE verifier matching EgradxSignInAuthorization.codeChallenge. |
 | <a id="property-nonce-1"></a> `nonce` | `readonly` | `string` | The nonce sent in EgradxSignInAuthorization.nonce. |
 | <a id="property-parameters"></a> `parameters` | `readonly` | `Readonly`\<`Record`\<`string`, `string`\>\> | Every query parameter of the callback, for a provider that sends more (Zoho's `accounts-server`). |
 | <a id="property-redirecturi-1"></a> `redirectUri` | `readonly` | `string` | - |
+
+***
+
+### EgradxSigningKeyDto
+
+A key as the platform API shows it: never the private key. As Java's EgradxSigningKeys.KeyInfo.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-algorithm"></a> `algorithm` | `string` |
+| <a id="property-createdat-7"></a> `createdAt` | `string` |
+| <a id="property-current-2"></a> `current` | `boolean` |
+| <a id="property-imported"></a> `imported` | `boolean` |
+| <a id="property-kid-1"></a> `kid` | `string` |
+| <a id="property-retiresat"></a> `retiresAt` | `string` \| `null` |
+| <a id="property-signinguntil"></a> `signingUntil` | `string` \| `null` |
 
 ***
 
@@ -5057,8 +6659,8 @@ speaks OpenID Connect) and either pass it in `oidc.extraProviders`, or pass a Si
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-id-8"></a> `id` | `readonly` | `string` | The id in the URLs (`/egradx/auth/oidc/{id}/start`) and in stored identities: `google`, `github`. |
-| <a id="property-name-10"></a> `name` | `readonly` | `string` | Shown on the button: `Google`. |
+| <a id="property-id-10"></a> `id` | `readonly` | `string` | The id in the URLs (`/egradx/auth/oidc/{id}/start`) and in stored identities: `google`, `github`. |
+| <a id="property-name-16"></a> `name` | `readonly` | `string` | Shown on the button: `Google`. |
 | <a id="property-trustemail-1"></a> `trustEmail` | `readonly` | `boolean` | Whether this provider's verified emails prove ownership of the address, so that a sign-in whose email matches an existing account is linked to it automatically. Only for providers that check addresses themselves. |
 
 #### Methods
@@ -5114,7 +6716,7 @@ What starting a sign-up answers: where the code went, until when it works, and w
 | Property | Type |
 | ------ | ------ |
 | <a id="property-email-5"></a> `email` | `string` |
-| <a id="property-expiresat-6"></a> `expiresAt` | `string` |
+| <a id="property-expiresat-8"></a> `expiresAt` | `string` |
 | <a id="property-resendavailableat-2"></a> `resendAvailableAt` | `string` |
 
 ***
@@ -5126,9 +6728,130 @@ What starting a sign-up answers: where the code went, until when it works, and w
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-email-6"></a> `email` | `string` | - |
-| <a id="property-name-11"></a> `name?` | `string` \| `null` | How to address them; optional. |
+| <a id="property-name-17"></a> `name?` | `string` \| `null` | How to address them; optional. |
 | <a id="property-organizationname-5"></a> `organizationName` | `string` | - |
 | <a id="property-password-3"></a> `password?` | `string` \| `null` | Optional: without one, they sign in by an emailed code or a provider. |
+
+***
+
+### EgradxTotpSetupDto
+
+An authenticator app to set up: uri as a QR code, or secret to type in. Shown this once. As Java's EgradxTotpSetupDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-methodid"></a> `methodId` | `string` |
+| <a id="property-secret-1"></a> `secret` | `string` |
+| <a id="property-uri"></a> `uri` | `string` |
+
+***
+
+### EgradxTwoFactorCode
+
+A two-factor code to deliver. `code` is in clear: this is the one place it exists.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-address-2"></a> `address` | `string` | - |
+| <a id="property-channel-3"></a> `channel` | `string` | email, sms or whatsapp |
+| <a id="property-code-5"></a> `code` | `string` | - |
+| <a id="property-expiresat-9"></a> `expiresAt` | `Date` | - |
+| <a id="property-organizationid-14"></a> `organizationId` | `string` \| `null` | The organization whose channel configuration sends it; null for none. |
+| <a id="property-purpose"></a> `purpose` | `string` | 'sign-in' or 'set-up' |
+| <a id="property-recipientname"></a> `recipientName` | `string` \| `null` | - |
+| <a id="property-userid-2"></a> `userId` | `string` | - |
+
+***
+
+### EgradxTwoFactorCodeSender
+
+Delivers a two-factor code to a verified address: by email, SMS or WhatsApp. @babulvaibhav/egradx-notification-auth
+implements it with the notification type egradx.auth.two-factor-code. Without one, only the authenticator app is offered.
+Called inside the transaction that stores the code; a failure (its message shown to the person) rolls the code back.
+As Java's EgradxTwoFactorCodeSender.
+
+#### Methods
+
+##### send()
+
+```ts
+send(code): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `code` | [`EgradxTwoFactorCode`](#egradxtwofactorcode) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### EgradxTwoFactorCodeSentDto
+
+A code is on its way; verify with methodId. As Java's EgradxTwoFactorCodeSentDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-expiresat-10"></a> `expiresAt` | `string` |
+| <a id="property-hint"></a> `hint` | `string` |
+| <a id="property-methodid-1"></a> `methodId` | `string` |
+| <a id="property-resendat"></a> `resendAt` | `string` |
+| <a id="property-type-1"></a> `type` | `string` |
+
+***
+
+### EgradxTwoFactorMethodDto
+
+One of the person's second factors. As Java's EgradxTwoFactorMethodDto.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-confirmed"></a> `confirmed` | `boolean` | False while it is being set up. |
+| <a id="property-createdat-8"></a> `createdAt` | `string` | - |
+| <a id="property-hint-1"></a> `hint` | `string` | - |
+| <a id="property-id-11"></a> `id` | `string` | - |
+| <a id="property-lastusedat-2"></a> `lastUsedAt` | `string` \| `null` | - |
+| <a id="property-type-2"></a> `type` | `string` | - |
+
+***
+
+### EgradxTwoFactorOptionDto
+
+A method a two-factor challenge offers: `id` is what to send as methodId. As Java's EgradxTwoFactorOptionDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-hint-2"></a> `hint` | `string` |
+| <a id="property-id-12"></a> `id` | `string` |
+| <a id="property-type-3"></a> `type` | `string` |
+
+***
+
+### EgradxTwoFactorStatusDto
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-available"></a> `available` | `string`[] |
+| <a id="property-enabled-1"></a> `enabled` | `boolean` |
+| <a id="property-methods"></a> `methods` | [`EgradxTwoFactorMethodDto`](#egradxtwofactormethoddto)[] |
+| <a id="property-requiredby"></a> `requiredBy` | `string`[] |
+| <a id="property-trusteddevices"></a> `trustedDevices` | `number` |
 
 ***
 
@@ -5138,11 +6861,11 @@ What starting a sign-up answers: where the code went, until when it works, and w
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-active-1"></a> `active?` | `boolean` \| `null` | - |
+| <a id="property-active-2"></a> `active?` | `boolean` \| `null` | - |
 | <a id="property-email-7"></a> `email?` | `string` \| `null` | - |
-| <a id="property-name-12"></a> `name?` | `string` \| `null` | - |
+| <a id="property-name-18"></a> `name?` | `string` \| `null` | - |
 | <a id="property-password-4"></a> `password?` | `string` \| `null` | Blank means "leave it alone". |
-| <a id="property-roleid-6"></a> `roleId?` | `string` \| `null` | - |
+| <a id="property-roleid-9"></a> `roleId?` | `string` \| `null` | - |
 | <a id="property-username-3"></a> `username?` | `string` \| `null` | - |
 
 ***
@@ -5153,7 +6876,7 @@ What starting a sign-up answers: where the code went, until when it works, and w
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-address-2"></a> `address?` | `Partial`\<[`EgradxPostalAddressDto`](#egradxpostaladdressdto)\> \| `null` |
+| <a id="property-address-3"></a> `address?` | `Partial`\<[`EgradxPostalAddressDto`](#egradxpostaladdressdto)\> \| `null` |
 | <a id="property-attributes"></a> `attributes?` | `Record`\<`string`, `unknown`\> \| `null` |
 | <a id="property-displayname"></a> `displayName?` | `string` \| `null` |
 | <a id="property-firstname"></a> `firstName?` | `string` \| `null` |
@@ -5165,17 +6888,32 @@ What starting a sign-up answers: where the code went, until when it works, and w
 
 ***
 
+### EgradxUpdateServiceAccountRequest
+
+Only what is given changes.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-active-3"></a> `active?` | `boolean` \| `null` |
+| <a id="property-description-5"></a> `description?` | `string` \| `null` |
+| <a id="property-name-19"></a> `name?` | `string` \| `null` |
+| <a id="property-roleid-10"></a> `roleId?` | `string` \| `null` |
+
+***
+
 ### EgradxUserDto
 
 #### Properties
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-active-2"></a> `active` | `boolean` |
-| <a id="property-createdat-5"></a> `createdAt` | `string` |
+| <a id="property-active-4"></a> `active` | `boolean` |
+| <a id="property-createdat-9"></a> `createdAt` | `string` |
 | <a id="property-displayname-1"></a> `displayName` | `string` \| `null` |
 | <a id="property-email-8"></a> `email` | `string` |
-| <a id="property-id-9"></a> `id` | `string` |
+| <a id="property-id-13"></a> `id` | `string` |
 | <a id="property-username-4"></a> `username` | `string` |
 
 ***
@@ -5186,7 +6924,7 @@ What starting a sign-up answers: where the code went, until when it works, and w
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-address-3"></a> `address` | [`EgradxPostalAddressDto`](#egradxpostaladdressdto) |
+| <a id="property-address-4"></a> `address` | [`EgradxPostalAddressDto`](#egradxpostaladdressdto) |
 | <a id="property-attributes-1"></a> `attributes` | `Record`\<`string`, `unknown`\> |
 | <a id="property-contacts"></a> `contacts` | [`EgradxContactDto`](#egradxcontactdto)[] |
 | <a id="property-displayname-2"></a> `displayName` | `string` \| `null` |
@@ -5197,8 +6935,8 @@ What starting a sign-up answers: where the code went, until when it works, and w
 | <a id="property-locale-1"></a> `locale` | `string` \| `null` |
 | <a id="property-photourl-1"></a> `photoUrl` | `string` \| `null` |
 | <a id="property-timezone-1"></a> `timeZone` | `string` \| `null` |
-| <a id="property-updatedat-3"></a> `updatedAt` | `string` \| `null` |
-| <a id="property-userid-1"></a> `userId` | `string` |
+| <a id="property-updatedat-4"></a> `updatedAt` | `string` \| `null` |
+| <a id="property-userid-3"></a> `userId` | `string` |
 | <a id="property-username-5"></a> `username` | `string` |
 
 ***
@@ -5211,7 +6949,7 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-enabled-1"></a> `enabled` | `boolean` | Offer signing in with an emailed code. Needs something that delivers account messages. |
+| <a id="property-enabled-2"></a> `enabled` | `boolean` | Offer signing in with an emailed code. Needs something that delivers account messages. |
 | <a id="property-maxattempts"></a> `maxAttempts` | `number` | Wrong codes allowed before a new one must be asked for. |
 | <a id="property-resendintervalms"></a> `resendIntervalMs` | `number` | How soon another code may be sent to the same address. |
 | <a id="property-ttlms"></a> `ttlMs` | `number` | How long a code works. |
@@ -5240,12 +6978,12 @@ One configured sign-in provider. As Java's egradx.auth.oidc.providers.<id>.*.
 | ------ | ------ | ------ |
 | <a id="property-clientid-1"></a> `clientId?` | `string` \| `null` | The client id the provider issued for this application. |
 | <a id="property-clientsecret-1"></a> `clientSecret?` | `string` \| `null` | The client secret the provider issued for this application. |
-| <a id="property-enabled-2"></a> `enabled?` | `boolean` | Turn the provider off without removing its settings. Default true. |
+| <a id="property-enabled-3"></a> `enabled?` | `boolean` | Turn the provider off without removing its settings. Default true. |
 | <a id="property-issuer-6"></a> `issuer?` | `string` \| `null` | The provider's issuer; its discovery document is at `{issuer}/.well-known/openid-configuration`. |
-| <a id="property-name-13"></a> `name?` | `string` \| `null` | Shown on the button. |
+| <a id="property-name-20"></a> `name?` | `string` \| `null` | Shown on the button. |
 | <a id="property-scopes-1"></a> `scopes?` | `string`[] | Scopes asked for; default `openid email profile`. |
 | <a id="property-trustemail-2"></a> `trustEmail?` | `boolean` \| `null` | Take the provider's verified emails as proof of owning the address: a sign-in whose email matches an account is linked to it. Default true for google and zoho, false otherwise. |
-| <a id="property-type"></a> `type?` | `string` \| `null` | Which kind of provider, so which factory makes it: `oidc` (the default: any OpenID Connect provider, from its issuer), `google`, `zoho`, or a type of the application's own (`oidc.providerFactories`). |
+| <a id="property-type-4"></a> `type?` | `string` \| `null` | Which kind of provider, so which factory makes it: `oidc` (the default: any OpenID Connect provider, from its issuer), `google`, `zoho`, or a type of the application's own (`oidc.providerFactories`). |
 
 ***
 
@@ -5331,7 +7069,7 @@ matches(raw, encoded): Promise<boolean>;
 | <a id="property-adminemail"></a> `adminEmail` | `string` |
 | <a id="property-adminpassword"></a> `adminPassword` | `string` |
 | <a id="property-adminusername"></a> `adminUsername` | `string` |
-| <a id="property-enabled-3"></a> `enabled` | `boolean` |
+| <a id="property-enabled-4"></a> `enabled` | `boolean` |
 | <a id="property-organizationname-6"></a> `organizationName` | `string` |
 
 ***
@@ -5365,6 +7103,19 @@ matches(raw, encoded): Promise<boolean>;
 
 ***
 
+### ServiceAccountSettings
+
+Java's egradx.auth.service-accounts.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-enabled-5"></a> `enabled` | `boolean` | Accept API keys and client-credentials tokens at all. Default true. |
+| <a id="property-tokenttlms"></a> `tokenTtlMs` | `number` | How long a client-credentials access token lasts. Default 15 minutes. |
+
+***
+
 ### SigningKeys
 
 An RSA key pair.
@@ -5373,8 +7124,22 @@ An RSA key pair.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-privatekey"></a> `privateKey` | `KeyObject` |
+| <a id="property-privatekey-1"></a> `privateKey` | `KeyObject` |
 | <a id="property-publickey"></a> `publicKey` | `KeyObject` |
+
+***
+
+### SigningKeySettings
+
+As Java's egradx.auth.signing-keys.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-autorotate"></a> `autoRotate` | `boolean` | Rotate the current key on a schedule; false: only POST /egradx/auth/platform/signing-keys/rotate does. Default true. |
+| <a id="property-checkintervalms"></a> `checkIntervalMs` | `number` | How often each instance checks whether the current key is due. Default 1 hour. |
+| <a id="property-rotationperiodms"></a> `rotationPeriodMs` | `number` | How old the current key may get before it rotates. Default 90 days. |
 
 ***
 
@@ -5389,7 +7154,7 @@ As Java's EgradxSignInProviderFactory.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-type-1"></a> `type` | `readonly` | `string` | The value of `type` this factory makes providers for. |
+| <a id="property-type-5"></a> `type` | `readonly` | `string` | The value of `type` this factory makes providers for. |
 
 #### Methods
 
@@ -5472,7 +7237,36 @@ Who may make an account of their own (docs/auth/sign-in-methods.md). As Java's e
 | <a id="property-totalelements"></a> `totalElements` | `number` |
 | <a id="property-totalpages"></a> `totalPages` | `number` |
 
+***
+
+### TwoFactorSettings
+
+Two-factor sign-in (docs/auth/two-factor.md). As Java's egradx.auth.two-factor.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-challengettlms"></a> `challengeTtlMs` | `number` | How long a sign-in waits for its second factor. |
+| <a id="property-codettlms"></a> `codeTtlMs` | `number` | How long a sent code works. |
+| <a id="property-enabled-6"></a> `enabled` | `boolean` | Offer two-factor at all. |
+| <a id="property-issuer-7"></a> `issuer` | `string` | The name an authenticator app shows. |
+| <a id="property-maxattempts-1"></a> `maxAttempts` | `number` | Wrong codes allowed per challenge, or per method being set up. |
+| <a id="property-methods-1"></a> `methods` | `string`[] | Which types may be set up: totp, email, sms, whatsapp. |
+| <a id="property-rememberdevicems"></a> `rememberDeviceMs` | `number` | How long a remembered device skips the second factor; zero turns remembering off. |
+| <a id="property-resendintervalms-1"></a> `resendIntervalMs` | `number` | How soon another code may be sent. |
+
 ## Type Aliases
+
+### EgradxAccessDecision
+
+```ts
+type EgradxAccessDecision = "ALLOW" | "DENY" | "DEFAULT";
+```
+
+ALLOW or DENY settle it; DEFAULT leaves it to the permission `<type>.<action>`. As Java's EgradxAccessPolicy.Decision.
+
+***
 
 ### EgradxAttemptLimiterFactory
 
@@ -5495,10 +7289,136 @@ with the same limits and window the in-memory one would. Not called when `rateLi
 
 ***
 
+### EgradxCallerAuthenticator
+
+```ts
+type EgradxCallerAuthenticator = (authorization) => Promise<EgradxCallerCheck>;
+```
+
+Who is calling, from an `Authorization` value ("Bearer …", or the token or key alone). Throws only when the check
+itself fails (the database is down, say); a refused token is a result, not an error.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`Promise`\<[`EgradxCallerCheck`](#egradxcallercheck)\>
+
+***
+
+### EgradxCallerCheck
+
+```ts
+type EgradxCallerCheck = 
+  | {
+  kind: "anonymous";
+}
+  | {
+  kind: "rejected";
+}
+  | {
+  caller: EgradxCaller;
+  kind: "authenticated";
+};
+```
+
+What an `Authorization` value amounts to, whatever the transport. As Java's EgradxCallerAuthenticator.Result.
+
+#### Union Members
+
+##### Type Literal
+
+```ts
+{
+  kind: "anonymous";
+}
+```
+
+No credentials, or a kind of token that names no one here.
+
+***
+
+##### Type Literal
+
+```ts
+{
+  kind: "rejected";
+}
+```
+
+Credentials sent and refused: bad, expired, or no longer current (the session ended, the key revoked).
+
+***
+
+##### Type Literal
+
+```ts
+{
+  caller: EgradxCaller;
+  kind: "authenticated";
+}
+```
+
+A known caller, with their current authorities.
+
+***
+
+### EgradxGuardMark
+
+```ts
+type EgradxGuardMark = 
+  | EgradxGuardMetadata
+  | {
+  unreadable: EgradxGuardRefusal;
+};
+```
+
+What one guard middleware carries: its metadata, or that it can't be read.
+
+***
+
+### EgradxGuardReading
+
+```ts
+type EgradxGuardReading = 
+  | {
+  metadata: EgradxGuardMetadata;
+}
+  | {
+  refusal: EgradxGuardRefusal;
+};
+```
+
+A route's guards read together: the metadata, or why it can't be.
+
+***
+
+### EgradxGuardRefusal
+
+```ts
+type EgradxGuardRefusal = "NO_GUARD" | "UNSUPPORTED";
+```
+
+Why a route's guards can't be read: none at all, or one that isn't of a readable form. As Java's EgradxGuardReading.Refusal.
+
+***
+
 ### EgradxOrganizationStatus
 
 ```ts
 type EgradxOrganizationStatus = "ACTIVE" | "SUSPENDED";
+```
+
+***
+
+### EgradxRunAs
+
+```ts
+type EgradxRunAs = typeof runAs;
 ```
 
 ***
@@ -5588,6 +7508,38 @@ Everything egradx-auth records, as Java's EgradxAuthAuditActions describes it fo
 
 ***
 
+### AUTH\_LICENSE\_ADMIN
+
+```ts
+const AUTH_LICENSE_ADMIN: "egradx.auth.admin" = 'egradx.auth.admin';
+```
+
+***
+
+### AUTH\_LICENSE\_OIDC
+
+```ts
+const AUTH_LICENSE_OIDC: "egradx.auth.oidc" = 'egradx.auth.oidc';
+```
+
+***
+
+### AUTH\_LICENSE\_ORGANIZATIONS
+
+```ts
+const AUTH_LICENSE_ORGANIZATIONS: "egradx.organizations" = 'egradx.organizations';
+```
+
+***
+
+### AUTH\_LICENSE\_USERS
+
+```ts
+const AUTH_LICENSE_USERS: "egradx.users" = 'egradx.users';
+```
+
+***
+
 ### CONTACT\_FORMATS
 
 ```ts
@@ -5603,6 +7555,38 @@ The address formats of the channels a person can add an address for. As Java's E
 ```ts
 const DEFAULT_PLATFORM_ADMIN_PASSWORD: "change-me-platform-admin" = 'change-me-platform-admin';
 ```
+
+***
+
+### DEFAULT\_SIGNING\_KEY\_SETTINGS
+
+```ts
+const DEFAULT_SIGNING_KEY_SETTINGS: Readonly<SigningKeySettings>;
+```
+
+***
+
+### DEFAULT\_TWO\_FACTOR\_SETTINGS
+
+```ts
+const DEFAULT_TWO_FACTOR_SETTINGS: TwoFactorSettings;
+```
+
+***
+
+### EgradxAccessDecision
+
+```ts
+EgradxAccessDecision: object;
+```
+
+#### Type Declaration
+
+| Name | Type | Default value |
+| ------ | ------ | ------ |
+| <a id="property-allow"></a> `ALLOW` | `"ALLOW"` | `'ALLOW'` |
+| <a id="property-default"></a> `DEFAULT` | `"DEFAULT"` | `'DEFAULT'` |
+| <a id="property-deny"></a> `DENY` | `"DENY"` | `'DENY'` |
 
 ***
 
@@ -5669,13 +7653,24 @@ the message. As Java's EgradxAuthErrorCodes; contracts/schemas/error-codes.json 
 | <a id="property-password_invalid"></a> `PASSWORD_INVALID` | `"PASSWORD_INVALID"` | `'PASSWORD_INVALID'` | - |
 | <a id="property-password_reset_expired"></a> `PASSWORD_RESET_EXPIRED` | `"PASSWORD_RESET_EXPIRED"` | `'PASSWORD_RESET_EXPIRED'` | - |
 | <a id="property-password_reset_invalid"></a> `PASSWORD_RESET_INVALID` | `"PASSWORD_RESET_INVALID"` | `'PASSWORD_RESET_INVALID'` | - |
+| <a id="property-permission_not_held"></a> `PERMISSION_NOT_HELD` | `"PERMISSION_NOT_HELD"` | `'PERMISSION_NOT_HELD'` | Granting or assigning permissions the caller does not hold: details.missing. A 403. |
 | <a id="property-profile_invalid"></a> `PROFILE_INVALID` | `"PROFILE_INVALID"` | `'PROFILE_INVALID'` | - |
+| <a id="property-role_not_found"></a> `ROLE_NOT_FOUND` | `"ROLE_NOT_FOUND"` | `'ROLE_NOT_FOUND'` | No such role in the organization. A 400. |
+| <a id="property-service_account_name_in_use"></a> `SERVICE_ACCOUNT_NAME_IN_USE` | `"SERVICE_ACCOUNT_NAME_IN_USE"` | `'SERVICE_ACCOUNT_NAME_IN_USE'` | Another service account of the organization has that name. A 409. |
 | <a id="property-session_expired"></a> `SESSION_EXPIRED` | `"SESSION_EXPIRED"` | `'SESSION_EXPIRED'` | The access token is missing, malformed, expired, refused, or its session was ended. |
 | <a id="property-session_revoked"></a> `SESSION_REVOKED` | `"SESSION_REVOKED"` | `'SESSION_REVOKED'` | A refresh token valid until the person's sessions were ended (password change, reset, sign out everywhere). |
 | <a id="property-sign_in_method_required"></a> `SIGN_IN_METHOD_REQUIRED` | `"SIGN_IN_METHOD_REQUIRED"` | `'SIGN_IN_METHOD_REQUIRED'` | Removing this sign-in method would leave the person no way to sign in. |
 | <a id="property-signup_disabled"></a> `SIGNUP_DISABLED` | `"SIGNUP_DISABLED"` | `'SIGNUP_DISABLED'` | Signing up is not open on this deployment (signup.mode is invitation), or the legacy register is off. A 403. |
 | <a id="property-signup_email_domain_not_allowed"></a> `SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED` | `"SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED"` | `'SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED'` | The email's domain is not one allowed to sign up. |
 | <a id="property-signup_required"></a> `SIGNUP_REQUIRED` | `"SIGNUP_REQUIRED"` | `'SIGNUP_REQUIRED'` | No account, and signing up is open: details carry the email and name to sign up with. A 409. |
+| <a id="property-two_factor_challenge_invalid"></a> `TWO_FACTOR_CHALLENGE_INVALID` | `"TWO_FACTOR_CHALLENGE_INVALID"` | `'TWO_FACTOR_CHALLENGE_INVALID'` | The two-factor challenge is unknown, expired or used up: sign in again. A 400. |
+| <a id="property-two_factor_code_invalid"></a> `TWO_FACTOR_CODE_INVALID` | `"TWO_FACTOR_CODE_INVALID"` | `'TWO_FACTOR_CODE_INVALID'` | Wrong code, an expired one, or an authenticator code already used. A 400. |
+| <a id="property-two_factor_method_exists"></a> `TWO_FACTOR_METHOD_EXISTS` | `"TWO_FACTOR_METHOD_EXISTS"` | `'TWO_FACTOR_METHOD_EXISTS'` | That method is already set up (an authenticator app, or that address). A 409. |
+| <a id="property-two_factor_method_unavailable"></a> `TWO_FACTOR_METHOD_UNAVAILABLE` | `"TWO_FACTOR_METHOD_UNAVAILABLE"` | `'TWO_FACTOR_METHOD_UNAVAILABLE'` | Not a method that can be used here, or nothing can send its code. A 400. |
+| <a id="property-two_factor_rate_limited"></a> `TWO_FACTOR_RATE_LIMITED` | `"TWO_FACTOR_RATE_LIMITED"` | `'TWO_FACTOR_RATE_LIMITED'` | A code was sent moments ago. A 400. |
+| <a id="property-two_factor_required"></a> `TWO_FACTOR_REQUIRED` | `"TWO_FACTOR_REQUIRED"` | `'TWO_FACTOR_REQUIRED'` | Sign-in needs a second factor: details carry the challenge and the methods to choose from. A 403. |
+| <a id="property-two_factor_required_by_organization"></a> `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` | `"TWO_FACTOR_REQUIRED_BY_ORGANIZATION"` | `'TWO_FACTOR_REQUIRED_BY_ORGANIZATION'` | Removing the last method while an organization the person belongs to requires two-factor. A 409. |
+| <a id="property-two_factor_too_many_attempts"></a> `TWO_FACTOR_TOO_MANY_ATTEMPTS` | `"TWO_FACTOR_TOO_MANY_ATTEMPTS"` | `'TWO_FACTOR_TOO_MANY_ATTEMPTS'` | Too many wrong codes: the challenge (or the set-up) is used up. A 400. |
 
 ***
 
@@ -5695,8 +7690,35 @@ The authorities that gate egradx-auth's own endpoints. As Java's EgradxAuthoriti
 | <a id="property-organization_read"></a> `ORGANIZATION_READ` | `"egradx.organization.read"` | `'egradx.organization.read'` | Platform organization only. |
 | <a id="property-role_manage"></a> `ROLE_MANAGE` | `"egradx.role.manage"` | `'egradx.role.manage'` | - |
 | <a id="property-role_read"></a> `ROLE_READ` | `"egradx.role.read"` | `'egradx.role.read'` | - |
+| <a id="property-security_manage"></a> `SECURITY_MANAGE` | `"egradx.security.manage"` | `'egradx.security.manage'` | Set the organization's sign-in rules, such as requiring two-factor (docs/auth/two-factor.md). |
+| <a id="property-service_account_manage"></a> `SERVICE_ACCOUNT_MANAGE` | `"egradx.service-account.manage"` | `'egradx.service-account.manage'` | Create service accounts and their keys, in the organization (docs/auth/service-accounts.md). |
+| <a id="property-signing_key_manage"></a> `SIGNING_KEY_MANAGE` | `"egradx.signing-key.manage"` | `'egradx.signing-key.manage'` | Platform organization only. See and rotate the token signing keys. |
 | <a id="property-user_manage"></a> `USER_MANAGE` | `"egradx.user.manage"` | `'egradx.user.manage'` | - |
 | <a id="property-user_read"></a> `USER_READ` | `"egradx.user.read"` | `'egradx.user.read'` | - |
+
+***
+
+### EgradxTotp
+
+```ts
+const EgradxTotp: object;
+```
+
+Authenticator-app codes, RFC 6238: HMAC-SHA-1, 6 digits, 30-second steps. The same in every SDK, pinned by
+contracts/test-vectors/totp.json. As Java's EgradxTotp.
+
+#### Type Declaration
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-digits"></a> `DIGITS` | `number` | `6` | - |
+| <a id="property-step_seconds"></a> `STEP_SECONDS` | `number` | `30` | - |
+| <a id="property-window"></a> `WINDOW` | `number` | `1` | Steps accepted either side of now: a phone clock a little off, or a code typed as it changed. |
+| `code()` | (`base32Secret`, `step`) => `string` | - | The code for `step`. |
+| `newSecret()` | () => `string` | - | 20 random bytes, base32 without padding: what an authenticator app is given. |
+| `step()` | (`now`) => `number` | - | The time step `now` falls in. |
+| `uri()` | ( `issuer`, `account`, `base32Secret` ) => `string` | - | The otpauth:// link an authenticator app reads, usually from a QR code. |
+| `verify()` | ( `base32Secret`, `code`, `now`, `lastUsedStep` ) => `number` | - | The step `code` is valid for, within WINDOW of now and after `lastUsedStep`; -1 if none. A code is never accepted twice: the caller stores the step returned as the new lastUsedStep. |
 
 ***
 
@@ -5724,6 +7746,30 @@ const PASSWORD_MIN_LENGTH: 8 = 8;
 
 ***
 
+### runAs
+
+```ts
+const runAs: object;
+```
+
+Runs code of the application — a scheduled job, a queue consumer — as a named system caller, so permission checks
+(`currentCaller()`, `requireAuthority`) and the audit trail see a caller without any key: the code is already trusted
+(docs/auth/service-accounts.md). As Java's EgradxRunAs.
+
+  await runAs.system('low-stock-alerts', organizationId, ['product.read'], () => alerts.scan());
+
+The caller holds exactly `authorities`, in `organizationId` (or none), and is recorded as the system actor `name`. It
+lives in an AsyncLocalStorage, so it covers everything `fn` awaits, nests, and never reaches concurrent work outside it.
+It has no account: its `userId` is the empty string.
+
+#### Type Declaration
+
+| Name | Type |
+| ------ | ------ |
+| `system()` | ( `name`, `organizationId`, `authorities`, `fn` ) => `T` |
+
+***
+
 ### SessionEndReasons
 
 ```ts
@@ -5742,7 +7788,98 @@ Why a session ended (egradx_session.end_reason). As Java's EgradxSessionEntity.
 | <a id="property-signed_out"></a> `SIGNED_OUT` | `"SIGNED_OUT"` | `'SIGNED_OUT'` |
 | <a id="property-switched"></a> `SWITCHED` | `"SWITCHED"` | `'SWITCHED'` |
 
+***
+
+### SIGNING\_KEY\_RETIRE\_MARGIN\_MS
+
+```ts
+const SIGNING_KEY_RETIRE_MARGIN_MS: number;
+```
+
+How long a rotated key outlives the last token it could have signed.
+
+***
+
+### SIGNING\_KEYS\_ADVISORY\_LOCK
+
+```ts
+const SIGNING_KEYS_ADVISORY_LOCK: 7366623000201n = 7366623000201n;
+```
+
+`pg_advisory_xact_lock` key shared by every SDK, so instances in any language take turns.
+
+***
+
+### TRUSTED\_DEVICE\_HEADER
+
+```ts
+const TRUSTED_DEVICE_HEADER: "X-Egradx-Trusted-Device" = 'X-Egradx-Trusted-Device';
+```
+
+The request header carrying a remembered device.
+
+***
+
+### TWO\_FACTOR\_SET\_UP
+
+```ts
+const TWO_FACTOR_SET_UP: "set-up" = 'set-up';
+```
+
+The code confirms a method being set up.
+
+***
+
+### TWO\_FACTOR\_SIGN\_IN
+
+```ts
+const TWO_FACTOR_SIGN_IN: "sign-in" = 'sign-in';
+```
+
+The code is for signing in.
+
 ## Functions
+
+### accessPolicy()
+
+```ts
+function accessPolicy(resourceType, decide): EgradxAccessPolicy;
+```
+
+A policy from a function. As Java's EgradxAccessPolicy.of.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `resourceType` | `string` |
+| `decide` | (`request`) => \| [`EgradxAccessDecision`](#egradxaccessdecision) \| `Promise`\<[`EgradxAccessDecision`](#egradxaccessdecision)\> |
+
+#### Returns
+
+[`EgradxAccessPolicy`](#egradxaccesspolicy)
+
+***
+
+### authLicenseCatalog()
+
+```ts
+function authLicenseCatalog(sql, options?): EgradxLicenseCatalog;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sql` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+| `options` | \{ `platformOrganizationName?`: `string`; \} |
+| `options.platformOrganizationName?` | `string` |
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
 
 ### builtInSignInProviderFactories()
 
@@ -5764,6 +7901,32 @@ egradx-auth's own factories: `oidc`, `google` and `zoho`, all talking through `c
 
 ***
 
+### callerAuthenticator()
+
+```ts
+function callerAuthenticator(auth): EgradxCallerAuthenticator;
+```
+
+The caller check every transport uses, so REST and gRPC refuse and accept the same callers (Java's
+EgradxCallerAuthenticator): an API key (`egx_…`) is looked up as such; a token is verified, then the caller's current
+identity and authorities are read again by `resolveCaller` rather than trusted from the token, so a role change or an
+ended session applies to the very next call.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `auth` | \{ `resolveCaller`: (`token`) => `Promise`\<[`EgradxCaller`](#egradxcaller) \| `null`\>; `serviceAccounts`: [`EgradxServiceAccountService`](#egradxserviceaccountservice); `verifier`: `TokenVerifier`; \} |
+| `auth.resolveCaller` | (`token`) => `Promise`\<[`EgradxCaller`](#egradxcaller) \| `null`\> |
+| `auth.serviceAccounts` | [`EgradxServiceAccountService`](#egradxserviceaccountservice) |
+| `auth.verifier` | `TokenVerifier` |
+
+#### Returns
+
+[`EgradxCallerAuthenticator`](#egradxcallerauthenticator)
+
+***
+
 ### checkPassword()
 
 ```ts
@@ -5781,6 +7944,28 @@ The one password rule, as Java's EgradxPasswordPolicy: 8 to 128 characters.
 #### Returns
 
 `void`
+
+***
+
+### combineGuards()
+
+```ts
+function combineGuards(marks): EgradxGuardReading;
+```
+
+The guards of one route read together, in the order they run. Express runs every one, so they are AND-ed: `all` is
+their union, `access` their rules in order, and at most one of them may have an `any` (two would need "or", which no
+guard says): otherwise UNSUPPORTED. No guard at all is NO_GUARD.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `marks` | readonly [`EgradxGuardMark`](#egradxguardmark)[] |
+
+#### Returns
+
+[`EgradxGuardReading`](#egradxguardreading)
 
 ***
 
@@ -5812,11 +7997,56 @@ users and roles as the other does, over the same data.
 function currentCaller(): EgradxCaller | undefined;
 ```
 
-The signed-in caller of the current request, as resolved by egradx-auth; undefined when not signed in.
+The caller of the current request, as resolved by egradx-auth — a person, or a service account — or the system caller
+runAs.system put in place; undefined when there is none.
 
 #### Returns
 
 [`EgradxCaller`](#egradxcaller) \| `undefined`
+
+***
+
+### guardMarkOf()
+
+```ts
+function guardMarkOf(handler): EgradxGuardMark | undefined;
+```
+
+The mark a middleware carries, if it is one of the readable guards.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `handler` | `unknown` |
+
+#### Returns
+
+[`EgradxGuardMark`](#egradxguardmark) \| `undefined`
+
+***
+
+### guardMetadata()
+
+```ts
+function guardMetadata(
+   all, 
+   any, 
+   access
+): EgradxGuardMetadata;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `all` | readonly `string`[] |
+| `any` | readonly `string`[] |
+| `access` | readonly [`EgradxGuardAccess`](#egradxguardaccess)[] |
+
+#### Returns
+
+[`EgradxGuardMetadata`](#egradxguardmetadata)
 
 ***
 
@@ -5921,6 +8151,127 @@ Trims, normalizes (a phone number's spaces and punctuation), and checks an addre
 
 ***
 
+### ownerRule()
+
+```ts
+function ownerRule(type, ownerOf): EgradxAccessPolicy;
+```
+
+Owner-only, with a permission that overrides it. For action `a` on a record of `type`: holding `<type>.<a>.any`
+allows it for any record of the organization; else holding `<type>.<a>` allows it for the caller's own records only;
+anything else is denied. As Java's EgradxAccessRules.owner.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `type` | `string` | - |
+| `ownerOf` | (`id`, `request`) => \| `string` \| `Promise`\<`string` \| `null` \| `undefined`\> \| `null` \| `undefined` | who created the record with this id, in the caller's organization (request.organizationId); null or undefined when there is no such record (it is then denied) |
+
+#### Returns
+
+[`EgradxAccessPolicy`](#egradxaccesspolicy)
+
+***
+
+### probeCallerOf()
+
+```ts
+function probeCallerOf(probe, token): EgradxCaller;
+```
+
+A probe as the caller of a request or call: no authorities of a person, recorded under its label.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | [`EgradxProbeCaller`](#egradxprobecaller) |
+| `token` | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext) |
+
+#### Returns
+
+[`EgradxCaller`](#egradxcaller)
+
+***
+
+### probeLabel()
+
+```ts
+function probeLabel(name): string;
+```
+
+How the audit trail and the caller name a probe.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### rememberTrustedDeviceHeader()
+
+```ts
+function rememberTrustedDeviceHeader(value): void;
+```
+
+Remembers the request's X-Egradx-Trusted-Device for sign-in to read. authRoutes calls it on every request; an
+application that signs people in from its own routes calls it with the header before signing in.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `string` \| `undefined` |
+
+#### Returns
+
+`void`
+
+***
+
+### requireAuthorities()
+
+```ts
+function requireAuthorities(...authorities): EgradxCaller;
+```
+
+The caller, when they hold every authority named, as Spring's `hasAuthority()` on `@PreAuthorize`: without a caller
+requireCaller()'s AuthenticationException, without an authority an AuthorizationException (ACCESS_DENIED).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| ...`authorities` | `string`[] |
+
+#### Returns
+
+[`EgradxCaller`](#egradxcaller)
+
+***
+
+### requireCaller()
+
+```ts
+function requireCaller(): EgradxCaller;
+```
+
+The signed-in caller of the current request or call, whatever the transport. Without one, an AuthenticationException:
+SESSION_EXPIRED when a presented token was refused, NOT_AUTHENTICATED otherwise.
+
+#### Returns
+
+[`EgradxCaller`](#egradxcaller)
+
+***
+
 ### safeReturnTo()
 
 ```ts
@@ -5959,3 +8310,45 @@ Whether a token issued at `issuedAt` is still current after the person's session
 #### Returns
 
 `boolean`
+
+***
+
+### signingKeyThumbprint()
+
+```ts
+function signingKeyThumbprint(publicKey): string;
+```
+
+RFC 7638 (base64url SHA-256 of the required members, in order): the same key always has the same id, in every SDK.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `publicKey` | `KeyObject` |
+
+#### Returns
+
+`string`
+
+***
+
+### twoFactorHint()
+
+```ts
+function twoFactorHint(type, address): string;
+```
+
+What to show for a method: "Authenticator app", or the address with most of it hidden — the first letter and the
+domain of an email, the country code and last four digits of a phone number.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `address` | `string` \| `null` |
+
+#### Returns
+
+`string`

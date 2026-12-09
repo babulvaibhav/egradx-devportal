@@ -36,15 +36,38 @@ The markers are left out of Initializr downloads.
 | contract references (HTTP, errors, events, database, permissions, configuration…) | `scripts/build-reference.mjs` | every build |
 | Node, web and Python API pages; the Java javadoc and configuration data | `scripts/build-api-reference.mjs` | after an SDK change (committed) |
 | screenshots | `scripts/import-screens.mjs`, from OIM's browser tests | after a screen changes |
+| the package list (`sources/sdk-catalog.json`, [packages](/docs/reference/packages)), the Initializr's versions and add-ons (`initializr/sdk.json`), the AI pack's packages section and contracts | `scripts/sdk-catalog.mjs`, from the SDK's POMs, `package.json` and `pyproject.toml` files | every build |
+
+What stays hand-written (guides, recipes, What's new, `ai-pack/AGENTS.md`, the templates) is checked on every build by `scripts/check-freshness.mjs`: it fails when they name a package, page, contract, error code, setting or variable that no longer exists, when a package an application adds has no page, or when a project the Initializr makes depends on a package or version the SDK doesn't have. The portal's README says what to update by hand when a feature ships.
+
+## Publication wording
+
+Every package is republished in place as 1.0.0, so a page can't rely on a version to say whether something is out. One
+file says it instead: `data/publication.json`.
+
+- **`published`:** what is in Maven, npm or PyPI, with the date it shipped and the names that identify it (packages,
+  guide links, words such as "probe service").
+- **`builtOnly`:** what is built in the repository and handed out as files, never in a registry: the probe program,
+  its installers, its tray and `egradx-pack`, with the wording to use ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+
+`scripts/check-freshness.mjs` reads every page under `content/docs` and the AI pack, line by line. It fails the build
+when a line says "arrives with the next republish", "not yet in the published packages", "not yet published" or the
+like and names something listed as published, or promises a republish for something built only. What's new is left
+alone: its entries are history. A line about a newer change that really waits for the next republish passes when it
+names that change's date (after the entry's).
+
+When a republish ships something, add it to `published` with its date, then let the build show every page to update.
 
 ## Commands
 
 ```sh
 npm run dev           # the site, with hot reload
-npm run build         # sync, references, the site, then a check of every link
+npm run build         # sync, references, the freshness check, the site, then a check of every link
 npm run types:check   # TypeScript
 npm run lint          # oxlint
 node scripts/test-initializr.mjs   # generate, build, test and start every Initializr combination
+node scripts/test-initializr.mjs --static   # only check each combination against the SDK, offline
+node scripts/test-initializr.mjs --local-sdk java:platform   # against the SDK in the repository, before it is published
 ```
 
 `npm run build` fails on any broken link or anchor.

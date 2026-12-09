@@ -10,6 +10,7 @@ Applies a capability's migrations (its copy of `contracts/db/postgresql/<capabil
 `migrate({ database, location, table, baselineVersion? })` behaves as Flyway 10 does:
 - **History:** it writes the same history table and rows, with the same checksums (CRC32 over lines), so a database migrated by the Java SDK is recognised as up to date, and the other way round.
 - **Validation:** it refuses a migration that changed after it was applied, and one that would apply below the current version.
+- **Reworded migrations:** a `checksum-history.json` beside the files (as in `contracts/db/postgresql/probe/`) lists migrations whose comments changed after release, with their earlier checksum. One applied with that earlier checksum is accepted and its recorded checksum updated once, with one log line; any other difference is still refused. Java's and Python's migrators read the same file. `readChecksumHistory(location)` reads it.
 - **Baseline:** it baselines a schema that already has tables, at 0 or at the version a detector reports.
 - **Transactions:** each migration runs in its own transaction.
 - **Concurrency:** it holds an advisory lock, so instances starting together don't race.
@@ -19,6 +20,21 @@ The schema is never owned by an ORM. With Prisma, the client's schema is introsp
 Its tests run on a real PostgreSQL, found as the Java tests find it (`EGRADX_TEST_PG_*`, default `localhost:5432`).
 
 ## Interfaces
+
+### ChecksumChange
+
+A migration whose text changed after release without changing what it does (comments only).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-current"></a> `current` | `number` | The checksum of the file now. |
+| <a id="property-previous"></a> `previous` | `number` | The checksum recorded for the earlier text. |
+| <a id="property-script"></a> `script` | `string` | - |
+| <a id="property-version"></a> `version` | `string` | - |
+
+***
 
 ### MigrateOptions
 
@@ -43,7 +59,7 @@ Its tests run on a real PostgreSQL, found as the Java tests find it (`EGRADX_TES
 | ------ | ------ | ------ |
 | <a id="property-applied"></a> `applied` | `string`[] | - |
 | <a id="property-baselined"></a> `baselined` | `string` \| `undefined` | - |
-| <a id="property-version"></a> `version` | `string` \| `undefined` | The version the schema is at afterwards, or undefined when nothing has been applied. |
+| <a id="property-version-1"></a> `version` | `string` \| `undefined` | The version the schema is at afterwards, or undefined when nothing has been applied. |
 
 ***
 
@@ -55,9 +71,9 @@ Its tests run on a real PostgreSQL, found as the Java tests find it (`EGRADX_TES
 | ------ | ------ | ------ |
 | <a id="property-checksum"></a> `checksum` | `number` | - |
 | <a id="property-description"></a> `description` | `string` | - |
-| <a id="property-script"></a> `script` | `string` | - |
+| <a id="property-script-1"></a> `script` | `string` | - |
 | <a id="property-sql"></a> `sql` | `string` | - |
-| <a id="property-version-1"></a> `version` | `string` | As Flyway writes it: `1`, `1.1`. |
+| <a id="property-version-2"></a> `version` | `string` | As Flyway writes it: `1`, `1.1`. |
 
 ## Functions
 
@@ -102,6 +118,28 @@ are serialised with an advisory lock.
 #### Returns
 
 `Promise`\<[`MigrateResult`](#migrateresult)\>
+
+***
+
+### readChecksumHistory()
+
+```ts
+function readChecksumHistory(location): ChecksumChange[];
+```
+
+Reads `checksum-history.json` in a migrations folder, when there is one: the known earlier checksums of its files.
+An applied migration recorded with one of them, whose file now has the matching current checksum, is accepted and
+its recorded checksum updated, as Java's and Python's migrators do.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `location` | `string` |
+
+#### Returns
+
+[`ChecksumChange`](#checksumchange)[]
 
 ***
 

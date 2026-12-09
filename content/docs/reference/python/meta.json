@@ -16,6 +16,10 @@
     "egradx-audit-auth",
     "egradx-notification-auth",
     "egradx-redis",
-    "egradx-file-storage"
+    "egradx-file-storage",
+    "egradx-grpc",
+    "egradx-probe-service",
+    "egradx-assistant",
+    "egradx-licensing"
   ]
 }

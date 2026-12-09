@@ -1,0 +1,63 @@
+---
+title: Require two-factor for an organization
+description: Let an organization's administrator make every member sign in with a second factor, and decide whether SMS and WhatsApp codes count.
+---
+
+<Parity id="identity.two-factor" />
+
+An organization's rule is two switches, kept by the SDK. You give administrators a place to set them. Members are then asked, and those without a second factor set one up as they sign in.
+
+## 1. Who may change it
+
+The organization permission `egradx.security.manage`. The SDK puts it on every organization's `Admin` role; give it to another role if someone else should decide ([add a permission and give it to a role](/docs/recipes/add-a-permission)).
+
+## 2. The switches
+
+Copy in `organization-security` and put `OrganizationSecurityCard` where administrators manage the organization:
+
+```sh
+npx shadcn@latest add https://<this portal>/r/organization-security.json
+```
+
+```tsx title="frontend/src/modules/users/UsersPage.tsx"
+import { Can } from '@babulvaibhav/egradx-react';
+import { OrganizationSecurityCard } from '@/components/egradx/auth/organization-security-card';
+
+<Can authority="egradx.security.manage">
+  <OrganizationSecurityCard onNotify={notify} />
+</Can>
+```
+
+Each change is saved at once. **A card of your own** uses `useOrganizationSecurity()`: `data.twoFactorRequired`, `data.twoFactorTextCodes` and `update(patch)`. OIM's Vite frontend draws it so ([in OIM](/docs/guides/two-factor#in-oim)). Over HTTP:
+
+```sh
+curl -X PATCH https://api.example.com/egradx/auth/my/organization/security \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "twoFactorRequired": true, "twoFactorTextCodes": false }'
+```
+
+| Field | Default | |
+|---|---|---|
+| `twoFactorRequired` | false | every member needs a second factor to sign in or to switch into the organization |
+| `twoFactorTextCodes` | true | codes by SMS and WhatsApp count here; off, members use an authenticator app or email codes |
+
+Only what is sent changes. The change is recorded as `auth.organization.security_updated`.
+
+## 3. What members see
+
+- **Sessions already open carry on.** The rule applies from each member's next sign-in, or their next switch into the organization.
+- **A member with a second factor** is asked for it, as usual.
+- **A member without one** is asked to set one up then: the challenge has `enrollment: true`, and its methods are an authenticator app and each of their verified addresses. The copy-in `sign-in` screen shows the QR code or sends the code; the method chosen stays on. A frontend of your own handles it with the same `useTwoFactorSignIn` ([turn on two-factor](/docs/recipes/turn-on-two-factor#3-the-second-step-at-sign-in)).
+- **Switching in** from a session with no second factor answers `TWO_FACTOR_REQUIRED`; verifying ends the old session and returns the new one. The organization switcher must show the step: OIM's does, in a dialog.
+- **Removing their last method** is refused with `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` while any of their organizations requires it.
+- **A member with no usable method** (say, only SMS, and text codes are now off) gets a challenge with no methods. An administrator [resets them](/docs/recipes/reset-two-factor), and they set up another method at the next sign-in.
+
+## How it behaves
+
+- **Provider sign-ins are not asked,** even here: Google, Zoho or the OpenID Connect provider covers the second factor.
+- **Accepting an invitation** signs the new member in once without a second factor; the rule applies from their next sign-in.
+- **A remembered device still counts:** someone who ticked "remember this device" within 30 days isn't asked.
+
+## See also
+
+- [Two-factor sign-in](/docs/guides/two-factor#the-organizations-rule) · [Turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) · [Reset a member's two-factor](/docs/recipes/reset-two-factor)

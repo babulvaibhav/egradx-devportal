@@ -1,0 +1,103 @@
+---
+title: Hand out the probe installer to your team
+description: What the probe's Windows and Linux installers contain, what a machine needs before installing one (nothing to install first), the SmartScreen warning while the MSI is unsigned, development-key packs, and checking a download's SHA-256.
+---
+
+<Parity id="probe.client" />
+
+The probe program, its installers, its tray and the pack tool `egradx-pack` are **built in the SDK's repository and
+distributed by your EGRADX contact or team, not in a package registry**: there is nothing to fetch from Maven, npm or
+PyPI for them. The hub side, the [probe service](/docs/guides/probes), is in the published 1.0.0 packages. This page is
+for whoever hands the installers out, and for the people who receive one. The installing itself is
+[set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine).
+
+## The files
+
+| File | For | Size |
+|---|---|---|
+| `egradx-probe-1.0.0-windows-x64.msi` | Windows, installed as a service or "when this user signs in" | 100 MB |
+| `egradx-probe_1.0.0_amd64.deb` | Debian, Ubuntu | 105 MB |
+| `egradx-probe-1.0.0-1.x86_64.rpm` | Rocky, RHEL, Fedora | 104 MB |
+| `egradx-probe-1.0.0-linux-x64.tar.gz` | Linux without dpkg or rpm (`install.sh` inside) | 114 MB |
+| `egradx-probe-1.0.0-windows-x64.zip` | Windows without installing: the [portable build](/docs/guides/probe-command-line#the-portable-windows-build) | |
+
+In the repository they are built by `probes/packaging` (the MSI into `probes/packaging/windows/build`, the Linux
+packages into `probes/packaging/linux/target`); its README has the commands. Hand out the files with their SHA-256
+([below](#check-a-download)).
+
+## What an installer contains
+
+Everything the probe needs. **Nothing has to be installed first: no Java, no database server.**
+
+- **The light probe** (`egradx-probe-client`): it enrols, connects out to the app, runs JavaScript scripts, works
+  offline, pings and checks TCP ports, and takes [capability packs](/docs/guides/capability-packs) (SSH, SNMP, Windows
+  remote, browsers, desktop automation, Python) from its app. No capability is chosen at install time.
+- **Its own Java runtime**, trimmed to what the probe and the packs use.
+- **Its own database:** an embedded H2 file, `work.mv.db`, in the probe's data folder, for the work it holds and the
+  results not yet sent ([the data directory](/docs/guides/probe-program#the-data-directory)).
+- **The `egradx-probe` command line:** `enrol`, `status`, `doctor`, `run`, `reset` and `logs` (and `packs`), with exit
+  codes a script can use ([the probe's command line](/docs/guides/probe-command-line)).
+- **On Windows: the tray and the probe window.** A light by the clock in the same words as `egradx-probe status`, and
+  the **EGRADX Probe** window with the verdict, Check (`doctor`), Enrol, the log and the Capabilities tab
+  ([the tray app](/docs/guides/probe-command-line#the-tray-app)).
+- **How it runs:** on Windows, a **Windows service** (`EgradxProbe`, starts with Windows; recommended) or **"when this
+  user signs in"** (for desktop automation, started by the tray); on Linux, the systemd unit `egradx-probe` and a system
+  user of the same name.
+
+The probe listens on no port, and neither does its tray.
+
+## What a machine needs
+
+- **64-bit Windows or Linux.** The MSI is x64 (its service wrapper needs the .NET Framework 4.6.1 or later, which Windows
+  10 and Server 2016 already have); the Linux packages are x86-64 only, checked on Debian 12 and Rocky 9, with systemd.
+- **Network reach out to the app's probe port:** the hub's gRPC port, 9090 by default, or 443 when nginx is in front of
+  it ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)). The probe connects out; nothing connects in to the
+  machine.
+- **The hub's address and an enrolment token** (`egpe_…`) from the app's administrator ([enrol a
+  probe](/docs/recipes/enrol-a-probe), steps 1 and 2). Pass the token on as you would a password: it is used once.
+- Administrator rights (or `sudo`) to install.
+
+## The SmartScreen warning, while the MSI is unsigned
+
+The MSI and its programs aren't signed yet. Windows shows **Unknown publisher** when it asks for an administrator, and a
+copy downloaded or brought from another machine may first show SmartScreen's **Windows protected your PC**. Check the
+file's SHA-256 ([below](#check-a-download)), then choose **More info**, then **Run anyway**. Deployment tools
+(`msiexec /i … /qn`) don't show it. Tell the people installing to expect it, so they don't stop there
+([troubleshooting](/docs/operate/troubleshooting#windows-smartscreen-or-defender-warns-about-the-msi)).
+
+## Development-key packs are for testing only
+
+The EGRADX capability packs in the repository are signed with the **EGRADX development key**, and a probe built from
+the repository trusts it. That is for development and tests. A release signs the packs with the release key and blocks
+the development key: released probes and hubs trust only the release key, and a hub turns off every pack the development
+key signed ([the EGRADX key](/docs/guides/capability-packs#the-egradx-key)). Don't put development-key packs in front of
+customers.
+
+## Check a download
+
+Whoever hands out the files publishes each one's SHA-256 beside it (in the release notes, or a `SHA256SUMS` file). To
+make them:
+
+```sh
+sha256sum egradx-probe-1.0.0-windows-x64.msi egradx-probe_1.0.0_amd64.deb egradx-probe-1.0.0-1.x86_64.rpm egradx-probe-1.0.0-linux-x64.tar.gz > SHA256SUMS
+```
+
+Whoever receives one checks it before installing:
+
+```powershell
+Get-FileHash egradx-probe-1.0.0-windows-x64.msi    # SHA256 is the default; compare with the published value
+```
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing            # or: sha256sum egradx-probe_1.0.0_amd64.deb
+```
+
+A value that differs means a damaged or altered file: don't install it, ask for it again.
+
+## Where to go next
+
+- [Set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine): install, check, restart, upgrade and remove
+  it, for the person at the machine.
+- [Enrol a probe](/docs/recipes/enrol-a-probe): the cluster, the probe and its token, for the app's administrator.
+- [Send work to a cluster](/docs/recipes/send-work-to-a-cluster): the app's backend sends work in code
+  (`EgradxProbeWork`, `probes.work`) or through the admin REST API; the probe runs it.

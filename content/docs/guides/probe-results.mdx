@@ -1,0 +1,435 @@
+---
+title: Probe results
+description: Handle each run's results in your application — in order, at least once, retried then parked — with work that keeps running offline, missed runs, the files scripts upload and each run's log, in Java, Node, Python and REST.
+---
+
+<Parity id="probe.results" />
+
+<Callout title="What is published">
+Part of the [probe service](/docs/guides/probes), in the 1.0.0 packages republished on 2026-11-29. The probe that sends the results is [the probe program](/docs/guides/probe-program), built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)).
+</Callout>
+
+## What it is
+
+A probe runs [work](/docs/guides/probe-work) and reports each run. Your application registers a **result handler** for a script, and the hub hands it what the probe reported:
+
+| The handler's method | Gets | When |
+|---|---|---|
+| `finished` | The run's end: its status, result, error and files | Once per run, after all its parts |
+| `partial` | A part of the result, sent before the run ended (`probeClient.sendInterimData`) | In sequence order |
+| `missed` | Runs that fell due and did not happen, one stretch of them | Once per stretch |
+
+The hub also keeps the **files** a script uploads, in [file storage](/docs/guides/files), and each run's **log**.
+
+<Mermaid chart={`sequenceDiagram
+  participant P as Probe
+  participant H as The hub (probe service)
+  participant D as Dispatcher
+  participant A as Your handler
+  P->>H: run_partial, run_finished (from its outbox, oldest first)
+  H->>H: one transaction: update the run, insert the result row (a copy is dropped)
+  H-->>P: ack
+  D->>H: claim the next due result of the run
+  D->>A: partial(...) or finished(...), in a transaction
+  A-->>D: returns: marked delivered
+  Note over D,A: throws: tried again later, then parked`} />
+
+If you come from the previous platform:
+
+| Previous platform | EGRADX |
+|---|---|
+| Data Processor | The handler's `finished` |
+| Multipart Data Processor | The handler's `partial` |
+| Error Handler | Parked results: a handler that keeps failing is parked, and an administrator retries it ([below](#retries-and-parked-results)) |
+
+## Handling results
+
+Register one handler per script name. Names match without regard to case. At most one handler may be a **catch-all**, `"*"`: it gets every script that has no handler of its own.
+
+- Two handlers for one script, or two catch-alls, stop the application at start.
+- A script with no handler and no catch-all: its results are marked `unhandled`. The run is still recorded, and read through [the runs API](/docs/guides/probe-work#runs). Each result, a part's `data` included, is read with its `payload` through `GET /egradx/probe/results?status=unhandled` ([the admin API](#the-admin-api)).
+- A handler registered later gets only what arrives after it. To hand it the results already `unhandled`, retry them ([below](#retries-and-parked-results)).
+- Only `finished` is required. `partial` and `missed` are optional.
+
+<Languages>
+<Tab value="Java">
+
+A bean implementing `EgradxProbeResultHandler`. `egradx-probe-service` finds it.
+
+```java
+import com.egradx.probe.EgradxProbeMissedRuns;
+import com.egradx.probe.EgradxProbePartial;
+import com.egradx.probe.EgradxProbeResult;
+import com.egradx.probe.EgradxProbeResultHandler;
+
+@Component
+class DiskChecks implements EgradxProbeResultHandler {
+
+    private final JdbcTemplate jdbc;
+
+    DiskChecks(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public String script() {
+        return "check-disk";             // or EgradxProbeResultHandler.ALL ("*") for every other script
+    }
+
+    @Override
+    public void finished(EgradxProbeResult result) {
+        // Runs in the transaction that marks the result delivered: this insert happens once.
+        jdbc.update("INSERT INTO disk_check (run_id, status, free_bytes) VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING",
+            result.runId(), result.status(),
+            result.result() == null ? null : result.result().path("free").asLong());
+    }
+
+    @Override
+    public void partial(EgradxProbePartial part) {
+        // part.sequence(), part.data(), part.end(), part.files()
+    }
+
+    @Override
+    public void missed(EgradxProbeMissedRuns missed) {
+        // missed.count(), missed.reason(), missed.firstDueAt(), missed.lastDueAt()
+    }
+}
+```
+
+`result()` and `data()` are Jackson 3 `JsonNode`s (`tools.jackson.databind`), or null.
+
+</Tab>
+<Tab value="Node">
+
+`probes.onResult(script, handler)`, before `probes.start()`.
+
+```ts
+import { egradxTransaction } from '@babulvaibhav/egradx-core';
+
+probes.onResult('check-disk', {
+  finished: async (result) => {
+    // Joins the transaction that marks the result delivered: this insert happens once.
+    await egradxTransaction(prisma, (tx) => tx.$executeRawUnsafe(
+      'INSERT INTO disk_check (run_id, status, free_bytes) VALUES ($1::uuid, $2, $3) ON CONFLICT (run_id) DO NOTHING',
+      result.runId, result.status, (result.result as { free?: number } | null)?.free ?? null));
+  },
+  partial: async (part) => { /* part.sequence, part.data, part.end, part.files */ },
+  missed: async (missed) => { /* missed.count, missed.reason, missed.firstDueAt, missed.lastDueAt */ },
+});
+
+probes.onResult('*', { finished: async (result) => { /* every script without a handler of its own */ } });
+```
+
+Times are `Date`s. Write through `egradxTransaction`, so the write joins the delivery's transaction.
+
+</Tab>
+<Tab value="Python">
+
+`probes.on_result(script, handler)`, before `probes.start()`. The handler is any object with a `finished` method, and optionally `partial` and `missed`.
+
+```python
+from sqlalchemy import text
+from egradx.core import egradx_connection
+from egradx.probe_service import EgradxProbeMissedRuns, EgradxProbePartial, EgradxProbeResult
+
+
+class DiskChecks:
+    def __init__(self, engine):
+        self.engine = engine
+
+    async def finished(self, result: EgradxProbeResult) -> None:
+        # Joins the transaction that marks the result delivered: this insert happens once.
+        async with egradx_connection(self.engine) as connection:
+            await connection.execute(text(
+                "INSERT INTO disk_check (run_id, status, free_bytes) VALUES (:run, :status, :free)"
+                " ON CONFLICT (run_id) DO NOTHING"),
+                {"run": result.run_id, "status": result.status, "free": (result.result or {}).get("free")})
+
+    async def partial(self, part: EgradxProbePartial) -> None: ...       # optional
+    async def missed(self, missed: EgradxProbeMissedRuns) -> None: ...   # optional
+
+
+probes.on_result("check-disk", DiskChecks(engine))
+```
+
+Fields are snake_case, and times are aware `datetime`s. A method may be `async def` or plain; a plain one runs on the event loop, so keep it quick.
+
+</Tab>
+</Languages>
+
+### What a handler gets
+
+Every kind carries the same ids: `resultId`, `organizationId`, `clusterId`, `workId`, `probeId`, `script`, `scriptVersion`, `correlation` (the work's, [your own value](/docs/guides/probe-work#correlation)) and `attempt` (1 on the first delivery, 2 on the first retry, and so on). `resultId` is the same on every attempt.
+
+| Type | Also has |
+|---|---|
+| `EgradxProbeResult` (`finished`) | `runId`; `status`: `succeeded`, `failed`, `cancelled` or `timed_out`; `result`, the script's value as JSON, or null; `error`, for `failed`; `files`; `startedAt`, `finishedAt` |
+| `EgradxProbePartial` (`partial`) | `runId`; `sequence` (1, 2, … within the run); `data`; `end` (the script said it was the last part); `files` (sent with `sendInterimFile`) |
+| `EgradxProbeMissedRuns` (`missed`) | `count`; `firstDueAt`, `lastDueAt`; `reason`: `offline`, `offline_window` or `outbox_full` ([missed runs](#missed-runs)) |
+
+Each file in `files` is an `EgradxProbeRunFile`: `fileId` (the probe's id), `name`, `contentType`, `size`, `sha256`, `storedFileId`, and `error` ([files](#files)).
+
+## Order and at-least-once delivery
+
+- **Nothing is lost.** When a part, a finish or a missed stretch arrives, the hub updates the run, and writes a result row, in one transaction. Only then does it answer the probe. The probe keeps the report in its outbox until it has that answer.
+- **A copy is dropped.** The row is unique per run, kind and sequence. A probe that sends a report again, after a cut, makes no second row.
+- **In order within a run.** A run's parts go to the handler in sequence order, and its finish after them. A result waits while an earlier result of its run is pending or parked. Different runs go in parallel.
+- **At least once.** The hub calls the handler in a transaction that also marks the result delivered. If the handler writes to the same database in that transaction, its write and the mark commit together, so it happens once in effect.
+- **But a handler can still run twice.** An instance that dies while a handler runs leaves the result claimed; another instance claims it again after **5 minutes**. A handler that also calls another system (an email, an HTTP call) may then do it twice.
+
+So **make a handler idempotent**: key what it writes by `runId` (or `resultId`), and skip what is already there. The examples above use `ON CONFLICT DO NOTHING`.
+
+Every instance runs the dispatcher. It looks for due results every second, and at once after it records one. Instances never take the same result at once (`FOR UPDATE SKIP LOCKED`).
+
+## Retries and parked results
+
+A handler that throws is tried again later. The wait starts at **5 seconds** and doubles each time, up to **1 hour**. Its error is kept as `lastError`. After **10 attempts** the result is **parked**: it waits for an administrator, and the later results of its run wait behind it.
+
+| A result's `status` | Means |
+|---|---|
+| `pending` | Waiting for its handler, or for its next attempt |
+| `delivered` | The handler took it |
+| `parked` | The handler failed every attempt. It waits for a retry or a discard |
+| `unhandled` | No handler for its script when it arrived. It waits, readable, until it is retried or the retention removes it |
+
+### The admin API
+
+| Call | Permission | What it does |
+|---|---|---|
+| `GET /egradx/probe/results?status=&clusterId=&limit=` | `egradx.probe.view` | Results, oldest first, with `attempts`, `nextAttemptAt`, `lastError` and `payload`. Without `status`, those `pending` and `parked`. `limit` up to 500, 100 by default |
+| `POST /egradx/probe/results/{id}/retry` | `egradx.probe.manage` | A parked or unhandled result goes back to `pending`, its attempts reset, and is handed over at once. The later results of its run follow it |
+| `DELETE /egradx/probe/results/{id}` | `egradx.probe.manage` | Gives up on a parked result: it is removed, and the later results of its run go on. 204 |
+| `GET /egradx/probe/runs/{runId}/log` | `egradx.probe.view` | The run's log ([run logs](#run-logs)) |
+
+```sh
+curl -s "$API/egradx/probe/results?status=parked" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+[ { "id": "3c9e…", "clusterId": "9a1e…", "workId": "e0a4…", "runId": "7b1d…", "script": "check-disk",
+    "kind": "finished", "sequence": 2147483647, "status": "parked", "attempts": 10,
+    "nextAttemptAt": "2026-11-10T14:00:00Z", "lastError": "java.lang.IllegalStateException: disk_check is locked",
+    "createdAt": "2026-11-10T09:12:00Z", "deliveredAt": null,
+    "payload": { "organizationId": "5f2c…", "clusterId": "9a1e…", "workId": "e0a4…", "runId": "7b1d…", "probeId": "c41b…",
+      "script": "check-disk", "scriptVersion": 3, "correlation": "order-42", "status": "succeeded",
+      "result": { "freeGb": 12 }, "error": null, "files": [], "startedAt": "…", "finishedAt": "…" } } ]
+```
+
+- `kind` is `partial`, `finished` or `missed`. A finish's `sequence` is 2147483647, so it sorts last in its run.
+- `payload` is the JSON object the handler gets, exactly as stored: the ids, then a part's `sequence`, `data`, `end` and `files`; a finish's `status`, `result`, `error`, `files`, `startedAt` and `finishedAt`; or a missed stretch's `count`, `firstDueAt`, `lastDueAt` and `reason`. So a result no handler took can still be read.
+- A parked or an unhandled result can be retried. An unhandled one goes to the handler registered since; with still none for its script, it is `unhandled` again.
+- Only a parked result can be discarded. Retrying or discarding any other answers 400 `INVALID_REQUEST`. A result of another organization is 404 `NOT_FOUND`.
+- In code: Java `results.results(caller, status, clusterId, limit)`, `results.retry(caller, id)`, `results.discard(caller, id)` on `EgradxProbeResults`; Node `probes.results.results(...)`, `.retry(...)`, `.discard(...)`; Python `await probes.results.results(...)`, `.retry(...)`, `.discard(...)`.
+
+Retrying and discarding are audited: `probe.result.retried` and `probe.result.discarded`. See [retry a parked result](/docs/recipes/retry-a-parked-probe-result).
+
+## The `egradx.probe.run.finished.v1` event
+
+Other services can hear about finished runs too. Turn on `egradx.probe.results.events`, and each finished run is also published as the [platform event](/docs/guides/events) `egradx.probe.run.finished.v1`:
+
+- its `data` is what `finished` gets, without `resultId` and `attempt` ([the schema](/docs/reference/events#egradxproberunfinishedv1));
+- its subject is the run's id;
+- it is written to the events outbox in the transaction that records the run, so it is published once, even with no handler.
+
+It needs the events library: `egradx-platform-events` in Java, `events` in Node (`createProbeService({ …, events, results: { events: true } })`), `events=` in Python (`EgradxProbeService(…, events=events)`, with `ProbeResultsSettings(events=True)`). It is off by default.
+
+## Offline work
+
+A probe keeps its work on its disk, and runs it on schedule while the hub can't be reached. Each work says whether it may run offline, with **`runOffline`**:
+
+| Kind | `runOffline` by default | Why |
+|---|---|---|
+| `standard` | `true` | Still worth doing later: its results wait on the probe and arrive when it reconnects |
+| `lightweight` | `false` | A quick question: an answer that arrives late is useless |
+
+The sender can set it either way. `runOffline: false` on standard work makes its runs happen only while the probe is online.
+
+<Languages>
+<Tab value="Java">
+
+```java
+work.send(caller, new EgradxProbeWork.WorkRequest(clusterId, null, "standard", "check-disk", schedule,
+    Map.of("path", "/data"), null, null, null, "server-12",
+    false));                             // runOffline: only while online (null: the kind's default)
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await probes.work.send(caller, { clusterId, script: 'check-disk', schedule, runOffline: false });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+await probes.work.send(caller, WorkRequest(cluster_id, "check-disk", schedule=schedule, run_offline=False))
+```
+
+</Tab>
+</Languages>
+
+With REST, `"runOffline": false` in the body of `POST /egradx/probe/clusters/{clusterId}/work`. The work's view shows `runOffline` and `missedRuns`. See [send work that keeps running offline](/docs/recipes/send-work-that-runs-offline).
+
+### When a run falls due
+
+The probe is **online** when it is connected, or was within the last 60 seconds. The minute covers the hourly reconnect that renews its token.
+
+| The probe is | The work | The run |
+|---|---|---|
+| Online | any | Runs |
+| Offline, within the cluster's offline window | `runOffline` | Runs. Its results wait in the probe's outbox |
+| Offline | not `runOffline` | Missed: `offline` |
+| Offline, past the offline window | any | Missed: `offline_window` |
+| Its outbox at its limit | any | Missed: `outbox_full` ([the outbox limit](#the-outbox-limit)) |
+
+The **offline window** is the cluster's (7 days by default, [probe service](/docs/guides/probes)). It counts from when the probe was last connected. The probe saves that time, and the window, so both survive its restarts.
+
+### Missed runs
+
+A missed run is not made up later: the schedule carries on. The probe counts missed runs per work, per stretch and per reason. It reports each stretch **once**, when the stretch ends (the work runs again, misses for another reason, or ends) or when the probe reconnects. The hub then:
+
+- adds the count to the work's `missedRuns`;
+- hands it to the handler's `missed`, with `count`, `firstDueAt`, `lastDueAt` and `reason`.
+
+A missed stretch is not a run, so it has no `runId` and no log.
+
+## The outbox limit
+
+The probe's outbox holds what the hub has not acknowledged yet: reports and the files kept for them. Its limit is `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT`, 1 GB by default, counting both.
+
+At the limit, a due run doesn't start. It is missed, with `outbox_full`, and the schedule carries on. **Nothing saved is dropped.** Once the probe reconnects and the outbox drains, runs start again.
+
+## Files
+
+A script uploads a file with `probeClient.uploadFile(path)`, `sendInterimFile(path, end)`, `sendInterimFileSynchronous(path, end)`, or `variableMap`'s `uploadFile` and `uploadFiles` ([writing probe scripts](/docs/guides/probe-scripts#probeclient)).
+
+1. **On the probe,** the file is copied into the outbox, sealed. The script goes on at once.
+2. **The upload** runs on its own while the probe is connected. The file goes in 8 MiB parts, each checked by its SHA-256. A cut connection resumes from the parts the hub has.
+3. **On the hub,** the file is stored with [file storage](/docs/guides/files), checked against the whole file's SHA-256. The probe deletes its copy.
+4. **The report** that names the file (the run's finish, or the part it was sent with) waits until the file is stored or refused. So when your handler gets it, each file has its `storedFileId`.
+
+A stored file has:
+
+| Field | Value |
+|---|---|
+| `purpose` | `probe-result` |
+| `attachedType` | `probe_run` |
+| `attachedId` | The run's id |
+| Uploaded by | The probe |
+
+**Anyone in the organization with `egradx.probe.view` can read it**, as well as those `egradx.file.read` already lets. So a run's files are listed with `GET /egradx/files?attachedType=probe_run&attachedId={runId}`, and read with `GET /egradx/files/{storedFileId}/content`. The probe needs no file permission: its right to upload comes from its session.
+
+### Refused files
+
+A file is refused with `PROBE_FILE_REFUSED` when it is:
+
+- larger than `egradx.probe.results.max-file-size` (100 MB by default; the probe is told, and refuses a larger one before keeping it);
+- a type file storage doesn't allow, empty, or refused by a [scanner](/docs/recipes/scan-uploads);
+- or the hub has no file storage.
+
+A refused file, or one the probe couldn't read, has no `storedFileId`, and its `error` says why. **The run still reports.** See [collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script).
+
+### Wiring file storage
+
+<Languages>
+<Tab value="Java">
+
+Add `egradx-file-storage`. The probe service finds it, and registers its access rule for `probe_run` itself.
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { createFiles } from '@babulvaibhav/egradx-file-storage';
+import { createProbeService, probeFileAccessPolicy } from '@babulvaibhav/egradx-probe-service';
+
+const files = createFiles({ prisma, auth, policies: [probeFileAccessPolicy(prisma)] });
+const probes = createProbeService({ prisma, auth, passphrase, files: files.service });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.files import EgradxFiles, FilesOptions
+from egradx.probe_service import EgradxProbeService, ProbeOptions, probe_file_access_policy
+
+files = EgradxFiles(engine, auth, FilesOptions(policies=[probe_file_access_policy(engine)]))
+probes = EgradxProbeService(engine, auth, ProbeOptions(passphrase=passphrase), files=files)
+```
+
+`probe_file_access_policy` is required: the service refuses file storage without it. Install `egradx-probe-service[files]`.
+
+</Tab>
+</Languages>
+
+Without file storage, every file is refused with `PROBE_FILE_REFUSED`, and runs still report.
+
+## Run logs
+
+A script's `log` writes to the probe's own log, as before. Its lines at **INFO and above** are also kept for the run, and sent with its finish:
+
+- at most **1,000 lines or 1 MiB** per run, each line cut at 8 KiB;
+- lines past the cap are counted, as `logDropped`;
+- `debug` and `trace` are not kept; `fatal` is kept as `ERROR`.
+
+```sh
+curl -s "$API/egradx/probe/runs/$RUN_ID/log" -H "Authorization: Bearer $TOKEN"
+```
+
+```json title="200"
+{ "runId": "7b1d…", "logDropped": 0,
+  "lines": [ { "at": "2026-11-10T09:12:00.120Z", "level": "INFO", "message": "Checking /data" },
+             { "at": "2026-11-10T09:12:00.480Z", "level": "WARN", "message": "/data is 91% full" } ] }
+```
+
+A run's view (`GET /egradx/probe/work/{workId}/runs`) also shows `logDropped` and its `files`. Logs are kept **30 days** after the run (`egradx.probe.results.log-retention`); after that, `lines` is empty. See [read a run's log](/docs/recipes/read-a-probe-runs-log). To watch a run's lines as they are written, open the probe's live log ([watch a probe live](/docs/recipes/watch-a-probe-live)); the stored log stays the record.
+
+## Retention
+
+The sweep that ends old sessions also:
+
+- clears the log of runs that finished more than `log-retention` ago (30 days);
+- removes results that are `delivered` or `unhandled`, `retention` after they were (30 days).
+
+Parked results stay until they are retried or discarded. Runs themselves, with their status, result and files, stay.
+
+## Configuration
+
+**The hub:**
+
+| Java key | Node (`createProbeService`, `results.*`) | Python (`ProbeResultsSettings`) | Default | What it does |
+|---|---|---|---|---|
+| `egradx.probe.results.max-attempts` | `maxAttempts` | `max_attempts` | 10 | Attempts before a result is parked |
+| `egradx.probe.results.first-retry` | `firstRetryMs` | `first_retry_seconds` | `5s` | The wait after the first failure; it doubles each time |
+| `egradx.probe.results.max-retry` | `maxRetryMs` | `max_retry_seconds` | `1h` | The longest wait between attempts |
+| `egradx.probe.results.retention` | `retentionMs` | `retention_seconds` | `30d` | How long delivered and unhandled results are kept |
+| `egradx.probe.results.log-retention` | `logRetentionMs` | `log_retention_seconds` | `30d` | How long a run's log is kept |
+| `egradx.probe.results.events` | `events` | `events` | `false` | Also publish `egradx.probe.run.finished.v1` |
+| `egradx.probe.results.max-file-size` | `maxFileSize` (bytes) | `max_file_size` (bytes) | 100 MB | The largest file a script may upload |
+
+Python passes them as `ProbeOptions(results=ProbeResultsSettings(...))`, in seconds.
+
+**The probe** ([the probe program](/docs/guides/probe-program#settings)):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT` | `1GB` | The most the outbox may hold, reports and files together. At the limit, due runs are missed (`outbox_full`) |
+| `EGRADX_PROBE_CLIENT_WORK_ONLINEGRACE` | `60s` | How long after losing the hub the probe still counts as online |
+
+## Guarantees and limits
+
+- **Every result arrives once in effect:** at least once, in order within its run, with copies dropped. A handler's own writes in its transaction happen once.
+- **The same in every language:** the Java, Node and Python hubs have the same tables, rules and API, and their tests run the same cases.
+- **A handler can run twice** after an instance dies mid-delivery (5 minutes later), or a failure: make it idempotent.
+- **Parts reach handlers only.** A run's view counts its parts (`partials`); their data isn't kept on the run.
+- **The stored log is the record.** Live log lines are best effort and not stored; read the stored log for every line a run kept ([probe admin screens and live status](/docs/guides/probe-admin-screens)).
+- **Screens:** the copy-in `probe-admin` block shows results with retry and discard, and each run with its stored log, files and result ([add the screens](/docs/recipes/add-the-probe-admin-screens)).
+
+## See also
+
+- Recipes: [handle probe results in your app](/docs/recipes/handle-probe-results) · [retry a parked result](/docs/recipes/retry-a-parked-probe-result) · [send work that keeps running offline](/docs/recipes/send-work-that-runs-offline) · [collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) · [read a run's log](/docs/recipes/read-a-probe-runs-log)
+- [Sending work to probes](/docs/guides/probe-work) · [Probe admin screens and live status](/docs/guides/probe-admin-screens) · [Writing probe scripts](/docs/guides/probe-scripts) · [The probe program](/docs/guides/probe-program) · [File storage](/docs/guides/files) · [Events](/docs/guides/events)
+- [HTTP: Probes](/docs/reference/http/probe#probe-results) · [Troubleshooting](/docs/operate/troubleshooting#probe-results)

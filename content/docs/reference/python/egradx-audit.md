@@ -18,7 +18,7 @@ The audit trail for Python, imported as `egradx.audit`. It is the counterpart of
 | `await migrate_audit(database_url)` | Applies `contracts/db/postgresql/audit` into `egradx_audit_schema_history`, the history table Java uses. The wheel carries the SQL. |
 | `egradx.audit.fastapi.audit_routes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`, plus the CSV export. Install with the `fastapi` extra. |
 
-**Who is signed in** comes from the `actors` resolver (`current_actor()` returning an `AuditActor`), as `egradx-audit-auth` provides in Java. Without one, records made in a request name no one and the endpoints answer 401.
+**Who is signed in** comes from the `actors` resolver (`current_actor()` returning an `AuditActor`), as `egradx-audit-auth` provides in Java. Without one, records made in a request name no one and the endpoints answer 401. An `AuditActor` with a `system_label` is not a person but a service account or a system caller: a record it makes names a `SYSTEM` actor with that label (and its `user_id`, if it has one), as Java's writer does.
 
 **Metrics and traces:** `egradx.audit.recorded`, `.write.failed`, `.suppressed` and `.sink.failed` are counted as Java counts them ([the guide](/docs/guides/observability)). Pass `metrics` to `EgradxAuditor`; by default it uses the global OpenTelemetry meter provider. Each record stores the request id from the logging context and the trace id of the current span, as Java's does.
 
@@ -33,18 +33,22 @@ class AuditActor
 ```
 
 Who is signed in to the current request, and what they hold. `organization_id`: the organization the
-session acts in; None if none.
+session acts in; None if none. `system_label`: not a person but a service account or code running as a system
+caller, recorded as a SYSTEM actor with this label (and `user_id`, if it has one); None for a person.
 
 | Field | Type | Default |
 |---|---|---|
-| `user_id` | `str` |  |
+| `user_id` | `str | None` |  |
 | `organization_id` | `str | None` |  |
 | `authorities` | `frozenset[str]` | `frozenset()` |
+| `system_label` | `str | None` | `None` |
+| `via` | `str | None` | `None` |
+| `via_ref` | `str | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(user_id: str, organization_id: str | None, authorities: frozenset[str] = frozenset()) -> None
+def __init__(user_id: str | None, organization_id: str | None, authorities: frozenset[str] = frozenset(), system_label: str | None = None, via: str | None = None, via_ref: str | None = None) -> None
 ```
 
 ### `AuditActorResolver`
@@ -132,11 +136,12 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | `correlation_id` | `str | None` | `None` |
 | `changed_field` | `str | None` | `None` |
 | `text` | `str | None` | `None` |
+| `vias` | `list[str] | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(organization_id: str | None = None, platform: bool = False, platform_only: bool = False, actor_ids: list[str] | None = None, actor_types: list[str] | None = None, actions: list[str] | None = None, action_prefix: str | None = None, categories: list[str] | None = None, entity_type: str | None = None, entity_id: str | None = None, outcomes: list[str] | None = None, from_: datetime | None = None, to: datetime | None = None, correlation_id: str | None = None, changed_field: str | None = None, text: str | None = None) -> None
+def __init__(organization_id: str | None = None, platform: bool = False, platform_only: bool = False, actor_ids: list[str] | None = None, actor_types: list[str] | None = None, actions: list[str] | None = None, action_prefix: str | None = None, categories: list[str] | None = None, entity_type: str | None = None, entity_id: str | None = None, outcomes: list[str] | None = None, from_: datetime | None = None, to: datetime | None = None, correlation_id: str | None = None, changed_field: str | None = None, text: str | None = None, vias: list[str] | None = None) -> None
 ```
 
 ### `AuditRecord`
@@ -176,6 +181,8 @@ A stored record, as the endpoints serve it (`to_json`, Java's field names).
 | `occurred_micros` | `int` | `0` |
 | `organization_name` | `str | None` | `None` |
 | `actor_name` | `str | None` | `None` |
+| `actor_via` | `str | None` | `None` |
+| `actor_via_ref` | `str | None` | `None` |
 
 #### `to_json`
 
@@ -186,7 +193,7 @@ def to_json() -> dict[str, Any]
 #### Constructor
 
 ```python
-def __init__(id: str, seq: int, occurred_at: str, recorded_at: str, organization_id: str | None, category: str, action: str, outcome: str, reason: str | None, actor_type: str, actor_id: str | None, actor_organization_id: str | None, actor_label: str | None, entity_type: str | None, entity_id: str | None, entity_label: str | None, before: Any, after: Any, changed_fields: list[str] | None, details: Any, client_address: str | None, user_agent: str | None, request_id: str | None, trace_id: str | None, occurred_micros: int = 0, organization_name: str | None = None, actor_name: str | None = None) -> None
+def __init__(id: str, seq: int, occurred_at: str, recorded_at: str, organization_id: str | None, category: str, action: str, outcome: str, reason: str | None, actor_type: str, actor_id: str | None, actor_organization_id: str | None, actor_label: str | None, entity_type: str | None, entity_id: str | None, entity_label: str | None, before: Any, after: Any, changed_fields: list[str] | None, details: Any, client_address: str | None, user_agent: str | None, request_id: str | None, trace_id: str | None, occurred_micros: int = 0, organization_name: str | None = None, actor_name: str | None = None, actor_via: str | None = None, actor_via_ref: str | None = None) -> None
 ```
 
 ### `EgradxAuditActions`
@@ -420,3 +427,4 @@ else the month's last day (31 March minus 1m is 28 February).
 |---|---|
 | `AuditSink` | `Callable[[AuditRecord], Awaitable[None] \| None]` |
 | `REDACTED` | `'[REDACTED]'` |
+| `VIA_NONE` | `'none'` |

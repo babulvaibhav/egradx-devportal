@@ -1,0 +1,135 @@
+---
+title: Turn on two-factor sign-in
+description: Let people protect their account with an authenticator app or a code by email, SMS or WhatsApp — the settings card, and the second step at sign-in.
+---
+
+<Parity id="identity.two-factor" />
+
+The backend already does it: two-factor is on by default, in every language. You add two things to the frontend: a place where people turn it on, and the second step at sign-in.
+
+## 1. Check the backend
+
+Nothing to write. Two settings are worth a look:
+
+| | Java (`egradx.auth.two-factor.*`) | Node (`auth: { twoFactor }`) | Python (`TwoFactorSettings`) |
+|---|---|---|---|
+| The name authenticator apps show | `issuer: Acme Notes` | `issuer: 'Acme Notes'` | `issuer="Acme Notes"` |
+| Which methods people may set up | `methods: totp, email` | `methods: ['totp', 'email']` | `methods=("totp", "email")` |
+
+The default issuer is `EGRADX`: set your product's name. Codes by email need [SMTP](/docs/recipes/configure-smtp); by SMS or WhatsApp, [Twilio or Meta](/docs/recipes/configure-slack-or-twilio). The authenticator app needs nothing.
+
+## 2. The settings card
+
+Copy in `two-factor-settings` and put `TwoFactorCard` on the account page:
+
+```sh
+npx shadcn@latest add https://<this portal>/r/two-factor-settings.json
+```
+
+```tsx title="frontend/src/modules/account/AccountPage.tsx"
+import { TwoFactorCard } from '@/components/egradx/auth/two-factor-card';
+
+<TwoFactorCard onNotify={notify} />
+```
+
+It lists the person's methods, adds an authenticator app from a QR code or codes to one of their verified addresses (each confirmed by a first code), removes one, forgets remembered devices, and shows the organizations that require two-factor. Addresses are verified in the `notification-settings` screen.
+
+**A card of your own** uses `useTwoFactorSettings()`:
+
+```tsx
+import { useState } from 'react';
+import type { TotpSetup } from '@babulvaibhav/egradx-client';
+import { useTwoFactorSettings } from '@babulvaibhav/egradx-react';
+import { QrCode } from '@/components/egradx/auth/qr-code';
+
+export function AuthenticatorApp() {
+  const settings = useTwoFactorSettings(); // data: { enabled, methods, trustedDevices, requiredBy, available }
+  const [setup, setSetup] = useState<TotpSetup | null>(null);
+  const [code, setCode] = useState('');
+
+  if (setup) {
+    return (
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        await settings.confirm(setup.methodId, code); // the app's first code: on from now
+        setSetup(null);
+      }}>
+        <QrCode value={setup.uri} />
+        <p>Or type the key: <code>{setup.secret}</code></p>
+        <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+        <button type="submit">Turn on</button>
+      </form>
+    );
+  }
+  return <button onClick={async () => setSetup(await settings.startTotp())}>Add an authenticator app</button>;
+}
+```
+
+`startCode({ type: 'email' })` or `startCode({ contactId })` sends a code to the sign-in email or a verified address instead; `confirm` with that code. `remove(methodId)` and `forgetDevices()` do the rest.
+
+## 3. The second step at sign-in
+
+**With the copy-in `sign-in` screen,** it is there already: `SignIn` asks for the second factor when sign-in answers `TWO_FACTOR_REQUIRED`, offers "remember this device", and sets up an authenticator app from its QR code when the organization requires two-factor of someone who has none. Re-run `npx shadcn@latest add …/r/sign-in.json` if you copied it in before.
+
+**With a sign-in form of your own,** catch the challenge and run the step with `useTwoFactorSignIn`. `TwoFactorStep` (it comes with `sign-in` and `two-factor-settings`) draws it:
+
+```tsx title="frontend/src/modules/auth/LoginForm.tsx"
+import { useState, type FormEvent } from 'react';
+import { twoFactorChallenge } from '@babulvaibhav/egradx-client';
+import { useAuth, useTwoFactorSignIn } from '@babulvaibhav/egradx-react';
+import { TwoFactorStep } from '@/components/egradx/auth/two-factor-step';
+
+export function LoginForm({ onSignedIn }: { onSignedIn: () => void }) {
+  const { login } = useAuth();
+  const twoFactor = useTwoFactorSignIn({ onSignedIn });
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await login({ username: String(form.get('username')), password: String(form.get('password')) });
+      onSignedIn();
+    } catch (error) {
+      const challenge = twoFactorChallenge(error);
+      if (challenge) return twoFactor.begin(challenge); // TWO_FACTOR_REQUIRED: the second step
+      setProblem('Wrong email or password.');
+    }
+  }
+
+  if (twoFactor.challenge) return <TwoFactorStep twoFactor={twoFactor} onCancel={twoFactor.reset} />;
+  // Render: the form (submit), and `problem`.
+  return null;
+}
+```
+
+To draw the step yourself, follow `twoFactor.stage.kind`: `choose` (a button per `twoFactor.challenge.methods`, calling `choose(id)`), `code` (a code field, `verify(code, rememberDevice)`, and `resend()` once `stage.sent.resendAt` has passed), or `totp-setup` (`<QrCode value={stage.setup.uri} />`, then `verify` with the app's first code). When `twoFactor.ended`, the challenge is used up: back to the sign-in form.
+
+`verifyEmailCode` can ask too, and so can `switchOrganization`, into an organization that requires two-factor: catch it the same way, and show `TwoFactorStep` in a dialog.
+
+## 4. Next.js
+
+Nothing more. The backend-for-frontend passes the two-factor endpoints through, sets the session cookies when the step finishes, and keeps a remembered device in an HttpOnly cookie, `egradx-device`.
+
+## How it behaves
+
+- **Sign-in asks** once a person has a confirmed method, after the password or emailed code. Provider sign-ins are never asked.
+- **"Remember this device"** skips the step on that browser for 30 days. Adding the first method or removing one forgets every remembered device.
+- **A code** is 6 digits, works 10 minutes, and can be sent again after 60 seconds. A challenge allows 5 wrong codes, then sign-in starts over.
+- **No recovery codes:** someone who loses their only method asks an administrator to [reset it](/docs/recipes/reset-two-factor).
+
+## What can go wrong
+
+| Code | When |
+|---|---|
+| `TWO_FACTOR_CODE_INVALID` (400) | a wrong code, or an app code already used: try the next one |
+| `TWO_FACTOR_TOO_MANY_ATTEMPTS` (400) | 5 wrong codes: sign in again |
+| `TWO_FACTOR_CHALLENGE_INVALID` (400) | more than 10 minutes since the password: sign in again |
+| `TWO_FACTOR_METHOD_UNAVAILABLE` (400) | codes can't be sent there (no channel configured), or the type isn't in `methods` |
+| `TWO_FACTOR_RATE_LIMITED` (400) | a code was sent moments ago |
+| `TWO_FACTOR_METHOD_EXISTS` (409) | an authenticator app is on already: one per person |
+| `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) | removing the last method while an organization requires two-factor |
+
+## See also
+
+- [Two-factor sign-in](/docs/guides/two-factor) · [Require two-factor for an organization](/docs/recipes/require-two-factor) · [Reset a member's two-factor](/docs/recipes/reset-two-factor)

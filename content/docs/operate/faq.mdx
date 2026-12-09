@@ -9,7 +9,7 @@ No. The SDK is libraries that run inside your application, on your PostgreSQL da
 
 ### Can a Java service and a Node service share users?
 
-Yes. Point them at the same database, keys folder, passphrase and issuer. They share the tables, and accept each other's tokens.
+Yes. Point them at the same database, keys passphrase and issuer. They share the tables and the signing keys, and accept each other's tokens. A service that doesn't share the database can still verify the tokens through [the JWKS](/docs/recipes/verify-tokens-with-the-jwks).
 
 ### Do I need RabbitMQ or Kafka?
 
@@ -27,6 +27,18 @@ Yes, for your own tables: JPA, Prisma, SQLAlchemy. The SDK's tables are created 
 
 Authorities, always (`note.write`). Roles belong to each organization's administrators and can change.
 
+### Can a person have two roles?
+
+No: one role per person per organization. Make a role holding both sets of permissions.
+
+### How do I let people change only their own records?
+
+With the owner rule: `order.cancel` for their own orders, `order.cancel.any` for anyone's, and `@egradxAccess.can('order', #id, 'cancel')` on the endpoint. Don't compare owners in the endpoint. See [let people act only on their own records](/docs/recipes/act-only-on-own-records).
+
+### Can someone who manages users make themselves an Admin?
+
+No. A person gives out only permissions they hold, and changes only members whose role is within theirs ([no escalation](/docs/guides/access-control#no-escalation)).
+
 ### Why does another organization's record give 404, not 403?
 
 So ids can't be probed. An id from another organization looks exactly like one that doesn't exist.
@@ -39,9 +51,61 @@ The platform organization's `Admin` role. The `platform-admin` account is create
 
 No. Sends are queued in your transaction and delivered after the commit by a dispatcher inside your application, with retries.
 
+### Can my application serve gRPC as well as REST?
+
+Yes, in all three languages, in the published 1.0.0: a gRPC server on its own port (9090) beside the REST API, with the same callers, permission checks, request ids and error codes. Add `egradx-grpc-service` (Java), `@babulvaibhav/egradx-grpc` (Node) or `egradx-grpc` (Python); you write the `.proto` file and the methods. See [serve gRPC](/docs/guides/grpc).
+
+### Can programs in my customers' networks connect to my application?
+
+Yes, with the [probe service](/docs/guides/probes), published in 1.0.0 in all three languages: probes in clusters per organization, enrolment, one session per probe, end-to-end encrypted and signed messages, and an admin API. The probe program you install on a machine or run in a container, `egradx-probe-client`, is Java and is [its own guide](/docs/guides/probe-program); it works with a hub in any of the three languages. It runs the scripts your application sends it ([sending work to probes](/docs/guides/probe-work)), and their results reach handlers of your own ([probe results](/docs/guides/probe-results)).
+
+### Where do I get the probe and its installers?
+
+From your EGRADX contact or team. The probe program, its Windows MSI and Linux deb, rpm and tar.gz, its tray and the `egradx-pack` tool are built in the SDK's repository and handed out as files, not published in a package registry. [Hand out the probe installer](/docs/recipes/hand-out-the-probe-installer) says what an installer holds, what a machine needs, and how to check a download; [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) is the installing itself.
+
+### Does my application send work to probes only through the admin screens?
+
+No. The backend sends work in code: `EgradxProbeScripts` and `EgradxProbeWork` in Java, `probes.scripts` and `probes.work` in Node and Python, or the admin REST API under `/egradx/probe/**`. The [admin screens](/docs/guides/probe-admin-screens) call the same API ([sending work to probes](/docs/guides/probe-work)). Your application never calls a probe: the probe connects out to the hub over gRPC and work travels on that stream.
+
+### Is a probe the same as an agent, a runner or a collector?
+
+Yes: other products call it that. In EGRADX it is a **probe**: a program in a customer's network that connects out to your application, the **hub**, over gRPC. Probes are grouped in **clusters**. The hub side is the [probe service](/docs/guides/probes); the program is [the probe program](/docs/guides/probe-program).
+
+### Can scripts from the previous platform run on an EGRADX probe?
+
+Yes, with one rename: older scripts used a different name for the client object, and here it is `probeClient`, with no alias for the old name. Otherwise a probe binds the same names (`serviceParameters`, `cacheService`, `log`, `variableMap`, …) and keeps the same return conventions and cron syntax. The helper classes reached by `Java.type` (SNMP, SSH, WMI, ping, AutoItX, …) keep their class names under `com.egradx.probe.helpers.*`, so a script changes only the package; old bugs are fixed, so some results change ([moving older scripts](/docs/guides/probe-helpers#moving-older-scripts)). In the previous platform's words, a remote execution service is a **script**, an instruction is **work**, and an instruction execution is a **run** ([writing probe scripts](/docs/guides/probe-scripts#moving-older-scripts)).
+
+### Can a probe poll SNMP, run commands over SSH or query WMI?
+
+Yes, from its scripts, with the probe's helper classes: SNMP v1, v2c and v3, SSH with sudo, WMI and Windows scripts over WinRM, headless Chrome and Firefox, ping, Java Access Bridge, AutoItX on Windows, and small web, SOAP and REST servers. Ping is in every probe; the rest come as [capability packs](/docs/guides/capability-packs) an administrator adds in the app, and the probe installs them by itself. Nothing else is installed on the probe's machine, apart from WinRM on Windows targets, Chrome or Firefox for browser scripts, and AutoIt's DLL for AutoItX ([probe helpers](/docs/guides/probe-helpers)).
+
+### What happens to work when no probe is connected?
+
+It depends on its kind. **Standard** work waits until a probe of the cluster connects, for up to an hour by default, then becomes `expired`. **Lightweight** work is refused at once with 409 `PROBE_NOT_ONLINE`: use it only for questions whose answer is useless later ([standard or lightweight](/docs/guides/probe-work#standard-or-lightweight)).
+
+### Where do a probe's results go?
+
+To a handler your application registers for the script: each run's parts and its finish, in order, at least once, with the files the script uploaded. A handler that keeps failing is parked for an administrator to retry. Each run is also recorded with its status, error, result and log, and read through `GET /egradx/probe/work/{workId}/runs` ([probe results](/docs/guides/probe-results)).
+
+### Does a probe keep working when it loses the network?
+
+Yes, for work that may run offline (`runOffline`, on by default for standard work), within its cluster's offline window (7 days by default). Its results wait on the probe, sealed, and arrive once when it reconnects. Other runs that fall due offline are reported as missed ([offline work](/docs/guides/probe-results#offline-work)).
+
+### Does a probe need an open port on the customer's network?
+
+No. The probe connects out to the hub, through nginx with `https://`, and keeps one stream open. Nothing connects in to it.
+
+### Can I watch probes live, and their logs?
+
+Yes, from screens in your own application. They talk only to your backend: its REST API, its live stream (`GET /egradx/probe/live`, server-sent events) and file storage. The browser never reaches a probe, and a probe still listens on no port: its status, runs and log lines come to the hub over the stream the probe opened. Copy in the ready `probe-admin` screens, or build your own on `useProbeLive` ([probe admin screens and live status](/docs/guides/probe-admin-screens)). The previous platform's live logs over a WebSocket are the stream's `log` events here.
+
 ### What does the browser need?
 
 `@babulvaibhav/egradx-client`, plus `@babulvaibhav/egradx-react` for React, or `@babulvaibhav/egradx-next` for a backend-for-frontend in Next.js. [The Initializr](/start) generates either.
+
+### How large a file can people upload?
+
+Up to 25 MB in one request (`egradx.files.max-size`), and up to 5 GB in 8 MB parts (`egradx.files.resumable.max-size`), both settings. The browser client and the copy-in screens send files over 8 MB in parts by themselves, with pause and resume, so a dropped connection costs one part. Don't build chunked uploads of your own: see [upload large files](/docs/recipes/upload-large-files).
 
 ### The packages need a token even to install?
 

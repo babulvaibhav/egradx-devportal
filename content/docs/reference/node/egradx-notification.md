@@ -166,7 +166,7 @@ new EgradxAudienceTooLargeException(audienceSize, cap): EgradxAudienceTooLargeEx
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -579,7 +579,7 @@ new EgradxChannelUnavailableException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -3115,7 +3115,7 @@ new EgradxTemplateException(message): EgradxTemplateException;
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -3563,7 +3563,7 @@ new EgradxUnreachableRecipientsException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-82)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
 
 #### Properties
 
@@ -5743,6 +5743,18 @@ Applies egradx-notification's migrations, into the history table the Java librar
 #### Returns
 
 `Promise`\<[`MigrateResult`](/docs/reference/node/egradx-sdk#migrateresult)\>
+
+***
+
+### notificationLicenseCatalog()
+
+```ts
+function notificationLicenseCatalog(): EgradxLicenseCatalog;
+```
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
 
 ***
 

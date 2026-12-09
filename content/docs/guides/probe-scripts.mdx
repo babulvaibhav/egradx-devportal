@@ -1,0 +1,173 @@
+---
+title: Writing probe scripts
+description: What a script sees when a probe runs it — the names older scripts use, and the helper classes — how it returns a result in JavaScript and Python, what the probe's owner can limit, offline running, and moving older scripts.
+---
+
+<Parity id="probe.client" />
+
+<Callout title="What is published">
+The probe that runs scripts is [the probe program](/docs/guides/probe-program), built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). The hub side, [sending work to probes](/docs/guides/probe-work), is in the 1.0.0 packages.
+</Callout>
+
+## How a script runs
+
+A probe runs each script on GraalVM, in a new context for each run:
+
+- **JavaScript** with the same options as before: ECMAScript 2021, Nashorn compatibility and CommonJS `require`;
+- **Python** through GraalPy, on probes that have the **Python scripts** capability pack, `egradx.python` ([add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe)).
+
+Every probe runs JavaScript. Python is a capability pack an administrator adds in the app, so check that the probes you send Python scripts to have it: each probe's view has `scriptLanguages` (`["JavaScript", "Python"]`), and the admin screens show it as **Script languages**. The hub sends a Python script only to a probe of the cluster that has Python (a Python script needs `python`), and refuses the work at once with `PROBE_CAPABILITY_MISSING` when none has it or is assigned it ([routing work by needs](/docs/guides/capability-packs#routing-work-by-needs)). On a probe without it (one older than packs), a Python run fails with "This probe can't run Python scripts: Python isn't installed here. …", which says how to add it.
+
+The script's global names are the ones older scripts use, bound as before, except the client object, which is now `probeClient`. So a script from the previous platform runs here once that one name is changed. A script that uses the helper classes (SNMP, SSH, WMI, …) also changes their package ([moving older scripts](#moving-older-scripts)).
+
+The objects are Java objects: a map is read with `.get(...)`, in both languages.
+
+```js title="A JavaScript script"
+var host = serviceParameters.get('host');
+var community = serviceParameters.get('community');   // a secret: sent sealed, seen here like a parameter
+log.info('Polling ' + host);
+({ host: host, up: true })                            // the last expression is the result
+```
+
+```python title="The same in Python"
+host = serviceParameters.get('host')
+log.info('Polling ' + host)
+variableMap.put('returnValue', {'host': host, 'up': True})
+```
+
+## What a script sees
+
+| Name | What it is |
+|---|---|
+| `serviceParameters` | The work's `parameters` and `secrets` together, as one map. A secret with the same name as a parameter wins. In JavaScript, `serviceParameters.get('host')`, `serviceParameters.host` and `serviceParameters['host']` all read it |
+| `probeClient` | Sends parts of the result before the run ends, and marks files to upload ([below](#probeclient)) |
+| `cacheService` | Named caches that keep values between runs, in the probe's memory: `put(cacheName, keys, value)`, `get(cacheName, keys)`, `remove(cacheName, keys)`, where `keys` is a list of strings. Lost when the probe restarts |
+| `log` | A commons-logging logger, named `egradx.probe.script.<script name>`, in the probe's log: `log.info(...)`, `log.warn(...)`, `log.error(...)`. Lines at INFO and above are also kept for the run ([the run's log](#the-runs-log)) |
+| `variableMap` | Where the script leaves what it wants kept ([below](#variablemap)) |
+| `lastInstructionRunInfo` | What the previous run of the same work left in `variableMap`'s `instructionRunInfo`; `null` on the first run |
+| `serviceResources` | The script version's resource files: a map from each file's name to its path on the probe |
+| `cacheBasedScriptExecutor` | `executeScript(scriptId, scriptLanguage, lastUpdated, cache, script, implicits)`: runs another script with the same objects, plus `implicits`, and returns its `variableMap` with `returnValue` (and `instructionRunInfo` if set). The same six arguments as before; `scriptId`, `lastUpdated` and `cache` are accepted and not needed, since every run is a new context |
+| `scriptLanguage` | `js` or `python` |
+| `instructionServiceResources` | Bound, empty: an empty map. EGRADX has nothing to fill it from yet |
+| `imScripts` | Bound, empty: an empty list |
+| `chromeDriverFactory`, `firefoxDriverFactory` | The browser factories: `getDriver()` starts headless Chrome or Firefox through Selenium. Each run gets its own pair, and any browser a run leaves open is quit when it ends ([browsers](/docs/guides/probe-helpers#browsers)) |
+
+**The helper classes** are reached with `Java.type`, under `com.egradx.probe.helpers.*`: SNMP, SSH, WMI and Windows scripts over WinRM, ping, Java Access Bridge, AutoItX and extension servers. See [probe helpers](/docs/guides/probe-helpers).
+
+### probeClient
+
+| Method | What it does |
+|---|---|
+| `sendInterimData(data, end)` | Sends a part of the result now. It is kept on the probe until the hub has it |
+| `sendInterimDataSynchronous(data, end)` | The same, and waits until the hub has it (or a while, if the hub can't be reached) |
+| `sendInterimFile(path, end)`, `sendInterimFileSynchronous(path, end)` | Uploads a file, and sends its description as a part |
+| `uploadFile(path)` | Uploads a file with the run's result; returns the file's description: `resourceId` (the file's id), `resourceName`, `resourceType`, `resourceSize` |
+| `buildInstructionResponse(data, type)` | The response shape older scripts expect: `instructionId` (the work's id), `instructionExecutionId` (the run's), `serviceId` (the script), and `data` or `resource` |
+
+Parts go to your application's [result handler](/docs/guides/probe-results#handling-results), in order, before the run's finish; the run counts them in `partials`.
+
+**Files** are copied into the probe's outbox at once, sealed, so the script can delete or change the file afterwards. They are uploaded to the hub while the probe is connected, and stored with [file storage](/docs/guides/files), attached to the run. The message that names a file waits until it is stored, so your handler sees its `storedFileId`. A file that is missing, unreadable or over the hub's limit (100 MB by default) is reported with an `error`, also in the description `uploadFile` returns, and the run goes on ([files](/docs/guides/probe-results#files)).
+
+### variableMap
+
+| Key | What it does |
+|---|---|
+| `returnValue` | The run's result. Set, it wins over the last expression |
+| `instructionRunInfo` | Kept on the probe and given to the work's next run as `lastInstructionRunInfo`: a counter, the last value seen, a cursor |
+| `uploadFile` | A path: a file to upload with the result ([files](/docs/guides/probe-results#files)) |
+| `uploadFiles` | A list of paths |
+
+```js title="Counting runs"
+var count = lastInstructionRunInfo == null ? 1 : lastInstructionRunInfo.get('count') + 1;
+variableMap.put('instructionRunInfo', { count: count });
+variableMap.put('returnValue', count);
+```
+
+## Returning a result
+
+| Language | The result is |
+|---|---|
+| JavaScript | `variableMap`'s `returnValue` if the script set it; otherwise the value of its **last expression** |
+| Python | `variableMap.put('returnValue', ...)`. A Python module has no last value, so set it |
+
+The result is kept as JSON: maps, lists, strings, numbers, booleans and `null`. A script that throws ends its run as `failed`, with the error and its line in the run's `error`. Your application gets the result in its [result handler](/docs/guides/probe-results).
+
+## The run's log
+
+`log` is still a commons-logging `Log`, so `log.info(...)`, `log.warn(msg, e)`, `log.isDebugEnabled()` and the rest work as before. Every line goes to the probe's own log. Lines at INFO and above are also **kept for the run**, and sent with its finish:
+
+- at most 1,000 lines or 1 MiB per run, each line cut at 8 KiB; lines past that are only counted (`logDropped`);
+- `fatal` is kept as `ERROR`; `debug` and `trace` are not kept.
+
+Read it with `GET /egradx/probe/runs/{runId}/log` ([read a run's log](/docs/recipes/read-a-probe-runs-log)). A stop script's `log` writes to the probe's log only.
+
+## The stop script
+
+A script version may have a **stop script**. It runs when the work is cancelled, before the running script is stopped. It sees `cacheService`, `probeClient`, `serviceParameters` and `log`, as before. Use it to tidy up: close a session on a device, remove a temporary file. It doesn't run when a run reaches its time limit.
+
+## What the probe's owner decides
+
+Scripts get **full host access by default**, as before: Java classes through `Java.type`, files and processes. Every script comes signed by the probe's own hub, so a probe runs only what its hub sent. The person who runs the probe can lower that in its settings:
+
+| Setting | Values | Default |
+|---|---|---|
+| `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS` | `full`: Java classes, files and processes, as before. `helpers`: only the objects bound into the script and the [helper classes](/docs/guides/probe-helpers#host-access), with no other class lookup, files, processes, threads or native access | `full` |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES` | The languages this probe may run, such as `JavaScript` | empty: every installed language |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES` | `false` refuses scripts that come with libraries (jars) | `true` |
+
+Under `helpers`, a script can load the helper classes (`com.egradx.probe.helpers.*`) and the few library types their methods take, and nothing else by name. So SNMP, SSH and WMI scripts still run there.
+
+A script refused by these settings fails its run, with the reason in `error` ([troubleshooting](/docs/operate/troubleshooting#probe-work)). See [keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach).
+
+Libraries go on a class loader of the run's own. With the version's `retainClassloader`, the class loader is kept between runs of that version.
+
+## Offline
+
+The probe keeps its work, with its secrets sealed, in `work.mv.db` in its data directory, and its scripts beside it. So it keeps running work on its schedule after its own restarts, and, for work with `runOffline` (standard work, by default), while the hub can't be reached:
+
+- each run uses the newest version of the script the probe has;
+- its reports, files and log are kept until the hub has them, and sent when the probe reconnects;
+- a script the probe has never had can't run offline: the run fails.
+
+Past the cluster's offline window, or for work without `runOffline`, offline runs don't happen: they are reported as missed ([offline work](/docs/guides/probe-results#offline-work)).
+
+## Ship scripts as files
+
+A script your application depends on can live in the application, as a file, instead of being registered by hand.
+- **The files:** `<name>.js` or `<name>.py` at the top of a folder, and an optional `<name>.json` with its settings:
+  `description`, `language`, `stopScript`, `resources`, `libraries`, `retainClassloader`, and the default work options.
+- **Where they go:** the SDK registers them into every organization that has a probe cluster.
+- **When:** at startup, when an organization adds a cluster, and on demand.
+- **Versions:** a new one only when a file changes.
+
+[Ship probe scripts with your app](/docs/recipes/ship-probe-scripts-with-your-app) has the format and OIM's code. The script is the same either way: what it sees and returns doesn't depend on how it was registered.
+
+## Moving older scripts
+
+**Scripts from the previous platform run with one rename:** the same names but one, the same return conventions, the same cron syntax. The differences:
+
+- **The client object is `probeClient`.** Scripts from the previous platform used a different name for it; rename it to `probeClient`, in the script and its stop script. There is no alias for the old name ([move an older probe script](/docs/recipes/move-an-older-probe-script-to-egradx)).
+
+- **The helper classes** that scripts reach by `Java.type` (the old `…probe.im.*` packages: SNMP, WMI, SSH, Windows scripting, ping, AutoItX, …) keep their class names under `com.egradx.probe.helpers.*`. Change the package in `Java.type`. Old bugs are fixed, so some results change: SNMP `get` reads the OID itself, errors and timeouts throw, SSH checks host keys, results gain `exitStatus` and `stderr`, and integers stay integers ([moving older scripts](/docs/guides/probe-helpers#moving-older-scripts)). The browser factories are bound under their old names, unchanged.
+- **Python works,** on probes with the Python scripts pack. The previous platform's Python was broken; here it runs through GraalPy, and sets `variableMap.put('returnValue', ...)`.
+- **Cancelling stops a running script.** It didn't before.
+- **Lightweight work records its runs**, and its results work. They didn't before.
+- **Correlation** replaces the old process fields ([correlation](/docs/guides/probe-work#correlation)).
+
+| Previous platform | EGRADX |
+|---|---|
+| Remote execution service | Script |
+| Instruction | Work |
+| Instruction execution | Run |
+| Instruction type: standard, lightweight | Work `kind`: `standard`, `lightweight` |
+| StandardAsync | Not needed: all work is kept on the probe's disk |
+| Data Processor | The result handler's `finished` ([probe results](/docs/guides/probe-results)) |
+| Multipart Data Processor | The result handler's `partial` |
+| Error Handler | Parked results, retried by an administrator ([retries and parked results](/docs/guides/probe-results#retries-and-parked-results)) |
+
+## See also
+
+- [Sending work to probes](/docs/guides/probe-work) · [Probe results](/docs/guides/probe-results) · [The probe program](/docs/guides/probe-program#settings)
+- [Collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script) · [Read a run's log](/docs/recipes/read-a-probe-runs-log)
+- [Probe helpers](/docs/guides/probe-helpers) · [Move an older probe script to EGRADX](/docs/recipes/move-an-older-probe-script-to-egradx)
+- [Keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach) · [Add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe) · [Troubleshooting](/docs/operate/troubleshooting#probe-work)

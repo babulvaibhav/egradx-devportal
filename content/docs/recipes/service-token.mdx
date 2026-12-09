@@ -1,19 +1,19 @@
 ---
 title: Call another service
-description: Forward the signed-in person's token to another application on the SDK, or get a client-credentials token from an outside OAuth server.
+description: Forward the signed-in person's token to another application on the SDK, call as a service account, or get a client-credentials token from an outside OAuth server.
 ---
 
 <Parity id="identity.service-tokens" />
 
-There are two cases, and the SDK's own sign-in covers only the first.
+There are three cases: as the signed-in person, as a service account of the application you call, or as a client of an outside OAuth server.
 
 ## Another application on the SDK, as the same person
 
 Forward the caller's own token. The other application accepts it when the two share:
 
-- the **keys folder and passphrase**, so the signature verifies (see [keys](/docs/guides/keys));
-- the **issuer** (`issuer-uri` / `issuer`);
-- the **database**, so the SDK can check the session, the organization and the role on every request.
+- the **database**, which holds the signing keys, and where the SDK checks the session, the organization and the role on every request;
+- the **keys passphrase**, which unseals the keys (see [keys](/docs/guides/keys));
+- the **issuer** (`issuer-uri` / `issuer`).
 
 The call then runs as that person, in their organization, with their authorities. Their audit records and request id carry across too: send `X-Request-ID` along.
 
@@ -23,9 +23,15 @@ The call then runs as that person, in their organization, with their authorities
 | Node | `request.headers.authorization` |
 | Python | `request.headers["authorization"]` |
 
-## A service calling as itself
+A service that doesn't share the database can still accept the token, by checking its signature against the JWKS: see [verify tokens from another service](/docs/recipes/verify-tokens-with-the-jwks).
 
-That needs a token from the OAuth client-credentials grant. **The SDK's sign-in does not issue these**, and it treats any token that isn't a person's as anonymous. So this works only for calling a service that trusts an outside OAuth server (Keycloak, Auth0, Entra ID…):
+## A service calling as itself, on the SDK
+
+The application you call makes a **service account** for you, with one of its roles, and gives you a key. Send the key as an API key (`Authorization: Bearer egx_…`), or exchange it at that application's `POST /egradx/auth/oauth/token` for a 15-minute client-credentials token: see [call an API with a service account key](/docs/recipes/call-with-a-service-account). Your own scheduled jobs, inside your application, need no key: run them as a [system caller](/docs/recipes/run-a-job-as-a-system-caller).
+
+## A service calling as itself, through an outside OAuth server
+
+For a service that trusts an outside OAuth server (Keycloak, Auth0, Entra ID…), the SDK's token managers get that server's client-credentials tokens:
 
 <Languages>
 <Tab value="Java">
@@ -76,4 +82,4 @@ Tokens are cached and renewed shortly before they expire, and concurrent callers
 
 ## See also
 
-- [Java-only modules](/docs/guides/java-only#service-to-service-tokens) · [Keys](/docs/guides/keys)
+- [Service accounts & system callers](/docs/guides/service-accounts) · [Keys and the JWKS](/docs/guides/keys) · [Java-only modules](/docs/guides/java-only#service-to-service-tokens)

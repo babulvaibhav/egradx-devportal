@@ -1,0 +1,169 @@
+---
+title: Let people act only on their own records
+description: The owner rule end to end — record who created each record, two permissions per action, one policy, the endpoint that asks it, and a button shown only where it works.
+---
+
+<Parity id="authz.record-rules" />
+
+Staff may cancel the orders they placed; managers may cancel anyone's. That is the SDK's **owner rule**: `order.cancel` for your own records, `order.cancel.any` for every record of the organization. You store who created each record, register the rule, and ask it on the endpoint. The example is OIM's.
+
+## 1. Record who created it
+
+Add a column, and fill it from the current caller when the record is made:
+
+```sql title="db/migration/V2__orders_created_by.sql"
+ALTER TABLE orders ADD COLUMN created_by UUID;
+```
+
+| | Java | Node | Python |
+|---|---|---|---|
+| The creator | `tenant.current().orElseThrow().userId()` | `currentCaller()!.userId` | `signed_in_user().user_id` |
+
+Records made before the column have no creator: only `order.cancel.any` reaches them. Put `createdBy` in the record's answers too: the browser needs it for step 5.
+
+## 2. Two permissions per action
+
+Seed both, as any permission of yours ([add a permission](/docs/recipes/add-a-permission)), and give them to roles:
+
+| Permission | Lets its holder | OIM gives it to |
+|---|---|---|
+| `order.cancel` | cancel the orders they created | Staff, Manager, Admin |
+| `order.cancel.any` | cancel any order of the organization | Manager, Admin |
+
+Organizations that exist already don't get a new permission by themselves. If people could cancel any order before, give `order.cancel.any` to the roles that hold `order.cancel`, or they lose that power.
+
+## 3. Register the rule
+
+`ownerOf` finds who created the record **in the caller's organization**. For an id it can't find (or that isn't an id at all), it returns nothing, and the rule refuses.
+
+<Languages>
+<Tab value="Java">
+
+A bean; the SDK picks it up.
+
+<RepoSnippet file="apps/egradx-oim/backend/src/main/java/com/egradx/oim/order/infrastructure/OrderAccess.java" title="order/infrastructure/OrderAccess.java" />
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/order/access.ts"
+import { isUuid, ownerRule } from '@babulvaibhav/egradx-sdk';
+
+export const orderAccess = (prisma: PrismaClient) =>
+  ownerRule('order', async (id, request) => {
+    if (!id || !isUuid(id)) return undefined;
+    const order = await prisma.order.findFirst({
+      where: { id, organizationId: request.organizationId }, select: { createdBy: true } });
+    return order?.createdBy;
+  });
+```
+
+```ts title="src/app.ts"
+const egradx = createEgradx({ prisma, auth: { issuer, keys, accessPolicies: [orderAccess(prisma)] } });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/order/access.py"
+from sqlalchemy import text
+
+from egradx.core import is_uuid
+from egradx.sdk import current_caller, owner_rule
+
+
+def order_access(engine):
+    async def owner_of(order_id: str | None) -> str | None:
+        caller = current_caller()
+        if not is_uuid(order_id) or caller is None or caller.organization_id is None:
+            return None
+        async with engine.connect() as connection:
+            row = (await connection.execute(
+                text("SELECT created_by::text FROM orders WHERE id = CAST(:id AS uuid) AND organization_id = CAST(:org AS uuid)"),
+                {"id": order_id, "org": caller.organization_id})).first()
+        return None if row is None else row[0]
+
+    return owner_rule("order", owner_of)
+```
+
+```python title="src/<module>/app.py"
+SdkOptions(auth=AuthOptions(issuer=..., keystore_path=..., keystore_passphrase=..., access_policies=[order_access(engine)]))
+```
+
+</Tab>
+</Languages>
+
+## 4. Ask it on the endpoint
+
+<Languages>
+<Tab value="Java">
+
+```java title="order/api/OrderController.java"
+@PostMapping("/{id}/cancel")
+@PreAuthorize("@egradxAccess.can('order', #id, 'cancel')")
+public OrderResponse cancel(@PathVariable UUID id) {
+    return orders.cancel(id);
+}
+```
+
+When the decision is made inside a service (OIM's status endpoint cancels only when the new status is `CANCELLED`), inject `EgradxAccess` and call `access.require("order", id, "cancel")`, or `access.can(...)` to word the refusal yourself.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="src/order/routes.ts"
+import { requireAccess } from '@babulvaibhav/egradx-sdk/express';
+
+router.post('/:id/cancel', requireAccess('order', (req) => req.params.id, 'cancel'), async (req, res) => {
+  res.json(await cancelOrder(req.params.id));
+});
+```
+
+In a service: `await egradx.auth.access.require('order', id, 'cancel')`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="src/<module>/order/routes.py"
+from egradx.sdk.fastapi import requires_access
+
+@router.post("/{id}/cancel", dependencies=[requires_access("order", "id", "cancel")])
+async def cancel(id: str) -> OrderResponse:
+    return await cancel_order(id)
+```
+
+In a service: `await sdk.auth.access.require("order", order_id, "cancel")`.
+
+</Tab>
+</Languages>
+
+Still load the order **in the caller's organization** in the handler, and answer 404 when it isn't there: someone holding `order.cancel.any` passes the rule without the record being looked up.
+
+## 5. Offer the button only where it works
+
+```tsx title="frontend/src/modules/orders/CancelOrderButton.tsx"
+import { useAccess } from '@babulvaibhav/egradx-react';
+
+export function CancelOrderButton({ order, onCancel }: { order: { id: string; createdBy: string | null }; onCancel: () => void }) {
+  const access = useAccess();
+  if (!access.ownerRuleAllows('order', 'cancel', order.createdBy)) return null;
+  return <button onClick={onCancel}>Cancel order</button>;
+}
+```
+
+`ownerRuleAllows` mirrors the server's rule from the session. It decides what to show; the endpoint decides what happens.
+
+## What callers get
+
+| Caller | Their own order | Someone else's |
+|---|---|---|
+| Holds `order.cancel.any` | allowed | allowed |
+| Holds `order.cancel` only | allowed | 403 `ACCESS_DENIED` |
+| Holds neither | 403 `ACCESS_DENIED` | 403 `ACCESS_DENIED` |
+| A service account or system caller with `order.cancel` only | — (it owns nothing) | 403 `ACCESS_DENIED` |
+
+Not signed in is 401. Each refusal is recorded as `auth.access.denied`.
+
+## See also
+
+- [Access control within an organization](/docs/guides/access-control#the-owner-rule) · [Write a rule of your own](/docs/recipes/write-an-access-rule) · [Show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant)

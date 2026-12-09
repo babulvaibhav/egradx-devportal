@@ -11,7 +11,7 @@ You declared your own `SecurityFilterChain`, and it replaced the SDK's without a
 
 ### Sessions end at random, or 401 loops after a deploy
 
-Two instances made different keys. That happens when they started together on an empty keys folder, or used different folders. Tokens signed with one key are refused by instances holding the other. Give every instance the same folder and passphrase, start one first, then restart the rest. People sign in once more. See [keys](/docs/guides/keys#rules).
+The instances don't share the database or the passphrase, or a key was retired at once (`retireNow`). The signing keys are in the database, so instances on one database sign with the same keys; one with another passphrase can't unseal them. Give every instance the same database, passphrase and issuer. After `retireNow`, one 401 per client is expected: it renews. See [keys](/docs/guides/keys#rules).
 
 ### `SESSION_EXPIRED` right after signing in, on another instance
 
@@ -37,13 +37,376 @@ The code exchange or the ID token check failed: a wrong client secret, a custom 
 
 Nothing delivers account messages, or `email-code.enabled` is false. Email must work ([configure SMTP](/docs/recipes/configure-smtp)). `egradx-sdk` includes the sender in every language (`egradx-notification-auth`); an application wiring the packages one by one adds it.
 
+### Sign-in shows `TWO_FACTOR_REQUIRED` as an error
+
+The person has [two-factor sign-in](/docs/guides/two-factor) on, or their organization requires it, and your sign-in form doesn't handle the second step. Catch it with `twoFactorChallenge(error)` and run `useTwoFactorSignIn`, or use the copy-in `sign-in` screen ([turn on two-factor](/docs/recipes/turn-on-two-factor#3-the-second-step-at-sign-in)). Your organization switcher needs the same step.
+
+### Two-factor codes never arrive, or only the authenticator app is offered
+
+Codes go out as the notification type `egradx.auth.two-factor-code`, through the channel of the address: email needs SMTP, SMS and WhatsApp need Twilio or Meta. Without `egradx-notification-auth` nothing can send them, so only the app is offered. SMS and WhatsApp are also left out where the organization turned text codes off. Check the delivery log.
+
+### Someone lost their phone
+
+There are no recovery codes. An administrator of their organization resets their two-factor ([recipe](/docs/recipes/reset-two-factor)).
+
+### A service account's key answers 401
+
+The key is unknown, revoked or expired, the account is deactivated, or the organization is suspended. With client credentials, `client_id` must be the account's id and `client_secret` one of its own keys. See [call an API with a service account key](/docs/recipes/call-with-a-service-account).
+
+### A gRPC call fails with `UNAUTHENTICATED` and `SESSION_EXPIRED`
+
+A token was sent in `authorization` and refused: expired, its session ended, or the key revoked. REST would answer 401 for it. Renew the token, or sign in again. With no `authorization` at all the call is anonymous instead, and a method that needs a caller answers `UNAUTHENTICATED` with `NOT_AUTHENTICATED`. The metadata key must be `authorization` with `Bearer ` in front ([serve gRPC](/docs/guides/grpc#metadata-in)).
+
+### The gRPC server listens on every address, though a host is set (Java)
+
+On Spring Boot 4 the key is `spring.grpc.server.address`; `spring.grpc.server.host`, the name before it, is ignored, so the server listens on every address. Rename the key, and Spring Boot binds the address given. In Node and Python, `EGRADX_GRPC_HOST` was always honoured; the default is `::`, IPv4 and IPv6, as Java.
+
+### `grpcurl list` fails: the server doesn't support reflection
+
+Reflection is off by default. Pass the `.proto` file to the client instead (`grpcurl -proto notes.proto …`). In Java you may turn it on with `spring.grpc.server.reflection.enabled: true` and `io.grpc:grpc-services`; Node and Python don't serve it.
+
 ### The platform administrator gets 403 on my endpoints
 
 That is by design: the platform administrator holds every SDK authority and none of yours. To work inside an organization they need a membership there.
 
+### 403 `PERMISSION_NOT_HELD` when assigning a role
+
+The no-escalation rule: the role, or the member's current role, grants permissions the caller doesn't hold. `error.details.missing` names them. Have someone who holds them make the change (an Admin), or add them to the caller's role. It is the same for creating or editing a role, inviting, resending an invitation, editing or deactivating a member, resetting their two-factor, and service accounts and their keys. See [no escalation](/docs/guides/access-control#no-escalation).
+
+### `ACCESS_DENIED` from `@egradxAccess.can`, though the person holds the permission
+
+A record rule decided. With the owner rule, `order.cancel` covers only the caller's own records: anyone else's needs `order.cancel.any`. Records made before you stored `created_by` have no owner. A policy that throws refuses too: look for "The access policy for … failed" in the log. The audit trail has each refusal as `auth.access.denied`.
+
 ### A permission granted doesn't apply yet
 
 On other instances, a role's authorities are cached for up to 60 seconds. If it never applies: is the authority on the role the person holds **in the organization their session is in**?
+
+## Probes
+
+The probe program logs `The probe needs attention: …` when someone has to act, once per reason, and tries again every 5 minutes. The [probe program](/docs/guides/probe-program#when-it-needs-a-person) has the full table.
+
+Start on the probe's machine: `status` gives a one-line verdict with the next step, and `doctor` checks the settings, data directory, keys, enrolment, DNS, network, TLS, the hub and the clock, with a fix for each failure ([the probe's command line](/docs/guides/probe-command-line)). The probe's own log is `logs/probe.log` in its data directory (`logs --follow`). An installed probe's log is the service's only, because scripts can write private output to it: read it as administrator (Windows) or with `sudo` (Linux).
+
+### The probe exits at once with code 3
+
+It is not enrolled and has no enrolment token, so it says so and stops rather than retrying for ever. Run `enrol` ([set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine)), or set `EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN`, then start it again.
+
+### A probe or other gRPC stream drops after about a minute
+
+nginx ends a gRPC stream that is quiet for 60 seconds by default. Set `grpc_read_timeout` and `grpc_send_timeout` to an hour or more on the gRPC location ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)).
+
+### A probe is refused with `PROBE_SESSION_ACTIVE` after a crash
+
+The probe logs "The probe needs attention: The hub holds a live session for this probe, but its session ID is not in …". It lost its session file (a fresh container volume, a restored disk) and signs in without its session id while its old session is still live. One session per probe is the rule, and the old one lasts until the cluster's offline window plus a day. An administrator either ends the session (`DELETE /egradx/probe/probes/{probeId}/session`), after which the probe signs in by itself, or issues an activation key, whose sign-in ends the old session ([end a probe's session](/docs/recipes/end-a-probes-session)). In Docker, keep the probe's data on a volume so a restart doesn't lose it. A probe that opens a second stream gets the same code on the first one.
+
+### A probe is refused with `PROBE_DEVICE_CHANGED`
+
+The probe logs "The probe needs attention: The hub says this is not the device the probe enrolled on". Its device fingerprint isn't the one it enrolled with: the machine was rebuilt, or its files were copied to another one. If the move is yours, issue an activation key for the probe and set it as `EGRADX_PROBE_CLIENT_ACTIVATION_KEY`, then restart the probe: the key replaces the fingerprint ([move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine)). If it isn't, disable the probe. The audit trail has each refusal as `probe.sign_in.refused`.
+
+### The probe gateway answers `UNAVAILABLE` (Python)
+
+The probe service hasn't started: `await probes.start()`, in the lifespan, loads the hub's keys. Pass the uvicorn server itself to `serve_beside(server, grpc_server)`, not `server.serve()`, so gRPC waits for the lifespan ([probe service](/docs/guides/probes#wiring-it-in)).
+
+### "The probe needs attention: The probe is not enrolled"
+
+No enrolment token is set, and the data directory has no `probe.json`. Set `EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN` to a token from the hub's administrator and restart. If the probe enrolled before, check `EGRADX_PROBE_CLIENT_DATADIR`: it may point at a new, empty directory (a container without its volume).
+
+### "The probe needs attention: The hub refused the enrolment token"
+
+`PROBE_ENROLMENT_TOKEN_INVALID`: the token is unknown, used, expired or revoked, or its cluster's uses are spent. Issue a new one ([enrol a probe](/docs/recipes/enrol-a-probe#if-the-token-was-lost-or-ran-out)), set it, restart.
+
+### "Stopped: this probe (or its cluster) was disabled in the app"
+
+`PROBE_DISABLED`. The probe stops (exit 0) and stays stopped; it doesn't try again. If it should be back, enable the probe or its cluster (`POST /egradx/probe/probes/{probeId}/enable`), give its machine a new enrolment token, and enrol it again (`egradx-probe enrol --token …`, or **Enrol** in the probe window) ([the probe program](/docs/guides/probe-program#when-it-needs-a-person)).
+
+### "The probe needs attention: The hub refused the probe's signed message"
+
+`PROBE_MESSAGE_REFUSED` at enrolment or sign-in. Either the machine's clock is more than 5 minutes off (fix the clock), or the probe was deleted on the hub (make it again, and enrol with a new token and a fresh data directory).
+
+### "This probe was enrolled with a different app, or the app at … was set up again, so the probe no longer recognises it"
+
+The full words: "This probe was enrolled with a different app, or the app at `<hub>` was set up again, so the probe no longer recognises it (expected app key fingerprint `<fingerprint>`). To connect the probe to the app at `<hub>`, choose Reset and enrol again in the probe window, or run 'egradx-probe reset' and then 'egradx-probe enrol' with a new enrolment token from the app's administrator." (Probes before 2026-11-28 said "The hub at … does not have the keys this probe enrolled with".)
+
+The app at the hub address doesn't have the keys the probe pinned when it enrolled (`hub.json`): the app was set up again (a new database, new probe keys), or the address now points at another app. The fingerprint is public (it ends every enrolment token), so you can compare it with a token from the app you meant. `status.json` has `attentionReason: HUB_KEYS_CHANGED`. If the address is wrong, fix `EGRADX_PROBE_CLIENT_HUB`. If it is right, reset and enrol again: choose **Reset and enrol again** in the probe window (it explains what goes, asks, and in service mode asks Windows for an administrator), or stop the probe and run `egradx-probe reset`, then `egradx-probe enrol --hub <hub>` with a new enrolment token from the app's administrator, and start it again. The app still lists the old probe until an administrator deletes it there.
+
+### "The enrolment token was issued by a different app than the one at …"
+
+`attentionReason: TOKEN_FROM_OTHER_HUB`. The token's fingerprint doesn't match the app's keys: the token is for another app, or the hub address is wrong. Check the address, or ask the administrator of the app at that address for a new token. Nothing was saved, so no reset is needed. (Before 2026-11-28: "The hub at … is not the one the enrolment token was issued by".)
+
+### "The probe's data folder … is incomplete: it has the probe's id but not the app's keys (hub.json)"
+
+`attentionReason: HUB_KEYS_MISSING`. `hub.json` is missing from the data directory. Restore the directory from a backup, or reset and enrol again: choose **Reset and enrol again** in the probe window (it explains what goes, asks, and in service mode asks Windows for an administrator), or stop the probe and run `egradx-probe reset`, then `egradx-probe enrol --hub <hub>` with a new enrolment token from the app's administrator, and start it again.
+
+### The probe keeps logging "Cannot reach the hub (…); trying again in … ms"
+
+It can't connect: the hub is down, the address or port is wrong, or the network is cut. It tries again by itself, from 1 second up to 1 minute apart. Check the address it logged at start (`Probe starting: hub …`). Behind nginx, use `https://` and nginx's port; `http://` is plain text and needs the gRPC port itself. A TLS error with a private CA means `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` is missing or names the wrong file.
+
+### The probe doesn't start: "The probe's keys are sealed with a passphrase"
+
+`keys.json` is encrypted and no passphrase is set. Set `EGRADX_PROBE_CLIENT_KEY_PASSPHRASE` or `EGRADX_PROBE_CLIENT_KEY_PASSPHRASEFILE`. "The passphrase does not open the probe's keys" means it is the wrong one. Without the right passphrase the keys are lost: delete the probe on the hub and enrol again.
+
+### The probe doesn't start: "egradx.probe.client.hub must be https://host[:port] or http://host:port"
+
+Set `EGRADX_PROBE_CLIENT_HUB` to the hub's gRPC address with its scheme, such as `https://probes.example.com`. A plain-text address needs its port (`http://localhost:9090`).
+
+### Probes take long to come back after the hub restarts
+
+A hub ends its probes' streams when it shuts down, so they reconnect at once, and the probe's backoff tops out at 1 minute. If they stay away longer, check the hub came back on the same gRPC port and address, and that nginx passes to it.
+
+## Installing a probe
+
+The installers are in [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine). On Windows, what the installer's enrolment said is in `C:\ProgramData\EGRADX\Probe\status\install-enrol.txt`, and a silent install's log (`/l*v`) has every step as `EGRADX probe: …`; the token is never in it.
+
+### The Windows installer says the probe could not enrol
+
+It shows what the probe said, as `enrol` would: `Cannot reach the hub at …` (DNS, firewall, proxy, or the wrong port: the probe address, not the web address), `That is not an enrolment token` (a token is `egpe_…` with a dot in it; copy all of it), or `Needs attention: The hub refused the enrolment token` (used, expired or revoked: ask for a new one). Fix it and choose **Yes** to try again, or **No** to finish and [enrol later](/docs/recipes/set-up-a-probe-on-a-machine#enrol-later). The probe is installed either way.
+
+### Windows SmartScreen or Defender warns about the MSI
+
+The MSI and its programs aren't signed yet. Check the file's SHA-256 against the one you were given (`Get-FileHash egradx-probe-1.0.0-windows-x64.msi`), then choose **More info > Run anyway**, or deploy it with your tools.
+
+### The "EGRADX probe" service stops again just after it starts
+
+Windows starts it again after 10 s and after 60 s, then leaves it stopped until someone looks: unlike systemd, Windows can't tell exit code 3 (not enrolled) or 9 (a setting is wrong) from a crash. In PowerShell as administrator, run `egradx-probe status` and `egradx-probe doctor`: they say what is wrong and what to do. `C:\ProgramData\EGRADX\Probe\logs\probe.log` and `logs\service\` (the service wrapper's own log) have the rest; only administrators and the service can read them (`egradx-probe logs` in that PowerShell window, or the probe window's **Logs** > **Show as administrator**). Once fixed, start it: the tray's **Start probe**, or `Start-Service EgradxProbe`.
+
+### Check connection said "not enrolled" or "data directory cannot be read", though the probe works
+
+That was the probe before 2026-11-16, run by a user who isn't an administrator: it couldn't read the service's data (`C:\ProgramData\EGRADX\Probe\data`, for Administrators only) and took it for empty. Install the current MSI over it (it keeps the enrolment). Now **Check connection** and `egradx-probe doctor` say `Data directory … is owned by the probe's service account; run as administrator to check it`, take the probe's name and hub from its status file, check the network against that hub, and ask the service whether it runs: `OK  Probe  running as the Windows service EgradxProbe; connected to … (status updated 5 s ago)` ([as a user who can't read the probe's data](/docs/guides/probe-command-line#as-a-user-who-cant-read-the-probes-data)). For the checks inside the data directory (the keys, the pinned hub keys), open the prompt **as administrator**.
+
+### `egradx-probe status` says this user cannot read the probe's data directory
+
+There is no service to ask (`EgradxProbe` isn't installed, or `--service` names another) and no status file this user can read. Run it as the user the probe runs as, or as administrator; or point `--config` at the probe's settings file (`C:\ProgramData\EGRADX\Probe\probe.properties` for the MSI), which says where its status file is.
+
+### The tray says "The probe's service (EgradxProbe) is stopped"
+
+Choose **Start probe**. If it stops again, see [the service stops again](#the-egradx-probe-service-stops-again-just-after-it-starts). "…is not installed" means the probe was installed in user mode, or removed: install it again, or start the tray with `--mode user`.
+
+### The tray's Restart asks for an administrator
+
+The probe was installed with `RESTARTBYUSERS=0`, so only administrators may restart its service: Windows asks, then restarts it. Otherwise anyone signed in may restart it ([the tray](/docs/recipes/set-up-a-probe-on-a-machine#the-tray)).
+
+### On Linux, `egradx-probe status` without sudo says "Running as the systemd service egradx-probe"
+
+The data directory and the status file in it are the `egradx-probe` user's, so a normal user can see only that the service runs (`systemctl is-active`). `sudo egradx-probe status` and `sudo egradx-probe doctor` run as that user and see everything.
+
+### On Linux, the service fails at start with status 3
+
+`systemctl status egradx-probe` shows `status=3`: it is not enrolled, and doesn't restart in a loop (`RestartPreventExitStatus=3 9`). Run `sudo egradx-probe enrol --hub https://…`, then `sudo systemctl start egradx-probe`. Status 9 is a wrong setting: `sudo egradx-probe doctor` names it, usually in `/etc/egradx-probe/probe.env`.
+
+### On Linux, files in `/var/lib/egradx-probe` belong to root
+
+Something ran the probe as root with `EGRADX_PROBE_AS_ROOT=1` (or `java -jar` as root): `sudo egradx-probe …` itself runs as the `egradx-probe` user. Give them back: `sudo chown -R egradx-probe:egradx-probe /var/lib/egradx-probe`, then `sudo systemctl restart egradx-probe`.
+
+## Probe work
+
+Work, scripts and runs ([sending work to probes](/docs/guides/probe-work)). A run's `error` holds the reason it failed; read it with `GET /egradx/probe/work/{workId}/runs`.
+
+### 409 `PROBE_NOT_ONLINE` when sending work
+
+The work is `lightweight`, and no suitable probe is connected: none in the cluster, or not the one named in `probeId`. Lightweight work is refused at once and nothing is saved. Check the probe is connected (`GET /egradx/probe/probes/{probeId}/session`, `lastSeenAt` within three heartbeats). If the work is still worth doing later, send it as `standard`: it then waits for a probe ([standard or lightweight](/docs/guides/probe-work#standard-or-lightweight)).
+
+### Work stays `waiting`, then becomes `expired`
+
+Standard work waits for a suitable probe until its deadline (`deliverBy`, 1 hour by default), then the sweep marks it `expired` (`probe.work.expired` in the audit trail). No probe of the cluster connected in time, or the probe named in `probeId` didn't. Check the probes are enrolled, enabled and connected, in the cluster the work was sent to. For probes that are often away, send with a longer `deliverWithinSeconds`.
+
+### A run `failed`: "is not on this probe and the hub cannot be reached"
+
+The full error is "The script … is not on this probe and the hub cannot be reached". The run fell due while the probe was offline, and it has never had any version of the script. A probe fetches a script from the hub before a run, and keeps it; offline it runs the newest version it has. Once the probe reconnects, the next run fetches it. For work that must run offline, make sure each probe has run it once while connected.
+
+### A run `failed`: "This probe can't run Python scripts"
+
+- **"Python isn't installed here":** the probe has no Python. Add the **Python scripts** pack to it (or its cluster) on the app's Capabilities page; it installs with a restart ([add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe)). Or send the work to a probe whose **Script languages** include Python.
+- **"the Python add-on is incomplete":** a probe still on the old add-on is missing some of its jar files. Remove `addons\egradx-probe-python`, add the Python scripts pack in the app instead, and restart the probe.
+- **"its settings allow only JavaScript":** the probe's owner limited its languages (`EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES`). Send the work to a probe that runs the script's language, or ask the probe's owner to add it.
+
+The run fails at once and isn't retried. "This probe does not take server-sent libraries" is the same for `EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES=false`: register a version without libraries, or use another probe ([keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach)).
+
+### A script that uses `Java.type` fails on one probe only
+
+That probe runs with `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers`: its scripts reach only the objects bound into them, with no Java classes, files or processes. Send such scripts to probes with full host access, or rewrite the script with the bound objects alone ([writing probe scripts](/docs/guides/probe-scripts#what-the-probes-owner-decides)).
+
+### A run ends as `timed_out`
+
+It ran longer than its time limit: 10 minutes by default, or the work's `runTimeoutSeconds` (at most 24 hours). The probe stopped it. Send the work again with a longer limit, or make the script quicker. With a repeating schedule, a run still going when the next falls due makes that next run be skipped, so keep the limit shorter than the interval.
+
+### A run `failed`: "The probe stopped during the run"
+
+The probe was stopped or restarted while the script ran. Its schedule carries on after the restart.
+
+### Work stays `cancelling`
+
+The probe that holds it hasn't confirmed yet: it is offline, and gets the cancel when it reconnects. If the probe is gone for good, disable or delete it: its open work becomes `cancelled`.
+
+### 403 `ACCESS_DENIED` when registering a script
+
+Registering a script needs `egradx.probe.script.manage`, apart from `egradx.probe.manage`, which sends and cancels work. Every organization's Admin role has both; give the script permission to a role on purpose ([permissions](/docs/guides/probe-work#permissions)).
+
+### Work takes a few seconds to reach a probe
+
+With several instances, the probe's stream may be open on another instance than the one that saved the work. Without `egradx-redis`, that instance finds the work at its next poll, every 5 seconds (`egradx.probe.work.poll-interval`). With `egradx-redis`, it is nudged at once ([several instances](/docs/guides/probe-work#several-instances)).
+
+## Probe results
+
+Results handed to your handlers, offline work, files and run logs ([probe results](/docs/guides/probe-results)). `GET /egradx/probe/results` lists what is waiting or parked, with each one's `lastError` and `payload`.
+
+### A result is `parked`
+
+Its handler threw on every attempt: 10 by default, from 5 seconds up to an hour apart. The later results of the same run wait behind it. Read `lastError` (`GET /egradx/probe/results?status=parked`), or the warning "A probe result handler failed … time(s); result … is parked until it is retried" in the application's log. Fix the cause, then retry it (`POST /egradx/probe/results/{id}/retry`), or discard it if it isn't worth handling (`DELETE /egradx/probe/results/{id}`) ([retry a parked result](/docs/recipes/retry-a-parked-probe-result)).
+
+### Results stay `pending` and never reach the handler
+
+- **An earlier result of the run is parked:** a run's results go in order, so they wait for it. Retry or discard the parked one.
+- **The handler keeps failing:** `attempts` and `lastError` grow, and `nextAttemptAt` moves out. It will be parked after the last attempt.
+
+### Results are `unhandled`
+
+No handler took the script when the result arrived: none with its name, and no catch-all (`"*"`). Names match without regard to case, so check the spelling, and register handlers before `probes.start()` (Node, Python). The run is still recorded, and read through the runs API; each result, a part's data included, is read with its `payload` through `GET /egradx/probe/results?status=unhandled`. Results that arrive after you add the handler go to it. Those already `unhandled` stay so until you retry them (`POST /egradx/probe/results/{id}/retry`): each goes back to `pending` and on to the handler, or is `unhandled` again if there is still none ([results no handler took](/docs/recipes/retry-a-parked-probe-result#results-no-handler-took)).
+
+### A handler ran twice for the same result
+
+Delivery is at least once. A handler's writes in its own transaction commit with the delivery, so they happen once. But a handler can run again: after it threw, or when the instance running it died, and another instance claimed the result 5 minutes later. Calls to other systems (email, HTTP) may then happen twice. Key what the handler does by `runId` or `resultId`, and skip what is done ([order and at-least-once delivery](/docs/guides/probe-results#order-and-at-least-once-delivery)).
+
+### The application doesn't start: "Two EgradxProbeResultHandler beans for probe script …"
+
+Each script has at most one handler, and there is at most one catch-all. Keep one. Node's `onResult` throws, and Python's `on_result` raises `ValueError`, for the second.
+
+### A file's `error` is `PROBE_FILE_REFUSED`
+
+The hub would not store the file the script uploaded. The run still reports, and the file has no `storedFileId`. The `error` says which:
+
+- **Larger than the limit:** `egradx.probe.results.max-file-size`, 100 MB by default (Node `results.maxFileSize`, Python `max_file_size`). The probe knows the limit and refuses a larger file before keeping it. Raise the limit, or make the file smaller in the script.
+- **No file storage on the hub:** add `egradx-file-storage` (Java), or pass `files` to the probe service (Node `files.service`, Python `files=`) ([wiring file storage](/docs/guides/probe-results#wiring-file-storage)).
+- **A type not allowed, or a scanner refused it:** file storage's `allowed-content-types` and scanner decide ([file storage](/docs/guides/files#limits-and-types)).
+
+A file that was missing or unreadable on the probe has an `error` too, without that code. See [collect files from a probe script](/docs/recipes/collect-files-from-a-probe-script).
+
+### Python: "egradx-file-storage needs egradx-probe-service's policy for files attached to probe runs"
+
+`EgradxProbeService(..., files=files)` was given file storage without the probe's access rule. Make it with `FilesOptions(policies=[probe_file_access_policy(engine)])`.
+
+### Work reports missed runs
+
+`missedRuns` on the work, and the handler's `missed`, say runs fell due and didn't happen. The `reason` says why:
+
+| `reason` | Means | What to do |
+|---|---|---|
+| `offline` | The probe was offline, and the work may not run offline (`runOffline: false`; lightweight work by default) | Send it with `runOffline: true` if its results are still useful later |
+| `offline_window` | The probe was offline past its cluster's offline window (7 days by default) | Fix the probe's connection, or widen the cluster's `offlineWindowSeconds` |
+| `outbox_full` | The probe's outbox was at its limit ([below](#runs-are-missed-with-outbox_full)) | Let the probe reconnect, so its outbox drains |
+
+The probe counts as offline after 60 seconds without the hub (`EGRADX_PROBE_CLIENT_WORK_ONLINEGRACE`). Missed runs are not made up later. Each stretch is reported once, when it ends or the probe reconnects, so the count arrives late by design.
+
+### Runs are missed with `outbox_full`
+
+The probe's outbox, its reports and the files kept for them, reached `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT` (1 GB by default). New runs don't start; nothing saved is dropped. It happens when a probe is offline for long with busy work, or uploads large files. Reconnect the probe, and the outbox drains, oldest first. If it is offline for long on purpose, raise the limit (the disk must hold it), upload fewer or smaller files, or run the work less often.
+
+### A run's log is empty
+
+- **It is older than the log retention:** 30 days by default (`egradx.probe.results.log-retention`).
+- **The script logged only at DEBUG or TRACE:** only INFO and above are kept.
+- **The run hasn't finished,** or its finish is still in the probe's outbox: the log comes with the finish.
+
+`logDropped` above 0 means the run went past 1,000 lines or 1 MiB: log less, or put a summary in the result.
+
+## Probe live status
+
+The live stream, `GET /egradx/probe/live`, and the admin screens on it ([probe admin screens and live status](/docs/guides/probe-admin-screens)).
+
+### The live stream closes at once
+
+The backend refused it. The answer is JSON in the error envelope, not an event stream; the web client passes it to `onError` and doesn't retry.
+
+| Answer | Cause | Fix |
+|---|---|---|
+| 401 | No token, or one the client couldn't refresh | Sign in again. The web client refreshes once by itself |
+| 403 `ACCESS_DENIED` | The person doesn't hold `egradx.probe.view` | Give their role `egradx.probe.view` |
+| 400 `INVALID_REQUEST` | `logs=true` without `probeId` | Ask for log lines on one probe's stream only |
+| 404 `NOT_FOUND` | The cluster or probe is in another organization, or doesn't exist; or live events are off on the hub (`egradx.probe.live.enabled: false`) | Check the id and the person's organization; turn live events on |
+
+### Probes look still: no live events from some of them
+
+Several instances, and no Redis between them. A stream sees live only the probes held by its own instance; the probe you watch is connected to another. Add `egradx-redis`: Java carries live events by itself, Node needs `redis.connect({ probes })`, Python `redis.connect(probe_work=probes.work, probe_live=probes.live)` ([live status across instances](/docs/recipes/share-probe-live-status-across-instances)). The REST views are right meanwhile: a reload shows the truth. If Redis is set up, look for `egradx.redis.failures` with operation `probe.live`.
+
+### The live stream drops, or events arrive in bursts, behind nginx
+
+- **Bursts, or nothing until the stream ends:** nginx is buffering the response. Set `proxy_buffering off;` on the stream's location. The Java hub doesn't send `X-Accel-Buffering: no`, so nginx buffers it unless told not to.
+- **It drops every so often:** a read or idle timeout shorter than the heartbeat (15 seconds), at nginx or a load balancer. Make it longer; an hour is usual ([behind nginx](/docs/guides/probe-admin-screens#behind-nginx)).
+- **It drops every 30 minutes:** that is the stream's own `timeout`. The client reconnects and reloads; nothing to fix.
+
+### A tab stops updating when another opens
+
+A person may hold five live streams on an instance (`egradx.probe.live.max-streams-per-user`). The sixth closes their oldest, and that tab goes quiet or reconnects and closes another. Each cluster or probe screen holds one stream, and each `useProbeLive` or `useProbeLiveLog` its own. Close screens you don't watch, use one `useProbeLive` per screen, or raise the setting.
+
+### The live log shows `log-dropped`
+
+The probe sent more than its rate limit, 50 lines a second by default (`EGRADX_PROBE_CLIENT_LIVE_MAXLINESPERSECOND`), or its queue filled. The hub also drops lines past 1,000 in one batch. Live lines are best effort: read the run's stored log for the lines it kept ([read a run's log](/docs/recipes/read-a-probe-runs-log)). Log less from the script, or raise the rate on the probe.
+
+### No live log lines, though status is live
+
+- **The stream has no `logs=true`,** or watches a cluster: log lines come only on one probe's stream.
+- **The probe has live logs off** (`EGRADX_PROBE_CLIENT_LIVE_ENABLED=false`), or is an older build.
+- **The script logs at DEBUG or TRACE:** only INFO and above go live. The probe's own lines go live only at WARN and ERROR.
+- **The lines were logged while the probe was offline:** they are dropped, not kept for later.
+
+## Probe helpers
+
+The helper classes scripts reach with `Java.type` ([probe helpers](/docs/guides/probe-helpers)). An exception a script doesn't catch fails its run, with the message in the run's `error`.
+
+### SNMP: `SocketTimeoutException` "No SNMP answer from …"
+
+The agent didn't answer within its time and retries (4000 ms and 2 retries by default). **A wrong community gets no answer either**, so check it first; with v3, some agents also stay silent on a wrong passphrase. Then check the address and port (`withHostPort`, 161), that the agent listens on the probe's network, and that a firewall lets UDP through. A slow agent needs more time: `withConfiguration(retries, timeoutMillis)`. An `IOException` that says "refused" names a v3 problem instead: an unknown user, or a wrong passphrase or protocol.
+
+### SNMP: `get` returns null, or the wrong object
+
+`get` reads the OID given, so name the instance: `sysName.0`, not `sysName`. The previous platform's `get` read the next object instead, so older scripts may need the `.0` ([what a porter must know](/docs/guides/probe-helpers#what-a-porter-must-know)). A name the probe doesn't know is not looked up in `.mib` files: give its OID, or add it with `withNames`.
+
+### SSH: "The host key of … has changed"
+
+The full error is a `ShellScriptException`: "SSH to … refused: The host key of … has changed (it is now SHA256:…), so the connection was refused: it could be an attack." The host shows another key than the one saved in `known_hosts` in the probe's data directory. Find out why first: a rebuilt or replaced server is expected, anything else may be an attack. If it is expected, remove the host's line from `known_hosts`, or pin the new key in the script with `setExpectedHostKeyFingerprint('SHA256:…')`, as `ssh-keygen -lf` prints it on the server ([host keys](/docs/guides/probe-helpers#host-keys)). Don't turn the check off.
+
+### SSH: a sudo script refused, or its result is empty
+
+An executor that signs in with a key has no password to give sudo, so it refuses sudo scripts: sign in with a password, or allow the command without one on the server. With a password, the script needs `sudo -S` (the password arrives on stdin) and `-p ""`, which keeps the prompt out of `stderr`.
+
+### WinRM: "refused the sign-in" (HTTP 401)
+
+The `WinRmException` reads "WinRM at … refused the sign-in of …". Check, on the target:
+
+- **the account:** `DOMAIN\user` or `user@domain`, its password, and that it is an administrator or in `Remote Management Users`;
+- **with Basic** (`withAuthentication('basic')`): Basic is enabled (`winrm set winrm/config/service/auth @{Basic="true"}`), and the account is local; Basic doesn't take domain accounts;
+- **with NTLM:** the target's `CbtHardeningLevel` is `Relaxed`, its default. The helpers don't send channel binding, so `Strict` refuses them.
+
+### WinRM: "Could not reach WinRM at …" or connection refused
+
+Nothing answers on the port. The helpers use **HTTPS on 5986** by default:
+
+- the target needs an HTTPS listener (`winrm quickconfig -transport:https`, with a certificate for its name) and port 5986 open in its firewall (`New-NetFirewallRule`);
+- a target with only the HTTP listener on 5985 needs `withHttps(false)`, and accepts it only with `winrm set winrm/config/service @{AllowUnencrypted="true"}`. Use HTTP only on trusted networks;
+- a TLS error means the certificate isn't trusted: pass its CA with `withTrustedCertificates('/path/ca.pem')`. Keep `withInsecureTls()` for lab hosts.
+
+### WMI: `getQueryResult()` is null
+
+That query failed on the target, and the probe logged why. Usually the WQL is wrong, a column isn't a property of the class, or the account has no rights on the namespace. "Credentials are needed to reach … through WinRM" means a host other than `localhost` was given without `withCredentials`.
+
+### "AutoItX needs AutoIt's AutoItX3_x64.dll"
+
+`new AutoItX()` couldn't load AutoIt's DLL. Download AutoItX from autoitscript.com, put `AutoItX3_x64.dll` on the probe's machine, and set `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_AUTOITDLL` to its full path, or put it on `PATH`; then restart the probe. "… is not a file" means the setting names a path with no file. "AutoItX needs Windows" means the probe runs on Linux or macOS: send the work to a probe on Windows. A method that throws `UnsupportedOperationException` (the INI and registry methods, `blockInput`, `cdTray`, `winList`) isn't in the DLL ([AutoItX](/docs/guides/probe-helpers#autoitx)).
+
+### "Unable to find CDP implementation" in the log
+
+Selenium logs this when Chrome is newer than the DevTools versions it carries. It is harmless: scripts that open pages, click, type and take screenshots work. Only a script that uses Chrome DevTools features directly is affected.
+
+### A browser doesn't start on a site without internet
+
+Selenium Manager tries to download chromedriver or geckodriver and can't. Put the drivers (`chromedriver`, `geckodriver`, with `.exe` on Windows) in a folder on the probe's machine, set `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH` to it and restart the probe. Each driver must match the installed browser's version. "No chromedriver in … (egradx.probe.client.helpers.browser.driver-path)" means the folder is set but lacks that file. The browser itself must be installed on the probe's machine, or in its image.
+
+### `JABControllerNotAvailableException`
+
+"The Java Access Bridge controller is not running on localhost:9999". The controller service on the probe's machine isn't running, or listens on another port. Start it, or set `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_JAVAACCESSBRIDGEPORT` to its port and restart the probe. The service isn't part of EGRADX.
+
+### A helper class won't load on one probe
+
+Under `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers`, `Java.type` loads `com.egradx.probe.helpers.*`, `org.snmp4j.smi.*` and Selenium's `org.openqa.selenium.*`, and nothing else. A script that also loads another class, such as `java.io.File`, needs a probe with full host access ([host access](/docs/guides/probe-helpers#host-access)).
 
 ## Errors
 
@@ -51,7 +414,7 @@ On other instances, a role's authorities are cached for up to 60 seconds. If it 
 
 `egradx-sdk` answers your endpoints in the envelope through its fallback advice, `EgradxApplicationExceptionHandler` ([errors](/docs/guides/errors#wiring-the-envelope-in)). If you still get Spring Boot's format:
 
-- Your `egradx-sdk` 1.0.0 predates the fallback (it ships with the next republish; see [what's new](/docs/whats-new)): keep the generated `ApiExceptionHandler`, or fetch the package again.
+- Your `egradx-sdk` 1.0.0 was fetched before the fallback was published (the republish of 2026-11-29): [fetch 1.0.0 again](/docs/get-started/access#4-after-a-republish-fetch-100-again), or keep the generated `ApiExceptionHandler`.
 - `egradx.errors.fallback.enabled` is `false`.
 
 If refusals come back as 500s, your own advice has a catch-all `@ExceptionHandler(Exception.class)`: it answers before the fallback and catches `AccessDeniedException` too. Handle that exception as well, as the generated advice does, or handle only your own exceptions.
@@ -104,7 +467,28 @@ Add the variable to the type's `requires` / `optional`, or fix the template. The
 
 ### Uploads fail with a bare 413
 
-A proxy in front of the API refused the body before the API saw it: the answer is not the error envelope, so the client reports `HTTP_413` rather than `FILE_TOO_LARGE`. nginx allows 1 MB by default. Raise its limit above `egradx.files.max-size` (`client_max_body_size 30m;` for the 25 MB default), and any ingress's or load balancer's too. The API's own refusal is `FILE_TOO_LARGE` in the envelope.
+A proxy in front of the API refused the body before the API saw it: the answer is not the error envelope, so the client reports `HTTP_413` rather than `FILE_TOO_LARGE`. nginx allows 1 MB by default. Raise its limit above `egradx.files.max-size` and the resumable part size, `egradx.files.resumable.part-size` (`client_max_body_size 30m;` for the 25 MB and 8 MB defaults), and any ingress's or load balancer's too. The API's own refusal is `FILE_TOO_LARGE` in the envelope.
+
+### A large upload fails with `FILE_PART_CHECKSUM_MISMATCH` or `FILE_PART_INVALID`
+
+- **`FILE_PART_CHECKSUM_MISMATCH`:** a part's bytes changed on the way. The browser client sends it again by itself, 3 times; if it keeps failing, something between the browser and the API rewrites bodies (a proxy compressing or decoding them). A script of yours sends the part again.
+- **`FILE_PART_INVALID`:** a part of the wrong size, a number outside the upload, or a body cut short. Cut parts at the `partSize` the start answered, never a size of your own. A proxy that buffers and truncates bodies causes it too.
+
+### `FILE_UPLOAD_INCOMPLETE` when finishing
+
+Some parts never arrived; `details.missingParts` names them. Send those and finish again: the browser client does, twice. A script that sent parts in parallel and ignored a failure sees this.
+
+### `FILE_UPLOAD_EXPIRED`, or a large upload starts again from 0%
+
+The upload got no part for `egradx.files.resumable.ttl` (24 hours) and was abandoned. The browser client starts a new one by itself. It also starts over when it doesn't recognise the file: resuming needs the **same file** (name, size and date) for the **same record and purpose**, in the same browser, with `localStorage` available (a private window may forget it). Another person, or the same person in another organization, can't resume someone else's upload.
+
+### `INVALID_REQUEST` on `POST /egradx/files/uploads`
+
+Resumable upload is turned off (`egradx.files.resumable.enabled: false`). The browser client (`uploadResumable`, and the `file-upload` and `attachments` screens) then sends the file in one request by itself, so you only see this answer when calling the API directly: send the file to `POST /egradx/files`. A file above the single upload's `max-size` then answers `FILE_TOO_LARGE`.
+
+### The application doesn't start: "part-size must be at least 5MB with S3"
+
+S3 refuses parts under 5 MB. With `backend: s3`, keep `resumable.part-size` at 5 MB or more (8 MB by default).
 
 ### With Next.js, uploads over 10 MB arrive broken
 
@@ -139,6 +523,123 @@ The record's access policy said `DENY`, or `DEFAULT` and the caller lacks `egrad
 ### An event arrives a couple of seconds late
 
 It was published with an explicit transaction (`{ tx }` / `connection=`). The relay picks it up on its next poll, up to 2 seconds later.
+
+## Capability packs on a probe
+
+Every refusal has fixed words; `egradx-probe packs`, `doctor`, the probe window and the app's screens show them. The
+full list is in [capability packs](/docs/guides/capability-packs#the-checks-the-same-everywhere).
+
+### "This pack is signed by a publisher this probe doesn't trust"
+
+The pack's key isn't one the probe trusts: not EGRADX's, not one the app passed on, not the owner's. Ask whoever runs
+the app to add the publisher's `.public.json` key to the app's settings. If the probe's owner limited scripts
+(`scripts.libraries=false` or `scripts.host-access=helpers`), the probe ignores the app's keys: set
+`egradx.probe.client.packs.trust-app-keys=true`, or name the one key in `egradx.probe.client.packs.trusted-keys`.
+
+### "This pack has been changed since it was signed" or "has a file its publisher didn't sign"
+
+The file isn't the one its publisher signed: download it again from the publisher, and check it with
+`egradx-probe packs verify <file>`. If a pack the app planned keeps failing this way, the copy the app holds is changed:
+ask the app's operator to check it.
+
+### "…doesn't match the one the app planned (its SHA-256 differs)"
+
+The download was damaged on the way. The probe downloads it again with the next plan; if it keeps happening, check what
+sits between the probe and the app (a proxy changing traffic), and that nginx doesn't cut long gRPC calls
+([TLS at nginx](/docs/guides/probe-program#tls-to-nginx)).
+
+### "This probe already has SSH 1.2.0, so 1.1.0 wasn't installed"
+
+A probe never goes back to an older version on its own. An administrator who means it pins that version in the app.
+
+### A pack says it "didn't start", "so the probe went back to …"
+
+The new version failed as it loaded (a library missing from its `lib/`, its start threw, or its check failed): the
+version before it stays in use. Its words name what went wrong; the publisher fixes the pack, and the app sends a newer
+version. "…stopped the probe from starting" means a restart pack was on trial and the probe didn't reach its app twice
+with it.
+
+### A pack waits for a restart that doesn't happen
+
+The probe restarts by itself once its running work ends (at most `egradx.probe.client.packs.drain-timeout`, 10
+minutes), unless `auto-restart=false` or the probe is embedded in an application. Then use **Restart now**:
+`egradx-probe packs restart`. The probe then exits with code 12, and is started again at once: the Windows service runs it
+through `RestartingRunner`, which starts it again without the service stopping; systemd has `RestartForceExitStatus=12`
+(don't add 12 to `RestartPreventExitStatus`); in "when I sign in" mode the tray does. A probe that asks to restart more
+than five times within a minute each is left stopped: read its log. A probe installed with an MSI from before step 7e
+restarts through Windows' recovery after its delay instead; install the new MSI over it.
+
+### "… didn't come back after restarting"
+
+The probe drained and exited with code 12 to restart (a restart pack, or **Restart now**), and nothing started it
+again within 3 minutes (the hub's `egradx.probe.packs.restart-grace`). On its machine: on Windows, start the EgradxProbe
+service (`sc query EgradxProbe`); on Linux, `systemctl status egradx-probe` and `journalctl -u egradx-probe` (don't add
+12 to `RestartPreventExitStatus`); in "when I sign in" mode, start it from its tray. In your own container, check the
+restart policy and count (`docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{.RestartCount}} {{.State.Status}}' <container>`):
+without a policy (`--restart unless-stopped`, or `restart: on-failure`) the container stays stopped; start it, then
+recreate it with one. The warning goes as soon as the probe reconnects.
+
+### "This probe's owner doesn't allow …"
+
+The owner's own limits, in the probe's config file: `egradx.probe.client.packs.enabled`, `allowed` and `refused`
+([the probe program](/docs/guides/probe-program#capability-packs)). The app can't override them.
+
+### A script fails: "This script uses SSH (…), which isn't installed on this probe"
+
+The script reaches a helper whose pack the probe doesn't have, typically on a light probe (step 7e) where the helper used
+to be built in. Add the pack (here SSH) to the probe or its cluster on the Capabilities page, or add `needs: [ssh]` to the
+script's settings so the app sends it only to probes that have it. Scripts don't change: the packs keep the old class
+names.
+
+### An upgraded probe lost SSH, SNMP or Python
+
+A probe upgraded to the light probe tells its app what it had built in, and the app assigns it the matching packs, if
+the app's catalogue has them. The probe's page says "This probe used to have SSH built in. Add the SSH pack to keep it."
+when it didn't: ask whoever runs the app to add the EGRADX packs to its pack source (OIM: its probe-packs folder), then
+assign the pack. A capability is assigned once: a pack an administrator removed from the probe isn't assigned again.
+
+### "This pack is signed by a publisher this probe doesn't trust (key ZJiX…)"
+
+The EGRADX packs in the SDK's repository are signed with the **EGRADX development key**. A probe or hub built for a
+release trusts only the release key, and blocks the development key: give it packs signed with the release key
+(the repository's `docs/probe/release-key.md`).
+
+### "Waiting for the app: the probe is offline"
+
+A request from `egradx-probe packs add` or `install-file` waits in the probe's data directory and goes to the app when
+the probe reconnects. `egradx-probe status` says why it is offline.
+
+## Licensing
+
+### The licence says expired or "clock is behind", though the clock is right now
+
+Licensing keeps a high-water mark of the latest time it has seen (`egradx_license_deployment.clock_high_water`), so a
+clock set back can't revive a licence. A clock that was briefly set ahead (a wrong date, a bad time source) can leave
+that mark in the future: the licence then ages by the mark, and the Licence page warns that the clock is behind it. A
+**connected** server puts this right by itself at its next check-in: the portal's verified time lowers the mark when it
+is more than 24 hours ahead, and a local clock more than 24 hours ahead of the last portal time is never stored again.
+Press **Check in now** on the Licence page. An **offline** server has only its clock, so repair the mark by hand once
+the clock is right, in the app's database:
+
+```sql
+UPDATE egradx_license_deployment SET clock_high_water = (now() AT TIME ZONE 'utc');
+```
+
+The instances re-read the tables within 60 seconds (or restart the app). The licence's own `issuedAt` still counts, so
+a licence issued "in the future" by a wrong portal clock needs a new version from the portal.
+
+### A staging copy shows production's licence, or the reset setting did nothing
+
+A database copied from production keeps production's licensing identity, and the portal marks it **Possible copy**. Set
+`EGRADX_LICENSE_RESET_DEPLOYMENT` to the deployment id the copy's Licence page shows (`dep_...`, also in the start-up
+line `Licence state at start: ... (deployment dep_...)`) and restart it. The log then says, in one WARN line starting
+`Licensing:`, what it did:
+
+- *this database forgot its licensing deployment ...*: done. Remove the setting and activate the copy with its own code.
+- *is "true", but it must name the deployment to reset*: put the id that line names in the setting instead of `true`.
+- *names ..., but this database is another deployment*: it was reset already (or the id is not this copy's). Remove the
+  setting; nothing was changed.
+- *has no licensing identity yet*: a new database; there is nothing to reset. Remove the setting.
 
 ## Running locally
 

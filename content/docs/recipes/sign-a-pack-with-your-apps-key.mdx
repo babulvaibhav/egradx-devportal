@@ -1,0 +1,108 @@
+---
+title: Sign a pack with your app's key
+description: Ship capability packs signed with your app's own publisher key instead of EGRADX's — make the key, sign the pack, add the public key to your app's settings, and retire or block it later.
+---
+
+<Parity id="probe.packs" />
+
+Every probe trusts the EGRADX key, built in. Your app can add **its own** publisher keys in its settings, and every probe
+of the app then trusts packs signed with them: you ship your packs without asking EGRADX to sign them. This adds no
+power the app didn't already have (it can already send scripts with full access), and it proves your bytes are the ones
+you built. OIM does exactly this for the [ITSM example pack](/docs/recipes/read-machines-with-the-itsm-pack): it is signed
+with **OIM's example app key**, whose public half is in OIM's keys file.
+
+Only whoever runs the app adds keys. Organization administrators can't: the Capabilities page's **Publishers** tab only
+shows them.
+
+## 1. Make the key, once
+
+```sh
+egradx-pack keygen --name "Example Ltd" --out example
+```
+
+It asks for a passphrase (on a build server: `EGRADX_PACK_KEY_PASSPHRASE`), and writes `example.private.pem` (encrypted,
+readable only by you) and `example.public.json` (the public key and its key id). Keep the private key and the
+passphrase in a safe place: never in the app, the repository, a log or an image. In the SDK's repository OIM's example
+key sits in `keys/oim-app/`, which git ignores.
+
+## 2. Sign your pack with it
+
+With the tool ([write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack)):
+
+```sh
+egradx-pack build --manifest pack.json --dir my-pack --publisher example.public.json
+egradx-pack sign --key example.private.pem example.hello-1.0.0.egpack
+egradx-pack verify --key example.public.json example.hello-1.0.0.egpack
+```
+
+Or in a pack module, with the Maven step: give it the key by path (never a value in a pom). The ITSM module does it in
+its own pom, so the EGRADX key never signs it:
+
+```xml
+<plugin>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-pack-maven-plugin</artifactId>
+  <executions>
+    <execution>
+      <id>pack</id>
+      <configuration>
+        <key>${egradx.itsm.pack.key}</key>                       <!-- keys/oim-app/oim-app.private.pem -->
+        <passphraseFile>${egradx.itsm.pack.key.passphrase-file}</passphraseFile>
+      </configuration>
+    </execution>
+  </executions>
+</plugin>
+```
+
+The `.public.json` must sit beside the `.private.pem`: it names the publisher. **The pack's id must not start with
+`egradx.`**: only an EGRADX key may sign those (`reserved_id`). Use your app's or company's own prefix, as OIM's
+`oim.itsm`.
+
+## 3. Add the public key to your app's settings
+
+Either in the settings, in every language the same:
+
+```yaml
+egradx:
+  probe:
+    packs:
+      publishers:
+        - name: Example Ltd
+          key-id: <keyId from example.public.json>
+          public-key: <publicKey from example.public.json>
+```
+
+or, simpler to hand to whoever runs the app, in a keys file of `.public.json` files as they are:
+
+```json
+{
+  "publishers": [
+    { "schema": "egradx-pack-publisher/1", "keyId": "hybPlbchj4HFFuuGTQXKxpbvnfWRIA967Vu-bWTcszA", "name": "OIM example app",
+      "publicKey": "dMFcQloZTVIkd-_meAxiT9ys7O_5kauex0S3I8NfQ38" }
+  ],
+  "blocked": []
+}
+```
+
+named by `egradx.probe.packs.keys-file` (Java), `packs.keysFile` (Node) or `ProbePackSettings(keys_file=...)` (Python).
+OIM's is `apps/egradx-oim/backend/src/main/resources/probe-pack-keys.json`, read by all three of its backends
+(`EGRADX_PROBE_PACKS_KEYS_FILE` points them at another). Keys are read at start: restart the app.
+
+Then put the `.egpack` in the app's pack source and restart (or **Sync**). The **Publishers** tab lists the key as
+*Trusted*, from *The app's settings*, and the catalogue shows the pack *Signed by Example Ltd*. Probes trust the key
+because the hub's plan passes it on; a probe whose owner limited scripts trusts only the keys its owner lists
+(`egradx.probe.client.packs.trusted-keys`).
+
+Without the key in the settings the pack is never offered: the sync lists it under **Packs the app couldn't use**
+(`unknown_key`): "This pack is signed by a publisher this probe doesn't trust (key hybP…). Ask whoever runs the app to add
+the publisher's key to the app's settings."
+
+## 4. Rotate, retire or block it later
+
+| You | Then |
+|---|---|
+| Add a new key, sign new versions with it, remove the old key | The old key is **retired**: packs it signed stay valid on probes; new ones signed with it are refused |
+| Add the key to `blocked` (`blocked-keys`, or the keys file's `blocked`) with a reason | Every version it signed is withdrawn and every probe turns those packs off: "This pack's publisher key (Example Ltd, …) has been blocked, so the pack was turned off. Ask for a version signed with a current key." |
+
+Block a key only when it may be lost: unblocking it doesn't bring its versions back. The conformance suite checks all of
+this on the Java, Node and Python hubs with the real ITSM pack (`conformance/tests/probe-packs.test.ts`).

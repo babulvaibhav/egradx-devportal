@@ -268,6 +268,28 @@ def throttle_key(key: str) -> EgradxAuditEventBuilder
 def build() -> EgradxAuditEvent
 ```
 
+### `EgradxAuditVia`
+
+```python
+class EgradxAuditVia
+```
+
+Who acted through what (contracts/assistant/audit-via.md): `assistant` when the in-app assistant made the request
+on the signed-in user's behalf, with the conversation as `via_ref`. Put on the current request's context
+(`audit_via`) only by egradx-assistant, after it verified the request's signed call marker (contracts/assistant/
+README.md, section 6), so a user cannot make their own clicks look like the assistant's. As Java's EgradxAuditVia.
+
+| Field | Type | Default |
+|---|---|---|
+| `via` | `str` |  |
+| `via_ref` | `str | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(via: str, via_ref: str | None = None) -> None
+```
+
 ### `EgradxRequestContext`
 
 ```python
@@ -284,11 +306,12 @@ class EgradxRequestContext
 | `client_address` | `str | None` | `None` |
 | `user` | `Any` | `None` |
 | `rejected_token` | `bool` | `False` |
+| `audit_via` | `Any` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(request_id: str, locale: str | None = None, user_agent: str | None = None, client_address: str | None = None, user: Any = None, rejected_token: bool = False) -> None
+def __init__(request_id: str, locale: str | None = None, user_agent: str | None = None, client_address: str | None = None, user: Any = None, rejected_token: bool = False, audit_via: Any = None) -> None
 ```
 
 ### `Control`
@@ -414,6 +437,66 @@ Runs once the transaction has committed; never if it rolls back. Failures are lo
 ```python
 def __init__(connection: AsyncConnection, _callbacks: list[AfterCommit] = list()) -> None
 ```
+
+### `EgradxSseClosed`
+
+```python
+class EgradxSseClosed(Exception)
+```
+
+The event stream is closed: the client went away, or the writer was closed.
+
+### `EgradxSseWriter`
+
+```python
+class EgradxSseWriter
+```
+
+`keep_alive`: seconds without an event before a keep-alive comment; None for none.
+
+#### Constructor
+
+```python
+def __init__(keep_alive: float | None = 15.0) -> None
+```
+
+#### `send`
+
+```python
+async def send(event: str, json: str) -> None
+```
+
+Queues one event for the client.
+
+#### `comment`
+
+```python
+async def comment(text: str) -> None
+```
+
+#### `finish`
+
+```python
+def finish() -> None
+```
+
+No more events: the stream ends once what was sent has been read.
+
+#### `close`
+
+```python
+def close() -> None
+```
+
+The client is gone (or the stream is abandoned): every later send raises.
+
+#### `stream`
+
+```python
+async def stream() -> AsyncIterator[bytes]
+```
+
+The response body: each event as it is sent, a keep-alive after a quiet spell; ends at finish().
 
 ### `AuthenticationException`
 
@@ -589,6 +672,206 @@ class ValidationException(EgradxError)
 
 ```python
 def __init__(message: str = 'The request is not valid', code: str = 'INVALID_REQUEST', details: Any = None) -> None
+```
+
+### `EgradxLicenseCatalog`
+
+```python
+class EgradxLicenseCatalog
+```
+
+A module's or the application's declarations. `source`: who declares it (`egradx-auth`, `oim`).
+
+| Field | Type | Default |
+|---|---|---|
+| `source` | `str` |  |
+| `features` | `tuple[EgradxLicenseFeature, ...]` |  |
+| `limits` | `tuple[EgradxLicenseLimit, ...]` |  |
+| `limit_guards` | `tuple[EgradxLicenseLimitGuard, ...]` |  |
+| `essentials` | `tuple[EgradxLicenseEssential, ...]` |  |
+
+#### `builder`
+
+```python
+def builder(source: str) -> EgradxLicenseCatalogBuilder
+```
+
+#### Constructor
+
+```python
+def __init__(source: str, features: tuple[EgradxLicenseFeature, ...], limits: tuple[EgradxLicenseLimit, ...], limit_guards: tuple[EgradxLicenseLimitGuard, ...], essentials: tuple[EgradxLicenseEssential, ...]) -> None
+```
+
+### `EgradxLicenseCatalogBuilder`
+
+```python
+class EgradxLicenseCatalogBuilder
+```
+
+#### Constructor
+
+```python
+def __init__(source: str) -> None
+```
+
+#### `feature`
+
+```python
+def feature(name: str, label: str, routes: str = ()) -> EgradxLicenseCatalogBuilder
+```
+
+A feature and the routes that belong to it; a feature may have no routes (code checks it).
+
+#### `limit`
+
+```python
+def limit(name: str, label: str, counter: Counter | None) -> EgradxLicenseCatalogBuilder
+```
+
+#### `limit_on`
+
+```python
+def limit_on(limit: str, add: int, method: str, pattern: str) -> EgradxLicenseCatalogBuilder
+```
+
+Before `method pattern` runs, the limit's count plus `add` must be within the licence.
+
+#### `essential`
+
+```python
+def essential(method: str, pattern: str) -> EgradxLicenseCatalogBuilder
+```
+
+A route open in every state. Only for routes with no business function: a public health check, a landing
+page, static files. They are listed in the portal's product view.
+
+#### `build`
+
+```python
+def build() -> EgradxLicenseCatalog
+```
+
+### `EgradxLicenseEssential`
+
+```python
+class EgradxLicenseEssential
+```
+
+A route open in every state.
+
+| Field | Type | Default |
+|---|---|---|
+| `method` | `str` |  |
+| `pattern` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(method: str, pattern: str) -> None
+```
+
+### `EgradxLicenseFeature`
+
+```python
+class EgradxLicenseFeature
+```
+
+A feature: its name, the words people read, and its route patterns (every method).
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+| `label` | `str` |  |
+| `routes` | `tuple[str, ...]` |  |
+
+#### Constructor
+
+```python
+def __init__(name: str, label: str, routes: tuple[str, ...]) -> None
+```
+
+### `EgradxLicenseGuard`
+
+```python
+class EgradxLicenseGuard(Protocol)
+```
+
+What a library or application asks the licence (contracts/licensing/README.md, "States"). egradx-licensing
+provides the one implementation; a module that may run without it takes an optional guard and skips the check when
+there is none. Every name asked about must be declared in a catalogue.
+
+#### `is_active`
+
+```python
+def is_active() -> bool
+```
+
+VALID, EXPIRING or GRACE.
+
+#### `has`
+
+```python
+def has(feature: str) -> bool
+```
+
+Active and the licence lists the feature.
+
+#### `require`
+
+```python
+def require(feature: str) -> None
+```
+
+Refuses (an EgradxError, 403) with the state's LICENSE_* code when not active, else
+LICENSE_FEATURE_NOT_INCLUDED when the licence does not list the feature.
+
+#### `require_within`
+
+```python
+async def require_within(limit: str, add: int) -> None
+```
+
+Refuses when not active, else with LICENSE_LIMIT_REACHED when the counter plus `add` is above the limit.
+
+### `EgradxLicenseLimit`
+
+```python
+class EgradxLicenseLimit
+```
+
+A limit: its name, the words people read (plural, lower case: "users"), and its counter (None counts 0).
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+| `label` | `str` |  |
+| `counter` | `Counter | None` |  |
+
+#### Constructor
+
+```python
+def __init__(name: str, label: str, counter: Counter | None) -> None
+```
+
+### `EgradxLicenseLimitGuard`
+
+```python
+class EgradxLicenseLimitGuard
+```
+
+A route that must stay within a limit before it runs: `require_within(limit, add)`.
+
+| Field | Type | Default |
+|---|---|---|
+| `limit` | `str` |  |
+| `add` | `int` |  |
+| `method` | `str` |  |
+| `pattern` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(limit: str, add: int, method: str, pattern: str) -> None
 ```
 
 ### `EgradxApplicationProperties`
@@ -878,6 +1161,14 @@ def utc_timestamp() -> str
 
 Now, as the envelope's `timestamp` is written in every SDK: UTC, milliseconds, `Z`.
 
+### `sse_frame`
+
+```python
+def sse_frame(event: str, json: str) -> str
+```
+
+One event's text: `event: name` LF `data: json` LF LF. The data is JSON already written, on one line.
+
 ### `generic_code_for`
 
 ```python
@@ -927,6 +1218,7 @@ def get_zipped_content(text: str) -> bytes
 | `EgradxAuditActorType` | `Literal['USER', 'ANONYMOUS', 'SYSTEM', 'UNKNOWN']` |
 | `EgradxAuditDurability` | `Literal['WITH_TRANSACTION', 'INDEPENDENT']` |
 | `EgradxAuditOutcome` | `Literal['SUCCESS', 'FAILURE', 'DENIED']` |
+| `SSE_HEADERS` | `{'Content-Type': 'text/event-stream;charset=UTF-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'` |
 | `APPLICATION_PROPERTY_VARIABLES` | `{'software_id': 'EGRADX_APP_SOFTWAREID', 'software_name': 'EGRADX_APP_SOFTWARENAME', 'software_version': 'EGRADX_APP_SOF` |
 | `RANDOM_STRING_ALPHABET` | `'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'` |
 | `GenericErrorCode` | `Literal['NOT_AUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'CONFLICT', 'INVALID_REQUEST', 'INTERNAL_ERROR']` |
@@ -937,4 +1229,12 @@ def get_zipped_content(text: str) -> bytes
 | `AUDIT_ERROR_CODES` | `()` |
 | `NotificationErrorCode` | `Literal['NOTIFICATION_NOT_FOUND', 'TEMPLATE_INVALID', 'CHANNEL_UNAVAILABLE', 'AUDIENCE_TOO_LARGE', 'RECIPIENTS_UNREACHAB` |
 | `NOTIFICATION_ERROR_CODES` | `('NOTIFICATION_NOT_FOUND', 'TEMPLATE_INVALID', 'CHANNEL_UNAVAILABLE', 'AUDIENCE_TOO_LARGE', 'RECIPIENTS_UNREACHABLE')` |
-| `EgradxErrorCode` | `GenericErrorCode \| AuthErrorCode \| AuditErrorCode \| NotificationErrorCode` |
+| `FilesErrorCode` | `Literal['FILE_TOO_LARGE', 'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_REJECTED', 'FILE_STORAGE_UNAVAILABLE', 'FILE_PART` |
+| `FILES_ERROR_CODES` | `('FILE_TOO_LARGE', 'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_REJECTED', 'FILE_STORAGE_UNAVAILABLE', 'FILE_PART_INVALI` |
+| `ProbeErrorCode` | `Literal['PROBE_MESSAGE_REFUSED', 'PROBE_ENROLMENT_TOKEN_INVALID', 'PROBE_CHALLENGE_INVALID', 'PROBE_SESSION_ACTIVE', 'PR` |
+| `PROBE_ERROR_CODES` | `('PROBE_MESSAGE_REFUSED', 'PROBE_ENROLMENT_TOKEN_INVALID', 'PROBE_CHALLENGE_INVALID', 'PROBE_SESSION_ACTIVE', 'PROBE_SES` |
+| `AssistantErrorCode` | `Literal['ASSISTANT_NOT_CONFIGURED', 'ASSISTANT_DISABLED', 'ASSISTANT_KEY_REFUSED', 'ASSISTANT_BUDGET_REACHED', 'ASSISTAN` |
+| `ASSISTANT_ERROR_CODES` | `('ASSISTANT_NOT_CONFIGURED', 'ASSISTANT_DISABLED', 'ASSISTANT_KEY_REFUSED', 'ASSISTANT_BUDGET_REACHED', 'ASSISTANT_ACTIO` |
+| `LicensingErrorCode` | `Literal['LICENSE_NOT_FOUND', 'LICENSE_EXPIRED', 'LICENSE_SUSPENDED', 'LICENSE_REVOKED', 'LICENSE_NOT_YET_VALID', 'LICENS` |
+| `LICENSING_ERROR_CODES` | `('LICENSE_NOT_FOUND', 'LICENSE_EXPIRED', 'LICENSE_SUSPENDED', 'LICENSE_REVOKED', 'LICENSE_NOT_YET_VALID', 'LICENSE_CHECK` |
+| `EgradxErrorCode` | `GenericErrorCode \| AuthErrorCode \| AuditErrorCode \| NotificationErrorCode \| FilesErrorCode \| ProbeErrorCode \| Assi` |

@@ -1,0 +1,53 @@
+---
+title: Turn off live logs on a probe
+description: Stop a probe from sending live log lines, or send fewer each second — with its settings, while runs still keep their stored log.
+---
+
+<Parity id="probe.live" />
+
+A connected probe sends its scripts' log lines, and its own warnings and errors, to the hub as they happen. That is what the live log on the admin screens shows. You may want none of it, for example when scripts log something that shouldn't leave the site live. ([Live log lines](/docs/guides/probe-admin-screens#live-log-lines-from-the-probe) arrive with the probe program built in the repository.)
+
+## 1. Turn it off
+
+Set it on the probe, and restart it: settings are read at start.
+
+```sh
+EGRADX_PROBE_CLIENT_LIVE_ENABLED=false
+```
+
+Or as a property: `--egradx.probe.client.live.enabled=false`. In Docker, `-e EGRADX_PROBE_CLIENT_LIVE_ENABLED=false`.
+
+Nothing is collected or sent after that. The probe's status, runs and work still go live: they come from the hub's own records, not from the log.
+
+## Or send fewer lines
+
+To keep the live log but limit it, lower the rate. The default is 50 lines a second:
+
+```sh
+EGRADX_PROBE_CLIENT_LIVE_MAXLINESPERSECOND=10
+```
+
+Lines past the limit are counted, and viewers see the count as a `log-dropped` event.
+
+## What still happens
+
+| | With live logs off |
+|---|---|
+| The run's stored log (INFO and above, kept 30 days) | Kept, as before ([read a run's log](/docs/recipes/read-a-probe-runs-log)) |
+| The probe's own log file or console | As before |
+| `probe`, `run` and `work` events on the live stream | As before |
+| `log` and `log-dropped` events for this probe | None |
+
+## To turn off live status on the hub
+
+That is a hub setting, for every probe at once: `egradx.probe.live.enabled: false` (Node `live: { enabled: false }`, Python `ProbeLiveSettings(enabled=False)`). The live stream then answers 404 `NOT_FOUND`, so no screen gets live updates; the REST views are unchanged ([configuration](/docs/guides/probe-admin-screens#configuration)). The probes still send their lines, and the hub drops them.
+
+## Good to know
+
+- **The hub drops lines nobody watches.** A probe sending live lines costs little when no screen is open on it.
+- **Secrets never reach a line:** the probe never logs them. Keep them out of scripts' own `log` calls too: credentials belong in the work's `secrets` ([probe scripts](/docs/guides/probe-scripts)).
+- **Who sees live lines:** anyone with `egradx.probe.view` in the organization, the same people who can read the stored run log.
+
+## See also
+
+- [The probe program's settings](/docs/guides/probe-program#settings) · [Live log lines](/docs/guides/probe-admin-screens#live-log-lines-from-the-probe) · [Watch a probe live](/docs/recipes/watch-a-probe-live)

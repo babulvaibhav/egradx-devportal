@@ -22,11 +22,15 @@ The browser and Node client for applications built on the EGRADX SDK. It has no 
 | `client.auth`, `client.audit`, `client.notification` | Typed calls to `/egradx/**`, using [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) over types generated from `contracts/openapi/`. |
 | `createInbox(client)` | The notification inbox: the list, the unread count, the live stream and read state. It follows sign-in, sign-out and organization switches. |
 | `openNotificationStream(client, handlers)` | The SSE stream on its own. It works wherever `fetch` streams a response body. |
+| `openEventStream(client, options)`, `postEventStream(client, path, body, { signal? })`, `readEvents(body)` | The SSE readers the streams share, exported: the reconnecting GET stream, a POST answered with an event stream (an assistant turn; `EventSource` can't POST; nothing reconnects; a refusal before the stream throws its `EgradxApiError`), and the frame parser (LF or CR LF, comments skipped, reads split anywhere, even inside a character's bytes). |
+| `createAssistantApi(client)`, `createAssistantChat`, `createAssistantProfile`, `createAssistantHistory`, `createAssistantSetup`, `readAssistantEvents` | The in-app assistant (`contracts/openapi/assistant.yaml`): every call (profile, conversations, `sendMessage` streaming the turn's events, confirm and reject, tools, models, settings, keys, usage); a chat store (the answer streaming in: text, tool status lines, action cards, citations, usage, error; `send`, `stop`, `open`, `confirm`, `reject`); the profile for a screen; the history; and the organization's setup. Keys are write-only: no call returns one, only its `AssistantKeyStatus`. |
 | `createAuditList(client, { filter?, pageSize?, platform?, entity? })`, `createAuditActions`, `getAuditRecord`, `exportAuditCsv`, `auditQuery` | The audit trail a page at a time (cursor-based; `entity` reads one thing's history), the action catalog, one record, and the CSV export with its filename and whether it was cut short. `platform: true` reads the platform's records. |
 | `createNotificationChannels`, `createNotificationTypes`, `createDeliveryLog` | Notification administration: each channel's settings and whether it can send, with save, remove, clear-secret and test; the message types; and the delivery log, numbered pages, with requeue. `platform: true` for the platform's own. |
 | `createContacts`, `createNotificationPreferences` | The signed-in person's own addresses (add, remove, make primary, verify by code) and their notification preferences. |
+| `createProbeAdmin(client)`, `openProbeLiveStream`, `createProbeLive`, the probe stores | Probe administration and live status: every probe REST call, the live SSE stream, and stores for the screens. See **Probes** below. |
 | `client.files`, `createAttachments(client, { attachedType, attachedId })`, `createProfilePhoto(client)`, `checkFile` | Files: upload with progress, a record's files, downloads with the session, delete, and the person's profile photo. See **Files** below. |
 | `createQuery`, `EgradxStore`, `QuerySnapshot`, `asApiError` | The store pattern every one of the above uses: `subscribe`/`getSnapshot`, `start`/`stop`. A store follows sign-in, sign-out and organization switches; it empties on a switch and drops answers that arrive for the previous person or organization. Use it for an application's own data too. |
+| `accessOf(session)`, `holdsAll`, `missingPermissions`, `rolePermissions`, `permissionsNotHeld(error)` | Access control within an organization (`docs/auth/access-control.md`), for screens that offer only what the server allows: `within(permissions)`, `canGrant(permission)` and `withinRole(role)` (no escalation; a platform session is exempt), and `ownerRuleAllows(type, action, ownerId)` (the owner rule). `permissionsNotHeld` reads the permissions a `PERMISSION_NOT_HELD` refusal names. A UX affordance; the server enforces. |
 | `EgradxApiError`, `unwrap`, the error-code constants and types | Errors carry the server's `error.code` (from `contracts/schemas/error-codes.json`), its `status`, `requestId` and `details`. |
 | `localStorageTokenStore`, `memoryTokenStore`, `TokenStore` | Where the session is kept. localStorage is the default; memory is for tests, scripts and server code. |
 | `@babulvaibhav/egradx-client/axios`: `attachEgradx`, `toEgradxError` | The same token, request-id and refresh behaviour for an application's own axios instances. axios is an optional peer dependency. |
@@ -52,20 +56,70 @@ await client.files.setProfilePhoto(blob);               // resolves with the pro
 - **Showing one.** A plain `<img src>` carries no bearer token, so with the token in the browser it is refused. `displayUrl` (and `objectUrl`) download the bytes into an object URL; behind a backend-for-frontend (`tokens: 'server'`) the cookie goes with the plain URL, and `displayUrl` returns it without downloading. `contentUrl(id)` is that URL.
 - **Downloads.** `download(id, { range? })` resolves with the `Blob`, the name (from `Content-Disposition`, else the file's details) and the type. A redirect to a pre-signed URL is followed; a script's fetch of a bucket needs CORS on the bucket.
 - **Errors.** `FILE_EMPTY` (400), `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415), `FILE_REJECTED` (422), `FILE_STORAGE_UNAVAILABLE` (503), and the generic `NOT_FOUND` and `ACCESS_DENIED`. `checkFile(file, { accept, maxSize })` answers with the same codes before anything is sent.
+- **Large files: resumable upload.** `client.files.uploadResumable(file, options)` takes `upload`'s options and sends a large file in parts (`POST /egradx/files/uploads`, then `PUT …/parts/{n}`, then `…/complete`), so a dropped connection costs one part:
+  - **Which path.** Files up to `singleUploadUpTo` (default 8 MB, the server's default part size) go as a single upload, in one request. Larger ones go in parts of the server's `partSize`; a server without resumable uploads (404 on start) gets a single upload instead.
+  - **Parts.** `parallel` at a time (default 3), each with its SHA-256 in `X-Egradx-Part-Sha256` (Web Crypto; left out on a page that is not on https or localhost). A part that fails on the network, with a 5xx, 408 or 429, or arrives damaged (`FILE_PART_CHECKSUM_MISMATCH`) is sent again `retries` times (default 3), waiting `retryDelayMs` (default 1 s) and twice as long each time. Any other refusal (`FILE_PART_INVALID`, `ACCESS_DENIED`) ends the upload and has the server drop its parts.
+  - **Resuming.** The upload's id is remembered in `uploadStorage` (a client option; default localStorage, `null` for none) under the file's name, size and date and the purpose and record. Calling again with the same file, after an abort, an error or a reload, asks the server which parts arrived and sends only the rest; `onProgress` starts from what had arrived. An expired or unknown upload (`FILE_UPLOAD_EXPIRED`, 404) starts over, once. A finish whose answer was lost is found by the upload's id, which is the file's. A Blob that is not a File is never remembered.
+  - **Pausing.** Aborting the signal pauses: the parts that arrived wait on the server (24 hours by default). `abandonUpload(file, target)` drops them; `hasRememberedUpload(file, target)` says whether there is one to resume. Once every part has arrived, finishing is not interrupted.
 - **Stores.** `createAttachments` is a record's files (`upload` and `remove` reload it). `createProfilePhoto` is `data.photoUrl` with `set` and `remove`; every one made from the same client reloads when the photo changes through it.
+
+## Probes
+
+Probe administration and live status (`docs/probe/phase-6-design.md`). Everything goes to the application's backend: its REST API under `/egradx/probe/...`, its live stream `GET /egradx/probe/live`, and egradx-file-storage for run files. Nothing in the browser ever reaches a probe. A command such as ending a session, cancelling work or retrying a result is a call to the backend, which passes it on through the probe's own stream when needed. Seeing needs `egradx.probe.view`, changing needs `egradx.probe.manage`, and registering a script version needs `egradx.probe.script.manage`.
+
+```ts
+const probes = createProbeAdmin(client);
+const cluster = await probes.createCluster({ name: 'Plant A', heartbeatSeconds: 15 });
+const { probe, enrolmentToken } = await probes.createProbe(cluster.id, { name: 'line-1' }); // enrolmentToken.value: shown once
+await probes.sendWork(cluster.id, { script: 'ping', parameters: { host: '10.0.0.5' }, secrets: { password } });
+await probes.endSession(probe.id);
+await downloadProbeRunFile(client, run.files[0]);   // through file storage, with the session
+
+const close = openProbeLiveStream(client, { probeId: probe.id, logs: true }, {
+  onProbe: (state) => {},       // connected, lastSeenAt, running, heap, CPU, outbox, status
+  onRun: (run) => {}, onWork: (work) => {},
+  onLog: (line) => {}, onLogDropped: ({ dropped }) => {},
+  onStatus: (status) => {},     // reload the REST views on each 'open': nothing is replayed
+  onError: (error) => {},       // refused for good: INVALID_REQUEST, NOT_FOUND, ACCESS_DENIED
+});
+```
+
+- **`createProbeAdmin(client)`** has a typed call for every probe endpoint:
+  - clusters: `clusters`, `cluster`, `createCluster`, `updateCluster`, `enableCluster`, `disableCluster`;
+  - probes: `probes(clusterId)`, `allProbes({ status?, connected?, limit? })`, `probe`, `createProbe`, `deleteProbe`, `enableProbe`, `disableProbe`;
+  - sessions: `session` (null when there is none), `endSession`;
+  - tokens and keys: `tokens`, `issueClusterToken`, `issueEnrolmentToken`, `issueActivationKey`, `revokeToken`;
+  - scripts: `scripts`, `script(name, version?)`, `scriptVersion(name, version)`, `registerScriptVersion`;
+  - work and runs: `work(clusterId, { status?, limit? })`, `workItem`, `sendWork`, `cancelWork`, `runs`, `runLog`;
+  - results: `results({ status?, clusterId?, limit? })`, `retryResult`, `discardResult`.
+- **Read models** (`ProbeCluster`, `Probe`, `ProbeToken`, `IssuedProbeToken`, `ProbeSession`, `ProbeScript`, `ProbeScriptVersion`, `ProbeWork`, `ProbeRun`, `ProbeRunFile`, `ProbeRunLog`, `ProbeResult`) are written by hand in `probe.ts` and mirror Java's views. A token's or key's `value` exists only in the answer that issued it. Work never carries its secrets: `hasSecrets` says whether it has any.
+- **Stores**, each with its actions, which reload it once they are done: `createProbeClusters`, `createProbeCluster`, `createProbeList`, `createProbeDetail`, `createProbeSession`, `createProbeTokens`, `createProbeScripts`, `createProbeScript`, `createProbeWorkList`, `createProbeWorkItem`, `createProbeRuns`, `createProbeRunLog` and `createProbeResults`.
+- **`openProbeLiveStream(client, filter, handlers)`** behaves like `openNotificationStream`, and the two share one SSE reader. It sends the current token on each attempt and refreshes once on a 401. Reconnects back off up to 30 s. The stream is released while the page is hidden, and `onStatus` reports its status. A 4xx other than 429 closes it for good and goes to `onError`. `logs: true` needs `probeId`. Malformed frames and unknown events are skipped.
+- **`createProbeLive(client, { clusterId?, probeId?, logs?, maxLines? })`** is a store that does what a screen needs from one stream:
+  - `probes` (a map) and `list`, seeded from REST and updated live; a figure that arrives during a reload wins over the answer, and a probe that is new to the view triggers a reload;
+  - the latest `runs` and `work` events, plus `lastRun` and `lastWork`;
+  - with `logs`, a rolling `log` buffer of `maxLines` (default 1000) with `pause`, `resume` (lines held meanwhile are kept), `clear` and the `dropped` count.
+
+  It reloads from REST each time the stream opens.
+- **Times** are ISO-8601 in UTC with the fraction left out when it is zero (`2026-11-10T09:15:00Z`). `probeTimeMillis(value)` reads either form.
+- **Live log lines are best effort.** They are not stored and never sent again. The run's stored log (`runLog`) is the record.
+- **Without Redis on the backend**, a viewer sees live only the probes held by the instance it is connected to. The REST views stay correct.
 
 ## Maintaining it
 
 - `src/generated/` is generated from `contracts/`. After a contract changes, run `pnpm run generate` and commit the result; the diff shows what changed for clients. The generator leaves out `Authorization` header parameters, because the client sends that header itself.
-- The read models the stores answer with (`AuditRecord`, `ChannelStatus`, `Delivery`, `Contact`…) are written out by hand in `audit.ts`, `notification-admin.ts`, `profile.ts` and `sign-in.ts`, mirroring Java's records: the generated types make every field optional, while every SDK sends every field. When a record in Java gains a field, add it there too.
+- The read models the stores answer with (`AuditRecord`, `ChannelStatus`, `Delivery`, `Contact`, `Probe`…) are written out by hand in `audit.ts`, `notification-admin.ts`, `profile.ts`, `sign-in.ts`, `probe.ts` and `probe-live.ts`, mirroring Java's records: the generated types make every field optional, while every SDK sends every field. When a record in Java gains a field, add it there too.
 - `pnpm build` compiles to `dist/` (ESM with type declarations). `pnpm test` runs the unit tests against a scripted fake server.
 
 ## Namespaces
 
+- AssistantApiTypes
 - AuditApi
 - AuthApi
 - FilesApi
+- LicenseApi
 - NotificationApi
+- ProbeApi
 
 ## Classes
 
@@ -219,6 +273,7 @@ get current():
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -248,6 +303,7 @@ get current():
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -272,6 +328,7 @@ get current():
 | `roleId?` | `string` \| `null` | Format: uuid |
 | `roleName?` | `string` \| `null` | - |
 | `tokenType?` | `string` \| `null` | - |
+| `trustedDevice?` | `string` \| `null` | - |
 | `user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ***
@@ -291,6 +348,21 @@ The invitation kept for the callback page by `startProviderSignIn`, or null.
 ###### Returns
 
 `string` \| `null`
+
+##### rememberedDevice
+
+###### Get Signature
+
+```ts
+get rememberedDevice(): boolean;
+```
+
+Whether this browser holds a remembered device. Behind a backend-for-frontend it is an HttpOnly cookie, which no
+script can see: always false there.
+
+###### Returns
+
+`boolean`
 
 ##### status
 
@@ -333,7 +405,7 @@ password or signing out everywhere.
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `result` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
+| `result` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
 | `result.accessToken?` | `string` \| `null` | - |
 | `result.authorities?` | `string`[] \| `null` | - |
 | `result.expiresAt?` | `string` \| `null` | Format: date-time |
@@ -344,6 +416,7 @@ password or signing out everywhere.
 | `result.roleId?` | `string` \| `null` | Format: uuid |
 | `result.roleName?` | `string` \| `null` | - |
 | `result.tokenType?` | `string` \| `null` | - |
+| `result.trustedDevice?` | `string` \| `null` | - |
 | `result.user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ###### Returns
@@ -360,6 +433,7 @@ password or signing out everywhere.
 | `roleId?` | `string` \| `null` | Format: uuid |
 | `roleName?` | `string` \| `null` | - |
 | `tokenType?` | `string` \| `null` | - |
+| `trustedDevice?` | `string` \| `null` | - |
 | `user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ##### changePassword()
@@ -376,6 +450,7 @@ changePassword(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -411,6 +486,7 @@ PASSWORD_INVALID, AUTH_TOO_MANY_ATTEMPTS.
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -436,6 +512,7 @@ confirmSignup(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -471,6 +548,7 @@ Completes a sign-up with the emailed code: makes the account and its organizatio
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -496,6 +574,7 @@ exchangeProviderCode(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -535,6 +614,7 @@ exchange is settled. Pass `invitationToken: null` to send none.
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -545,6 +625,18 @@ exchange is settled. Pass `invitationToken: null` to send none.
    \}
      \| `null`;
 \}\>
+
+##### forgetRememberedDevice()
+
+```ts
+forgetRememberedDevice(): void;
+```
+
+Stops sending this browser's remembered device. (The server keeps it until it expires or is forgotten there.)
+
+###### Returns
+
+`void`
 
 ##### getSnapshot()
 
@@ -604,6 +696,7 @@ login(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -616,7 +709,8 @@ login(request): Promise<{
 }>;
 ```
 
-Signs in. Throws EgradxApiError, e.g. AUTH_INVALID_CREDENTIALS or ORG_SELECTION_REQUIRED (details list the organizations).
+Signs in. Throws EgradxApiError, e.g. AUTH_INVALID_CREDENTIALS, ORG_SELECTION_REQUIRED (details list the
+organizations) or TWO_FACTOR_REQUIRED (see `twoFactorChallenge`, then `verifyTwoFactor`).
 
 ###### Parameters
 
@@ -637,6 +731,7 @@ Signs in. Throws EgradxApiError, e.g. AUTH_INVALID_CREDENTIALS or ORG_SELECTION_
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -728,6 +823,28 @@ backend-for-frontend says which session its cookies hold, if any.
 
 `Promise`\<`void`\>
 
+##### sendTwoFactorCode()
+
+```ts
+sendTwoFactorCode(request): Promise<TwoFactorCodeSent>;
+```
+
+After TWO_FACTOR_REQUIRED: sends a 6-digit code to one of the challenge's email, SMS or WhatsApp methods (or, with
+`enrollment`, to an address to set up). Verify with the `methodId` answered. Throws TWO_FACTOR_CHALLENGE_INVALID,
+TWO_FACTOR_METHOD_UNAVAILABLE, TWO_FACTOR_RATE_LIMITED.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | \{ `challenge`: `string`; `methodId`: `string`; \} |
+| `request.challenge` | `string` |
+| `request.methodId` | `string` |
+
+###### Returns
+
+`Promise`\<[`TwoFactorCodeSent`](#twofactorcodesent)\>
+
 ##### signInOptions()
 
 ```ts
@@ -755,6 +872,7 @@ signUpWithProvider(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -788,6 +906,7 @@ After SIGNUP_REQUIRED: makes the account with the provider's verified email and 
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -839,6 +958,25 @@ SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED, EMAIL_CODE_RATE_LIMITED or EMAIL_CODE_UNAVAILAB
 
 `Promise`\<[`SignupStarted`](#signupstarted)\>
 
+##### startTwoFactorTotpSetup()
+
+```ts
+startTwoFactorTotpSetup(challenge): Promise<TotpSetup>;
+```
+
+After TWO_FACTOR_REQUIRED with `enrollment`: sets up an authenticator app. Show `uri` as a QR code, then verify with
+the app's first code and the `methodId` answered.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `challenge` | `string` |
+
+###### Returns
+
+`Promise`\<[`TotpSetup`](#totpsetup)\>
+
 ##### subscribe()
 
 ```ts
@@ -869,6 +1007,7 @@ switchOrganization(organizationId): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -881,7 +1020,8 @@ switchOrganization(organizationId): Promise<{
 }>;
 ```
 
-Moves the session into another of the person's organizations.
+Moves the session into another of the person's organizations. TWO_FACTOR_REQUIRED when that organization requires
+two-factor and this session has none: `verifyTwoFactor` then ends this session and answers the new one.
 
 ###### Parameters
 
@@ -902,6 +1042,7 @@ Moves the session into another of the person's organizations.
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -927,6 +1068,7 @@ verifyEmailCode(request): Promise<{
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -941,7 +1083,7 @@ verifyEmailCode(request): Promise<{
 
 Signs in with the emailed code. Throws EMAIL_CODE_INVALID, EMAIL_CODE_EXPIRED or EMAIL_CODE_TOO_MANY_ATTEMPTS (the
 last two: ask for a new code), AUTH_TOO_MANY_ATTEMPTS, or ORG_SELECTION_REQUIRED: the code is kept, so call again
-with the same code and `organizationId` (see `organizationChoices`).
+with the same code and `organizationId` (see `organizationChoices`). TWO_FACTOR_REQUIRED as `login`.
 
 ###### Parameters
 
@@ -962,6 +1104,69 @@ with the same code and `organizationId` (see `organizationChoices`).
   `roleId?`: `string` \| `null`;
   `roleName?`: `string` \| `null`;
   `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
+  `user?`:   \| \{
+     `active?`: `boolean` \| `null`;
+     `createdAt?`: `string` \| `null`;
+     `displayName?`: `string` \| `null`;
+     `email?`: `string` \| `null`;
+     `id?`: `string` \| `null`;
+     `username?`: `string` \| `null`;
+   \}
+     \| `null`;
+\}\>
+
+##### verifyTwoFactor()
+
+```ts
+verifyTwoFactor(request): Promise<{
+  accessToken?: string | null;
+  authorities?: string[] | null;
+  expiresAt?: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  platformOrganization?: boolean | null;
+  refreshToken?: string | null;
+  roleId?: string | null;
+  roleName?: string | null;
+  tokenType?: string | null;
+  trustedDevice?: string | null;
+  user?:   | {
+     active?: boolean | null;
+     createdAt?: string | null;
+     displayName?: string | null;
+     email?: string | null;
+     id?: string | null;
+     username?: string | null;
+   }
+     | null;
+}>;
+```
+
+Finishes a sign-in asked for a second factor: answers the session, stored as any sign-in's. With `rememberDevice`,
+this device is remembered and later sign-ins here skip the second factor. Throws TWO_FACTOR_CODE_INVALID, and
+TWO_FACTOR_CHALLENGE_INVALID or TWO_FACTOR_TOO_MANY_ATTEMPTS (sign in again).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`TwoFactorVerifyRequest`](#twofactorverifyrequest) |
+
+###### Returns
+
+`Promise`\<\{
+  `accessToken?`: `string` \| `null`;
+  `authorities?`: `string`[] \| `null`;
+  `expiresAt?`: `string` \| `null`;
+  `organizationId?`: `string` \| `null`;
+  `organizationName?`: `string` \| `null`;
+  `platformOrganization?`: `boolean` \| `null`;
+  `refreshToken?`: `string` \| `null`;
+  `roleId?`: `string` \| `null`;
+  `roleName?`: `string` \| `null`;
+  `tokenType?`: `string` \| `null`;
+  `trustedDevice?`: `string` \| `null`;
   `user?`:   \| \{
      `active?`: `boolean` \| `null`;
      `createdAt?`: `string` \| `null`;
@@ -974,6 +1179,1357 @@ with the same code and `organizationId` (see `organizationChoices`).
 \}\>
 
 ## Interfaces
+
+### Access
+
+What the signed-in person may grant and change, from their session. A UX affordance: the server enforces.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-authorities"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The session's authorities. |
+| <a id="property-platform"></a> `platform` | `readonly` | `boolean` | A platform session: exempt from the no-escalation rule. |
+| <a id="property-userid"></a> `userId` | `readonly` | `string` \| `null` | The signed-in person, for the owner rule; null when signed out. |
+
+#### Methods
+
+##### canGrant()
+
+```ts
+canGrant(permission): boolean;
+```
+
+Whether a role editor may let the person add or remove this permission.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `permission` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### holds()
+
+```ts
+holds(permission): boolean;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `permission` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### missing()
+
+```ts
+missing(required): string[];
+```
+
+Those of `required` the person does not hold (even in a platform session, where they are not needed).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `required` | `Iterable`\<`string`\> |
+
+###### Returns
+
+`string`[]
+
+##### ownerRuleAllows()
+
+```ts
+ownerRuleAllows(
+   type, 
+   action, 
+   ownerId
+): boolean;
+```
+
+The owner rule for `action` on a record of `type` created by `ownerId`: holding `<type>.<action>.any` allows it for
+any record; `<type>.<action>` only when `ownerId` is the signed-in person. A platform session is not exempt.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `action` | `string` |
+| `ownerId` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`boolean`
+
+##### within()
+
+```ts
+within(required): boolean;
+```
+
+Whether the person is within `required`: holds every one, or is in a platform session.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `required` | `Iterable`\<`string`\> |
+
+###### Returns
+
+`boolean`
+
+##### withinRole()
+
+```ts
+withinRole(role): boolean;
+```
+
+Whether the person is within a role's permissions: may assign it (create, invite, change someone to it), change or
+delete it, resend an invitation with it, or change a member or service account who has it. `undefined` (the role is
+not known here, e.g. the roles could not be listed) answers true, leaving it to the server; `null` is no role.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `role` | [`RoleGrants`](#rolegrants) \| `null` \| `undefined` |
+
+###### Returns
+
+`boolean`
+
+***
+
+### AssistantActionCard
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-errorcode"></a> `errorCode?` | `string` \| `null` | - |
+| <a id="property-proposal"></a> `proposal` | [`AssistantActionProposal`](#assistantactionproposal) | - |
+| <a id="property-result"></a> `result?` | `unknown` | - |
+| <a id="property-status-1"></a> `status` | \| [`AssistantActionStatus`](#assistantactionstatus) \| `"confirming"` \| `"rejecting"` | `confirming` and `rejecting` while the answer is on its way. |
+
+***
+
+### AssistantActionChange
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-after"></a> `after` | `unknown` | - |
+| <a id="property-before"></a> `before?` | `unknown` | Present when a GET of the same resource exists. |
+| <a id="property-field"></a> `field` | `string` | - |
+
+***
+
+### AssistantActionOutcome
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-actionid"></a> `actionId` | `string` | - |
+| <a id="property-errorcode-1"></a> `errorCode?` | `string` \| `null` | - |
+| <a id="property-result-1"></a> `result?` | `unknown` | For confirmed: the API's response body. |
+| <a id="property-status-2"></a> `status` | [`AssistantActionStatus`](#assistantactionstatus) | - |
+
+***
+
+### AssistantActionProposal
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-actionid-1"></a> `actionId` | `string` | - |
+| <a id="property-changes"></a> `changes` | [`AssistantActionChange`](#assistantactionchange)[] | - |
+| <a id="property-count"></a> `count?` | `number` | For a bulk tool: how many records. |
+| <a id="property-destructive"></a> `destructive` | `boolean` | - |
+| <a id="property-expiresat"></a> `expiresAt` | `string` | - |
+| <a id="property-tainted"></a> `tainted?` | `string` | The turn read free text from records or documents before proposing this: the card says so. |
+| <a id="property-target"></a> `target?` | `object` | - |
+| `target.href?` | `string` | - |
+| `target.id` | `string` | - |
+| `target.label?` | `string` | - |
+| `target.type` | `string` | - |
+| <a id="property-title"></a> `title` | `string` | - |
+| <a id="property-tool"></a> `tool` | `string` | - |
+
+***
+
+### AssistantApi
+
+Every assistant call, one function each. `sendMessage` streams the turn's events.
+
+#### Methods
+
+##### confirmAction()
+
+```ts
+confirmAction(actionId): Promise<AssistantActionOutcome>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `actionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantActionOutcome`](#assistantactionoutcome)\>
+
+##### createConversation()
+
+```ts
+createConversation(): Promise<AssistantConversation>;
+```
+
+###### Returns
+
+`Promise`\<[`AssistantConversation`](#assistantconversation)\>
+
+##### deleteConversation()
+
+```ts
+deleteConversation(conversationId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `conversationId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### deleteKey()
+
+```ts
+deleteKey(organizationId, provider): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### getConversation()
+
+```ts
+getConversation(conversationId): Promise<AssistantConversationDetail>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `conversationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantConversationDetail`](#assistantconversationdetail)\>
+
+##### getSettings()
+
+```ts
+getSettings(organizationId): Promise<AssistantSettings>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantSettings`](#assistantsettings)\>
+
+##### listConversations()
+
+```ts
+listConversations(options?): Promise<AssistantConversationPage>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options?` | \{ `cursor?`: `string` \| `null`; `size?`: `number`; \} |
+| `options.cursor?` | `string` \| `null` |
+| `options.size?` | `number` |
+
+###### Returns
+
+`Promise`\<[`AssistantConversationPage`](#assistantconversationpage)\>
+
+##### listModels()
+
+```ts
+listModels(): Promise<AssistantModels>;
+```
+
+###### Returns
+
+`Promise`\<[`AssistantModels`](#assistantmodels)\>
+
+##### listTools()
+
+```ts
+listTools(): Promise<AssistantTool[]>;
+```
+
+###### Returns
+
+`Promise`\<[`AssistantTool`](#assistanttool)[]\>
+
+##### profile()
+
+```ts
+profile(screen?): Promise<AssistantProfile>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `screen?` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantProfile`](#assistantprofile)\>
+
+##### putKey()
+
+```ts
+putKey(
+   organizationId, 
+   provider, 
+   change
+): Promise<AssistantKeyStatus>;
+```
+
+Checked with the provider before it is stored; a refusal is INVALID_REQUEST with a plain message. Never returned.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+| `change` | [`AssistantKeyChange`](#assistantkeychange) |
+
+###### Returns
+
+`Promise`\<[`AssistantKeyStatus`](#assistantkeystatus)\>
+
+##### putSettings()
+
+```ts
+putSettings(organizationId, change): Promise<AssistantSettings>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `change` | [`AssistantSettingsChange`](#assistantsettingschange) |
+
+###### Returns
+
+`Promise`\<[`AssistantSettings`](#assistantsettings)\>
+
+##### rejectAction()
+
+```ts
+rejectAction(actionId): Promise<AssistantActionOutcome>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `actionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantActionOutcome`](#assistantactionoutcome)\>
+
+##### sendMessage()
+
+```ts
+sendMessage(
+   conversationId, 
+   message, 
+   options?
+): AsyncGenerator<AssistantRawEvent>;
+```
+
+Sends a message and streams the turn. A refusal before the stream starts (ASSISTANT_NOT_CONFIGURED and the like)
+throws its EgradxApiError; one after it started is an `error` event. Abort `signal` to stop the turn.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `conversationId` | `string` |
+| `message` | [`AssistantMessageRequest`](#assistantmessagerequest) |
+| `options?` | \{ `signal?`: `AbortSignal`; \} |
+| `options.signal?` | `AbortSignal` |
+
+###### Returns
+
+`AsyncGenerator`\<[`AssistantRawEvent`](#assistantrawevent)\>
+
+##### testKey()
+
+```ts
+testKey(organizationId, provider): Promise<AssistantKeyStatus>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+
+###### Returns
+
+`Promise`\<[`AssistantKeyStatus`](#assistantkeystatus)\>
+
+##### usage()
+
+```ts
+usage(query): Promise<AssistantUsageDay[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `query` | [`AssistantUsageQuery`](#assistantusagequery) |
+
+###### Returns
+
+`Promise`\<[`AssistantUsageDay`](#assistantusageday)[]\>
+
+***
+
+### AssistantBudget
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-budget"></a> `budget` | `"app-key-total"` \| `"organization-on-app-key"` \| `"organization-key"` | - |
+| <a id="property-limit"></a> `limit?` | `number` \| `null` | Cost units per month; null means no limit. |
+| <a id="property-month"></a> `month` | `string` | The UTC month, YYYY-MM. |
+| <a id="property-spent"></a> `spent` | `number` | - |
+
+***
+
+### AssistantChat
+
+What every store in this package is: a snapshot to render, a way to hear of changes (`subscribe` and `getSnapshot`
+suit React's useSyncExternalStore and any other binding), and `start` / `stop`. A started store follows the session:
+it loads for the signed-in person in their organization, starts over when either changes, and empties on sign-out,
+so nothing one person or organization saw is ever shown to the next.
+
+#### Extends
+
+- [`EgradxStore`](#egradxstore)\<[`AssistantChatSnapshot`](#assistantchatsnapshot)\>
+
+#### Methods
+
+##### confirm()
+
+```ts
+confirm(actionId): Promise<AssistantActionOutcome | undefined>;
+```
+
+Confirms a proposed action; the card follows the outcome.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `actionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantActionOutcome`](#assistantactionoutcome) \| `undefined`\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): AssistantChatSnapshot;
+```
+
+###### Returns
+
+[`AssistantChatSnapshot`](#assistantchatsnapshot)
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
+
+##### newConversation()
+
+```ts
+newConversation(): void;
+```
+
+Starts over: the next message opens a new conversation.
+
+###### Returns
+
+`void`
+
+##### open()
+
+```ts
+open(conversationId): Promise<void>;
+```
+
+Shows a conversation from the history.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `conversationId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### reject()
+
+```ts
+reject(actionId): Promise<AssistantActionOutcome | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `actionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`AssistantActionOutcome`](#assistantactionoutcome) \| `undefined`\>
+
+##### send()
+
+```ts
+send(text, context?): Promise<void>;
+```
+
+Sends a message, starting a conversation first when there is none; resolves when the turn has ended.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+| `context?` | [`AssistantScreenContext`](#assistantscreencontext) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+Stops the turn on its way (aborts the request).
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
+
+***
+
+### AssistantChatMessage
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-actions"></a> `actions` | [`AssistantActionCard`](#assistantactioncard)[] | - |
+| <a id="property-citations"></a> `citations` | [`AssistantCitation`](#assistantcitation)[] | - |
+| <a id="property-error"></a> `error?` | [`EgradxApiError`](#egradxapierror) | What stopped this answer, from the error event or a refusal before the stream. |
+| <a id="property-id"></a> `id` | `string` | The turn id for an answer once it is known; a local id before. |
+| <a id="property-role"></a> `role` | `"user"` \| `"assistant"` | - |
+| <a id="property-stopreason"></a> `stopReason?` | [`AssistantStopReason`](#assistantstopreason) | - |
+| <a id="property-streaming"></a> `streaming` | `boolean` | True while this answer is still streaming. |
+| <a id="property-text"></a> `text` | `string` | Markdown, as far as it has arrived. |
+| <a id="property-tools"></a> `tools` | [`AssistantToolLine`](#assistanttoolline)[] | - |
+
+***
+
+### AssistantChatOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-onturnended"></a> `onTurnEnded?` | (`conversationId`) => `void` | Called after each turn ends (finished, failed or stopped): e.g. to reload the history, whose titles change. |
+
+***
+
+### AssistantChatSnapshot
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-conversationid"></a> `conversationId` | `readonly` | `string` \| `null` | - |
+| <a id="property-error-1"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | The last failure: a refused turn, a stream that broke, a conversation that didn't load. |
+| <a id="property-loading"></a> `loading` | `readonly` | `boolean` | True while a conversation from the history is loading. |
+| <a id="property-messages"></a> `messages` | `readonly` | readonly [`AssistantChatMessage`](#assistantchatmessage)[] | - |
+| <a id="property-streaming-1"></a> `streaming` | `readonly` | `boolean` | True while a turn streams. |
+| <a id="property-suggestions"></a> `suggestions` | `readonly` | readonly [`AssistantSuggestion`](#assistantsuggestion)[] | Follow-up prompts from the last turn. |
+| <a id="property-title-1"></a> `title` | `readonly` | `string` \| `null` | - |
+| <a id="property-usage"></a> `usage` | `readonly` | [`AssistantUsage`](#assistantusage) \| `undefined` | The last turn's usage. |
+
+***
+
+### AssistantCitation
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-href"></a> `href` | `string` |
+| <a id="property-kind"></a> `kind` | `"record"` \| `"page"` \| `"doc"` |
+| <a id="property-label"></a> `label` | `string` |
+
+***
+
+### AssistantConversation
+
+#### Extended by
+
+- [`AssistantConversationDetail`](#assistantconversationdetail)
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-createdat"></a> `createdAt` | `string` |
+| <a id="property-id-1"></a> `id` | `string` |
+| <a id="property-lastmessageat"></a> `lastMessageAt` | `string` |
+| <a id="property-title-2"></a> `title?` | `string` \| `null` |
+
+***
+
+### AssistantConversationDetail
+
+#### Extends
+
+- [`AssistantConversation`](#assistantconversation)
+
+#### Properties
+
+| Property | Type | Inherited from |
+| ------ | ------ | ------ |
+| <a id="property-actions-1"></a> `actions` | [`AssistantActionOutcome`](#assistantactionoutcome)[] | - |
+| <a id="property-createdat-1"></a> `createdAt` | `string` | [`AssistantConversation`](#assistantconversation).`createdAt` |
+| <a id="property-id-2"></a> `id` | `string` | [`AssistantConversation`](#assistantconversation).`id` |
+| <a id="property-lastmessageat-1"></a> `lastMessageAt` | `string` | [`AssistantConversation`](#assistantconversation).`lastMessageAt` |
+| <a id="property-messages-1"></a> `messages` | [`AssistantStoredMessage`](#assistantstoredmessage)[] | - |
+| <a id="property-title-3"></a> `title?` | `string` \| `null` | [`AssistantConversation`](#assistantconversation).`title` |
+
+***
+
+### AssistantConversationPage
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-items"></a> `items` | [`AssistantConversation`](#assistantconversation)[] |
+| <a id="property-nextcursor"></a> `nextCursor?` | `string` \| `null` |
+
+***
+
+### AssistantCostUnit
+
+What a cost unit is worth (egradx.assistant.cost-unit), so screens show money: `perCurrencyUnit` cost units make one
+unit of `currency` (ISO 4217). Display only: budgets, caps and usage stay whole cost units.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-currency"></a> `currency` | `string` |
+| <a id="property-percurrencyunit"></a> `perCurrencyUnit` | `number` |
+
+***
+
+### AssistantHistory
+
+What every store in this package is: a snapshot to render, a way to hear of changes (`subscribe` and `getSnapshot`
+suit React's useSyncExternalStore and any other binding), and `start` / `stop`. A started store follows the session:
+it loads for the signed-in person in their organization, starts over when either changes, and empties on sign-out,
+so nothing one person or organization saw is ever shown to the next.
+
+#### Extends
+
+- [`EgradxStore`](#egradxstore)\<[`AssistantHistorySnapshot`](#assistanthistorysnapshot)\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): AssistantHistorySnapshot;
+```
+
+###### Returns
+
+[`AssistantHistorySnapshot`](#assistanthistorysnapshot)
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
+
+##### loadMore()
+
+```ts
+loadMore(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### remove()
+
+```ts
+remove(conversationId): Promise<void>;
+```
+
+Deletes a conversation and its messages.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `conversationId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
+
+***
+
+### AssistantHistorySnapshot
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-error-2"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` |
+| <a id="property-hasmore"></a> `hasMore` | `readonly` | `boolean` |
+| <a id="property-items-1"></a> `items` | `readonly` | readonly [`AssistantConversation`](#assistantconversation)[] |
+| <a id="property-loading-1"></a> `loading` | `readonly` | `boolean` |
+| <a id="property-loadingmore"></a> `loadingMore` | `readonly` | `boolean` |
+
+***
+
+### AssistantKeyChange
+
+Write-only: sent once, never echoed, logged or returned.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-apikey"></a> `apiKey` | `string` |
+| <a id="property-monthlybudget"></a> `monthlyBudget?` | `number` \| `null` |
+
+***
+
+### AssistantKeyStatus
+
+Whether a key is set, by whom and when, its status and budget. Never the key nor any part of it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-lasttestedat"></a> `lastTestedAt?` | `string` \| `null` |
+| <a id="property-monthlybudget-1"></a> `monthlyBudget?` | `number` \| `null` |
+| <a id="property-provider"></a> `provider` | [`AssistantProvider`](#assistantprovider) |
+| <a id="property-refusedcode"></a> `refusedCode?` | `string` \| `null` |
+| <a id="property-set"></a> `set` | `boolean` |
+| <a id="property-setat"></a> `setAt?` | `string` \| `null` |
+| <a id="property-setby"></a> `setBy?` | `string` \| `null` |
+| <a id="property-setbyname"></a> `setByName?` | `string` \| `null` |
+| <a id="property-status-3"></a> `status` | `"active"` \| `"refused"` \| `null` |
+
+***
+
+### AssistantLimits
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-turnmaxoutputtokens"></a> `turnMaxOutputTokens?` | `number` \| `null` |
+| <a id="property-turnmaxtoolcalls"></a> `turnMaxToolCalls?` | `number` \| `null` |
+| <a id="property-userconcurrentturns"></a> `userConcurrentTurns?` | `number` \| `null` |
+| <a id="property-usermessagesperminute"></a> `userMessagesPerMinute?` | `number` \| `null` |
+
+***
+
+### AssistantMessageRequest
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-context"></a> `context?` | [`AssistantScreenContext`](#assistantscreencontext) |
+| <a id="property-text-1"></a> `text` | `string` |
+
+***
+
+### AssistantModels
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-costunit"></a> `costUnit` | [`AssistantCostUnit`](#assistantcostunit) \| `null` | What a cost unit is worth, for display; null: plain units. |
+| <a id="property-providers"></a> `providers` | [`AssistantProviderModels`](#assistantprovidermodels)[] | - |
+
+***
+
+### AssistantProfile
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-budget-1"></a> `budget?` | \| \{ `percentUsed`: `number`; \} \| `null` | Percent used of the first budget that would stop them, when one applies. |
+| <a id="property-canuse"></a> `canUse` | `boolean` | The person holds egradx.assistant.use. |
+| <a id="property-enabled"></a> `enabled` | `boolean` | - |
+| <a id="property-setup"></a> `setup` | [`AssistantSetup`](#assistantsetup) | - |
+| <a id="property-suggestions-1"></a> `suggestions` | [`AssistantSuggestion`](#assistantsuggestion)[] | - |
+| <a id="property-writesallowed"></a> `writesAllowed` | `boolean` | - |
+
+***
+
+### AssistantProviderModels
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-appkey"></a> `appKey` | `boolean` | The application has its own key (or, for ollama, an endpoint). |
+| <a id="property-appkeymodels"></a> `appKeyModels` | `string`[] | The models allowed on the application's key; empty means any. |
+| <a id="property-provider-1"></a> `provider` | [`AssistantProvider`](#assistantprovider) | - |
+| <a id="property-suggested"></a> `suggested` | [`AssistantSuggestedModel`](#assistantsuggestedmodel)[] | - |
+
+***
+
+### AssistantRawEvent
+
+An event as it came: its name and its data parsed as JSON. Frames whose data isn't JSON are skipped.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-data"></a> `data` | `unknown` |
+| <a id="property-event"></a> `event` | `string` |
+
+***
+
+### AssistantScreenContext
+
+What the screen is showing: ids and names only. The server reads record content through tools, as the person.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-hints"></a> `hints?` | `string`[] |
+| <a id="property-record"></a> `record?` | `object` |
+| `record.id` | `string` |
+| `record.type` | `string` |
+| <a id="property-screen"></a> `screen?` | `string` |
+| <a id="property-title-4"></a> `title?` | `string` |
+
+***
+
+### AssistantSettings
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-allowtools"></a> `allowTools?` | `string`[] \| `null` | - |
+| <a id="property-appkeycap"></a> `appKeyCap?` | `number` \| `null` | - |
+| <a id="property-budgets"></a> `budgets` | [`AssistantBudget`](#assistantbudget)[] | - |
+| <a id="property-chatmodel"></a> `chatModel?` | `string` \| `null` | - |
+| <a id="property-costunit-1"></a> `costUnit` | [`AssistantCostUnit`](#assistantcostunit) \| `null` | What a cost unit is worth, for display; null: plain units. |
+| <a id="property-denytools"></a> `denyTools` | `string`[] | - |
+| <a id="property-enabled-1"></a> `enabled` | `boolean` | - |
+| <a id="property-keyinuse"></a> `keyInUse` | `"app"` \| `"organization"` \| `"none"` | - |
+| <a id="property-keys"></a> `keys` | [`AssistantKeyStatus`](#assistantkeystatus)[] | - |
+| <a id="property-lightmodel"></a> `lightModel?` | `string` \| `null` | - |
+| <a id="property-limits"></a> `limits?` | [`AssistantLimits`](#assistantlimits) | - |
+| <a id="property-organizationid"></a> `organizationId` | `string` | - |
+| <a id="property-provider-2"></a> `provider?` | [`AssistantProvider`](#assistantprovider) \| `null` | - |
+| <a id="property-retentiondays"></a> `retentionDays` | `number` | - |
+| <a id="property-retrievalenabled"></a> `retrievalEnabled` | `boolean` | - |
+| <a id="property-retrievalsources"></a> `retrievalSources?` | [`AssistantRetrievalSource`](#assistantretrievalsource)[] \| `null` | - |
+| <a id="property-setup-1"></a> `setup` | [`AssistantSetup`](#assistantsetup) | - |
+| <a id="property-writesallowed-1"></a> `writesAllowed` | `boolean` | - |
+
+***
+
+### AssistantSettingsChange
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-allowtools-1"></a> `allowTools?` | `string`[] \| `null` |
+| <a id="property-appkeycap-1"></a> `appKeyCap?` | `number` \| `null` |
+| <a id="property-chatmodel-1"></a> `chatModel?` | `string` \| `null` |
+| <a id="property-denytools-1"></a> `denyTools` | `string`[] |
+| <a id="property-enabled-2"></a> `enabled` | `boolean` |
+| <a id="property-lightmodel-1"></a> `lightModel?` | `string` \| `null` |
+| <a id="property-limits-1"></a> `limits?` | [`AssistantLimits`](#assistantlimits) |
+| <a id="property-provider-3"></a> `provider?` | [`AssistantProvider`](#assistantprovider) \| `null` |
+| <a id="property-retentiondays-1"></a> `retentionDays` | `number` |
+| <a id="property-retrievalenabled-1"></a> `retrievalEnabled` | `boolean` |
+| <a id="property-retrievalsources-1"></a> `retrievalSources?` | [`AssistantRetrievalSource`](#assistantretrievalsource)[] \| `null` |
+| <a id="property-writesallowed-2"></a> `writesAllowed` | `boolean` |
+
+***
+
+### AssistantSetup
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-message"></a> `message?` | `string` \| `null` | The plain message for this person; administrators get the next step. |
+| <a id="property-reason"></a> `reason?` | `string` \| `null` | With not_configured: no-model, provider-not-enabled, no-key, no-endpoint, model-not-allowed-on-app-key, no-price. |
+| <a id="property-state"></a> `state` | [`AssistantSetupState`](#assistantsetupstate) | - |
+
+***
+
+### AssistantSetupData
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-models"></a> `models` | [`AssistantModels`](#assistantmodels) |
+| <a id="property-settings"></a> `settings` | [`AssistantSettings`](#assistantsettings) |
+
+***
+
+### AssistantSetupStore
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`AssistantSetupData`](#assistantsetupdata)\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### removeKey()
+
+```ts
+removeKey(provider): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### save()
+
+```ts
+save(patch): Promise<AssistantSettings>;
+```
+
+Saves the settings, keeping every field not in `patch` as read.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `patch` | `Partial`\<[`AssistantSettingsChange`](#assistantsettingschange)\> |
+
+###### Returns
+
+`Promise`\<[`AssistantSettings`](#assistantsettings)\>
+
+##### setKey()
+
+```ts
+setKey(provider, change): Promise<AssistantKeyStatus>;
+```
+
+Sets or replaces the organization's own key for a provider (checked by the server before it is stored).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+| `change` | [`AssistantKeyChange`](#assistantkeychange) |
+
+###### Returns
+
+`Promise`\<[`AssistantKeyStatus`](#assistantkeystatus)\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### testKey()
+
+```ts
+testKey(provider): Promise<AssistantKeyStatus>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | [`AssistantProvider`](#assistantprovider) |
+
+###### Returns
+
+`Promise`\<[`AssistantKeyStatus`](#assistantkeystatus)\>
+
+***
+
+### AssistantStoredMessage
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-content"></a> `content` | `Record`\<`string`, `unknown`\>[] | Content blocks (text, citations, tool status lines). Tool results are not returned. |
+| <a id="property-createdat-2"></a> `createdAt` | `string` | - |
+| <a id="property-id-3"></a> `id` | `string` | - |
+| <a id="property-role-1"></a> `role` | `"user"` \| `"assistant"` | - |
+| <a id="property-turnid"></a> `turnId` | `string` | - |
+
+***
+
+### AssistantSuggestedModel
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-model"></a> `model` | `string` |
+| <a id="property-use"></a> `use` | `"chat"` \| `"light"` |
+| <a id="property-why"></a> `why` | `string` |
+
+***
+
+### AssistantSuggestion
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-label-1"></a> `label` | `string` |
+| <a id="property-prompt"></a> `prompt` | `string` |
+
+***
+
+### AssistantTool
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-access"></a> `access` | `Record`\<`string`, `unknown`\>[] |
+| <a id="property-authorities-1"></a> `authorities` | `Record`\<`string`, `unknown`\> |
+| <a id="property-description"></a> `description` | `string` |
+| <a id="property-destructive-1"></a> `destructive` | `boolean` |
+| <a id="property-inputschema"></a> `inputSchema` | `Record`\<`string`, `unknown`\> |
+| <a id="property-method"></a> `method?` | `string` |
+| <a id="property-mode"></a> `mode` | `"confirm"` \| `"read"` |
+| <a id="property-name"></a> `name` | `string` |
+| <a id="property-operationid"></a> `operationId?` | `string` |
+| <a id="property-path"></a> `path?` | `string` |
+| <a id="property-source"></a> `source` | `"openapi"` \| `"code"` |
+| <a id="property-tags"></a> `tags` | `string`[] |
+
+***
+
+### AssistantToolLine
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-callid"></a> `callId` | `string` | - |
+| <a id="property-errorcode-2"></a> `errorCode?` | `string` | - |
+| <a id="property-status-4"></a> `status` | `"failed"` \| `"done"` \| `"running"` | - |
+| <a id="property-summary"></a> `summary` | `string` | A plain sentence, e.g. "Looking up orders for ACME". |
+| <a id="property-tool-1"></a> `tool` | `string` | - |
+
+***
+
+### AssistantUsage
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-costunits"></a> `costUnits` | `number` |
+| <a id="property-inputtokens"></a> `inputTokens` | `number` |
+| <a id="property-outputtokens"></a> `outputTokens` | `number` |
+
+***
+
+### AssistantUsageDay
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-costunits-1"></a> `costUnits` | `number` |
+| <a id="property-day"></a> `day` | `string` |
+| <a id="property-inputtokens-1"></a> `inputTokens` | `number` |
+| <a id="property-keysource"></a> `keySource` | `"app"` \| `"organization"` |
+| <a id="property-model-1"></a> `model` | `string` |
+| <a id="property-organizationid-1"></a> `organizationId` | `string` |
+| <a id="property-outputtokens-1"></a> `outputTokens` | `number` |
+| <a id="property-provider-4"></a> `provider` | `string` |
+| <a id="property-turns"></a> `turns` | `number` |
+| <a id="property-userid-1"></a> `userId` | `string` |
+
+***
+
+### AssistantUsageQuery
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-from"></a> `from` | `string` | YYYY-MM-DD, inclusive. |
+| <a id="property-organizationid-2"></a> `organizationId?` | `string` | Platform sessions only. |
+| <a id="property-to"></a> `to` | `string` | YYYY-MM-DD, inclusive. |
+
+***
 
 ### AttachedTo
 
@@ -1010,7 +2566,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### reload()
 
@@ -1024,7 +2580,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### remove()
 
@@ -1056,7 +2612,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### stop()
 
@@ -1070,7 +2626,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -1090,7 +2646,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ##### upload()
 
@@ -1123,7 +2679,7 @@ One entry of the catalog of what can be recorded: for labels and the action filt
 | ------ | ------ |
 | <a id="property-action"></a> `action` | `string` |
 | <a id="property-category"></a> `category` | `string` |
-| <a id="property-description"></a> `description` | `string` |
+| <a id="property-description-1"></a> `description` | `string` |
 | <a id="property-entitytype"></a> `entityType` | `string` \| `null` |
 
 ***
@@ -1134,11 +2690,13 @@ One entry of the catalog of what can be recorded: for labels and the action filt
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-id"></a> `id` | `string` \| `null` | - |
-| <a id="property-label"></a> `label` | `string` \| `null` | What identifies an actor with no id, e.g. the address a failed sign-in used. |
-| <a id="property-name"></a> `name` | `string` \| `null` | The person's current name, looked up when read. |
-| <a id="property-organizationid"></a> `organizationId` | `string` \| `null` | The organization the actor was working in. |
+| <a id="property-id-4"></a> `id` | `string` \| `null` | - |
+| <a id="property-label-2"></a> `label` | `string` \| `null` | What identifies an actor with no id, e.g. the address a failed sign-in used. |
+| <a id="property-name-1"></a> `name` | `string` \| `null` | The person's current name, looked up when read. |
+| <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` | The organization the actor was working in. |
 | <a id="property-type"></a> `type` | [`AuditActorType`](#auditactortype) | - |
+| <a id="property-via"></a> `via?` | [`AuditVia`](#auditvia) \| `null` | Set only from a verified assistant call marker; absent or null for a direct action and for older records. |
+| <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | The conversation id for `assistant`, the job id for `assistant-job`. |
 
 ***
 
@@ -1150,8 +2708,8 @@ All null when the record is about no one thing.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-id-1"></a> `id` | `string` \| `null` |
-| <a id="property-label-1"></a> `label` | `string` \| `null` |
+| <a id="property-id-5"></a> `id` | `string` \| `null` |
+| <a id="property-label-3"></a> `label` | `string` \| `null` |
 | <a id="property-type-1"></a> `type` | `string` \| `null` |
 
 ***
@@ -1187,12 +2745,13 @@ are ISO-8601 instants: `from` inclusive, `to` exclusive.
 | <a id="property-correlationid"></a> `correlationId?` | `string` | A request id or a trace id: everything one request did. |
 | <a id="property-entityid"></a> `entityId?` | `string` | - |
 | <a id="property-entitytype-1"></a> `entityType?` | `string` | - |
-| <a id="property-from"></a> `from?` | `string` | - |
-| <a id="property-organizationid-1"></a> `organizationId?` | `string` | Platform search only: one organization's records. |
+| <a id="property-from-1"></a> `from?` | `string` | - |
+| <a id="property-organizationid-4"></a> `organizationId?` | `string` | Platform search only: one organization's records. |
 | <a id="property-outcome"></a> `outcome?` | \| [`AuditOutcome`](#auditoutcome) \| readonly [`AuditOutcome`](#auditoutcome)[] | - |
 | <a id="property-platformonly"></a> `platformOnly?` | `boolean` | Platform search only: records of no organization. |
 | <a id="property-q"></a> `q?` | `string` | Part of a name or label, an id, or an action. |
-| <a id="property-to"></a> `to?` | `string` | - |
+| <a id="property-to-1"></a> `to?` | `string` | - |
+| <a id="property-via-1"></a> `via?` | `"none"` \| [`AuditVia`](#auditvia) \| readonly "none" \| AuditVia[] | How the actor acted: `assistant` finds what the assistant did, `none` direct actions. |
 
 ***
 
@@ -1221,7 +2780,7 @@ getSnapshot(): AuditListSnapshot;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-6)
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
 
 ##### loadMore()
 
@@ -1273,7 +2832,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`start`](#start-5)
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
 
 ##### stop()
 
@@ -1287,7 +2846,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`stop`](#stop-5)
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
 
 ##### subscribe()
 
@@ -1307,7 +2866,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-6)
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
 
 ***
 
@@ -1326,7 +2885,7 @@ subscribe(listener): () => void;
 | `entity.type` | `string` | - | - |
 | <a id="property-filter"></a> `filter?` | [`AuditFilter`](#auditfilter) | - | - |
 | <a id="property-pagesize"></a> `pageSize?` | `number` | Records per page. Default 50; the server caps it. | - |
-| <a id="property-platform"></a> `platform?` | `boolean` | Search every organization's records (`/egradx/audit/platform/**`; needs `egradx.audit.platform.read`). Default: the caller's organization. | [`AuditScopeOptions`](#auditscopeoptions).`platform` |
+| <a id="property-platform-1"></a> `platform?` | `boolean` | Search every organization's records (`/egradx/audit/platform/**`; needs `egradx.audit.platform.read`). Default: the caller's organization. | [`AuditScopeOptions`](#auditscopeoptions).`platform` |
 
 ***
 
@@ -1336,12 +2895,12 @@ subscribe(listener): () => void;
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-error"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
+| <a id="property-error-3"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
 | <a id="property-filter-1"></a> `filter` | `readonly` | [`AuditFilter`](#auditfilter) | - |
-| <a id="property-hasmore"></a> `hasMore` | `readonly` | `boolean` | - |
-| <a id="property-items"></a> `items` | `readonly` | readonly [`AuditRecord`](#auditrecord)[] | - |
-| <a id="property-loading"></a> `loading` | `readonly` | `boolean` | True until the first page for the current filter and session has arrived (or failed). |
-| <a id="property-loadingmore"></a> `loadingMore` | `readonly` | `boolean` | - |
+| <a id="property-hasmore-1"></a> `hasMore` | `readonly` | `boolean` | - |
+| <a id="property-items-2"></a> `items` | `readonly` | readonly [`AuditRecord`](#auditrecord)[] | - |
+| <a id="property-loading-2"></a> `loading` | `readonly` | `boolean` | True until the first page for the current filter and session has arrived (or failed). |
+| <a id="property-loadingmore-1"></a> `loadingMore` | `readonly` | `boolean` | - |
 
 ***
 
@@ -1353,19 +2912,19 @@ subscribe(listener): () => void;
 | ------ | ------ | ------ |
 | <a id="property-action-2"></a> `action` | `string` | `category.entity.verb`, e.g. `oim.product.updated`. |
 | <a id="property-actor"></a> `actor` | [`AuditActor`](#auditactor) | - |
-| <a id="property-after"></a> `after` | `Record`\<`string`, `unknown`\> \| `null` | - |
-| <a id="property-before"></a> `before` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| <a id="property-after-1"></a> `after` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| <a id="property-before-1"></a> `before` | `Record`\<`string`, `unknown`\> \| `null` | - |
 | <a id="property-category-2"></a> `category` | `string` | - |
 | <a id="property-changedfields"></a> `changedFields` | `string`[] \| `null` | Dotted paths of what differs between before and after; null unless both are objects. |
 | <a id="property-clientaddress"></a> `clientAddress` | `string` \| `null` | - |
 | <a id="property-details-1"></a> `details` | `Record`\<`string`, `unknown`\> \| `null` | - |
 | <a id="property-entity-1"></a> `entity` | [`AuditEntity`](#auditentity) | - |
-| <a id="property-id-2"></a> `id` | `string` | - |
+| <a id="property-id-6"></a> `id` | `string` | - |
 | <a id="property-occurredat"></a> `occurredAt` | `string` | - |
-| <a id="property-organizationid-2"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-5"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-organizationname"></a> `organizationName` | `string` \| `null` | - |
 | <a id="property-outcome-1"></a> `outcome` | [`AuditOutcome`](#auditoutcome) | - |
-| <a id="property-reason"></a> `reason` | `string` \| `null` | Why it failed or was refused: an error code. |
+| <a id="property-reason-1"></a> `reason` | `string` \| `null` | Why it failed or was refused: an error code. |
 | <a id="property-recordedat"></a> `recordedAt` | `string` | - |
 | <a id="property-requestid-1"></a> `requestId` | `string` \| `null` | - |
 | <a id="property-seq"></a> `seq` | `number` | The order records were stored in. |
@@ -1384,7 +2943,7 @@ subscribe(listener): () => void;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-platform-1"></a> `platform?` | `boolean` | Search every organization's records (`/egradx/audit/platform/**`; needs `egradx.audit.platform.read`). Default: the caller's organization. |
+| <a id="property-platform-2"></a> `platform?` | `boolean` | Search every organization's records (`/egradx/audit/platform/**`; needs `egradx.audit.platform.read`). Default: the caller's organization. |
 
 ***
 
@@ -1407,9 +2966,9 @@ A whole-configuration save: `settings` replaces what is stored. Leave out `secre
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-enabled"></a> `enabled` | `boolean` |
+| <a id="property-enabled-3"></a> `enabled` | `boolean` |
 | <a id="property-secret"></a> `secret?` | `string` \| `null` |
-| <a id="property-settings"></a> `settings` | `Record`\<`string`, `unknown`\> |
+| <a id="property-settings-1"></a> `settings` | `Record`\<`string`, `unknown`\> |
 
 ***
 
@@ -1422,12 +2981,12 @@ A channel's stored settings. The secret is write-only: `hasSecret` says whether 
 | Property | Type |
 | ------ | ------ |
 | <a id="property-channel"></a> `channel` | `string` |
-| <a id="property-createdat"></a> `createdAt` | `string` |
-| <a id="property-enabled-1"></a> `enabled` | `boolean` |
+| <a id="property-createdat-3"></a> `createdAt` | `string` |
+| <a id="property-enabled-4"></a> `enabled` | `boolean` |
 | <a id="property-hassecret"></a> `hasSecret` | `boolean` |
-| <a id="property-id-3"></a> `id` | `string` |
-| <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` |
-| <a id="property-settings-1"></a> `settings` | `Record`\<`string`, `unknown`\> |
+| <a id="property-id-7"></a> `id` | `string` |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` |
+| <a id="property-settings-2"></a> `settings` | `Record`\<`string`, `unknown`\> |
 | <a id="property-updatedat"></a> `updatedAt` | `string` |
 
 ***
@@ -1456,7 +3015,7 @@ An opt-out, or back in. `notificationKey` null means every kind of message on th
 | Property | Type |
 | ------ | ------ |
 | <a id="property-channel-2"></a> `channel` | `string` |
-| <a id="property-enabled-2"></a> `enabled` | `boolean` |
+| <a id="property-enabled-5"></a> `enabled` | `boolean` |
 | <a id="property-notificationkey"></a> `notificationKey` | `string` \| `null` |
 | <a id="property-organizationscoped"></a> `organizationScoped` | `boolean` |
 
@@ -1470,10 +3029,10 @@ An opt-out, or back in. `notificationKey` null means every kind of message on th
 | ------ | ------ | ------ |
 | <a id="property-address"></a> `address` | `string` | - |
 | <a id="property-channel-3"></a> `channel` | `string` | - |
-| <a id="property-createdat-1"></a> `createdAt` | `string` | - |
-| <a id="property-id-4"></a> `id` | `string` | - |
-| <a id="property-label-2"></a> `label` | `string` \| `null` | - |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | Set when the address applies in one organization only (a Slack member id belongs to one workspace). |
+| <a id="property-createdat-4"></a> `createdAt` | `string` | - |
+| <a id="property-id-8"></a> `id` | `string` | - |
+| <a id="property-label-4"></a> `label` | `string` \| `null` | - |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` | Set when the address applies in one organization only (a Slack member id belongs to one workspace). |
 | <a id="property-primary"></a> `primary` | `boolean` | - |
 | <a id="property-updatedat-1"></a> `updatedAt` | `string` | - |
 | <a id="property-verified"></a> `verified` | `boolean` | - |
@@ -1546,7 +3105,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### makePrimary()
 
@@ -1578,7 +3137,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### remove()
 
@@ -1608,7 +3167,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### startVerification()
 
@@ -1640,7 +3199,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -1660,7 +3219,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ***
 
@@ -1675,6 +3234,43 @@ subscribe(listener): () => void;
 
 ***
 
+### CreatedProbe
+
+A probe added by an administrator, waiting to enrol with `enrolmentToken`.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-enrolmenttoken"></a> `enrolmentToken` | [`IssuedProbeToken`](#issuedprobetoken) |
+| <a id="property-probe"></a> `probe` | [`Probe`](#probe) |
+
+***
+
+### CreateProbeClusterRequest
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-description-2"></a> `description?` | `string` \| `null` | - |
+| <a id="property-heartbeatseconds"></a> `heartbeatSeconds?` | `number` \| `null` | 5 to 60; default 15. |
+| <a id="property-name-2"></a> `name` | `string` | - |
+| <a id="property-offlinewindowseconds"></a> `offlineWindowSeconds?` | `number` \| `null` | 1 hour to 90 days; default 7 days. |
+
+***
+
+### CreateProbeRequest
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-name-3"></a> `name` | `string` | - |
+| <a id="property-tokenlifetimeseconds"></a> `tokenLifetimeSeconds?` | `number` \| `null` | How long its enrolment token works. Default 7 days. |
+
+***
+
 ### Delivery
 
 #### Properties
@@ -1684,17 +3280,17 @@ subscribe(listener): () => void;
 | <a id="property-address-1"></a> `address` | `string` |
 | <a id="property-attempts"></a> `attempts` | `number` |
 | <a id="property-channel-4"></a> `channel` | `string` |
-| <a id="property-createdat-2"></a> `createdAt` | `string` |
-| <a id="property-id-5"></a> `id` | `string` |
+| <a id="property-createdat-5"></a> `createdAt` | `string` |
+| <a id="property-id-9"></a> `id` | `string` |
 | <a id="property-lasterror"></a> `lastError` | `string` \| `null` |
 | <a id="property-messageid"></a> `messageId` | `string` |
 | <a id="property-nextattemptat"></a> `nextAttemptAt` | `string` \| `null` |
 | <a id="property-notificationkey-1"></a> `notificationKey` | `string` \| `null` |
-| <a id="property-organizationid-5"></a> `organizationId` | `string` \| `null` |
+| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` |
 | <a id="property-providermessageid"></a> `providerMessageId` | `string` \| `null` |
 | <a id="property-requestid-2"></a> `requestId` | `string` \| `null` |
 | <a id="property-sentat"></a> `sentAt` | `string` \| `null` |
-| <a id="property-status-1"></a> `status` | [`DeliveryStatus`](#deliverystatus) |
+| <a id="property-status-5"></a> `status` | [`DeliveryStatus`](#deliverystatus) |
 | <a id="property-traceid-2"></a> `traceId` | `string` \| `null` |
 | <a id="property-updatedat-2"></a> `updatedAt` | `string` |
 
@@ -1707,7 +3303,7 @@ subscribe(listener): () => void;
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-channel-5"></a> `channel?` | `string` | - |
-| <a id="property-status-2"></a> `status?` | [`DeliveryStatus`](#deliverystatus) | - |
+| <a id="property-status-6"></a> `status?` | [`DeliveryStatus`](#deliverystatus) | - |
 | <a id="property-trace"></a> `trace?` | `string` | A trace id or request id: everything one request sent. |
 
 ***
@@ -1737,7 +3333,7 @@ getSnapshot(): DeliveryLogSnapshot;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-6)
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
 
 ##### reload()
 
@@ -1811,7 +3407,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`start`](#start-5)
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
 
 ##### stop()
 
@@ -1825,7 +3421,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`stop`](#stop-5)
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
 
 ##### subscribe()
 
@@ -1845,7 +3441,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-6)
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
 
 ***
 
@@ -1861,7 +3457,7 @@ subscribe(listener): () => void;
 | ------ | ------ | ------ | ------ |
 | <a id="property-filter-2"></a> `filter?` | [`DeliveryFilter`](#deliveryfilter) | - | - |
 | <a id="property-pagesize-1"></a> `pageSize?` | `number` | Deliveries per page. Default 20. | - |
-| <a id="property-platform-2"></a> `platform?` | `boolean` | The platform's own channels and deliveries (`/egradx/notifications/admin/platform/**`), for platform administrators. Default: the caller's organization. | [`NotificationAdminOptions`](#notificationadminoptions).`platform` |
+| <a id="property-platform-3"></a> `platform?` | `boolean` | The platform's own channels and deliveries (`/egradx/notifications/admin/platform/**`), for platform administrators. Default: the caller's organization. | [`NotificationAdminOptions`](#notificationadminoptions).`platform` |
 
 ***
 
@@ -1871,10 +3467,10 @@ subscribe(listener): () => void;
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-error-1"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
+| <a id="property-error-4"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
 | <a id="property-filter-3"></a> `filter` | `readonly` | [`DeliveryFilter`](#deliveryfilter) | - |
-| <a id="property-items-1"></a> `items` | `readonly` | readonly [`Delivery`](#delivery)[] | - |
-| <a id="property-loading-1"></a> `loading` | `readonly` | `boolean` | - |
+| <a id="property-items-3"></a> `items` | `readonly` | readonly [`Delivery`](#delivery)[] | - |
+| <a id="property-loading-3"></a> `loading` | `readonly` | `boolean` | - |
 | <a id="property-page"></a> `page` | `readonly` | `number` | 0-based. |
 | <a id="property-pagesize-2"></a> `pageSize` | `readonly` | `number` | - |
 | <a id="property-totalelements"></a> `totalElements` | `readonly` | `number` | - |
@@ -1915,7 +3511,7 @@ Releases an object URL; does nothing for a plain one.
 | ------ | ------ | ------ |
 | <a id="property-blob-1"></a> `blob` | `Blob` | - |
 | <a id="property-contenttype"></a> `contentType` | `string` | - |
-| <a id="property-name-1"></a> `name` | `string` | From `Content-Disposition`, falling back to the file's details. |
+| <a id="property-name-4"></a> `name` | `string` | From `Content-Disposition`, falling back to the file's details. |
 
 ***
 
@@ -1970,6 +3566,7 @@ endpoints too.
 | <a id="property-onsessionended"></a> `onSessionEnded?` | (`reason`) => `void` | The session ended without the person signing out: the server refused to refresh it. `reason` is the server's error when it gave one, e.g. `ORG_SUSPENDED` or `SESSION_REVOKED`. |
 | <a id="property-storage"></a> `storage?` | [`TokenStore`](#tokenstore) | Where the session is kept. Default: localStorage, key `egradx.session`. |
 | <a id="property-tokens"></a> `tokens?` | [`TokenMode`](#tokenmode) | Who keeps the tokens. `browser` (the default): this client, sending the access token itself. `server`: a backend-for-frontend at `baseUrl` (@babulvaibhav/egradx-next) keeps them in HttpOnly cookies and adds them to each request, so no script on the page can read them. Sign-in, refresh, switching organization and sign-out go through it as usual; it answers with the session minus its tokens. |
+| <a id="property-uploadstorage"></a> `uploadStorage?` | [`UploadResumeStorage`](#uploadresumestorage) \| `null` | Where resumable uploads are remembered (`files.uploadResumable`), so the same file resumes after a reload: a key per file, holding the upload's id and expiry. Default: localStorage. null remembers none. |
 
 ***
 
@@ -1981,7 +3578,7 @@ The body of every non-2xx response from an EGRADX endpoint (contracts/schemas/er
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-error-2"></a> `error` | `object` | - |
+| <a id="property-error-5"></a> `error` | `object` | - |
 | `error.code` | [`EgradxErrorCode`](#egradxerrorcode) \| `string` & `object` | - |
 | `error.details?` | `unknown` | - |
 | `error.message` | `string` | - |
@@ -2004,10 +3601,10 @@ A stored file, as the API answers it (contracts/openapi/files.yaml).
 | <a id="property-attachedtype-1"></a> `attachedType` | `string` \| `null` | The application record it belongs to, e.g. `order` / `42`; both null when it belongs to none. |
 | <a id="property-contenttype-1"></a> `contentType` | `string` | - |
 | <a id="property-contenturl"></a> `contentUrl` | `string` | Where to download it, relative to the API: `/egradx/files/{id}/content`. |
-| <a id="property-createdat-3"></a> `createdAt` | `string` | - |
-| <a id="property-id-6"></a> `id` | `string` | - |
-| <a id="property-name-2"></a> `name` | `string` | The original file name, cleaned by the server. |
-| <a id="property-organizationid-6"></a> `organizationId` | `string` | - |
+| <a id="property-createdat-6"></a> `createdAt` | `string` | - |
+| <a id="property-id-10"></a> `id` | `string` | - |
+| <a id="property-name-5"></a> `name` | `string` | The original file name, cleaned by the server. |
+| <a id="property-organizationid-9"></a> `organizationId` | `string` | - |
 | <a id="property-purpose"></a> `purpose` | `string` | `attachment` (the default), `profile-photo`, or an application's own word. |
 | <a id="property-sha256"></a> `sha256` | `string` | - |
 | <a id="property-size"></a> `size` | `number` | - |
@@ -2021,6 +3618,25 @@ The files API. A file is named by its id, by its content URL (`/egradx/files/{id
 and `contentUrl` hold), or by an absolute URL. Only URLs of this API get the session; any other is fetched as it is.
 
 #### Methods
+
+##### abandonUpload()
+
+```ts
+abandonUpload(file, target?): Promise<void>;
+```
+
+Abandons the file's remembered upload, if any: the server removes its parts, and it is forgotten here.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `target?` | [`UploadTarget`](#uploadtarget) |
+
+###### Returns
+
+`Promise`\<`void`\>
 
 ##### contentUrl()
 
@@ -2099,6 +3715,25 @@ One file's details. Throws NOT_FOUND, ACCESS_DENIED.
 ###### Returns
 
 `Promise`\<[`EgradxFile`](#egradxfile)\>
+
+##### hasRememberedUpload()
+
+```ts
+hasRememberedUpload(file, target?): boolean;
+```
+
+True when `uploadResumable` would resume this file rather than start it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `target?` | [`UploadTarget`](#uploadtarget) |
+
+###### Returns
+
+`boolean`
 
 ##### list()
 
@@ -2298,6 +3933,53 @@ FILE_REJECTED, FILE_STORAGE_UNAVAILABLE, ACCESS_DENIED.
 
 `Promise`\<[`EgradxFile`](#egradxfile)\>
 
+##### uploadResumable()
+
+```ts
+uploadResumable(file, options?): Promise<EgradxFile>;
+```
+
+Uploads a large file in parts (`POST /egradx/files/uploads`), so a dropped connection costs one part, not the
+whole file. Each part (the server's `partSize`, 8 MB by default) carries its SHA-256; 3 go at a time (`parallel`);
+a part that fails on the network, with a 5xx or damaged is sent again (`retries`). The upload is remembered for the
+file (its name, size and date, and the purpose and record), so calling again with the same file, after an abort
+or a reload, sends only the parts the server is missing; an expired one starts over.
+
+Files up to `singleUploadUpTo` (8 MB) go as a single upload, as do all files on a server without resumable
+uploads. Aborting the signal pauses: the parts that arrived wait on the server for 24 hours; `abandonUpload`
+removes them. Throws the same errors as `upload`, and FILE_PART_INVALID, FILE_UPLOAD_EXPIRED (after starting
+over once), FILE_UPLOAD_INCOMPLETE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `options?` | [`ResumableUploadOptions`](#resumableuploadoptions) |
+
+###### Returns
+
+`Promise`\<[`EgradxFile`](#egradxfile)\>
+
+***
+
+### EgradxFileUpload
+
+A resumable upload, as the API answers it (contracts/openapi/files.yaml, EgradxFileUploadDto).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-contenttype-2"></a> `contentType` | `string` | - |
+| <a id="property-expiresat-1"></a> `expiresAt` | `string` | - |
+| <a id="property-id-11"></a> `id` | `string` | Also the file's id once it is finished. |
+| <a id="property-name-6"></a> `name` | `string` | - |
+| <a id="property-partcount"></a> `partCount` | `number` | - |
+| <a id="property-partsize"></a> `partSize` | `number` | Every part is this size but the last, which holds the rest. |
+| <a id="property-receivedparts"></a> `receivedParts` | `number`[] | The part numbers (from 1) that have arrived. |
+| <a id="property-size-1"></a> `size` | `number` | - |
+
 ***
 
 ### EgradxQuery
@@ -2316,6 +3998,23 @@ One answer from the server, loaded for the current session and reloaded on deman
 - [`NotificationPreferences`](#notificationpreferences)
 - [`Attachments`](#attachments)
 - [`ProfilePhoto`](#profilephoto)
+- [`OrganizationSecuritySettings`](#organizationsecuritysettings)
+- [`TwoFactorSettings`](#twofactorsettings)
+- [`ProbeClusterQuery`](#probeclusterquery)
+- [`ProbeClusters`](#probeclusters)
+- [`ProbeDetail`](#probedetail)
+- [`ProbeList`](#probelist)
+- [`ProbeResults`](#proberesults)
+- [`ProbeScriptQuery`](#probescriptquery)
+- [`ProbeScripts`](#probescripts)
+- [`ProbeSessionQuery`](#probesessionquery)
+- [`ProbeTokens`](#probetokens)
+- [`ProbeWorkItem`](#probeworkitem)
+- [`ProbeWorkList`](#probeworklist)
+- [`ProbeAssignedPacks`](#probeassignedpacks)
+- [`ProbeClusterPacks`](#probeclusterpacks)
+- [`ProbePacks`](#probepacks-1)
+- [`AssistantSetupStore`](#assistantsetupstore)
 
 #### Type Parameters
 
@@ -2337,7 +4036,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-6)
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
 
 ##### reload()
 
@@ -2361,7 +4060,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`start`](#start-5)
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
 
 ##### stop()
 
@@ -2375,7 +4074,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`stop`](#stop-5)
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
 
 ##### subscribe()
 
@@ -2395,7 +4094,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-6)
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
 
 ***
 
@@ -2411,6 +4110,9 @@ so nothing one person or organization saw is ever shown to the next.
 - [`EgradxQuery`](#egradxquery)
 - [`AuditList`](#auditlist)
 - [`DeliveryLog`](#deliverylog)
+- [`ProbeLive`](#probelive)
+- [`AssistantChat`](#assistantchat)
+- [`AssistantHistory`](#assistanthistory)
 
 #### Type Parameters
 
@@ -2476,7 +4178,23 @@ subscribe(listener): () => void;
 | ------ | ------ | ------ |
 | <a id="property-code-1"></a> `code` | `string` | The six digits emailed. |
 | <a id="property-email"></a> `email` | `string` | - |
-| <a id="property-organizationid-7"></a> `organizationId?` | `string` \| `null` | After ORG_SELECTION_REQUIRED: the organization chosen, sent with the same code. |
+| <a id="property-organizationid-10"></a> `organizationId?` | `string` \| `null` | After ORG_SELECTION_REQUIRED: the organization chosen, sent with the same code. |
+
+***
+
+### EventStreamOptions
+
+What `openEventStream` needs: where, what to call it in errors, and what to do with each event.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-label-5"></a> `label` | `string` | For error messages, e.g. "the notification stream". |
+| <a id="property-onevent"></a> `onEvent` | (`event`) => `void` | - |
+| <a id="property-onrefused"></a> `onRefused?` | (`error`) => `void` | The server refused the stream for a reason a reconnect won't fix (a 4xx other than 429); its status is then `closed`. |
+| <a id="property-onstatus"></a> `onStatus?` | (`status`) => `void` | - |
+| <a id="property-path-1"></a> `path` | `string` | Under the client's `baseUrl`, with any query string. |
 
 ***
 
@@ -2624,12 +4342,12 @@ subscribe(listener): () => void;
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-error-3"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` |
-| <a id="property-hasmore-1"></a> `hasMore` | `readonly` | `boolean` |
-| <a id="property-items-2"></a> `items` | `readonly` | readonly `object`[] |
-| <a id="property-loading-2"></a> `loading` | `readonly` | `boolean` |
-| <a id="property-loadingmore-1"></a> `loadingMore` | `readonly` | `boolean` |
-| <a id="property-status-3"></a> `status` | `readonly` | [`StreamStatus`](#streamstatus) |
+| <a id="property-error-6"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` |
+| <a id="property-hasmore-2"></a> `hasMore` | `readonly` | `boolean` |
+| <a id="property-items-4"></a> `items` | `readonly` | readonly `object`[] |
+| <a id="property-loading-4"></a> `loading` | `readonly` | `boolean` |
+| <a id="property-loadingmore-2"></a> `loadingMore` | `readonly` | `boolean` |
+| <a id="property-status-7"></a> `status` | `readonly` | [`StreamStatus`](#streamstatus) |
 | <a id="property-unreadcount"></a> `unreadCount` | `readonly` | `number` |
 
 ***
@@ -2682,6 +4400,396 @@ The token kept, or null.
 
 ***
 
+### IssuedProbeToken
+
+A token or key as issued: `value` is the secret, shown this once and never again.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-token"></a> `token` | [`ProbeToken`](#probetoken) |
+| <a id="property-value"></a> `value` | `string` |
+
+***
+
+### LicenseAdmin
+
+Every licensing REST call, typed, through the client's signed-in fetch.
+
+#### Methods
+
+##### activate()
+
+```ts
+activate(code): Promise<LicenseChange>;
+```
+
+Connects with an activation code from EGRADX (egla_...). 400 LICENSE_ACTIVATION_FAILED.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `code` | `string` |
+
+###### Returns
+
+`Promise`\<[`LicenseChange`](#licensechange)\>
+
+##### activationRequest()
+
+```ts
+activationRequest(deploymentName): Promise<LicenseFile>;
+```
+
+For a server that can't reach the internet: its signed activation request, to send to EGRADX.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deploymentName` | `string` |
+
+###### Returns
+
+`Promise`\<[`LicenseFile`](#licensefile)\>
+
+##### catalog()
+
+```ts
+catalog(): Promise<Record<string, unknown>>;
+```
+
+The declared catalogue, for the licensing portal's catalogue import.
+
+###### Returns
+
+`Promise`\<`Record`\<`string`, `unknown`\>\>
+
+##### checkIn()
+
+```ts
+checkIn(): Promise<LicenseCheckInResult>;
+```
+
+###### Returns
+
+`Promise`\<[`LicenseCheckInResult`](#licensecheckinresult)\>
+
+##### details()
+
+```ts
+details(): Promise<LicenseDetails>;
+```
+
+###### Returns
+
+`Promise`\<[`LicenseDetails`](#licensedetails)\>
+
+##### importCommands()
+
+```ts
+importCommands(fileText): Promise<{
+  outcomes: LicenseCommandOutcome[];
+}>;
+```
+
+Imports a command file from EGRADX (offline deployments).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `fileText` | `string` |
+
+###### Returns
+
+`Promise`\<\{
+  `outcomes`: [`LicenseCommandOutcome`](#licensecommandoutcome)[];
+\}\>
+
+##### install()
+
+```ts
+install(license, options?): Promise<LicenseChange>;
+```
+
+Installs a licence file's text; `dryRun` only checks it and describes the change. 400 LICENSE_INVALID.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `license` | `string` |
+| `options?` | \{ `dryRun?`: `boolean`; \} |
+| `options.dryRun?` | `boolean` |
+
+###### Returns
+
+`Promise`\<[`LicenseChange`](#licensechange)\>
+
+##### summary()
+
+```ts
+summary(): Promise<LicenseSummary>;
+```
+
+GET /egradx/license. A backend without licensing (404) answers state UNLICENSED_BACKEND, active.
+
+###### Returns
+
+`Promise`\<[`LicenseSummary`](#licensesummary)\>
+
+##### usageReport()
+
+```ts
+usageReport(): Promise<LicenseFile>;
+```
+
+###### Returns
+
+`Promise`\<[`LicenseFile`](#licensefile)\>
+
+***
+
+### LicenseBannerItem
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-id-12"></a> `id` | `string` |
+| <a id="property-level"></a> `level` | `"info"` \| `"warning"` |
+| <a id="property-text-2"></a> `text` | `string` |
+| <a id="property-until"></a> `until` | `string` \| `null` |
+
+***
+
+### LicenseChange
+
+What installing a licence changes (PUT /egradx/license, also its dry run, and activation).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-customername"></a> `customerName` | `string` | - |
+| <a id="property-deploymentname"></a> `deploymentName` | `string` | - |
+| <a id="property-edition"></a> `edition` | `string` | - |
+| <a id="property-expiresat-2"></a> `expiresAt` | `string` \| `null` | - |
+| <a id="property-featuresadded"></a> `featuresAdded` | `string`[] | - |
+| <a id="property-featuresremoved"></a> `featuresRemoved` | `string`[] | - |
+| <a id="property-installed"></a> `installed` | `boolean` | - |
+| <a id="property-licenseid"></a> `licenseId` | `string` | - |
+| <a id="property-limitschanged"></a> `limitsChanged` | `Record`\<`string`, \[`number` \| `null`, `number`\]\> | Limit name to [before, after]; before is null for a first licence; -1 is unlimited. |
+| <a id="property-mode-1"></a> `mode` | `"connected"` \| `"offline"` | - |
+| <a id="property-previousedition"></a> `previousEdition` | `string` \| `null` | - |
+| <a id="property-seq-1"></a> `seq` | `number` | - |
+
+***
+
+### LicenseCheckInResult
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-error-7"></a> `error` | `string` \| `null` | - |
+| <a id="property-lastcheckinat"></a> `lastCheckInAt` | `string` \| `null` | - |
+| <a id="property-outcome-2"></a> `outcome` | `string` | ok, or a reason code such as portal_unreachable. |
+
+***
+
+### LicenseCommandItem
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-acknowledgedat"></a> `acknowledgedAt` | `string` \| `null` |
+| <a id="property-commandseq"></a> `commandSeq` | `number` |
+| <a id="property-outcome-3"></a> `outcome` | `string` |
+| <a id="property-reason-2"></a> `reason` | `string` \| `null` |
+| <a id="property-receivedat"></a> `receivedAt` | `string` |
+| <a id="property-type-2"></a> `type` | `string` |
+
+***
+
+### LicenseCommandOutcome
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-commandseq-1"></a> `commandSeq` | `number` \| `null` |
+| <a id="property-outcome-4"></a> `outcome` | `"failed"` \| `"refused"` \| `"held"` \| `"applied"` \| `"ignored"` |
+| <a id="property-reason-3"></a> `reason` | `string` \| `null` |
+| <a id="property-type-3"></a> `type` | `string` \| `null` |
+
+***
+
+### LicenseDetails
+
+GET /egradx/license/details (egradx.license.read).
+
+#### Extends
+
+- [`LicenseSummary`](#licensesummary)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-active"></a> `active` | `boolean` | - | [`LicenseSummary`](#licensesummary).`active` |
+| <a id="property-administrator"></a> `administrator` | `boolean` | The caller holds egradx.license.manage. | [`LicenseSummary`](#licensesummary).`administrator` |
+| <a id="property-banners"></a> `banners` | [`LicenseBannerItem`](#licensebanneritem)[] | - | [`LicenseSummary`](#licensesummary).`banners` |
+| <a id="property-commands"></a> `commands` | [`LicenseCommandItem`](#licensecommanditem)[] | - | - |
+| <a id="property-customer"></a> `customer` | `string` \| `null` | - | [`LicenseSummary`](#licensesummary).`customer` |
+| <a id="property-daysleft"></a> `daysLeft` | `number` \| `null` | - | [`LicenseSummary`](#licensesummary).`daysLeft` |
+| <a id="property-declaredfeatures"></a> `declaredFeatures` | `object`[] | - | - |
+| <a id="property-deployment"></a> `deployment` | `object` | - | - |
+| `deployment.id` | `string` | - | - |
+| `deployment.keyFingerprint` | `string` \| `null` | - | - |
+| `deployment.mode` | `"none"` \| `"connected"` \| `"offline"` | - | - |
+| `deployment.name` | `string` \| `null` | - | - |
+| <a id="property-development"></a> `development` | `boolean` | Development licence: "not for real use"; also in `warnings`. | [`LicenseSummary`](#licensesummary).`development` |
+| <a id="property-edition-1"></a> `edition` | `string` \| `null` | - | [`LicenseSummary`](#licensesummary).`edition` |
+| <a id="property-expiresat-3"></a> `expiresAt` | `string` \| `null` | - | [`LicenseSummary`](#licensesummary).`expiresAt` |
+| <a id="property-features"></a> `features` | [`LicenseFeature`](#licensefeature)[] | The licensed features this app declares (empty when not active). | [`LicenseSummary`](#licensesummary).`features` |
+| <a id="property-history"></a> `history` | [`LicenseHistoryItem`](#licensehistoryitem)[] | - | - |
+| <a id="property-lastcheckin"></a> `lastCheckIn` | `Record`\<`string`, `unknown`\> \| `null` | The last check-in exactly as sent ("What we send to EGRADX"); null before the first. | - |
+| <a id="property-license"></a> `license` | \| \{ `checkIn`: \{ `blockAfterDays`: `number`; `mode`: `"connected"` \| `"offline"`; `warnAfterHours`: `number`; \}; `customer`: \{ `id`: `string`; `name`: `string`; \}; `expiresAt`: `string` \| `null`; `graceDays`: `number`; `id`: `string`; `issuedAt`: `string`; `kid`: `string` \| `null`; `notBefore`: `string`; `notes`: `string` \| `null`; `payload`: `Record`\<`string`, `unknown`\>; `seq`: `number`; `trial`: `boolean`; \} \| `null` | - | - |
+| <a id="property-limits-2"></a> `limits` | [`LicenseLimit`](#licenselimit)[] | - | - |
+| <a id="property-loadreason"></a> `loadReason` | `string` \| `null` | - | - |
+| <a id="property-message-1"></a> `message` | [`LicenseMessage`](#licensemessage) \| `null` | Null while active. | [`LicenseSummary`](#licensesummary).`message` |
+| <a id="property-portal"></a> `portal` | `object` | - | - |
+| `portal.checkInMinutes` | `number` | - | - |
+| `portal.clockOffsetSeconds` | `number` \| `null` | - | - |
+| `portal.connected` | `boolean` | - | - |
+| `portal.failures` | `number` | - | - |
+| `portal.lastAttemptAt` | `string` \| `null` | - | - |
+| `portal.lastCheckInAt` | `string` \| `null` | - | - |
+| `portal.lastError` | `string` \| `null` | A reason code, never a message. | - |
+| `portal.url` | `string` \| `null` | - | - |
+| `portal.wait` | `boolean` | - | - |
+| <a id="property-state-1"></a> `state` | [`LicenseState`](#licensestate) | - | [`LicenseSummary`](#licensesummary).`state` |
+| <a id="property-suspension"></a> `suspension` | \| \{ `message`: `string`; `reason`: `string`; \} \| `null` | - | - |
+| <a id="property-warnings"></a> `warnings` | [`LicenseNotice`](#licensenotice)[] | - | [`LicenseSummary`](#licensesummary).`warnings` |
+
+***
+
+### LicenseFeature
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-label-6"></a> `label` | `string` |
+| <a id="property-name-7"></a> `name` | `string` |
+
+***
+
+### LicenseFile
+
+A file the backend gives to save (the activation request, a usage report).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-filename-1"></a> `fileName` | `string` |
+| <a id="property-text-3"></a> `text` | `string` |
+
+***
+
+### LicenseHistoryItem
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-edition-2"></a> `edition` | `string` | - |
+| <a id="property-id-13"></a> `id` | `string` | - |
+| <a id="property-installedat"></a> `installedAt` | `string` | - |
+| <a id="property-issuedat"></a> `issuedAt` | `string` | - |
+| <a id="property-kid"></a> `kid` | `string` | - |
+| <a id="property-replacedat"></a> `replacedAt` | `string` \| `null` | - |
+| <a id="property-seq-2"></a> `seq` | `number` | - |
+| <a id="property-source-1"></a> `source` | `string` | upload, file, variable, activation, command, development. |
+
+***
+
+### LicenseLimit
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-label-7"></a> `label` | `string` | - |
+| <a id="property-max"></a> `max` | `number` \| `null` | Null when unlimited. |
+| <a id="property-name-8"></a> `name` | `string` | - |
+| <a id="property-unlimited"></a> `unlimited` | `boolean` | - |
+| <a id="property-used"></a> `used` | `number` | - |
+
+***
+
+### LicenseMessage
+
+What to show when the licence is not active: everyone's words, and the administrator's next step.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-administrator-1"></a> `administrator` | `string` \| `null` | Only for holders of egradx.license.manage. |
+| <a id="property-code-2"></a> `code` | `string` | - |
+| <a id="property-everyone"></a> `everyone` | `string` \| `null` | - |
+| <a id="property-portalmessage"></a> `portalMessage?` | `string` \| `null` | The message EGRADX sent with a suspension (administrators). |
+| <a id="property-reason-4"></a> `reason?` | `string` | Why the installed licence did not load (administrators): a reason code and its words. |
+| <a id="property-reasontext"></a> `reasonText?` | `string` | - |
+
+***
+
+### LicenseNotice
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-code-3"></a> `code` | `string` |
+| <a id="property-level-1"></a> `level` | `"info"` \| `"warning"` |
+| <a id="property-text-4"></a> `text` | `string` |
+
+***
+
+### LicenseSummary
+
+GET /egradx/license: what every signed-in user may see.
+
+#### Extended by
+
+- [`LicenseDetails`](#licensedetails)
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active-1"></a> `active` | `boolean` | - |
+| <a id="property-administrator-2"></a> `administrator` | `boolean` | The caller holds egradx.license.manage. |
+| <a id="property-banners-1"></a> `banners` | [`LicenseBannerItem`](#licensebanneritem)[] | - |
+| <a id="property-customer-1"></a> `customer` | `string` \| `null` | - |
+| <a id="property-daysleft-1"></a> `daysLeft` | `number` \| `null` | - |
+| <a id="property-development-1"></a> `development` | `boolean` | Development licence: "not for real use"; also in `warnings`. |
+| <a id="property-edition-3"></a> `edition` | `string` \| `null` | - |
+| <a id="property-expiresat-4"></a> `expiresAt` | `string` \| `null` | - |
+| <a id="property-features-1"></a> `features` | [`LicenseFeature`](#licensefeature)[] | The licensed features this app declares (empty when not active). |
+| <a id="property-message-2"></a> `message` | [`LicenseMessage`](#licensemessage) \| `null` | Null while active. |
+| <a id="property-state-2"></a> `state` | [`LicenseState`](#licensestate) | - |
+| <a id="property-warnings-1"></a> `warnings` | [`LicenseNotice`](#licensenotice)[] | - |
+
+***
+
 ### LinkedIdentity
 
 A provider linked to the signed-in person's account.
@@ -2690,11 +4798,11 @@ A provider linked to the signed-in person's account.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-createdat-4"></a> `createdAt` | `string` |
+| <a id="property-createdat-7"></a> `createdAt` | `string` |
 | <a id="property-email-1"></a> `email` | `string` \| `null` |
-| <a id="property-id-7"></a> `id` | `string` |
+| <a id="property-id-14"></a> `id` | `string` |
 | <a id="property-lastusedat"></a> `lastUsedAt` | `string` \| `null` |
-| <a id="property-provider"></a> `provider` | `string` |
+| <a id="property-provider-5"></a> `provider` | `string` |
 | <a id="property-providername"></a> `providerName` | `string` |
 
 ***
@@ -2705,9 +4813,42 @@ A provider linked to the signed-in person's account.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-organizationid-8"></a> `organizationId?` | `string` \| `null` | Needed only for someone in several organizations; without it sign-in fails with ORG_SELECTION_REQUIRED. |
+| <a id="property-organizationid-11"></a> `organizationId?` | `string` \| `null` | Needed only for someone in several organizations; without it sign-in fails with ORG_SELECTION_REQUIRED. |
 | <a id="property-password"></a> `password` | `string` | - |
 | <a id="property-username"></a> `username` | `string` | A username or an email address. |
+
+***
+
+### NewProbeScriptFile
+
+A file for a new version: `kind` is resource or library; `data` is base64.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-data-1"></a> `data` | `string` |
+| <a id="property-kind-1"></a> `kind` | `"resource"` \| `"library"` |
+| <a id="property-name-9"></a> `name` | `string` |
+
+***
+
+### NewProbeScriptVersion
+
+A new script version. It becomes the current one: each run started from then on uses it.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-content-1"></a> `content` | `string` | - |
+| <a id="property-description-3"></a> `description?` | `string` \| `null` | Left out: the current version's is kept; empty clears it. |
+| <a id="property-files-1"></a> `files?` | [`NewProbeScriptFile`](#newprobescriptfile)[] \| `null` | - |
+| <a id="property-language"></a> `language` | `"JavaScript"` \| `"Python"` | - |
+| <a id="property-needs"></a> `needs?` | `string`[] \| `null` | The capabilities it needs (`ssh`, `snmp`, ...). Left out: the current version's are kept; `[]` clears them. |
+| <a id="property-retainclassloader"></a> `retainClassloader?` | `boolean` \| `null` | - |
+| <a id="property-stopscript"></a> `stopScript?` | `string` \| `null` | - |
+| <a id="property-workdefaults"></a> `workDefaults?` | [`ProbeWorkDefaults`](#probeworkdefaults) \| `null` | Left out: the current version's are kept; `{}` clears them. |
 
 ***
 
@@ -2721,7 +4862,7 @@ A provider linked to the signed-in person's account.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-platform-3"></a> `platform?` | `boolean` | The platform's own channels and deliveries (`/egradx/notifications/admin/platform/**`), for platform administrators. Default: the caller's organization. |
+| <a id="property-platform-4"></a> `platform?` | `boolean` | The platform's own channels and deliveries (`/egradx/notifications/admin/platform/**`), for platform administrators. Default: the caller's organization. |
 
 ***
 
@@ -2765,7 +4906,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### reload()
 
@@ -2779,7 +4920,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### remove()
 
@@ -2830,7 +4971,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### stop()
 
@@ -2844,7 +4985,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -2864,7 +5005,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ##### test()
 
@@ -2909,7 +5050,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### reload()
 
@@ -2923,7 +5064,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### save()
 
@@ -2955,7 +5096,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### stop()
 
@@ -2969,7 +5110,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -2989,7 +5130,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ***
 
@@ -3011,7 +5152,7 @@ subscribe(listener): () => void;
 | Property | Type |
 | ------ | ------ |
 | <a id="property-onnotification-1"></a> `onNotification` | (`item`) => `void` |
-| <a id="property-onstatus"></a> `onStatus?` | (`status`) => `void` |
+| <a id="property-onstatus-1"></a> `onStatus?` | (`status`) => `void` |
 
 ***
 
@@ -3021,7 +5162,7 @@ subscribe(listener): () => void;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-description-1"></a> `description` | `string` \| `null` | - |
+| <a id="property-description-4"></a> `description` | `string` \| `null` | - |
 | <a id="property-key"></a> `key` | `string` | - |
 | <a id="property-optional"></a> `optional` | `string`[] | - |
 | <a id="property-required"></a> `required` | `string`[] | The parameters a message of this type must carry, and those it may. |
@@ -3038,12 +5179,145 @@ An organization to choose, from ORG_SELECTION_REQUIRED's `details.organizations`
 | Property | Type |
 | ------ | ------ |
 | <a id="property-current"></a> `current` | `boolean` |
-| <a id="property-name-3"></a> `name` | `string` |
-| <a id="property-organizationid-9"></a> `organizationId` | `string` |
+| <a id="property-name-10"></a> `name` | `string` |
+| <a id="property-organizationid-12"></a> `organizationId` | `string` |
 | <a id="property-platformorganization"></a> `platformOrganization` | `boolean` |
 | <a id="property-roleid"></a> `roleId` | `string` \| `null` |
 | <a id="property-rolename"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-4"></a> `status` | `string` |
+| <a id="property-status-8"></a> `status` | `string` |
+
+***
+
+### OrganizationSecurity
+
+An organization's sign-in rules.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-twofactorrequired"></a> `twoFactorRequired` | `boolean` | Members must sign in with a second factor. |
+| <a id="property-twofactortextcodes"></a> `twoFactorTextCodes` | `boolean` | Codes by SMS and WhatsApp may be a second factor here. |
+
+***
+
+### OrganizationSecuritySettings
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`OrganizationSecurity`](#organizationsecurity)\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### update()
+
+```ts
+update(patch): Promise<OrganizationSecurity>;
+```
+
+Changes the rules; only what is given changes. Requiring two-factor applies from each member's next sign-in.
+Needs `egradx.security.manage`. Reloads.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `patch` | `Partial`\<[`OrganizationSecurity`](#organizationsecurity)\> |
+
+###### Returns
+
+`Promise`\<[`OrganizationSecurity`](#organizationsecurity)\>
+
+***
+
+### PostEventStreamOptions
+
+What `postEventStream` sends: the JSON body, and a signal that stops reading (and the request) when aborted.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-label-8"></a> `label?` | `string` | For error messages, e.g. "the assistant's reply". |
+| <a id="property-signal-1"></a> `signal?` | `AbortSignal` | - |
 
 ***
 
@@ -3057,6 +5331,3774 @@ What a person's notification settings can offer: the channels that reach a perso
 | ------ | ------ |
 | <a id="property-channels"></a> `channels` | `string`[] |
 | <a id="property-types"></a> `types` | `object`[] |
+
+***
+
+### Probe
+
+A probe, with its last heartbeat's figures.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-capabilities"></a> `capabilities` | `string`[] \| `null` | What it can do now, as it last reported (docs/probe/capability-packs-design.md): `javascript`, `ping`, and what each active pack provides (`ssh`, `snmp`, ...). Null: it has reported none (a probe older than packs, treated as having what the general probe had). |
+| <a id="property-clusterid"></a> `clusterId` | `string` | - |
+| <a id="property-connected"></a> `connected` | `boolean` | Its stream is open and it was seen within three of its cluster's heartbeats. |
+| <a id="property-cpuusedpercent"></a> `cpuUsedPercent` | `number` | - |
+| <a id="property-createdat-8"></a> `createdAt` | `string` | - |
+| <a id="property-draining"></a> `draining` | `boolean` | It takes no new work, and restarts when its running work has finished, to install packs that need a restart. |
+| <a id="property-enrolledat"></a> `enrolledAt` | `string` \| `null` | - |
+| <a id="property-heapusedpercent"></a> `heapUsedPercent` | `number` | - |
+| <a id="property-hostname"></a> `hostName` | `string` \| `null` | - |
+| <a id="property-id-15"></a> `id` | `string` | - |
+| <a id="property-keyfingerprint"></a> `keyFingerprint` | `string` \| `null` | - |
+| <a id="property-lastseenat"></a> `lastSeenAt` | `string` \| `null` | - |
+| <a id="property-lastsigninat"></a> `lastSignInAt` | `string` \| `null` | - |
+| <a id="property-migratedfrom"></a> `migratedFrom` | `string`[] \| `null` | What it had built in before it was upgraded to the light probe (`ssh`, `snmp`, ...): the app assigned it the matching packs where the catalogue had them. Null: it never had more than the light probe. |
+| <a id="property-name-11"></a> `name` | `string` | - |
+| <a id="property-operatingsystem"></a> `operatingSystem` | `string` \| `null` | - |
+| <a id="property-outboxsize"></a> `outboxSize` | `number` | Messages waiting on the probe to be sent to the hub. |
+| <a id="property-packssupported"></a> `packsSupported` | `boolean` | It understands capability packs: it gets a plan and reports what it installed. False: "Update the probe to use packs". |
+| <a id="property-probekind"></a> `probeKind` | `string` \| `null` | - |
+| <a id="property-probeversion"></a> `probeVersion` | `string` \| `null` | - |
+| <a id="property-reenrolrequired"></a> `reenrolRequired` | `boolean` | It enrolled before, was disabled (or its cluster was) and enabled again: its old keys no longer work, and its machine must enrol again with a new enrolment token, which keeps it the same probe. Its status is `pending`. |
+| <a id="property-resumecount"></a> `resumeCount` | `number` | - |
+| <a id="property-running"></a> `running` | `number` | Runs under way. |
+| <a id="property-scriptlanguages"></a> `scriptLanguages` | `string`[] \| `null` | The script languages it said it can run when it last connected, by name (`JavaScript`, `Python`), in the probe's order. Null when unknown: it has not connected since it was updated, or is older than this field. Python needs the Python scripts pack. |
+| <a id="property-signincount"></a> `signInCount` | `number` | - |
+| <a id="property-status-9"></a> `status` | [`ProbeStatus`](#probestatus) | - |
+| <a id="property-stoppedreason"></a> `stoppedReason` | [`ProbeStoppedReason`](#probestoppedreason) \| `null` | Why the probe stopped itself, as its status file says it (docs/probe/stop-and-reenrol-design.md): `DISABLED` while it or its cluster is disabled, or after it was enabled again until its machine enrols again; `SESSION_ENDED` when an administrator ended its session and it has not signed in since (someone starts it again on its machine, no token needed). Null otherwise. |
+
+***
+
+### ProbeAdmin
+
+Every probe REST call, typed. Each rejects with an EgradxApiError.
+
+#### Methods
+
+##### allProbes()
+
+```ts
+allProbes(filter?): Promise<Probe[]>;
+```
+
+Every probe in the organization, across clusters, by name (`GET /egradx/probe/probes`).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `filter?` | [`ProbeListFilter`](#probelistfilter) |
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)[]\>
+
+##### cancelWork()
+
+```ts
+cancelWork(workId, reason?): Promise<ProbeWork>;
+```
+
+Waiting work ends at once; work a probe holds becomes `cancelling` until the probe has stopped it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+| `reason?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+##### cluster()
+
+```ts
+cluster(clusterId): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### clusters()
+
+```ts
+clusters(): Promise<ProbeCluster[]>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)[]\>
+
+##### createCluster()
+
+```ts
+createCluster(request): Promise<ProbeCluster>;
+```
+
+CONFLICT (409) for a name in use.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`CreateProbeClusterRequest`](#createprobeclusterrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### createProbe()
+
+```ts
+createProbe(clusterId, request): Promise<CreatedProbe>;
+```
+
+The probe waits to enrol, with the one-time `enrolmentToken.value`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `request` | [`CreateProbeRequest`](#createproberequest) |
+
+###### Returns
+
+`Promise`\<[`CreatedProbe`](#createdprobe)\>
+
+##### deleteProbe()
+
+```ts
+deleteProbe(probeId): Promise<void>;
+```
+
+Ends its session and removes it, its tokens and keys.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### disableCluster()
+
+```ts
+disableCluster(clusterId): Promise<ProbeCluster>;
+```
+
+Ends its probes' sessions; none can sign in until it is enabled again.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### disableProbe()
+
+```ts
+disableProbe(probeId): Promise<Probe>;
+```
+
+Ends its session; it cannot sign in until enabled again.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)\>
+
+##### discardResult()
+
+```ts
+discardResult(resultId): Promise<void>;
+```
+
+Removes a parked result; the later results of its run go on to the handler.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `resultId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### enableCluster()
+
+```ts
+enableCluster(clusterId): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### enableProbe()
+
+```ts
+enableProbe(probeId): Promise<Probe>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)\>
+
+##### endSession()
+
+```ts
+endSession(probeId): Promise<void>;
+```
+
+Closes its stream. It must sign in again without a session id, or with an activation key.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### issueActivationKey()
+
+```ts
+issueActivationKey(probeId): Promise<IssuedProbeToken>;
+```
+
+Lets an enrolled probe sign in from another device, or start a new session. Single use, for one day.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### issueClusterToken()
+
+```ts
+issueClusterToken(clusterId, request): Promise<IssuedProbeToken>;
+```
+
+A token several new probes enrol into the cluster with (`uses`). `value` is shown this once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `request` | [`ProbeClusterTokenRequest`](#probeclustertokenrequest) |
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### issueEnrolmentToken()
+
+```ts
+issueEnrolmentToken(probeId, request?): Promise<IssuedProbeToken>;
+```
+
+A new enrolment token for a probe that has not enrolled yet; the earlier one stops working.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `request?` | \{ `lifetimeSeconds?`: `number` \| `null`; \} |
+| `request.lifetimeSeconds?` | `number` \| `null` |
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### limits()
+
+```ts
+limits(): Promise<ProbeLimits>;
+```
+
+The token lifetime range, the default, and how long an activation key works.
+
+###### Returns
+
+`Promise`\<[`ProbeLimits`](#probelimits)\>
+
+##### probe()
+
+```ts
+probe(probeId): Promise<Probe>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)\>
+
+##### probes()
+
+```ts
+probes(clusterId): Promise<Probe[]>;
+```
+
+A cluster's probes.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)[]\>
+
+##### registerScriptVersion()
+
+```ts
+registerScriptVersion(name, version): Promise<ProbeScriptVersion>;
+```
+
+Makes the script if it is new; the version becomes the current one.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `version` | [`NewProbeScriptVersion`](#newprobescriptversion) |
+
+###### Returns
+
+`Promise`\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+##### results()
+
+```ts
+results(filter?): Promise<ProbeResult[]>;
+```
+
+Results waiting for a handler or parked, oldest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `filter?` | [`ProbeResultFilter`](#proberesultfilter) |
+
+###### Returns
+
+`Promise`\<[`ProbeResult`](#proberesult)[]\>
+
+##### retryResult()
+
+```ts
+retryResult(resultId): Promise<ProbeResult>;
+```
+
+Back to pending with its attempts reset, handed to its handler again at once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `resultId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeResult`](#proberesult)\>
+
+##### revokeToken()
+
+```ts
+revokeToken(tokenId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `tokenId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### runLog()
+
+```ts
+runLog(runId): Promise<ProbeRunLog>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `runId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeRunLog`](#proberunlog)\>
+
+##### runs()
+
+```ts
+runs(workId, options?): Promise<ProbeRun[]>;
+```
+
+A work's runs, newest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+| `options?` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`ProbeRun`](#proberun)[]\>
+
+##### script()
+
+```ts
+script(name, version?): Promise<ProbeScriptVersion>;
+```
+
+The current version, or `version` if given.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `version?` | `number` |
+
+###### Returns
+
+`Promise`\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+##### scripts()
+
+```ts
+scripts(): Promise<ProbeScript[]>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbeScript`](#probescript)[]\>
+
+##### scriptVersion()
+
+```ts
+scriptVersion(name, version): Promise<ProbeScriptVersion>;
+```
+
+One version, for viewing (`GET /scripts/{name}/versions/{version}`).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `version` | `number` |
+
+###### Returns
+
+`Promise`\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+##### sendWork()
+
+```ts
+sendWork(clusterId, request): Promise<ProbeWork>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `request` | [`SendProbeWork`](#sendprobework) |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+##### session()
+
+```ts
+session(probeId): Promise<ProbeSession | null>;
+```
+
+Its session, or null when it has none.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeSession`](#probesession) \| `null`\>
+
+##### syncScriptFiles()
+
+```ts
+syncScriptFiles(): Promise<ProbeSyncedScript[]>;
+```
+
+Registers the scripts the application ships as files into the organization: a version only for those whose files
+changed. Empty when the application has none. Needs `egradx.probe.script.manage`.
+
+###### Returns
+
+`Promise`\<[`ProbeSyncedScript`](#probesyncedscript)[]\>
+
+##### tokens()
+
+```ts
+tokens(clusterId): Promise<ProbeToken[]>;
+```
+
+A cluster's tokens and keys, without their secrets.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeToken`](#probetoken)[]\>
+
+##### updateCluster()
+
+```ts
+updateCluster(clusterId, request): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `request` | [`UpdateProbeClusterRequest`](#updateprobeclusterrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### work()
+
+```ts
+work(clusterId, filter?): Promise<ProbeWork[]>;
+```
+
+A cluster's work, newest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `filter?` | [`ProbeWorkFilter`](#probeworkfilter) |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)[]\>
+
+##### workItem()
+
+```ts
+workItem(workId): Promise<ProbeWork>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+***
+
+### ProbeAssignedPacks
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbePackAssignments`](#probepackassignments)\>
+
+#### Methods
+
+##### assign()
+
+```ts
+assign(packId, request?): Promise<ProbePackAssignment>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `request?` | [`ProbePackAssignRequest`](#probepackassignrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignment`](#probepackassignment)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### restart()
+
+```ts
+restart(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### retry()
+
+```ts
+retry(packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### tryIt()
+
+```ts
+tryIt(packId, parameters?): Promise<{
+  workId: string;
+}>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `parameters?` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`Promise`\<\{
+  `workId`: `string`;
+\}\>
+
+##### unassign()
+
+```ts
+unassign(packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### ProbeCapability
+
+A capability name, its words ("connect over SSH") and the packs that provide it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-name-12"></a> `name` | `string` |
+| <a id="property-packs"></a> `packs` | `string`[] |
+| <a id="property-words"></a> `words` | `string` |
+
+***
+
+### ProbeCluster
+
+A cluster of probes.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active-2"></a> `active` | `boolean` | - |
+| <a id="property-createdat-9"></a> `createdAt` | `string` | - |
+| <a id="property-description-5"></a> `description` | `string` \| `null` | - |
+| <a id="property-heartbeatseconds-1"></a> `heartbeatSeconds` | `number` | - |
+| <a id="property-id-16"></a> `id` | `string` | - |
+| <a id="property-localpackfiles"></a> `localPackFiles` | `boolean` | Local staff may install packs from a file: they may bring a signed .egpack file, which the app checks, adds to the catalogue and assigns to that probe. Off by default, apart from `localPackRequests`. |
+| <a id="property-localpackrequests"></a> `localPackRequests` | `boolean` | Local staff may add packs from the catalogue: people who can sign in to these probes' machines may ask the app for a capability pack from the probe window or its command line. Off by default. |
+| <a id="property-name-13"></a> `name` | `string` | - |
+| <a id="property-offlinewindowseconds-1"></a> `offlineWindowSeconds` | `number` | How long its probes may work offline. |
+| <a id="property-updatedat-3"></a> `updatedAt` | `string` | - |
+
+***
+
+### ProbeClusterPacks
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbePackAssignments`](#probepackassignments)\>
+
+#### Methods
+
+##### assign()
+
+```ts
+assign(packId, request?): Promise<ProbePackAssignment>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `request?` | [`ProbePackAssignRequest`](#probepackassignrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignment`](#probepackassignment)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### restart()
+
+```ts
+restart(probeId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### retry()
+
+```ts
+retry(probeId, packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### unassign()
+
+```ts
+unassign(packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### ProbeClusterQuery
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeCluster`](#probecluster)\>
+
+#### Methods
+
+##### disable()
+
+```ts
+disable(): Promise<ProbeCluster>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### enable()
+
+```ts
+enable(): Promise<ProbeCluster>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### update()
+
+```ts
+update(request): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`UpdateProbeClusterRequest`](#updateprobeclusterrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+***
+
+### ProbeClusters
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeCluster`](#probecluster)[]\>
+
+#### Methods
+
+##### create()
+
+```ts
+create(request): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`CreateProbeClusterRequest`](#createprobeclusterrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### disable()
+
+```ts
+disable(clusterId): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### enable()
+
+```ts
+enable(clusterId): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### update()
+
+```ts
+update(clusterId, request): Promise<ProbeCluster>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `request` | [`UpdateProbeClusterRequest`](#updateprobeclusterrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbeCluster`](#probecluster)\>
+
+***
+
+### ProbeClusterTokenRequest
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-lifetimeseconds"></a> `lifetimeSeconds?` | `number` \| `null` | Default 7 days. |
+| <a id="property-uses"></a> `uses` | `number` | How many probes may enrol with it: 1 to 10,000. |
+
+***
+
+### ProbeDetail
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`Probe`](#probe)\>
+
+#### Methods
+
+##### disable()
+
+```ts
+disable(): Promise<Probe>;
+```
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)\>
+
+##### enable()
+
+```ts
+enable(): Promise<Probe>;
+```
+
+###### Returns
+
+`Promise`\<[`Probe`](#probe)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### issueActivationKey()
+
+```ts
+issueActivationKey(): Promise<IssuedProbeToken>;
+```
+
+For an enrolled probe: sign in from another device, or start a new session. `value` is shown this once.
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### issueEnrolmentToken()
+
+```ts
+issueEnrolmentToken(request?): Promise<IssuedProbeToken>;
+```
+
+For a probe not enrolled yet. `value` is shown this once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request?` | \{ `lifetimeSeconds?`: `number` \| `null`; \} |
+| `request.lifetimeSeconds?` | `number` \| `null` |
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### remove()
+
+```ts
+remove(): Promise<void>;
+```
+
+Ends its session and removes it, its tokens and keys. Nothing is reloaded: it is gone.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeLimits
+
+The limits the screens show and check before sending (`GET /egradx/probe/limits`), in seconds. A token's lifetime is
+only the deadline to use it: probes that enrolled with it stay enrolled after it passes.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-activationkeylifetimeseconds"></a> `activationKeyLifetimeSeconds` | `number` | How long an activation key can be used. |
+| <a id="property-defaulttokenlifetimeseconds"></a> `defaultTokenLifetimeSeconds` | `number` | What a token gets when none is given: 7 days by default. |
+| <a id="property-maxtokenlifetimeseconds"></a> `maxTokenLifetimeSeconds` | `number` | 90 days unless the application raised it (at most 365 days). |
+| <a id="property-mintokenlifetimeseconds"></a> `minTokenLifetimeSeconds` | `number` | 300: five minutes. |
+
+***
+
+### ProbeList
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`Probe`](#probe)[]\>
+
+#### Methods
+
+##### create()
+
+```ts
+create(request): Promise<CreatedProbe>;
+```
+
+Adds a probe to `clusterId` (the option, or the one given), answering with its one-time enrolment token.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`CreateProbeRequest`](#createproberequest) & `object` |
+
+###### Returns
+
+`Promise`\<[`CreatedProbe`](#createdprobe)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeListFilter
+
+#### Extended by
+
+- [`ProbeListOptions`](#probelistoptions)
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-connected-1"></a> `connected?` | `boolean` | - |
+| <a id="property-limit-1"></a> `limit?` | `number` | 1 to 2,000; default 500. |
+| <a id="property-status-10"></a> `status?` | [`ProbeStatus`](#probestatus) | - |
+
+***
+
+### ProbeListOptions
+
+#### Extends
+
+- [`ProbeListFilter`](#probelistfilter)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-clusterid-1"></a> `clusterId?` | `string` | One cluster's probes; without it, every probe in the organization (`status`, `connected` and `limit` then apply). | - |
+| <a id="property-connected-2"></a> `connected?` | `boolean` | - | [`ProbeListFilter`](#probelistfilter).`connected` |
+| <a id="property-limit-2"></a> `limit?` | `number` | 1 to 2,000; default 500. | [`ProbeListFilter`](#probelistfilter).`limit` |
+| <a id="property-status-11"></a> `status?` | [`ProbeStatus`](#probestatus) | - | [`ProbeListFilter`](#probelistfilter).`status` |
+
+***
+
+### ProbeLive
+
+What every store in this package is: a snapshot to render, a way to hear of changes (`subscribe` and `getSnapshot`
+suit React's useSyncExternalStore and any other binding), and `start` / `stop`. A started store follows the session:
+it loads for the signed-in person in their organization, starts over when either changes, and empties on sign-out,
+so nothing one person or organization saw is ever shown to the next.
+
+#### Extends
+
+- [`EgradxStore`](#egradxstore)\<[`ProbeLiveSnapshot`](#probelivesnapshot)\>
+
+#### Methods
+
+##### clear()
+
+```ts
+clear(): void;
+```
+
+Empties the log and its dropped count.
+
+###### Returns
+
+`void`
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): ProbeLiveSnapshot;
+```
+
+###### Returns
+
+[`ProbeLiveSnapshot`](#probelivesnapshot)
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`getSnapshot`](#getsnapshot-9)
+
+##### pause()
+
+```ts
+pause(): void;
+```
+
+Stops showing new log lines; they are still kept, up to `maxLines`.
+
+###### Returns
+
+`void`
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+Loads the probes from REST again; live figures that arrived meanwhile are kept.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### resume()
+
+```ts
+resume(): void;
+```
+
+###### Returns
+
+`void`
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`start`](#start-8)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`stop`](#stop-8)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxStore`](#egradxstore).[`subscribe`](#subscribe-9)
+
+***
+
+### ProbeLiveFilter
+
+#### Extended by
+
+- [`ProbeLiveOptions`](#probeliveoptions)
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-clusterid-2"></a> `clusterId?` | `string` | Only this cluster's probes. |
+| <a id="property-logs"></a> `logs?` | `boolean` | Adds `log` and `log-dropped` events. Needs `probeId` (INVALID_REQUEST otherwise), so a cluster view isn't flooded. |
+| <a id="property-probeid-1"></a> `probeId?` | `string` | Only this probe. |
+
+***
+
+### ProbeLiveHandlers
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-onerror"></a> `onError?` | (`error`) => `void` | The backend refused the stream for good (status `closed`): INVALID_REQUEST for `logs` without `probeId`, NOT_FOUND for a cluster or probe outside the organization, ACCESS_DENIED without `egradx.probe.view`, or a 404 when live events are turned off. |
+| <a id="property-onlog"></a> `onLog?` | (`line`) => `void` | - |
+| <a id="property-onlogdropped"></a> `onLogDropped?` | (`event`) => `void` | - |
+| <a id="property-onpack"></a> `onPack?` | (`event`) => `void` | A probe reported a pack's state or download progress. |
+| <a id="property-onpackcatalogue"></a> `onPackCatalogue?` | (`event`) => `void` | The catalogue changed: a version was added or withdrawn, or its key blocked (organization-wide streams only). |
+| <a id="property-onprobe"></a> `onProbe?` | (`state`) => `void` | - |
+| <a id="property-onrun"></a> `onRun?` | (`run`) => `void` | - |
+| <a id="property-onstatus-2"></a> `onStatus?` | (`status`) => `void` | `open` each time the stream (re)connects: nothing is replayed, so reload the REST views then. |
+| <a id="property-onwork"></a> `onWork?` | (`work`) => `void` | - |
+
+***
+
+### ProbeLiveLog
+
+The live log a stream with `logs` keeps.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-dropped"></a> `dropped` | `readonly` | `number` | Lines the probe or hub reported dropping (`log-dropped`) since the log was cleared. |
+| <a id="property-held"></a> `held` | `readonly` | `number` | Lines that arrived while paused; shown on resume (up to `maxLines`). |
+| <a id="property-lines"></a> `lines` | `readonly` | readonly [`ProbeLiveLogLine`](#probelivelogline)[] | Oldest first, at most `maxLines`. While paused, what was shown when paused. |
+| <a id="property-paused"></a> `paused` | `readonly` | `boolean` | - |
+
+***
+
+### ProbeLiveLogLine
+
+`log`: one live line, only on a stream with `logs: true` for that probe. Best effort: not stored, never sent again.
+`source` is `script` (a running script's line at INFO and above, with its work and run) or `probe` (the probe's own
+WARN and ERROR lines). The run's stored log stays the record.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-at"></a> `at` | `string` |
+| <a id="property-level-2"></a> `level` | [`ProbeLogLevel`](#probeloglevel) |
+| <a id="property-logger"></a> `logger` | `string` \| `null` |
+| <a id="property-message-3"></a> `message` | `string` |
+| <a id="property-probeid-2"></a> `probeId` | `string` |
+| <a id="property-runid"></a> `runId` | `string` \| `null` |
+| <a id="property-source-2"></a> `source` | `"probe"` \| `"script"` |
+| <a id="property-workid"></a> `workId` | `string` \| `null` |
+
+***
+
+### ProbeLiveOptions
+
+#### Extends
+
+- [`ProbeLiveFilter`](#probelivefilter)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-clusterid-3"></a> `clusterId?` | `string` | Only this cluster's probes. | [`ProbeLiveFilter`](#probelivefilter).`clusterId` |
+| <a id="property-logs-1"></a> `logs?` | `boolean` | Adds `log` and `log-dropped` events. Needs `probeId` (INVALID_REQUEST otherwise), so a cluster view isn't flooded. | [`ProbeLiveFilter`](#probelivefilter).`logs` |
+| <a id="property-maxevents"></a> `maxEvents?` | `number` | The most run and work events kept. Default 50. | - |
+| <a id="property-maxlines"></a> `maxLines?` | `number` | The most log lines kept (`logs` only). Default 1000. | - |
+| <a id="property-onpack-1"></a> `onPack?` | (`event`) => `void` | - | - |
+| <a id="property-onpackcatalogue-1"></a> `onPackCatalogue?` | (`event`) => `void` | - | - |
+| <a id="property-onprobe-1"></a> `onProbe?` | (`state`) => `void` | Called for each event after the snapshot took it in, e.g. to reload a work list on a `work` event. | - |
+| <a id="property-onrun-1"></a> `onRun?` | (`run`) => `void` | - | - |
+| <a id="property-onwork-1"></a> `onWork?` | (`work`) => `void` | - | - |
+| <a id="property-probeid-3"></a> `probeId?` | `string` | Only this probe. | [`ProbeLiveFilter`](#probelivefilter).`probeId` |
+
+***
+
+### ProbeLiveSnapshot
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-error-8"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | The REST load's failure, or the stream's refusal. |
+| <a id="property-lastpack"></a> `lastPack` | `readonly` | [`ProbePackEvent`](#probepackevent) \| `undefined` | - |
+| <a id="property-lastpackcatalogue"></a> `lastPackCatalogue` | `readonly` | [`ProbePackCatalogueEvent`](#probepackcatalogueevent) \| `undefined` | - |
+| <a id="property-lastrun"></a> `lastRun` | `readonly` | [`ProbeRunEvent`](#proberunevent) \| `undefined` | - |
+| <a id="property-lastwork"></a> `lastWork` | `readonly` | [`ProbeWorkEvent`](#probeworkevent) \| `undefined` | - |
+| <a id="property-list"></a> `list` | `readonly` | readonly [`Probe`](#probe)[] | The same probes as a list, in the order REST answered (by name), probes first seen live at the end. |
+| <a id="property-loading-5"></a> `loading` | `readonly` | `boolean` | True until the first REST answer for the current session has arrived (or failed). |
+| <a id="property-log"></a> `log` | `readonly` | [`ProbeLiveLog`](#probelivelog) | Only with `logs`. |
+| <a id="property-packs-1"></a> `packs` | `readonly` | `ReadonlyMap`\<`string`, [`ProbePackEvent`](#probepackevent)\> | The latest `pack` event of each probe and pack seen on this stream (by `packEventKey`): lay them over a REST view of install states with `withLivePackEvents`. Each is the newest word from the probe, so it wins over what REST answered before it. |
+| <a id="property-probes"></a> `probes` | `readonly` | `ReadonlyMap`\<`string`, [`Probe`](#probe)\> | Each probe in view, by id: its REST view with the latest live figures merged in. |
+| <a id="property-runs"></a> `runs` | `readonly` | readonly [`ProbeRunEvent`](#proberunevent)[] | The latest event of each run, newest first, at most `maxEvents`. |
+| <a id="property-status-12"></a> `status` | `readonly` | [`StreamStatus`](#streamstatus) | - |
+| <a id="property-work"></a> `work` | `readonly` | readonly [`ProbeWorkEvent`](#probeworkevent)[] | The latest event of each piece of work, newest first, at most `maxEvents`. |
+
+***
+
+### ProbeLiveState
+
+`probe`: on connect, disconnect, each heartbeat, enable or disable, and session end. Read from the database.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-capabilities-1"></a> `capabilities?` | `string`[] \| `null` | What it can do now, or null when it reported none. Missing from hubs older than packs. |
+| <a id="property-clusterid-4"></a> `clusterId` | `string` | - |
+| <a id="property-connected-3"></a> `connected` | `boolean` | - |
+| <a id="property-cpuusedpercent-1"></a> `cpuUsedPercent` | `number` | - |
+| <a id="property-draining-1"></a> `draining?` | `boolean` | It takes no new work, to restart and install packs that need a restart. Missing from hubs older than packs. |
+| <a id="property-heapusedpercent-1"></a> `heapUsedPercent` | `number` | - |
+| <a id="property-lastseenat-1"></a> `lastSeenAt` | `string` \| `null` | - |
+| <a id="property-outboxsize-1"></a> `outboxSize` | `number` | - |
+| <a id="property-probeid-4"></a> `probeId` | `string` | - |
+| <a id="property-running-1"></a> `running` | `number` | - |
+| <a id="property-status-13"></a> `status` | [`ProbeStatus`](#probestatus) | - |
+
+***
+
+### ProbeLogDroppedEvent
+
+`log-dropped`: lines the probe or hub dropped because of the rate limit, sent after the lines.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-dropped-1"></a> `dropped` | `number` |
+| <a id="property-probeid-5"></a> `probeId` | `string` |
+
+***
+
+### ProbeLogLine
+
+One line of a run's stored log.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-at-1"></a> `at` | `string` |
+| <a id="property-level-3"></a> `level` | [`ProbeLogLevel`](#probeloglevel) |
+| <a id="property-message-4"></a> `message` | `string` |
+
+***
+
+### ProbePack
+
+A pack of the catalogue: its latest usable version, its publisher, and where the organization assigned it.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-access-1"></a> `access` | `string`[] | What it can reach, in the publisher's words. |
+| <a id="property-assignedto"></a> `assignedTo` | `string`[] | The names of the clusters it is assigned to. |
+| <a id="property-latestversion"></a> `latestVersion` | `string` \| `null` | Null when every version was withdrawn (or its key blocked): nothing can be assigned. |
+| <a id="property-load"></a> `load` | `"hot"` \| `"restart"` \| `null` | `hot`: installs at once; `restart`: probes restart to install it, after their running work finishes. |
+| <a id="property-name-14"></a> `name` | `string` | - |
+| <a id="property-packid"></a> `packId` | `string` | `egradx.ssh`, `example.itsm`. |
+| <a id="property-provides"></a> `provides` | `string`[] | The capabilities it gives a probe: `ssh`, `snmp`. |
+| <a id="property-publisher"></a> `publisher` | `string` \| `null` | Who signed it: the key's name, else the manifest's. |
+| <a id="property-publisherkeyid"></a> `publisherKeyId` | `string` \| `null` | - |
+| <a id="property-scope"></a> `scope` | `"app"` \| `"organization"` | `app`: from the app's pack sources, shared by every organization; `organization`: uploaded or installed from a file here. |
+| <a id="property-summary-1"></a> `summary` | `string` \| `null` | - |
+| <a id="property-verified-1"></a> `verified` | `boolean` | There is a usable version: available, signed by a key the app trusts. |
+
+***
+
+### ProbePackAdmin
+
+Every pack REST call, typed. Each rejects with an EgradxApiError.
+
+#### Methods
+
+##### assignPackToCluster()
+
+```ts
+assignPackToCluster(
+   clusterId, 
+   packId, 
+   request?
+): Promise<ProbePackAssignment>;
+```
+
+PROBE_PACK_NOT_ALLOWED (403) for an older version than a probe has, unless `pinned`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `packId` | `string` |
+| `request?` | [`ProbePackAssignRequest`](#probepackassignrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignment`](#probepackassignment)\>
+
+##### assignPackToProbe()
+
+```ts
+assignPackToProbe(
+   probeId, 
+   packId, 
+   request?
+): Promise<ProbePackAssignment>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+| `request?` | [`ProbePackAssignRequest`](#probepackassignrequest) |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignment`](#probepackassignment)\>
+
+##### capabilities()
+
+```ts
+capabilities(): Promise<ProbeCapability[]>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbeCapability`](#probecapability)[]\>
+
+##### clusterPacks()
+
+```ts
+clusterPacks(clusterId): Promise<ProbePackAssignments>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignments`](#probepackassignments)\>
+
+##### pack()
+
+```ts
+pack(packId): Promise<ProbePackDetail>;
+```
+
+A pack and every version, newest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackDetail`](#probepackdetail)\>
+
+##### packIcon()
+
+```ts
+packIcon(packId, version): Promise<Blob | null>;
+```
+
+Its icon (SVG or PNG), read with the session; null when it has none.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `version` | `string` |
+
+###### Returns
+
+`Promise`\<`Blob` \| `null`\>
+
+##### packProblems()
+
+```ts
+packProblems(): Promise<ProbePackProblem[]>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbePackProblem`](#probepackproblem)[]\>
+
+##### packPublishers()
+
+```ts
+packPublishers(): Promise<ProbePackPublisher[]>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbePackPublisher`](#probepackpublisher)[]\>
+
+##### packRequests()
+
+```ts
+packRequests(options?): Promise<ProbePackRequest[]>;
+```
+
+Newest first; `limit` up to 500 (default 100).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options?` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`ProbePackRequest`](#probepackrequest)[]\>
+
+##### packs()
+
+```ts
+packs(): Promise<ProbePack[]>;
+```
+
+The catalogue: the app's packs and the organization's own.
+
+###### Returns
+
+`Promise`\<[`ProbePack`](#probepack)[]\>
+
+##### packVersion()
+
+```ts
+packVersion(packId, version): Promise<ProbePackVersion>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `version` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackVersion`](#probepackversion)\>
+
+##### probePacks()
+
+```ts
+probePacks(probeId): Promise<ProbePackAssignments>;
+```
+
+A probe's own assignments and excludes, and its install states.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackAssignments`](#probepackassignments)\>
+
+##### restartProbe()
+
+```ts
+restartProbe(probeId): Promise<void>;
+```
+
+Drains, then restarts the probe, to install packs that need a restart. PROBE_NOT_ONLINE (409) when it isn't connected.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### retryPack()
+
+```ts
+retryPack(probeId, packId): Promise<void>;
+```
+
+The probe tries the failed version again. CONFLICT (409) when it hasn't failed there.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### syncPacks()
+
+```ts
+syncPacks(): Promise<ProbePackSyncResult>;
+```
+
+Reads the app's pack sources again.
+
+###### Returns
+
+`Promise`\<[`ProbePackSyncResult`](#probepacksyncresult)\>
+
+##### tryPack()
+
+```ts
+tryPack(
+   probeId, 
+   packId, 
+   parameters?
+): Promise<{
+  workId: string;
+}>;
+```
+
+Sends the pack's Try it sample to the probe as lightweight work: follow it with `workItem` and `runs`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+| `parameters?` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`Promise`\<\{
+  `workId`: `string`;
+\}\>
+
+##### unassignPackFromCluster()
+
+```ts
+unassignPackFromCluster(clusterId, packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clusterId` | `string` |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### unassignPackFromProbe()
+
+```ts
+unassignPackFromProbe(probeId, packId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### uploadPack()
+
+```ts
+uploadPack(file, fileName?): Promise<ProbePackVersion>;
+```
+
+An .egpack file, checked as a probe checks it, kept in the app's file storage and added to the organization's
+catalogue. Refused with PROBE_PACK_INVALID or PROBE_PACK_UNTRUSTED (422), CONFLICT (409).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `fileName?` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackVersion`](#probepackversion)\>
+
+##### withdrawPackVersion()
+
+```ts
+withdrawPackVersion(packId, version): Promise<ProbePackVersion>;
+```
+
+Only the organization's own versions; the app's own are refused with PROBE_PACK_NOT_ALLOWED (403).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `version` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackVersion`](#probepackversion)\>
+
+***
+
+### ProbePackAssignment
+
+Where a pack goes: one cluster's probes (`clusterId`) or one probe (`probeId`), exactly one of them.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-clusterid-5"></a> `clusterId` | `string` \| `null` | - |
+| <a id="property-createdat-10"></a> `createdAt` | `string` | - |
+| <a id="property-createdby"></a> `createdBy` | `string` \| `null` | - |
+| <a id="property-exclude"></a> `exclude` | `boolean` | A probe's "not on this probe", over its cluster's assignment. |
+| <a id="property-hassecrets"></a> `hasSecrets` | `boolean` | - |
+| <a id="property-id-17"></a> `id` | `string` | - |
+| <a id="property-origin"></a> `origin` | `"admin"` \| `"local_request"` \| `"local_file"` \| `"migration"` | `admin`; `local_request`, `local_file`: asked for from the probe's window; `migration`: what a probe had built in. |
+| <a id="property-packid-1"></a> `packId` | `string` | - |
+| <a id="property-pinned"></a> `pinned` | `boolean` | Probes keep this version, going back to it from a newer one. |
+| <a id="property-probeid-6"></a> `probeId` | `string` \| `null` | - |
+| <a id="property-settings-3"></a> `settings` | `Record`\<`string`, `unknown`\> | Its settings, without the values of secret ones. |
+| <a id="property-version"></a> `version` | `string` \| `null` | Null: the latest version. |
+
+***
+
+### ProbePackAssignments
+
+A cluster's (or a probe's own) assignments, and the install state of each of its probes' packs.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-assignments"></a> `assignments` | [`ProbePackAssignment`](#probepackassignment)[] |
+| <a id="property-installs"></a> `installs` | [`ProbePackInstall`](#probepackinstall)[] |
+
+***
+
+### ProbePackAssignRequest
+
+What to assign. Without `version`, the latest; an older version than a probe has needs `pinned`.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-exclude-1"></a> `exclude?` | `boolean` \| `null` | For one probe only: keep its cluster's pack off it. |
+| <a id="property-pinned-1"></a> `pinned?` | `boolean` \| `null` | - |
+| <a id="property-settings-4"></a> `settings?` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| <a id="property-version-1"></a> `version?` | `string` \| `null` | - |
+
+***
+
+### ProbePackCatalogueEvent
+
+The live `pack-catalogue` event: a version was added or withdrawn, or its key blocked.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-change"></a> `change` | `"blocked"` \| `"withdrawn"` \| `"added"` |
+| <a id="property-packid-2"></a> `packId` | `string` |
+| <a id="property-version-2"></a> `version` | `string` |
+
+***
+
+### ProbePackDetail
+
+A pack and every version, newest first.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-pack"></a> `pack` | [`ProbePack`](#probepack) |
+| <a id="property-versions"></a> `versions` | [`ProbePackVersion`](#probepackversion)[] |
+
+***
+
+### ProbePackEvent
+
+The live `pack` event (`GET /egradx/probe/live`): a probe reported a pack's state, or its download's progress (at
+most once a second per probe and pack). `version`: the installed one, except while downloading (the wanted one).
+`state` is also `removed`: the pack is gone from the probe.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-bytesdone"></a> `bytesDone` | `number` |
+| <a id="property-bytestotal"></a> `bytesTotal` | `number` |
+| <a id="property-clusterid-6"></a> `clusterId` | `string` |
+| <a id="property-error-9"></a> `error` | `string` \| `null` |
+| <a id="property-packid-3"></a> `packId` | `string` |
+| <a id="property-probeid-7"></a> `probeId` | `string` |
+| <a id="property-state-3"></a> `state` | [`ProbePackState`](#probepackstate) \| `"removed"` |
+| <a id="property-version-3"></a> `version` | `string` \| `null` |
+
+***
+
+### ProbePackForm
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-properties"></a> `properties?` | `Record`\<`string`, [`ProbePackFormField`](#probepackformfield)\> |
+| <a id="property-required-1"></a> `required?` | `string`[] |
+| <a id="property-type-4"></a> `type` | `"object"` |
+
+***
+
+### ProbePackFormField
+
+A field of a pack's settings form, or of a sample's parameters (a JSON Schema subset).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-default"></a> `default?` | `string` \| `number` \| `boolean` \| `null` | - |
+| <a id="property-description-6"></a> `description?` | `string` | - |
+| <a id="property-enum"></a> `enum?` | (`string` \| `number` \| `boolean` \| `null`)[] | - |
+| <a id="property-maximum"></a> `maximum?` | `number` | - |
+| <a id="property-minimum"></a> `minimum?` | `number` | - |
+| <a id="property-pattern"></a> `pattern?` | `string` | - |
+| <a id="property-secret-1"></a> `secret?` | `boolean` | Sealed at rest, never shown again. |
+| <a id="property-title-5"></a> `title?` | `string` | - |
+| <a id="property-type-5"></a> `type` | `"string"` \| `"number"` \| `"boolean"` \| `"integer"` | - |
+
+***
+
+### ProbePackInstall
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-bytesdone-1"></a> `bytesDone` | `number` | - |
+| <a id="property-bytestotal-1"></a> `bytesTotal` | `number` | - |
+| <a id="property-error-10"></a> `error` | `string` \| `null` | Why it failed or was refused, in the probe's words. |
+| <a id="property-errorcode-3"></a> `errorCode` | `string` \| `null` | - |
+| <a id="property-installedversion"></a> `installedVersion` | `string` \| `null` | - |
+| <a id="property-packid-4"></a> `packId` | `string` | - |
+| <a id="property-probeid-8"></a> `probeId` | `string` | - |
+| <a id="property-rolledbackto"></a> `rolledBackTo` | `string` \| `null` | The version it went back to, when the new one failed. |
+| <a id="property-state-4"></a> `state` | [`ProbePackState`](#probepackstate) | - |
+| <a id="property-updatedat-4"></a> `updatedAt` | `string` \| `null` | - |
+| <a id="property-wantedversion"></a> `wantedVersion` | `string` \| `null` | - |
+
+***
+
+### ProbePackManifest
+
+The parts of a pack's signed manifest (`pack.json`, contracts/probe/pack-manifest.schema.json) the screens show.
+
+#### Indexable
+
+```ts
+[key: string]: unknown
+```
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-access-2"></a> `access?` | `object`[] | - |
+| <a id="property-description-7"></a> `description?` | `string` | - |
+| <a id="property-icon"></a> `icon?` | `string` | - |
+| <a id="property-id-18"></a> `id` | `string` | - |
+| <a id="property-load-1"></a> `load?` | `"hot"` \| `"restart"` | - |
+| <a id="property-name-15"></a> `name` | `string` | - |
+| <a id="property-platforms"></a> `platforms?` | `object`[] | - |
+| <a id="property-provides-1"></a> `provides?` | `string`[] | - |
+| <a id="property-publisher-1"></a> `publisher` | `object` | - |
+| `publisher.keyId` | `string` | - |
+| `publisher.name` | `string` | - |
+| <a id="property-requires"></a> `requires?` | `object`[] | - |
+| <a id="property-requirescore"></a> `requiresCore?` | `string` | The probe versions it works with: `>=1.0.0 <2.0.0`. |
+| <a id="property-samples"></a> `samples?` | `object`[] | - |
+| <a id="property-schema"></a> `schema` | `string` | - |
+| <a id="property-scriptpackages"></a> `scriptPackages?` | `string`[] | - |
+| <a id="property-session-1"></a> `session?` | `"any"` \| `"desktop"` | `desktop`: only on a probe in a signed-in person's session. |
+| <a id="property-settings-5"></a> `settings?` | [`ProbePackForm`](#probepackform) | - |
+| <a id="property-summary-2"></a> `summary?` | `string` | - |
+| <a id="property-version-4"></a> `version` | `string` | - |
+
+***
+
+### ProbePackProblem
+
+A file in the app's pack sources that the app couldn't use, and why.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-at-2"></a> `at` | `string` |
+| <a id="property-errorcode-4"></a> `errorCode` | `string` \| `null` |
+| <a id="property-message-5"></a> `message` | `string` |
+| <a id="property-reason-5"></a> `reason` | `string` |
+| <a id="property-source-3"></a> `source` | `string` |
+| <a id="property-sourceref"></a> `sourceRef` | `string` |
+
+***
+
+### ProbePackPublisher
+
+A publisher key the app trusts: EGRADX's or the app's own. Set only in the app's settings.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-keyid"></a> `keyId` | `string` | - |
+| <a id="property-name-16"></a> `name` | `string` | - |
+| <a id="property-origin-1"></a> `origin` | `"app"` \| `"egradx"` | - |
+| <a id="property-reason-6"></a> `reason` | `string` \| `null` | Why it was blocked. |
+| <a id="property-status-14"></a> `status` | `"active"` \| `"blocked"` \| `"retired"` | - |
+
+***
+
+### ProbePackRequest
+
+What a probe window (or its command line) asked the app for, and the answer.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-action-3"></a> `action` | `"remove"` \| `"add"` \| `"add_file"` | - |
+| <a id="property-at-3"></a> `at` | `string` | - |
+| <a id="property-id-19"></a> `id` | `string` | - |
+| <a id="property-localuser"></a> `localUser` | `string` \| `null` | The person signed in on the probe's machine. |
+| <a id="property-machine"></a> `machine` | `string` \| `null` | - |
+| <a id="property-packid-5"></a> `packId` | `string` | - |
+| <a id="property-probeid-9"></a> `probeId` | `string` | - |
+| <a id="property-refusal"></a> `refusal` | `string` \| `null` | - |
+| <a id="property-refusalcode"></a> `refusalCode` | `string` \| `null` | - |
+| <a id="property-status-15"></a> `status` | `"refused"` \| `"done"` | - |
+| <a id="property-version-5"></a> `version` | `string` \| `null` | - |
+
+***
+
+### ProbePacks
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbePack`](#probepack)[]\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### sync()
+
+```ts
+sync(): Promise<ProbePackSyncResult>;
+```
+
+###### Returns
+
+`Promise`\<[`ProbePackSyncResult`](#probepacksyncresult)\>
+
+##### upload()
+
+```ts
+upload(file, fileName?): Promise<ProbePackVersion>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | `Blob` |
+| `fileName?` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackVersion`](#probepackversion)\>
+
+##### withdraw()
+
+```ts
+withdraw(packId, version): Promise<ProbePackVersion>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `packId` | `string` |
+| `version` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbePackVersion`](#probepackversion)\>
+
+***
+
+### ProbePackSyncResult
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-added"></a> `added` | `number` | New versions added to the catalogue. |
+| <a id="property-problems"></a> `problems` | `number` | Files the app couldn't use (see `packProblems`). |
+
+***
+
+### ProbePackVersion
+
+One version of a pack, with its manifest.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-checkedat"></a> `checkedAt` | `string` | - |
+| <a id="property-manifest"></a> `manifest` | [`ProbePackManifest`](#probepackmanifest) | - |
+| <a id="property-packid-6"></a> `packId` | `string` | - |
+| <a id="property-publisherkeyid-1"></a> `publisherKeyId` | `string` | - |
+| <a id="property-sha256-1"></a> `sha256` | `string` | - |
+| <a id="property-size-2"></a> `size` | `number` | - |
+| <a id="property-source-4"></a> `source` | `string` | Where the app found it: `folder`, `file-storage`, `maven`. |
+| <a id="property-status-16"></a> `status` | `"available"` \| `"withdrawn"` | `withdrawn`: no plan names it again. |
+| <a id="property-version-6"></a> `version` | `string` | - |
+
+***
+
+### ProbeResult
+
+What a probe reported, on its way to the application's result handlers. `kind`: partial, finished or missed.
+`payload`: the JSON object the handler gets, as stored.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-attempts-1"></a> `attempts` | `number` |
+| <a id="property-clusterid-7"></a> `clusterId` | `string` |
+| <a id="property-createdat-11"></a> `createdAt` | `string` |
+| <a id="property-deliveredat"></a> `deliveredAt` | `string` \| `null` |
+| <a id="property-id-20"></a> `id` | `string` |
+| <a id="property-kind-2"></a> `kind` | `string` |
+| <a id="property-lasterror-1"></a> `lastError` | `string` \| `null` |
+| <a id="property-nextattemptat-1"></a> `nextAttemptAt` | `string` \| `null` |
+| <a id="property-payload"></a> `payload` | `unknown` |
+| <a id="property-runid-1"></a> `runId` | `string` \| `null` |
+| <a id="property-script"></a> `script` | `string` |
+| <a id="property-sequence"></a> `sequence` | `number` |
+| <a id="property-status-17"></a> `status` | [`ProbeResultStatus`](#proberesultstatus) |
+| <a id="property-workid-1"></a> `workId` | `string` |
+
+***
+
+### ProbeResultFilter
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-clusterid-8"></a> `clusterId?` | `string` | - |
+| <a id="property-limit-3"></a> `limit?` | `number` | Up to 500; default 100. |
+| <a id="property-status-18"></a> `status?` | [`ProbeResultStatus`](#proberesultstatus) | - |
+
+***
+
+### ProbeResults
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeResult`](#proberesult)[]\>
+
+#### Methods
+
+##### discard()
+
+```ts
+discard(resultId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `resultId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### retry()
+
+```ts
+retry(resultId): Promise<ProbeResult>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `resultId` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProbeResult`](#proberesult)\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeRun
+
+A run. `result` is JSON text. `logDropped`: stored log lines past the cap.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-error-11"></a> `error` | `string` \| `null` | - |
+| <a id="property-errorcode-5"></a> `errorCode` | `string` \| `null` | For a failed run, why in a form code can read: `pack_missing` (the script used a class of a pack the probe doesn't have; `errorDetail` is the pack's id) or `capability_missing` (the work's declared needs weren't all active on the probe; `errorDetail` lists them, comma-joined). Null for any other failure. |
+| <a id="property-errordetail"></a> `errorDetail` | `string` \| `null` | - |
+| <a id="property-files-2"></a> `files` | [`ProbeRunFile`](#proberunfile)[] | - |
+| <a id="property-finishedat"></a> `finishedAt` | `string` \| `null` | - |
+| <a id="property-id-21"></a> `id` | `string` | - |
+| <a id="property-logdropped"></a> `logDropped` | `number` | - |
+| <a id="property-partials"></a> `partials` | `number` | - |
+| <a id="property-probeid-10"></a> `probeId` | `string` | - |
+| <a id="property-result-2"></a> `result` | `string` \| `null` | - |
+| <a id="property-scriptversion"></a> `scriptVersion` | `number` | - |
+| <a id="property-startedat"></a> `startedAt` | `string` | - |
+| <a id="property-status-19"></a> `status` | [`ProbeRunStatus`](#proberunstatus) | - |
+| <a id="property-workid-2"></a> `workId` | `string` | - |
+
+***
+
+### ProbeRunEvent
+
+`run`: when a run starts (status `running`, `finishedAt` null) and when it finishes.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-clusterid-9"></a> `clusterId` | `string` |
+| <a id="property-finishedat-1"></a> `finishedAt` | `string` \| `null` |
+| <a id="property-probeid-11"></a> `probeId` | `string` \| `null` |
+| <a id="property-runid-2"></a> `runId` | `string` |
+| <a id="property-script-1"></a> `script` | `string` \| `null` |
+| <a id="property-startedat-1"></a> `startedAt` | `string` \| `null` |
+| <a id="property-status-20"></a> `status` | [`ProbeRunStatus`](#proberunstatus) |
+| <a id="property-workid-3"></a> `workId` | `string` |
+
+***
+
+### ProbeRunFile
+
+A file a script uploaded during a run. `storedFileId` is the file in egradx-file-storage (download it with
+`downloadProbeRunFile`, or `client.files`); null when it was not stored, and `error` says why.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-contenttype-3"></a> `contentType` | `string` |
+| <a id="property-error-12"></a> `error` | `string` \| `null` |
+| <a id="property-fileid"></a> `fileId` | `string` |
+| <a id="property-name-17"></a> `name` | `string` |
+| <a id="property-sha256-2"></a> `sha256` | `string` |
+| <a id="property-size-3"></a> `size` | `number` |
+| <a id="property-storedfileid"></a> `storedFileId` | `string` \| `null` |
+
+***
+
+### ProbeRunLog
+
+A run's stored log: its lines at INFO and above (none once the log retention has passed) and those past the cap.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-lines-1"></a> `lines` | [`ProbeLogLine`](#probelogline)[] |
+| <a id="property-logdropped-1"></a> `logDropped` | `number` |
+| <a id="property-runid-3"></a> `runId` | `string` |
+
+***
+
+### ProbeSchedule
+
+When and how often work runs. `startAt` and `endAt` are epoch milliseconds.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-cron"></a> `cron` | `string` \| `null` | Quartz syntax: 6 or 7 fields, starting with seconds. |
+| <a id="property-endat"></a> `endAt` | `number` \| `null` | - |
+| <a id="property-interval"></a> `interval` | `number` \| `null` | - |
+| <a id="property-intervalunit"></a> `intervalUnit` | `"seconds"` \| `"minutes"` \| `"hours"` \| `null` | - |
+| <a id="property-repeatcount"></a> `repeatCount` | `number` \| `null` | 0: forever. |
+| <a id="property-startat"></a> `startAt` | `number` \| `null` | - |
+| <a id="property-timezone"></a> `timeZone` | `string` \| `null` | - |
+| <a id="property-type-6"></a> `type` | `"once"` \| `"repeat"` \| `"cron"` | - |
+
+***
+
+### ProbeScript
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-createdat-12"></a> `createdAt` | `string` | - |
+| <a id="property-currentversion"></a> `currentVersion` | `number` | - |
+| <a id="property-fromfiles"></a> `fromFiles` | `boolean` | The application ships it as a file: a version registered by a person is used until that file changes. |
+| <a id="property-id-22"></a> `id` | `string` | - |
+| <a id="property-name-18"></a> `name` | `string` | - |
+| <a id="property-updatedat-5"></a> `updatedAt` | `string` | - |
+
+***
+
+### ProbeScriptFile
+
+A file attached to a script version, without its bytes. `kind`: resource or library.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-kind-3"></a> `kind` | `string` |
+| <a id="property-name-19"></a> `name` | `string` |
+| <a id="property-sha256-3"></a> `sha256` | `string` |
+| <a id="property-size-4"></a> `size` | `number` |
+
+***
+
+### ProbeScriptQuery
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### register()
+
+```ts
+register(version): Promise<ProbeScriptVersion>;
+```
+
+Registers a new version of this script, which becomes the current one.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `version` | [`NewProbeScriptVersion`](#newprobescriptversion) |
+
+###### Returns
+
+`Promise`\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeScripts
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeScript`](#probescript)[]\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### register()
+
+```ts
+register(name, version): Promise<ProbeScriptVersion>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `version` | [`NewProbeScriptVersion`](#newprobescriptversion) |
+
+###### Returns
+
+`Promise`\<[`ProbeScriptVersion`](#probescriptversion)\>
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+##### syncFiles()
+
+```ts
+syncFiles(): Promise<ProbeSyncedScript[]>;
+```
+
+Registers the application's script files that changed; the list reloads.
+
+###### Returns
+
+`Promise`\<[`ProbeSyncedScript`](#probesyncedscript)[]\>
+
+***
+
+### ProbeScriptVersion
+
+One version of a script, with its content.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-content-2"></a> `content` | `string` | - |
+| <a id="property-createdat-13"></a> `createdAt` | `string` | - |
+| <a id="property-description-8"></a> `description` | `string` \| `null` | What the script does, or null. |
+| <a id="property-files-3"></a> `files` | [`ProbeScriptFile`](#probescriptfile)[] | - |
+| <a id="property-fromfiles-1"></a> `fromFiles` | `boolean` | This version was registered from the application's files. |
+| <a id="property-language-1"></a> `language` | `string` | `JavaScript` or `Python`. |
+| <a id="property-name-20"></a> `name` | `string` | - |
+| <a id="property-needs-1"></a> `needs` | `string`[] | The capabilities it declares it needs (`ssh`, `snmp`, ...): work goes only to probes that have every one. Empty: none declared, and it may go to any probe. Nothing is guessed from the content; a Python script needs `python` by its language. |
+| <a id="property-retainclassloader-1"></a> `retainClassloader` | `boolean` | - |
+| <a id="property-sha256-4"></a> `sha256` | `string` | - |
+| <a id="property-stopscript-1"></a> `stopScript` | `string` \| `null` | - |
+| <a id="property-version-7"></a> `version` | `number` | - |
+| <a id="property-workdefaults-1"></a> `workDefaults` | [`ProbeWorkDefaults`](#probeworkdefaults) \| `null` | Its default work options, or null. |
+
+***
+
+### ProbeSession
+
+A probe's session. `connectedHere`: its stream is open on the instance that answered.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-confirmed"></a> `confirmed` | `boolean` |
+| <a id="property-connectedhere"></a> `connectedHere` | `boolean` |
+| <a id="property-id-23"></a> `id` | `string` |
+| <a id="property-lastseenat-2"></a> `lastSeenAt` | `string` \| `null` |
+| <a id="property-startedat-2"></a> `startedAt` | `string` |
+
+***
+
+### ProbeSessionQuery
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeSession`](#probesession) \| `null`\>
+
+#### Methods
+
+##### end()
+
+```ts
+end(): Promise<void>;
+```
+
+Ends it (the backend closes the probe's stream), then reloads.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeSyncedScript
+
+What a sync of the application's script files did with one script.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-name-21"></a> `name` | `string` | - |
+| <a id="property-status-21"></a> `status` | `"registered"` \| `"unchanged"` | `registered`: a new version from the changed files; `unchanged`: none was needed. |
+| <a id="property-version-8"></a> `version` | `number` | - |
+
+***
+
+### ProbeToken
+
+An enrolment token or activation key, without its secret.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-clusterid-10"></a> `clusterId` | `string` |
+| <a id="property-createdat-14"></a> `createdAt` | `string` |
+| <a id="property-expiresat-5"></a> `expiresAt` | `string` |
+| <a id="property-id-24"></a> `id` | `string` |
+| <a id="property-kind-4"></a> `kind` | [`ProbeTokenKind`](#probetokenkind) |
+| <a id="property-probeid-12"></a> `probeId` | `string` \| `null` |
+| <a id="property-revokedat"></a> `revokedAt` | `string` \| `null` |
+| <a id="property-uses-1"></a> `uses` | `number` |
+| <a id="property-usesallowed"></a> `usesAllowed` | `number` |
+
+***
+
+### ProbeTokens
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeToken`](#probetoken)[]\>
+
+#### Methods
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### issue()
+
+```ts
+issue(request): Promise<IssuedProbeToken>;
+```
+
+A cluster enrolment token. `value` is shown this once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`ProbeClusterTokenRequest`](#probeclustertokenrequest) |
+
+###### Returns
+
+`Promise`\<[`IssuedProbeToken`](#issuedprobetoken)\>
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### revoke()
+
+```ts
+revoke(tokenId): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `tokenId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeWork
+
+Work as it can be shown: everything but its secrets (`hasSecrets` says whether it has any).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-acceptedat"></a> `acceptedAt` | `string` \| `null` | - |
+| <a id="property-clusterid-11"></a> `clusterId` | `string` | - |
+| <a id="property-correlation"></a> `correlation` | `string` \| `null` | - |
+| <a id="property-createdat-15"></a> `createdAt` | `string` | - |
+| <a id="property-deliverby"></a> `deliverBy` | `string` \| `null` | - |
+| <a id="property-deliveredat-1"></a> `deliveredAt` | `string` \| `null` | - |
+| <a id="property-endedat"></a> `endedAt` | `string` \| `null` | - |
+| <a id="property-hassecrets-1"></a> `hasSecrets` | `boolean` | - |
+| <a id="property-id-25"></a> `id` | `string` | - |
+| <a id="property-kind-5"></a> `kind` | `string` | `standard` or `lightweight`. |
+| <a id="property-missedruns"></a> `missedRuns` | `number` | Runs that fell due and did not happen, as the probe reported them. |
+| <a id="property-parameters"></a> `parameters` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| <a id="property-probeid-13"></a> `probeId` | `string` \| `null` | The probe that took it. |
+| <a id="property-runcount"></a> `runCount` | `number` | - |
+| <a id="property-runoffline"></a> `runOffline` | `boolean` | - |
+| <a id="property-runtimeoutms"></a> `runTimeoutMs` | `number` | - |
+| <a id="property-schedule"></a> `schedule` | [`ProbeSchedule`](#probeschedule) | - |
+| <a id="property-script-2"></a> `script` | `string` | - |
+| <a id="property-scriptversion-1"></a> `scriptVersion` | `number` | - |
+| <a id="property-status-22"></a> `status` | [`ProbeWorkStatus`](#probeworkstatus) | - |
+| <a id="property-statusreason"></a> `statusReason` | `string` \| `null` | - |
+| <a id="property-targetprobeid"></a> `targetProbeId` | `string` \| `null` | The probe it was sent to, if only one may take it. |
+
+***
+
+### ProbeWorkDefaults
+
+The work options used when work names the script and leaves them out. `parameters` are merged under the work's own.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-deliverwithinseconds"></a> `deliverWithinSeconds?` | `number` |
+| <a id="property-kind-6"></a> `kind?` | `"standard"` \| `"lightweight"` |
+| <a id="property-parameters-1"></a> `parameters?` | `Record`\<`string`, `unknown`\> |
+| <a id="property-runoffline-1"></a> `runOffline?` | `boolean` |
+| <a id="property-runtimeoutseconds"></a> `runTimeoutSeconds?` | `number` |
+
+***
+
+### ProbeWorkEvent
+
+`work`: delivered, accepted, finished, cancelled or expired. `probeId` is null for work that expired waiting.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-clusterid-12"></a> `clusterId` | `string` |
+| <a id="property-probeid-14"></a> `probeId` | `string` \| `null` |
+| <a id="property-script-3"></a> `script` | `string` \| `null` |
+| <a id="property-status-23"></a> `status` | [`ProbeWorkEventStatus`](#probeworkeventstatus) |
+| <a id="property-workid-4"></a> `workId` | `string` |
+
+***
+
+### ProbeWorkFilter
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-limit-4"></a> `limit?` | `number` | Up to 500; default 100. |
+| <a id="property-status-24"></a> `status?` | [`ProbeWorkStatus`](#probeworkstatus) | - |
+
+***
+
+### ProbeWorkItem
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeWork`](#probework)\>
+
+#### Methods
+
+##### cancel()
+
+```ts
+cancel(reason?): Promise<ProbeWork>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `reason?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### ProbeWorkList
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`ProbeWork`](#probework)[]\>
+
+#### Methods
+
+##### cancel()
+
+```ts
+cancel(workId, reason?): Promise<ProbeWork>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `workId` | `string` |
+| `reason?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### send()
+
+```ts
+send(request): Promise<ProbeWork>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`SendProbeWork`](#sendprobework) |
+
+###### Returns
+
+`Promise`\<[`ProbeWork`](#probework)\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ***
 
@@ -3098,7 +9140,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### reload()
 
@@ -3112,7 +9154,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### remove()
 
@@ -3207,7 +9249,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### stop()
 
@@ -3221,7 +9263,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -3241,7 +9283,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ***
 
@@ -3261,9 +9303,9 @@ subscribe(listener): () => void;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-code-2"></a> `code` | `string` | The `code` the frontend's callback page was given. |
+| <a id="property-code-4"></a> `code` | `string` | The `code` the frontend's callback page was given. |
 | <a id="property-invitationtoken"></a> `invitationToken?` | `string` \| `null` | Accepts this invitation as a new account when the provider's verified email is the invitation's. |
-| <a id="property-organizationid-10"></a> `organizationId?` | `string` \| `null` | After ORG_SELECTION_REQUIRED: the organization chosen, sent with the same code. |
+| <a id="property-organizationid-13"></a> `organizationId?` | `string` \| `null` | After ORG_SELECTION_REQUIRED: the organization chosen, sent with the same code. |
 
 ***
 
@@ -3277,7 +9319,7 @@ link the provider from the profile) and AUTH_NO_ACCOUNT (no account, and no sign
 | Property | Type |
 | ------ | ------ |
 | <a id="property-email-2"></a> `email` | `string` \| `null` |
-| <a id="property-provider-1"></a> `provider` | `string` \| `null` |
+| <a id="property-provider-6"></a> `provider` | `string` \| `null` |
 | <a id="property-providername-1"></a> `providerName` | `string` \| `null` |
 
 ***
@@ -3304,8 +9346,8 @@ SIGNUP_REQUIRED's `details`: who the provider says the person is, to sign up wit
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-email-3"></a> `email` | `string` | - |
-| <a id="property-name-4"></a> `name` | `string` \| `null` | - |
-| <a id="property-provider-2"></a> `provider` | `string` | The provider's id. |
+| <a id="property-name-22"></a> `name` | `string` \| `null` | - |
+| <a id="property-provider-7"></a> `provider` | `string` | The provider's id. |
 
 ***
 
@@ -3315,7 +9357,7 @@ SIGNUP_REQUIRED's `details`: who the provider says the person is, to sign up wit
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-code-3"></a> `code` | `string` | The same code that was answered with SIGNUP_REQUIRED. |
+| <a id="property-code-5"></a> `code` | `string` | The same code that was answered with SIGNUP_REQUIRED. |
 | <a id="property-organizationname-1"></a> `organizationName` | `string` | - |
 
 ***
@@ -3332,10 +9374,46 @@ SIGNUP_REQUIRED's `details`: who the provider says the person is, to sign up wit
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-data"></a> `data` | `readonly` | `T` \| `undefined` | The latest answer; undefined before the first one, and after the session changed. |
-| <a id="property-error-4"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
+| <a id="property-data-2"></a> `data` | `readonly` | `T` \| `undefined` | The latest answer; undefined before the first one, and after the session changed. |
+| <a id="property-error-13"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `undefined` | - |
 | <a id="property-fetching"></a> `fetching` | `readonly` | `boolean` | True while any request is on its way, the first included. |
-| <a id="property-loading-3"></a> `loading` | `readonly` | `boolean` | True until the first answer for the current session has arrived (or failed). |
+| <a id="property-loading-6"></a> `loading` | `readonly` | `boolean` | True until the first answer for the current session has arrived (or failed). |
+
+***
+
+### ResumableUploadOptions
+
+#### Extends
+
+- [`UploadOptions`](#uploadoptions)
+
+#### Properties
+
+| Property | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-attachedid-2"></a> `attachedId?` | `string` | - | [`UploadOptions`](#uploadoptions).`attachedId` |
+| <a id="property-attachedtype-2"></a> `attachedType?` | `string` | The record it belongs to: both or neither. | [`UploadOptions`](#uploadoptions).`attachedType` |
+| <a id="property-name-23"></a> `name?` | `string` | The file name to send. Default: the File's own name, `file` for a Blob. | [`UploadOptions`](#uploadoptions).`name` |
+| <a id="property-onprogress"></a> `onProgress?` | (`progress`) => `void` | Called as the bytes go out. In a browser the upload then goes through XMLHttpRequest, the one API that reports upload progress, with the same token, refresh and retry as every other call. Elsewhere (no XMLHttpRequest) it is called once, when the upload is done. | [`UploadOptions`](#uploadoptions).`onProgress` |
+| <a id="property-parallel"></a> `parallel?` | `number` | Parts sent at a time. Default 3. | - |
+| <a id="property-purpose-1"></a> `purpose?` | `string` | `attachment` when left out. | [`UploadOptions`](#uploadoptions).`purpose` |
+| <a id="property-remember"></a> `remember?` | `boolean` | Remember the upload, so a later attempt with the same file resumes it. Default true. A Blob that is not a File has no date to recognise it by and is never remembered. | - |
+| <a id="property-retries"></a> `retries?` | `number` | How many times a failed part is sent again (network errors, 5xx, a damaged part). Default 3. | - |
+| <a id="property-retrydelayms"></a> `retryDelayMs?` | `number` | The wait before the first retry, doubled for each one after (at most 30 s). Default 1000 ms. | - |
+| <a id="property-signal-2"></a> `signal?` | `AbortSignal` | Aborting rejects with the AbortError, not an EgradxApiError. | [`UploadOptions`](#uploadoptions).`signal` |
+| <a id="property-singleuploadupto"></a> `singleUploadUpTo?` | `number` | Files up to this size go as a single upload (`files.upload`), which needs one request. Default 8 MB, the server's default part size. 0 sends every file in parts. | - |
+
+***
+
+### RoleGrants
+
+What a role grants, as `GET /egradx/auth/my/roles` lists it (permission objects), or plain permission names.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-permissions"></a> `permissions?` | \| readonly ( \| `string` \| \{ `name?`: `string` \| `null`; \})[] \| `null` |
 
 ***
 
@@ -3351,14 +9429,48 @@ SIGNUP_REQUIRED's `details`: who the provider says the person is, to sign up wit
 
 ***
 
+### SendProbeWork
+
+Work to send. Seconds for the time limits; left out, the service's defaults apply.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-correlation-1"></a> `correlation?` | `string` \| `null` | - |
+| <a id="property-deliverwithinseconds-1"></a> `deliverWithinSeconds?` | `number` \| `null` | - |
+| <a id="property-kind-7"></a> `kind?` | `"standard"` \| `"lightweight"` \| `null` | `standard` (the default) waits for a probe; `lightweight` is refused with PROBE_NOT_ONLINE when none is connected. |
+| <a id="property-parameters-2"></a> `parameters?` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| <a id="property-probeid-15"></a> `probeId?` | `string` \| `null` | Only this probe may take it. Default: the cluster's least busy connected probe. |
+| <a id="property-runoffline-2"></a> `runOffline?` | `boolean` \| `null` | Whether runs go on while the probe is offline. Default: on for standard work, off for lightweight. |
+| <a id="property-runtimeoutseconds-1"></a> `runTimeoutSeconds?` | `number` \| `null` | - |
+| <a id="property-schedule-1"></a> `schedule?` | `Partial`\<[`ProbeSchedule`](#probeschedule)\> \| `null` | - |
+| <a id="property-script-4"></a> `script` | `string` | - |
+| <a id="property-secrets"></a> `secrets?` | `Record`\<`string`, `unknown`\> \| `null` | Sealed at rest and never shown again. |
+
+***
+
+### ServerSentEvent
+
+One event as a text/event-stream body carries it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-data-3"></a> `data` | `string` |
+| <a id="property-event-1"></a> `event` | `string` |
+
+***
+
 ### SessionSnapshot
 
 #### Properties
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-session-1"></a> `session` | `readonly` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` |
-| <a id="property-status-5"></a> `status` | `readonly` | [`SessionStatus`](#sessionstatus) |
+| <a id="property-session-2"></a> `session` | `readonly` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` |
+| <a id="property-status-25"></a> `status` | `readonly` | [`SessionStatus`](#sessionstatus) |
 
 ***
 
@@ -3370,10 +9482,10 @@ A method to render: what it is, the server's name for it, and its button text.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-id-8"></a> `id` | [`SignInMethodId`](#signinmethodid) | - |
-| <a id="property-kind"></a> `kind` | `"password"` \| `"email-code"` \| `"provider"` | - |
-| <a id="property-label-3"></a> `label` | `string` | The button text: `labels[id]`, else "Continue with Google", "Email me a code", "Sign in with a password". |
-| <a id="property-name-5"></a> `name` | `string` | The provider's name from the server ("Google"), or "Email code" / "Password". |
+| <a id="property-id-26"></a> `id` | [`SignInMethodId`](#signinmethodid) | - |
+| <a id="property-kind-8"></a> `kind` | `"password"` \| `"email-code"` \| `"provider"` | - |
+| <a id="property-label-9"></a> `label` | `string` | The button text: `labels[id]`, else "Continue with Google", "Email me a code", "Sign in with a password". |
+| <a id="property-name-24"></a> `name` | `string` | The provider's name from the server ("Google"), or "Email code" / "Password". |
 
 ***
 
@@ -3411,7 +9523,7 @@ getSnapshot(): QuerySnapshot;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-5)
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
 
 ##### link()
 
@@ -3446,7 +9558,7 @@ reload(): Promise<void>;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`reload`](#reload-4)
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
 
 ##### setPassword()
 
@@ -3479,7 +9591,7 @@ start(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`start`](#start-4)
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
 
 ##### stop()
 
@@ -3493,7 +9605,7 @@ stop(): void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`stop`](#stop-4)
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
 
 ##### subscribe()
 
@@ -3513,7 +9625,7 @@ subscribe(listener): () => void;
 
 ###### Inherited from
 
-[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-5)
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
 
 ##### unlink()
 
@@ -3556,8 +9668,8 @@ What a sign-in page can offer here (`GET /egradx/auth/sign-in-options`, public).
 | ------ | ------ | ------ |
 | <a id="property-emailcode"></a> `emailCode` | `boolean` | Signing in with an emailed code. Sign-up needs it too. |
 | <a id="property-password-2"></a> `password` | `boolean` | Signing in with a password: always offered. |
-| <a id="property-providers"></a> `providers` | `object`[] | The providers to show buttons for, in configured order. `id` goes in the URLs. |
-| <a id="property-signup"></a> `signup` | `string` & `object` \| `"invitation"` \| `"organization"` | `organization`: anyone may sign up, with a new organization of their own. `invitation`: only by invitation. |
+| <a id="property-providers-1"></a> `providers` | `object`[] | The providers to show buttons for, in configured order. `id` goes in the URLs. |
+| <a id="property-signup"></a> `signup` | `string` & `object` \| `"organization"` \| `"invitation"` | `organization`: anyone may sign up, with a new organization of their own. `invitation`: only by invitation. |
 
 ***
 
@@ -3568,7 +9680,7 @@ What a sign-in page can offer here (`GET /egradx/auth/sign-in-options`, public).
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-email-4"></a> `email` | `string` | - |
-| <a id="property-name-6"></a> `name?` | `string` \| `null` | - |
+| <a id="property-name-25"></a> `name?` | `string` \| `null` | - |
 | <a id="property-organizationname-2"></a> `organizationName` | `string` | The new organization, which the person will administer. |
 | <a id="property-password-3"></a> `password?` | `string` \| `null` | Optional: an account needs no password, and can set one later. |
 
@@ -3581,7 +9693,7 @@ What a sign-in page can offer here (`GET /egradx/auth/sign-in-options`, public).
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-email-5"></a> `email` | `string` | - |
-| <a id="property-expiresat"></a> `expiresAt` | `string` | - |
+| <a id="property-expiresat-6"></a> `expiresAt` | `string` | - |
 | <a id="property-resendavailableat"></a> `resendAvailableAt` | `string` | Asking again before this is refused with EMAIL_CODE_RATE_LIMITED. |
 
 ***
@@ -3618,6 +9730,7 @@ load():
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -3647,6 +9760,7 @@ load():
   roleId?: string | null;
   roleName?: string | null;
   tokenType?: string | null;
+  trustedDevice?: string | null;
   user?:   | {
      active?: boolean | null;
      createdAt?: string | null;
@@ -3671,11 +9785,25 @@ load():
 | `roleId?` | `string` \| `null` | Format: uuid |
 | `roleName?` | `string` \| `null` | - |
 | `tokenType?` | `string` \| `null` | - |
+| `trustedDevice?` | `string` \| `null` | - |
 | `user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
 
 ***
 
 `null`
+
+##### loadTrustedDevice()?
+
+```ts
+optional loadTrustedDevice(): string | null;
+```
+
+The remembered device (two-factor sign-in's "remember this device"): a token sent as `X-Egradx-Trusted-Device` on
+later sign-ins. Kept apart from the session: signing out does not forget it. A store without these remembers none.
+
+###### Returns
+
+`string` \| `null`
 
 ##### save()
 
@@ -3687,7 +9815,7 @@ save(session): void;
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `session` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
+| `session` | \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} | - |
 | `session.accessToken?` | `string` \| `null` | - |
 | `session.authorities?` | `string`[] \| `null` | - |
 | `session.expiresAt?` | `string` \| `null` | Format: date-time |
@@ -3698,7 +9826,26 @@ save(session): void;
 | `session.roleId?` | `string` \| `null` | Format: uuid |
 | `session.roleName?` | `string` \| `null` | - |
 | `session.tokenType?` | `string` \| `null` | - |
+| `session.trustedDevice?` | `string` \| `null` | - |
 | `session.user?` | \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null` | - |
+
+###### Returns
+
+`void`
+
+##### saveTrustedDevice()?
+
+```ts
+optional saveTrustedDevice(token): void;
+```
+
+Keeps the token, or forgets it with null.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `token` | `string` \| `null` |
 
 ###### Returns
 
@@ -3724,22 +9871,300 @@ Calls back when another tab or window changed the stored session. Returns an uns
 
 ***
 
+### TotpSetup
+
+An authenticator app to set up: show `uri` (`otpauth://…`) as a QR code, or `secret` to type in. Shown once.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-methodid"></a> `methodId` | `string` | The method to confirm (or verify) with the app's first code. |
+| <a id="property-secret-2"></a> `secret` | `string` | - |
+| <a id="property-uri"></a> `uri` | `string` | - |
+
+***
+
+### TwoFactorChallenge
+
+TWO_FACTOR_REQUIRED's `details`: sign-in needs a second factor before it answers with a session.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-challenge"></a> `challenge` | `string` | Opaque; goes with every call that finishes this sign-in. |
+| <a id="property-enrollment"></a> `enrollment` | `boolean` | The organization requires two-factor and the person has none yet: `methods` are the ones they can set up now. The one chosen is set up and used in one step, and stays on afterwards. |
+| <a id="property-expiresat-7"></a> `expiresAt` | `string` | - |
+| <a id="property-methods-1"></a> `methods` | [`TwoFactorOption`](#twofactoroption)[] | Empty when nothing usable is left: the person needs an administrator. |
+
+***
+
+### TwoFactorCodeSent
+
+A code is on its way.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-expiresat-8"></a> `expiresAt` | `string` | - |
+| <a id="property-hint"></a> `hint` | `string` | - |
+| <a id="property-methodid-1"></a> `methodId` | `string` | The method to verify (or confirm) with. |
+| <a id="property-resendat"></a> `resendAt` | `string` | When another code may be asked for. |
+| <a id="property-type-7"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
+
+***
+
+### TwoFactorMethod
+
+One of the person's second factors. `confirmed` is false while it is being set up.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-confirmed-1"></a> `confirmed` | `boolean` |
+| <a id="property-createdat-16"></a> `createdAt` | `string` |
+| <a id="property-hint-1"></a> `hint` | `string` |
+| <a id="property-id-27"></a> `id` | `string` |
+| <a id="property-lastusedat-1"></a> `lastUsedAt` | `string` \| `null` |
+| <a id="property-type-8"></a> `type` | [`TwoFactorType`](#twofactortype) |
+
+***
+
+### TwoFactorOption
+
+A method a challenge offers.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-hint-2"></a> `hint` | `string` | What to show: "Authenticator app", or the address with most of it hidden. |
+| <a id="property-id-28"></a> `id` | `string` | What to send as `methodId`: a method's id; while setting one up (`enrollment`), `totp`, `email` (the sign-in email) or a verified contact's id. |
+| <a id="property-type-9"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
+
+***
+
+### TwoFactorSettings
+
+One answer from the server, loaded for the current session and reloaded on demand.
+
+#### Extends
+
+- [`EgradxQuery`](#egradxquery)\<[`TwoFactorStatus`](#twofactorstatus)\>
+
+#### Methods
+
+##### confirm()
+
+```ts
+confirm(methodId, code): Promise<TwoFactorMethod>;
+```
+
+Turns a method on with its first code. Every remembered device is forgotten. TWO_FACTOR_CODE_INVALID,
+TWO_FACTOR_TOO_MANY_ATTEMPTS (ask for a new code). Reloads.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `methodId` | `string` |
+| `code` | `string` |
+
+###### Returns
+
+`Promise`\<[`TwoFactorMethod`](#twofactormethod)\>
+
+##### forgetDevices()
+
+```ts
+forgetDevices(): Promise<void>;
+```
+
+Forgets every remembered device, this one included: sign-in asks for the second factor again. Reloads.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): QuerySnapshot;
+```
+
+###### Returns
+
+[`QuerySnapshot`](#querysnapshot)
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`getSnapshot`](#getsnapshot-8)
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`reload`](#reload-6)
+
+##### remove()
+
+```ts
+remove(methodId): Promise<void>;
+```
+
+Removes a method (or one being set up). Every remembered device is forgotten. TWO_FACTOR_REQUIRED_BY_ORGANIZATION
+for the last one while an organization requires two-factor. Reloads.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `methodId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`start`](#start-7)
+
+##### startCode()
+
+```ts
+startCode(target): Promise<TwoFactorCodeSent>;
+```
+
+Starts setting up codes to a verified contact, or the sign-in email: a code is sent there; `confirm` with it.
+TWO_FACTOR_METHOD_UNAVAILABLE, TWO_FACTOR_RATE_LIMITED, TWO_FACTOR_METHOD_EXISTS.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `target` | [`TwoFactorCodeTarget`](#twofactorcodetarget) |
+
+###### Returns
+
+`Promise`\<[`TwoFactorCodeSent`](#twofactorcodesent)\>
+
+##### startTotp()
+
+```ts
+startTotp(): Promise<TotpSetup>;
+```
+
+Starts setting up an authenticator app: show `uri` as a QR code, then `confirm` with its first code. Replaces one
+being set up. TWO_FACTOR_METHOD_EXISTS when one is on already.
+
+###### Returns
+
+`Promise`\<[`TotpSetup`](#totpsetup)\>
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`stop`](#stop-7)
+
+##### subscribe()
+
+```ts
+subscribe(listener): () => void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+###### Inherited from
+
+[`EgradxQuery`](#egradxquery).[`subscribe`](#subscribe-8)
+
+***
+
+### TwoFactorStatus
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-available-1"></a> `available` | [`TwoFactorType`](#twofactortype)[] | The types they may set up here. |
+| <a id="property-enabled-6"></a> `enabled` | `boolean` | The person has a confirmed method: sign-in asks for it. |
+| <a id="property-methods-2"></a> `methods` | [`TwoFactorMethod`](#twofactormethod)[] | - |
+| <a id="property-requiredby"></a> `requiredBy` | `string`[] | The organizations they belong to that require two-factor, by name. |
+| <a id="property-trusteddevices"></a> `trustedDevices` | `number` | How many remembered devices skip the second factor. |
+
+***
+
+### TwoFactorVerifyRequest
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-challenge-1"></a> `challenge` | `string` | - |
+| <a id="property-code-6"></a> `code` | `string` | - |
+| <a id="property-methodid-2"></a> `methodId` | `string` | The method's id, as the challenge, `sendTwoFactorCode` or `startTwoFactorTotpSetup` gave it. |
+| <a id="property-rememberdevice"></a> `rememberDevice?` | `boolean` | Remember this device, so sign-in here does not ask again for a while (30 days by default). |
+
+***
+
 ### UploadOptions
 
 #### Extends
 
 - [`FileRequestOptions`](#filerequestoptions)
 
+#### Extended by
+
+- [`ResumableUploadOptions`](#resumableuploadoptions)
+
 #### Properties
 
 | Property | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-attachedid-2"></a> `attachedId?` | `string` | - | - |
-| <a id="property-attachedtype-2"></a> `attachedType?` | `string` | The record it belongs to: both or neither. | - |
-| <a id="property-name-7"></a> `name?` | `string` | The file name to send. Default: the File's own name, `file` for a Blob. | - |
-| <a id="property-onprogress"></a> `onProgress?` | (`progress`) => `void` | Called as the bytes go out. In a browser the upload then goes through XMLHttpRequest, the one API that reports upload progress, with the same token, refresh and retry as every other call. Elsewhere (no XMLHttpRequest) it is called once, when the upload is done. | - |
-| <a id="property-purpose-1"></a> `purpose?` | `string` | `attachment` when left out. | - |
-| <a id="property-signal-1"></a> `signal?` | `AbortSignal` | Aborting rejects with the AbortError, not an EgradxApiError. | [`FileRequestOptions`](#filerequestoptions).`signal` |
+| <a id="property-attachedid-3"></a> `attachedId?` | `string` | - | - |
+| <a id="property-attachedtype-3"></a> `attachedType?` | `string` | The record it belongs to: both or neither. | - |
+| <a id="property-name-26"></a> `name?` | `string` | The file name to send. Default: the File's own name, `file` for a Blob. | - |
+| <a id="property-onprogress-1"></a> `onProgress?` | (`progress`) => `void` | Called as the bytes go out. In a browser the upload then goes through XMLHttpRequest, the one API that reports upload progress, with the same token, refresh and retry as every other call. Elsewhere (no XMLHttpRequest) it is called once, when the upload is done. | - |
+| <a id="property-purpose-2"></a> `purpose?` | `string` | `attachment` when left out. | - |
+| <a id="property-signal-3"></a> `signal?` | `AbortSignal` | Aborting rejects with the AbortError, not an EgradxApiError. | [`FileRequestOptions`](#filerequestoptions).`signal` |
 
 ***
 
@@ -3764,10 +10189,164 @@ Calls back when another tab or window changed the stored session. Returns an uns
 | <a id="property-address-2"></a> `address` | `string` |
 | <a id="property-channel-6"></a> `channel` | `string` |
 | <a id="property-contactid-1"></a> `contactId` | `string` |
-| <a id="property-expiresat-1"></a> `expiresAt` | `string` |
+| <a id="property-expiresat-9"></a> `expiresAt` | `string` |
 | <a id="property-resendavailableat-1"></a> `resendAvailableAt` | `string` |
 
 ## Type Aliases
+
+### AccessSession
+
+```ts
+type AccessSession = Pick<EgradxSession, "authorities" | "platformOrganization"> & object;
+```
+
+The part of a session these checks read.
+
+#### Type Declaration
+
+| Name | Type |
+| ------ | ------ |
+| `user?` | \| \{ `id?`: `string` \| `null`; \} \| `null` |
+
+***
+
+### AssistantActionStatus
+
+```ts
+type AssistantActionStatus = "pending" | "confirmed" | "rejected" | "expired" | "failed";
+```
+
+***
+
+### AssistantErrorCode
+
+```ts
+type AssistantErrorCode = typeof ASSISTANT_ERROR_CODES[number];
+```
+
+***
+
+### AssistantEvent
+
+```ts
+type AssistantEvent = 
+  | {
+  data: {
+     conversationId: string;
+     turnId: string;
+  };
+  event: "turn.started";
+}
+  | {
+  data: {
+     text: string;
+  };
+  event: "text.delta";
+}
+  | {
+  data: {
+     callId: string;
+     summary: string;
+     tool: string;
+  };
+  event: "tool.started";
+}
+  | {
+  data: {
+     callId: string;
+     errorCode?: string;
+     ok: boolean;
+  };
+  event: "tool.finished";
+}
+  | {
+  data: AssistantActionProposal;
+  event: "action.proposed";
+}
+  | {
+  data: {
+     actionId: string;
+     errorCode?: string;
+     outcome: Exclude<AssistantActionStatus, "pending">;
+  };
+  event: "action.finished";
+}
+  | {
+  data: AssistantCitation;
+  event: "citation";
+}
+  | {
+  data: {
+     items: AssistantSuggestion[];
+  };
+  event: "suggestions";
+}
+  | {
+  data: AssistantUsage;
+  event: "usage";
+}
+  | {
+  data: {
+     stopReason: AssistantStopReason;
+  };
+  event: "turn.finished";
+}
+  | {
+  data: {
+     error: {
+        code: string;
+        details?: unknown;
+        message: string;
+        requestId?: string | null;
+        traceId?: string | null;
+     };
+     success: false;
+  };
+  event: "error";
+};
+```
+
+One event of a turn. Events the client doesn't know arrive as `{ event, data }` with any other name: ignore them.
+
+***
+
+### AssistantProvider
+
+```ts
+type AssistantProvider = "anthropic" | "openai" | "azure-openai" | "ollama";
+```
+
+***
+
+### AssistantRetrievalSource
+
+```ts
+type AssistantRetrievalSource = "help" | "devportal" | "file" | "record";
+```
+
+***
+
+### AssistantSetupState
+
+```ts
+type AssistantSetupState = "ready" | "not_configured" | "disabled" | "key_refused";
+```
+
+***
+
+### AssistantStopReason
+
+```ts
+type AssistantStopReason = 
+  | "end_turn"
+  | "action_proposed"
+  | "max_tool_calls"
+  | "max_tokens"
+  | "refusal"
+  | "cancelled";
+```
+
+***
 
 ### AuditActorType
 
@@ -3790,6 +10369,16 @@ type AuditErrorCode = never;
 ```ts
 type AuditOutcome = "SUCCESS" | "FAILURE" | "DENIED";
 ```
+
+***
+
+### AuditVia
+
+```ts
+type AuditVia = "assistant" | "assistant-job";
+```
+
+How the actor acted (contracts/assistant/audit-via.md): through the in-app assistant, or a background agent.
 
 ***
 
@@ -3835,7 +10424,10 @@ type EgradxErrorCode =
   | AuthErrorCode
   | AuditErrorCode
   | NotificationErrorCode
-  | FilesErrorCode;
+  | FilesErrorCode
+  | ProbeErrorCode
+  | AssistantErrorCode
+  | LicensingErrorCode;
 ```
 
 Every code the SDK defines. An application may return codes of its own too.
@@ -3914,10 +10506,148 @@ type InboxPage = components["schemas"]["EgradxInboxPage"];
 
 ***
 
+### LicenseState
+
+```ts
+type LicenseState = 
+  | "VALID"
+  | "EXPIRING"
+  | "GRACE"
+  | "CHECK_IN_OVERDUE"
+  | "EXPIRED"
+  | "SUSPENDED"
+  | "REVOKED"
+  | "NOT_YET_VALID"
+  | "MISSING"
+  | "UNLICENSED_BACKEND";
+```
+
+The states of contracts/licensing/README.md, "States", and one for a backend that licenses nothing.
+
+***
+
+### LicensingErrorCode
+
+```ts
+type LicensingErrorCode = typeof LICENSING_ERROR_CODES[number];
+```
+
+***
+
 ### NotificationErrorCode
 
 ```ts
 type NotificationErrorCode = typeof NOTIFICATION_ERROR_CODES[number];
+```
+
+***
+
+### ProbeErrorCode
+
+```ts
+type ProbeErrorCode = typeof PROBE_ERROR_CODES[number];
+```
+
+***
+
+### ProbeLogLevel
+
+```ts
+type ProbeLogLevel = "INFO" | "WARN" | "ERROR";
+```
+
+***
+
+### ProbePackState
+
+```ts
+type ProbePackState = 
+  | "assigned"
+  | "downloading"
+  | "checking"
+  | "installing"
+  | "active"
+  | "pending_restart"
+  | "failed"
+  | "removing"
+  | "refused"
+  | "blocked"
+  | "built_in";
+```
+
+A pack's state on a probe, as the probe last reported it. `assigned` until its first report. `refused`: checked and
+refused (key, platform, the owner's settings); `blocked`: its publisher key was blocked; `built_in`: the probe has
+it without a pack.
+
+***
+
+### ProbeResultStatus
+
+```ts
+type ProbeResultStatus = "pending" | "delivered" | "parked" | "unhandled";
+```
+
+***
+
+### ProbeRunStatus
+
+```ts
+type ProbeRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "timed_out";
+```
+
+***
+
+### ProbeStatus
+
+```ts
+type ProbeStatus = "pending" | "active" | "disabled";
+```
+
+`pending`: not enrolled yet, or enabled again and waiting to enrol again (`reenrolRequired`).
+
+***
+
+### ProbeStoppedReason
+
+```ts
+type ProbeStoppedReason = "SESSION_ENDED" | "DISABLED";
+```
+
+Why a probe stopped itself: an administrator ended its session, or it or its cluster was disabled.
+
+***
+
+### ProbeTokenKind
+
+```ts
+type ProbeTokenKind = "enrol_probe" | "enrol_cluster" | "activate";
+```
+
+`enrol_probe`: one probe's enrolment token; `enrol_cluster`: a cluster's, for several; `activate`: an activation key.
+
+***
+
+### ProbeWorkEventStatus
+
+```ts
+type ProbeWorkEventStatus = Exclude<ProbeWorkStatus, "waiting" | "cancelling">;
+```
+
+The work statuses the stream reports; there is no event for `cancelling`.
+
+***
+
+### ProbeWorkStatus
+
+```ts
+type ProbeWorkStatus = 
+  | "waiting"
+  | "delivered"
+  | "accepted"
+  | "finished"
+  | "cancelling"
+  | "cancelled"
+  | "expired";
 ```
 
 ***
@@ -4005,7 +10735,79 @@ type TokenMode = "browser" | "server";
 
 Who keeps the tokens: this client (`browser`), or a backend-for-frontend in front of the API (`server`).
 
+***
+
+### TwoFactorCodeTarget
+
+```ts
+type TwoFactorCodeTarget = 
+  | {
+  contactId: string;
+}
+  | {
+  type: "email";
+};
+```
+
+Where codes for a new method go: a verified contact, or the sign-in email.
+
+***
+
+### TwoFactorType
+
+```ts
+type TwoFactorType = "totp" | "email" | "sms" | "whatsapp" | string & object;
+```
+
+`totp` is an authenticator app; the others are a 6-digit code sent to an address.
+
+***
+
+### UpdateProbeClusterRequest
+
+```ts
+type UpdateProbeClusterRequest = Partial<CreateProbeClusterRequest> & object;
+```
+
+Only what is given changes. A new heartbeat or offline window reaches each probe at its next sign-in; the two local
+pack switches reach its probes at once.
+
+#### Type Declaration
+
+| Name | Type |
+| ------ | ------ |
+| `localPackFiles?` | `boolean` \| `null` |
+| `localPackRequests?` | `boolean` \| `null` |
+
+***
+
+### UploadResumeStorage
+
+```ts
+type UploadResumeStorage = Pick<Storage, "getItem" | "setItem" | "removeItem"> & Partial<Pick<Storage, "key" | "length">>;
+```
+
+Where an upload is remembered between attempts: localStorage by default.
+
+***
+
+### UploadTarget
+
+```ts
+type UploadTarget = Pick<UploadOptions, "name" | "purpose" | "attachedType" | "attachedId">;
+```
+
+The record and purpose an upload is for: with the file, they decide which remembered upload is its.
+
 ## Variables
+
+### ASSISTANT\_ERROR\_CODES
+
+```ts
+const ASSISTANT_ERROR_CODES: readonly ["ASSISTANT_NOT_CONFIGURED", "ASSISTANT_DISABLED", "ASSISTANT_KEY_REFUSED", "ASSISTANT_BUDGET_REACHED", "ASSISTANT_ACTION_USED", "ASSISTANT_ACTION_EXPIRED", "ASSISTANT_ACTION_CHANGED"];
+```
+
+***
 
 ### AUDIT\_ERROR\_CODES
 
@@ -4018,7 +10820,7 @@ const AUDIT_ERROR_CODES: readonly [];
 ### AUTH\_ERROR\_CODES
 
 ```ts
-const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED"];
+const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD"];
 ```
 
 ***
@@ -4044,6 +10846,16 @@ Where a client with `tokens: 'server'` asks the backend-for-frontend for the ses
 
 ***
 
+### DEFAULT\_PART\_SIZE
+
+```ts
+const DEFAULT_PART_SIZE: number;
+```
+
+The server's default part size, 8 MB. Files up to this size go as a single upload by default.
+
+***
+
 ### DEFAULT\_SIGN\_IN\_METHODS
 
 ```ts
@@ -4057,7 +10869,7 @@ The methods to show by default, in this order: every provider, then the password
 ### FILES\_ERROR\_CODES
 
 ```ts
-const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE"];
+const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"];
 ```
 
 ***
@@ -4080,11 +10892,78 @@ The key under which the token is kept by default.
 
 ***
 
+### LICENSING\_ERROR\_CODES
+
+```ts
+const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"];
+```
+
+***
+
 ### NOTIFICATION\_ERROR\_CODES
 
 ```ts
 const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE"];
 ```
+
+***
+
+### PART\_SHA256\_HEADER
+
+```ts
+const PART_SHA256_HEADER: "X-Egradx-Part-Sha256" = 'X-Egradx-Part-Sha256';
+```
+
+The header that carries a part's SHA-256, in hex.
+
+***
+
+### PERMISSION\_NOT\_HELD
+
+```ts
+const PERMISSION_NOT_HELD: "PERMISSION_NOT_HELD" = 'PERMISSION_NOT_HELD';
+```
+
+The error code of a refusal by the no-escalation rule (403).
+
+***
+
+### PROBE\_ERROR\_CODES
+
+```ts
+const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"];
+```
+
+***
+
+### TRUSTED\_DEVICE\_HEADER
+
+```ts
+const TRUSTED_DEVICE_HEADER: "X-Egradx-Trusted-Device" = 'X-Egradx-Trusted-Device';
+```
+
+A remembered device of two-factor sign-in, sent on later sign-ins so the second factor is skipped
+(docs/auth/two-factor.md). Behind a backend-for-frontend, it adds it from an HttpOnly cookie.
+
+***
+
+### TWO\_FACTOR\_CHALLENGE\_ENDED
+
+```ts
+const TWO_FACTOR_CHALLENGE_ENDED: readonly string[];
+```
+
+The codes after which a challenge is used up: sign in again.
+
+***
+
+### UNLICENSED\_BACKEND
+
+```ts
+const UNLICENSED_BACKEND: LicenseSummary;
+```
+
+The answer of a backend that licenses nothing (Node and Python backends until L2).
 
 ## Functions
 
@@ -4108,6 +10987,26 @@ function acceptList(accept): string[];
 
 ***
 
+### accessOf()
+
+```ts
+function accessOf(session): Access;
+```
+
+The `Access` of a session (or of none: holds nothing).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `session` | [`AccessSession`](#accesssession) \| `null` \| `undefined` |
+
+#### Returns
+
+[`Access`](#access)
+
+***
+
 ### asApiError()
 
 ```ts
@@ -4125,6 +11024,66 @@ Any failure as an EgradxApiError: what the server said, or that nothing came bac
 #### Returns
 
 [`EgradxApiError`](#egradxapierror)
+
+***
+
+### assistantAvailable()
+
+```ts
+function assistantAvailable(profile): boolean;
+```
+
+Whether the person may use the assistant here: on, and they hold egradx.assistant.use. Setup is shown separately.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `profile` | [`AssistantProfile`](#assistantprofile) \| `undefined` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### assistantEventError()
+
+```ts
+function assistantEventError(data): EgradxApiError;
+```
+
+The error event's envelope as an EgradxApiError.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `data` | `unknown` |
+
+#### Returns
+
+[`EgradxApiError`](#egradxapierror)
+
+***
+
+### assistantReady()
+
+```ts
+function assistantReady(profile): boolean;
+```
+
+Whether the assistant is set up for the person: otherwise show `profile.setup.message` instead of a chat box.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `profile` | [`AssistantProfile`](#assistantprofile) \| `undefined` |
+
+#### Returns
+
+`boolean`
 
 ***
 
@@ -4196,6 +11155,110 @@ decides; this only saves sending a file it would refuse.
 #### Returns
 
 [`EgradxApiError`](#egradxapierror) \| `null`
+
+***
+
+### createAssistantApi()
+
+```ts
+function createAssistantApi(client): AssistantApi;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`AssistantApi`](#assistantapi)
+
+***
+
+### createAssistantChat()
+
+```ts
+function createAssistantChat(client, options?): AssistantChat;
+```
+
+One conversation with the assistant, as a panel shows it: the messages, the answer streaming in (its text so far,
+tool status lines, action cards, citations), usage, the error, stop, and confirming or rejecting a card. Follows the
+session: a change of person or organization starts over.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`AssistantChatOptions`](#assistantchatoptions) |
+
+#### Returns
+
+[`AssistantChat`](#assistantchat)
+
+***
+
+### createAssistantHistory()
+
+```ts
+function createAssistantHistory(client, options?): AssistantHistory;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | \{ `pageSize?`: `number`; \} |
+| `options.pageSize?` | `number` |
+
+#### Returns
+
+[`AssistantHistory`](#assistanthistory)
+
+***
+
+### createAssistantProfile()
+
+```ts
+function createAssistantProfile(client, options?): EgradxQuery<AssistantProfile>;
+```
+
+The profile for a screen, reloaded when the session changes.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | \{ `screen?`: `string`; \} |
+| `options.screen?` | `string` |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`AssistantProfile`](#assistantprofile)\>
+
+***
+
+### createAssistantSetup()
+
+```ts
+function createAssistantSetup(client): AssistantSetupStore;
+```
+
+The organization's assistant setup (the signed-in person's organization): its settings and the providers and models
+the application enables. Each change reloads it. Needs egradx.assistant.manage or egradx.assistant.keys.manage.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`AssistantSetupStore`](#assistantsetupstore)
 
 ***
 
@@ -4370,6 +11433,64 @@ rendering, storage blocked) nothing is kept, and a provider sign-in still works,
 
 ***
 
+### createLicense()
+
+```ts
+function createLicense(client): EgradxQuery<LicenseSummary>;
+```
+
+The licence summary, loaded for the signed-in person and again on `reload()`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`LicenseSummary`](#licensesummary)\>
+
+***
+
+### createLicenseAdmin()
+
+```ts
+function createLicenseAdmin(client): LicenseAdmin;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`LicenseAdmin`](#licenseadmin)
+
+***
+
+### createLicenseDetails()
+
+```ts
+function createLicenseDetails(client): EgradxQuery<LicenseDetails>;
+```
+
+The licence's details (egradx.license.read).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`LicenseDetails`](#licensedetails)\>
+
+***
+
 ### createNotificationChannels()
 
 ```ts
@@ -4430,6 +11551,565 @@ The kinds of message the application sends, with the channels and templates each
 #### Returns
 
 [`EgradxQuery`](#egradxquery)\<[`NotificationTypeView`](#notificationtypeview)[]\>
+
+***
+
+### createOrganizationSecurity()
+
+```ts
+function createOrganizationSecurity(client): OrganizationSecuritySettings;
+```
+
+The signed-in organization's sign-in rules: whether two-factor is required, and whether text codes may be used.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`OrganizationSecuritySettings`](#organizationsecuritysettings)
+
+***
+
+### createProbeAdmin()
+
+```ts
+function createProbeAdmin(client): ProbeAdmin;
+```
+
+Typed calls for every probe REST endpoint, through the client's signed-in fetch.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`ProbeAdmin`](#probeadmin)
+
+***
+
+### createProbeAssignedPacks()
+
+```ts
+function createProbeAssignedPacks(client, probeId): ProbeAssignedPacks;
+```
+
+One probe's own assignments and excludes and its install states, with what an administrator does to them.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `probeId` | `string` |
+
+#### Returns
+
+[`ProbeAssignedPacks`](#probeassignedpacks)
+
+***
+
+### createProbeCapabilities()
+
+```ts
+function createProbeCapabilities(client): EgradxQuery<ProbeCapability[]>;
+```
+
+The capability names the app knows, their words and the packs that provide them.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbeCapability`](#probecapability)[]\>
+
+***
+
+### createProbeCluster()
+
+```ts
+function createProbeCluster(client, clusterId): ProbeClusterQuery;
+```
+
+One cluster, with the changes to it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `clusterId` | `string` |
+
+#### Returns
+
+[`ProbeClusterQuery`](#probeclusterquery)
+
+***
+
+### createProbeClusterPacks()
+
+```ts
+function createProbeClusterPacks(client, clusterId): ProbeClusterPacks;
+```
+
+A cluster's packs and its probes' install states, with assign, unassign, retry and Restart now; each reloads it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `clusterId` | `string` |
+
+#### Returns
+
+[`ProbeClusterPacks`](#probeclusterpacks)
+
+***
+
+### createProbeClusters()
+
+```ts
+function createProbeClusters(client): ProbeClusters;
+```
+
+The organization's clusters, by name, with the changes to them; each change reloads the list.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`ProbeClusters`](#probeclusters)
+
+***
+
+### createProbeDetail()
+
+```ts
+function createProbeDetail(client, probeId): ProbeDetail;
+```
+
+One probe, with what an administrator does to it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `probeId` | `string` |
+
+#### Returns
+
+[`ProbeDetail`](#probedetail)
+
+***
+
+### createProbeLimits()
+
+```ts
+function createProbeLimits(client): EgradxQuery<ProbeLimits>;
+```
+
+The token limits (`GET /egradx/probe/limits`), for the token dialogs.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbeLimits`](#probelimits)\>
+
+***
+
+### createProbeList()
+
+```ts
+function createProbeList(client, options?): ProbeList;
+```
+
+A cluster's probes, or the organization's. For live figures, use `createProbeLive`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`ProbeListOptions`](#probelistoptions) |
+
+#### Returns
+
+[`ProbeList`](#probelist)
+
+***
+
+### createProbeLive()
+
+```ts
+function createProbeLive(client, options?): ProbeLive;
+```
+
+Live probe status for a screen: the probes in view (the organization's, a cluster's, or one), loaded from REST and
+kept current by the live stream; the latest run and work events; and, with `logs` (and `probeId`), the probe's live
+log as a rolling buffer that can be paused. One stream per store: a screen needs only one.
+
+It reloads from REST each time the stream opens, since nothing is replayed. A live figure that arrives while the
+reload is on its way wins over the answer. A `probe` event for a probe not in view (one that just enrolled) reloads.
+It follows the session like every store: a new person or organization starts over.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`ProbeLiveOptions`](#probeliveoptions) |
+
+#### Returns
+
+[`ProbeLive`](#probelive)
+
+***
+
+### createProbePack()
+
+```ts
+function createProbePack(client, packId): EgradxQuery<ProbePackDetail>;
+```
+
+A pack and its versions, newest first, with their manifests.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `packId` | `string` |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbePackDetail`](#probepackdetail)\>
+
+***
+
+### createProbePackAdmin()
+
+```ts
+function createProbePackAdmin(client): ProbePackAdmin;
+```
+
+Typed calls for every pack endpoint, through the client's signed-in fetch.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`ProbePackAdmin`](#probepackadmin)
+
+***
+
+### createProbePackProblems()
+
+```ts
+function createProbePackProblems(client): EgradxQuery<ProbePackProblem[]>;
+```
+
+Files the app's pack sources hold that it couldn't use, and why.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbePackProblem`](#probepackproblem)[]\>
+
+***
+
+### createProbePackPublishers()
+
+```ts
+function createProbePackPublishers(client): EgradxQuery<ProbePackPublisher[]>;
+```
+
+The publisher keys the app trusts (read-only).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbePackPublisher`](#probepackpublisher)[]\>
+
+***
+
+### createProbePackRequests()
+
+```ts
+function createProbePackRequests(client, options?): EgradxQuery<ProbePackRequest[]>;
+```
+
+What probe windows asked for, newest first.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbePackRequest`](#probepackrequest)[]\>
+
+***
+
+### createProbePacks()
+
+```ts
+function createProbePacks(client): ProbePacks;
+```
+
+The organization's catalogue, by name, with upload, sync and withdraw; each reloads it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`ProbePacks`](#probepacks-1)
+
+***
+
+### createProbeResults()
+
+```ts
+function createProbeResults(client, filter?): ProbeResults;
+```
+
+Results waiting for a handler, parked or unhandled, oldest first, with retry and discard.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `filter` | [`ProbeResultFilter`](#proberesultfilter) |
+
+#### Returns
+
+[`ProbeResults`](#proberesults)
+
+***
+
+### createProbeRunLog()
+
+```ts
+function createProbeRunLog(client, runId): EgradxQuery<ProbeRunLog>;
+```
+
+A run's stored log: the record, unlike the best-effort live log.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `runId` | `string` |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbeRunLog`](#proberunlog)\>
+
+***
+
+### createProbeRuns()
+
+```ts
+function createProbeRuns(
+   client, 
+   workId, 
+   options?
+): EgradxQuery<ProbeRun[]>;
+```
+
+A work's runs, newest first, each with its files and result.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `workId` | `string` |
+| `options` | \{ `limit?`: `number`; \} |
+| `options.limit?` | `number` |
+
+#### Returns
+
+[`EgradxQuery`](#egradxquery)\<[`ProbeRun`](#proberun)[]\>
+
+***
+
+### createProbeScript()
+
+```ts
+function createProbeScript(
+   client, 
+   name, 
+   version?
+): ProbeScriptQuery;
+```
+
+A script's current version, or one version (`version`), with its content, stop script and files.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `name` | `string` |
+| `version?` | `number` |
+
+#### Returns
+
+[`ProbeScriptQuery`](#probescriptquery)
+
+***
+
+### createProbeScripts()
+
+```ts
+function createProbeScripts(client): ProbeScripts;
+```
+
+The organization's scripts, by name.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`ProbeScripts`](#probescripts)
+
+***
+
+### createProbeSession()
+
+```ts
+function createProbeSession(client, probeId): ProbeSessionQuery;
+```
+
+A probe's session: `data` is null when it has none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `probeId` | `string` |
+
+#### Returns
+
+[`ProbeSessionQuery`](#probesessionquery)
+
+***
+
+### createProbeTokens()
+
+```ts
+function createProbeTokens(client, clusterId): ProbeTokens;
+```
+
+A cluster's enrolment tokens and activation keys, newest first, without their secrets.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `clusterId` | `string` |
+
+#### Returns
+
+[`ProbeTokens`](#probetokens)
+
+***
+
+### createProbeWorkItem()
+
+```ts
+function createProbeWorkItem(client, workId): ProbeWorkItem;
+```
+
+One piece of work.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `workId` | `string` |
+
+#### Returns
+
+[`ProbeWorkItem`](#probeworkitem)
+
+***
+
+### createProbeWorkList()
+
+```ts
+function createProbeWorkList(
+   client, 
+   clusterId, 
+   filter?
+): ProbeWorkList;
+```
+
+A cluster's work, newest first, with sending and cancelling.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `clusterId` | `string` |
+| `filter` | [`ProbeWorkFilter`](#probeworkfilter) |
+
+#### Returns
+
+[`ProbeWorkList`](#probeworklist)
 
 ***
 
@@ -4504,6 +12184,48 @@ How the signed-in person can sign in: whether they have a password, and the prov
 
 ***
 
+### createTwoFactorSettings()
+
+```ts
+function createTwoFactorSettings(client): TwoFactorSettings;
+```
+
+The signed-in person's two-factor sign-in: their methods, adding and removing them, and remembered devices.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+[`TwoFactorSettings`](#twofactorsettings)
+
+***
+
+### downloadProbeRunFile()
+
+```ts
+function downloadProbeRunFile(client, file): Promise<void>;
+```
+
+Saves a run's file under its name, read through egradx-file-storage with the session (not from the probe). Rejects
+with NOT_FOUND when the file was not stored (`storedFileId` is null; `error` says why).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `file` | `Pick`\<[`ProbeRunFile`](#proberunfile), `"storedFileId"` \| `"name"`\> |
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
 ### errorFromResponse()
 
 ```ts
@@ -4521,6 +12243,26 @@ Reads a failed response's body and turns it into an EgradxApiError.
 #### Returns
 
 `Promise`\<[`EgradxApiError`](#egradxapierror)\>
+
+***
+
+### eventJson()
+
+```ts
+function eventJson(event): unknown;
+```
+
+An event's data as JSON; undefined when it is missing or malformed, so the frame is skipped.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | [`ServerSentEvent`](#serversentevent) |
+
+#### Returns
+
+`unknown`
 
 ***
 
@@ -4616,6 +12358,27 @@ One record, if the caller may see it.
 
 ***
 
+### holdsAll()
+
+```ts
+function holdsAll(held, required): boolean;
+```
+
+Whether `held` includes every one of `required`: the person is "within" them. Nothing required is always within.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `held` | `Iterable`\<`string`\> |
+| `required` | `Iterable`\<`string`\> |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### isEgradxErrorBody()
 
 ```ts
@@ -4634,10 +12397,50 @@ function isEgradxErrorBody(body): body is EgradxErrorBody;
 
 ***
 
+### isLicenseError()
+
+```ts
+function isLicenseError(error): error is EgradxApiError;
+```
+
+True for a refusal by licensing (any LICENSE_* code).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `error` | `unknown` |
+
+#### Returns
+
+`error is EgradxApiError`
+
+***
+
+### keyStatus()
+
+```ts
+function keyStatus(value): AssistantKeyStatus;
+```
+
+A KeyStatus with only its declared fields: whatever else came back (never a key) is left out.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | [`AssistantKeyStatus`](#assistantkeystatus) |
+
+#### Returns
+
+[`AssistantKeyStatus`](#assistantkeystatus)
+
+***
+
 ### localStorageTokenStore()
 
 ```ts
-function localStorageTokenStore(key?): TokenStore;
+function localStorageTokenStore(key?, trustedDeviceKey?): TokenStore;
 ```
 
 Keeps the session in localStorage under one key. Works during server rendering too: with no
@@ -4654,6 +12457,7 @@ fields are stored here.
 | Parameter | Type | Default value |
 | ------ | ------ | ------ |
 | `key` | `string` | `'egradx.session'` |
+| `trustedDeviceKey` | `string` | `'egradx.trustedDevice'` |
 
 #### Returns
 
@@ -4673,11 +12477,59 @@ Keeps the session in memory only: for tests, scripts, and server-side code.
 
 | Parameter | Type | Default value |
 | ------ | ------ | ------ |
-| `initial` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` | `null` |
+| `initial` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` | `null` |
 
 #### Returns
 
 [`TokenStore`](#tokenstore)
+
+***
+
+### missingPermissions()
+
+```ts
+function missingPermissions(held, required): string[];
+```
+
+Those of `required` not in `held`, in order, without repeats.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `held` | `Iterable`\<`string`\> |
+| `required` | `Iterable`\<`string`\> |
+
+#### Returns
+
+`string`[]
+
+***
+
+### openEventStream()
+
+```ts
+function openEventStream(client, options): () => void;
+```
+
+The reconnecting SSE connection every live stream of the client shares: the notification inbox's and the probes'.
+
+Requests go through the client's fetch, so every attempt carries the current token and a 401 is refreshed once
+before the stream gives up. Reconnects back off exponentially, up to 30 s. In a browser the connection is released
+while the page is hidden and reopened when it is shown again. A 4xx other than 429 closes it for good.
+
+Returns a function that closes the stream.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`EventStreamOptions`](#eventstreamoptions) |
+
+#### Returns
+
+() => `void`
 
 ***
 
@@ -4711,6 +12563,39 @@ Returns a function that closes the stream.
 
 ***
 
+### openProbeLiveStream()
+
+```ts
+function openProbeLiveStream(
+   client, 
+   filter, 
+   handlers
+): () => void;
+```
+
+Opens the organization's live probe stream (`GET /egradx/probe/live`), on the application's backend. Same behaviour
+as `openNotificationStream`: the current token on each attempt and one refresh on a 401, reconnects backing off up
+to 30 s, released while the page is hidden, `onStatus`. A refusal (4xx) closes it for good and reaches `onError`.
+
+Nothing is replayed: reload what the screen shows from REST each time the status becomes `open` (`createProbeLive`
+does that). Frames that are malformed or miss their ids are skipped.
+
+Returns a function that closes the stream.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `filter` | [`ProbeLiveFilter`](#probelivefilter) |
+| `handlers` | [`ProbeLiveHandlers`](#probelivehandlers) |
+
+#### Returns
+
+() => `void`
+
+***
+
 ### organizationChoices()
 
 ```ts
@@ -4728,6 +12613,103 @@ The organizations to choose from, when `error` is ORG_SELECTION_REQUIRED; otherw
 #### Returns
 
 [`OrganizationChoice`](#organizationchoice)[] \| `undefined`
+
+***
+
+### packEventKey()
+
+```ts
+function packEventKey(probeId, packId): string;
+```
+
+The key the live store keeps a probe's latest event for one pack under.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `packId` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### permissionsNotHeld()
+
+```ts
+function permissionsNotHeld(error): string[] | undefined;
+```
+
+The permissions a `PERMISSION_NOT_HELD` refusal names (`details.missing`, at most 20; empty when it named none), or
+`undefined` for any other error. Reads an EgradxApiError, or anything shaped like one (`{ code, details }`).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `error` | `unknown` |
+
+#### Returns
+
+`string`[] \| `undefined`
+
+***
+
+### postEventStream()
+
+```ts
+function postEventStream(
+   client, 
+   path, 
+   body, 
+   options?
+): AsyncGenerator<ServerSentEvent>;
+```
+
+POSTs `body` as JSON and reads the reply as a text/event-stream, one event at a time: for a stream that answers a
+request (an assistant turn), which `EventSource` can't send. Nothing reconnects: a POST is not resumed. Goes through
+the client's fetch, so it carries the current token (or, behind a backend-for-frontend, its cookies) and a 401 is
+refreshed once.
+
+A refusal before the stream starts (any non-2xx, or a reply that isn't an event stream) throws the EgradxApiError.
+Aborting `signal` ends the request; the generator then throws the abort (`signal.aborted` tells it apart).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `path` | `string` |
+| `body` | `unknown` |
+| `options` | [`PostEventStreamOptions`](#posteventstreamoptions) |
+
+#### Returns
+
+`AsyncGenerator`\<[`ServerSentEvent`](#serversentevent)\>
+
+***
+
+### probeTimeMillis()
+
+```ts
+function probeTimeMillis(value): number | null;
+```
+
+A probe time as epoch milliseconds, or null. Accepts both forms the hub sends: `2026-11-10T09:15:00Z` (no fraction
+when it is zero) and `2026-11-10T09:15:01.250Z`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`number` \| `null`
 
 ***
 
@@ -4771,6 +12753,50 @@ Who to sign up, when a provider sign-in was answered with SIGNUP_REQUIRED; other
 
 ***
 
+### readAssistantEvents()
+
+```ts
+function readAssistantEvents(body): AsyncGenerator<AssistantRawEvent>;
+```
+
+Reads an assistant turn's text/event-stream body (README section 9): each frame's event and its data as JSON;
+comments skipped, CR LF read as LF, reads split anywhere (even inside a character's bytes). Unknown events are passed
+on: callers ignore them.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\> |
+
+#### Returns
+
+`AsyncGenerator`\<[`AssistantRawEvent`](#assistantrawevent)\>
+
+***
+
+### readEvents()
+
+```ts
+function readEvents(body): AsyncGenerator<ServerSentEvent>;
+```
+
+Parses a text/event-stream body: `event:` and `data:` fields, blank-line separated; comments (`:ping`) skipped. A
+field's value loses one leading space, and several `data:` lines join with newlines. Lines may end in \n, \r\n or
+\r, and may be split anywhere across chunks.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\> |
+
+#### Returns
+
+`AsyncGenerator`\<[`ServerSentEvent`](#serversentevent)\>
+
+***
+
 ### readProviderCallback()
 
 ```ts
@@ -4790,6 +12816,28 @@ typed by anyone.
 #### Returns
 
 [`ProviderCallback`](#providercallback) \| `null`
+
+***
+
+### resetMemberTwoFactor()
+
+```ts
+function resetMemberTwoFactor(client, userId): Promise<void>;
+```
+
+An administrator resets a member's two-factor, for someone who lost their phone: all their methods and remembered
+devices go. Where two-factor is required, they set it up again at the next sign-in. Needs `egradx.user.manage`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `userId` | `string` |
+
+#### Returns
+
+`Promise`\<`void`\>
 
 ***
 
@@ -4836,6 +12884,26 @@ How long to wait, in seconds, when `error` is AUTH_TOO_MANY_ATTEMPTS (429); othe
 
 ***
 
+### rolePermissions()
+
+```ts
+function rolePermissions(role): string[];
+```
+
+The permission names a role grants.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `role` | [`RoleGrants`](#rolegrants) \| `null` \| `undefined` |
+
+#### Returns
+
+`string`[]
+
+***
+
 ### safeReturnTo()
 
 ```ts
@@ -4869,11 +12937,52 @@ application cached for the previous scope must go.
 
 | Parameter | Type |
 | ------ | ------ |
-| `session` | \| `Pick`\<\{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \}, `"user"` \| `"organizationId"`\> \| `null` |
+| `session` | \| `Pick`\<\{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \}, `"user"` \| `"organizationId"`\> \| `null` |
 
 #### Returns
 
 `string`
+
+***
+
+### settingsChange()
+
+```ts
+function settingsChange(settings, patch?): AssistantSettingsChange;
+```
+
+The settings change that keeps everything as read, with `patch` on top: for a screen that changes only some fields.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | [`AssistantSettings`](#assistantsettings) |
+| `patch` | `Partial`\<[`AssistantSettingsChange`](#assistantsettingschange)\> |
+
+#### Returns
+
+[`AssistantSettingsChange`](#assistantsettingschange)
+
+***
+
+### twoFactorChallenge()
+
+```ts
+function twoFactorChallenge(error): TwoFactorChallenge | undefined;
+```
+
+The challenge to finish, when `error` is TWO_FACTOR_REQUIRED; otherwise undefined.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `error` | `unknown` |
+
+#### Returns
+
+[`TwoFactorChallenge`](#twofactorchallenge) \| `undefined`
 
 ***
 
@@ -4904,3 +13013,25 @@ EgradxApiError: `const me = unwrap(await egradx.auth.GET('/egradx/auth/me'))`.
 #### Returns
 
 `T`
+
+***
+
+### withLivePackEvents()
+
+```ts
+function withLivePackEvents(installs, events): ProbePackInstall[];
+```
+
+Install states from REST with the live `pack` events that arrived since laid over them: an event's state, version and
+progress win; a pack first seen live is added (wanted version only); `removed` takes it away.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `installs` | readonly [`ProbePackInstall`](#probepackinstall)[] |
+| `events` | `ReadonlyMap`\<`string`, [`ProbePackEvent`](#probepackevent)\> |
+
+#### Returns
+
+[`ProbePackInstall`](#probepackinstall)[]

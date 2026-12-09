@@ -1,0 +1,66 @@
+---
+title: Run a script every 5 minutes
+description: Send work with a cron schedule in a time zone, with a start and an end, or a simple repeating interval — and how runs pass a value to the next one.
+---
+
+<Parity id="probe.work" />
+
+The probe runs the schedule from its own disk, so it keeps running through its restarts and while the hub can't be reached ([sending work to probes](/docs/guides/probe-work)).
+
+You need a registered script ([send work to a cluster](/docs/recipes/send-work-to-a-cluster#1-register-the-script)) and `egradx.probe.manage`.
+
+## 1. Send it with a cron schedule
+
+The cron expression is Quartz syntax, as before: 6 or 7 fields, starting with **seconds**. `0 0/5 * * * ?` is every 5 minutes, on the minute.
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "check-host", "parameters": { "host": "10.0.0.5" },
+        "schedule": { "type": "cron", "cron": "0 0/5 * * * ?", "timeZone": "Europe/London" },
+        "runTimeoutSeconds": 60 }'
+```
+
+- **`timeZone`** is the zone the expression is read in; UTC by default. It matters for hours and days, such as `0 0 8 ? * MON-FRI` (8 am on weekdays).
+- **`runTimeoutSeconds`**: keep it shorter than the interval. A run that falls due while the last one is still going is skipped, since work never overlaps itself.
+
+## 2. Or a simple interval
+
+```json title="schedule"
+{ "type": "repeat", "interval": 5, "intervalUnit": "minutes", "repeatCount": 0 }
+```
+
+`intervalUnit` is `seconds`, `minutes` or `hours`. `repeatCount` is how many runs follow the first one: `0` runs for ever, `2` runs three times in all.
+
+## 3. Limit it in time
+
+Add `startAt` and `endAt`, in epoch milliseconds, to any schedule:
+
+```json title="schedule"
+{ "type": "cron", "cron": "0 0/5 * * * ?", "startAt": 1793491200000, "endAt": 1796083200000 }
+```
+
+No run happens before the start or after the end. After the end, the work becomes `finished`. Without an end, cron and `repeatCount: 0` run until you [cancel the work](/docs/recipes/cancel-probe-work).
+
+## 4. Pass a value from run to run
+
+A run can leave a value for the next run of the same work in `variableMap`'s `instructionRunInfo`; the next run reads it as `lastInstructionRunInfo`:
+
+```js
+var last = lastInstructionRunInfo == null ? null : lastInstructionRunInfo.get('status');
+var status = 'up';   // check the host here
+variableMap.put('instructionRunInfo', { status: status });
+({ status: status, changed: last != null && last !== status })
+```
+
+## 5. Watch the runs
+
+```sh
+curl -s "$API/egradx/probe/work/$WORK_ID/runs?limit=20" -H "Authorization: Bearer $TOKEN"
+```
+
+Newest first. The work stays `accepted` while its schedule has runs left, and its `runCount` grows.
+
+## See also
+
+- [Schedules](/docs/guides/probe-work#schedules) · [Writing probe scripts](/docs/guides/probe-scripts) · [Cancel work](/docs/recipes/cancel-probe-work)

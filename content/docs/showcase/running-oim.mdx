@@ -23,10 +23,13 @@ docker compose up --build
 | Every email OIM sends | `http://localhost:8025` (Mailpit) |
 | Traces | `http://localhost:16686` (Jaeger) |
 | Metrics | `http://localhost:9090` (Prometheus) |
+| Redis | `localhost:6379` (container `egradx-oim-redis`) |
+
+The backend reaches Redis as `REDIS_HOST=redis`, `REDIS_PORT=6379`, and coordinates its instances through it with `egradx-redis` ([two instances: in OIM](/docs/recipes/two-instances#in-oim)).
 
 ## Any backend, either frontend
 
-Add the override files: the database, mail, tracing and frontend stay the same.
+Add the override files: the database, Redis, mail, tracing and frontend stay the same. Every backend uses the `redis` service with the same `REDIS_HOST` and `REDIS_PORT`.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.node.yml up --build      # the Node backend
@@ -64,6 +67,40 @@ cd apps/egradx-oim/frontend && npm install && npm run dev
 ```
 
 The Node and Python backends take the same environment variables, with `APP_PROFILE=local`. Their READMEs (`backend-node/README.md`, `backend-python/README.md`) have the commands.
+
+| Variable | Default | What it does (every backend) |
+|---|---|---|
+| `REDIS_HOST` | `localhost` | The Redis `egradx-redis` coordinates instances through |
+| `REDIS_PORT` | `6379` | Its port |
+| `EGRADX_REDIS_ENABLED` | `true`; `false` in the `local` profile | Off, each instance counts, caches and pushes on its own |
+| `EGRADX_REDIS_KEYPREFIX` | `egradx:` | Starts every key and channel |
+
+To try two instances on your machine, start Redis (`docker compose up -d redis`), and run two backends on different ports (`SERVER_PORT`, `EGRADX_GRPC_PORT`) against one database with `EGRADX_REDIS_ENABLED=true`. A probe connected to one shows live on the other's screens.
+
+## A probe
+
+All three backends serve the probe hub ([probe service](/docs/guides/probes)): the admin API under `/api/egradx/probe/**`, and the gateway on its own gRPC port, `EGRADX_GRPC_PORT` (9090 by default), in plain text. `EGRADX_GRPC_HOST` names one address to listen on; every address by default.
+
+1. As the demo organization's administrator, add a cluster and a probe through the admin API ([enrol a probe](/docs/recipes/enrol-a-probe)), and copy the probe's enrolment token.
+2. Start [the probe program](/docs/guides/probe-program) with it:
+
+```sh
+mvn -f probes/pom.xml clean package -DskipTests
+EGRADX_PROBE_CLIENT_HUB=http://localhost:9090 EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN=egpe_... \
+  java -jar probes/egradx-probe-client/target/egradx-probe-client-1.0.0-exec.jar
+```
+
+3. Stop and start the backend: the probe reconnects and resumes its session by itself.
+
+In Docker, `docker-compose.yml` doesn't publish the gRPC port, since Prometheus has 9090 on the host. To reach it from the host, add a mapping such as `"9091:9090"` to the backend, and use `http://localhost:9091`.
+
+## The backend tests
+
+```sh
+cd apps/egradx-oim/backend && mvn clean test
+```
+
+They need no Docker: they use a PostgreSQL on `localhost:5432` (`postgres`/`postgres`, or `EGRADX_TEST_PG_HOST`, `_PORT`, `_USER` and `_PASSWORD`), as the SDK's own tests do, and drop and recreate their database on each run.
 
 ## The browser tests
 

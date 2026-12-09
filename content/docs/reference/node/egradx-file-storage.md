@@ -84,15 +84,18 @@ new EgradxFileException(
 ): EgradxFileException;
 ```
 
+`details`: for the error body, such as the parts still missing.
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `status` | `number` |
-| `code` | \| `"FILE_TOO_LARGE"` \| `"FILE_TYPE_NOT_ALLOWED"` \| `"FILE_EMPTY"` \| `"FILE_REJECTED"` \| `"FILE_STORAGE_UNAVAILABLE"` |
+| `code` | `FileErrorCode` |
 | `message` | `string` |
-| `options` | \{ `cause?`: `unknown`; \} |
+| `options` | \{ `cause?`: `unknown`; `details?`: `Record`\<`string`, `unknown`\>; \} |
 | `options.cause?` | `unknown` |
+| `options.details?` | `Record`\<`string`, `unknown`\> |
 
 ###### Returns
 
@@ -100,20 +103,24 @@ new EgradxFileException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-22)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
 
 #### Properties
 
-| Property | Modifier | Type | Default value | Inherited from |
-| ------ | ------ | ------ | ------ | ------ |
-| <a id="property-code"></a> `code` | `readonly` | `Code` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) |
-| <a id="property-details"></a> `details` | `readonly` | `unknown` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`details`](/docs/reference/node/egradx-sdk) |
-| <a id="property-status"></a> `status` | `readonly` | `number` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`status`](/docs/reference/node/egradx-sdk) |
-| <a id="property-file_empty"></a> `FILE_EMPTY` | `readonly` | `"FILE_EMPTY"` | `'FILE_EMPTY'` | - |
-| <a id="property-file_rejected"></a> `FILE_REJECTED` | `readonly` | `"FILE_REJECTED"` | `'FILE_REJECTED'` | - |
-| <a id="property-file_storage_unavailable"></a> `FILE_STORAGE_UNAVAILABLE` | `readonly` | `"FILE_STORAGE_UNAVAILABLE"` | `'FILE_STORAGE_UNAVAILABLE'` | - |
-| <a id="property-file_too_large"></a> `FILE_TOO_LARGE` | `readonly` | `"FILE_TOO_LARGE"` | `'FILE_TOO_LARGE'` | - |
-| <a id="property-file_type_not_allowed"></a> `FILE_TYPE_NOT_ALLOWED` | `readonly` | `"FILE_TYPE_NOT_ALLOWED"` | `'FILE_TYPE_NOT_ALLOWED'` | - |
+| Property | Modifier | Type | Default value | Description | Inherited from |
+| ------ | ------ | ------ | ------ | ------ | ------ |
+| <a id="property-code"></a> `code` | `readonly` | `Code` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details"></a> `details` | `readonly` | `unknown` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status"></a> `status` | `readonly` | `number` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`status`](/docs/reference/node/egradx-sdk) |
+| <a id="property-file_empty"></a> `FILE_EMPTY` | `readonly` | `"FILE_EMPTY"` | `'FILE_EMPTY'` | - | - |
+| <a id="property-file_part_checksum_mismatch"></a> `FILE_PART_CHECKSUM_MISMATCH` | `readonly` | `"FILE_PART_CHECKSUM_MISMATCH"` | `'FILE_PART_CHECKSUM_MISMATCH'` | A part whose bytes do not match the SHA-256 sent with it. A 400. | - |
+| <a id="property-file_part_invalid"></a> `FILE_PART_INVALID` | `readonly` | `"FILE_PART_INVALID"` | `'FILE_PART_INVALID'` | A part with a number outside the upload, or not the size it must be. A 400. | - |
+| <a id="property-file_rejected"></a> `FILE_REJECTED` | `readonly` | `"FILE_REJECTED"` | `'FILE_REJECTED'` | - | - |
+| <a id="property-file_storage_unavailable"></a> `FILE_STORAGE_UNAVAILABLE` | `readonly` | `"FILE_STORAGE_UNAVAILABLE"` | `'FILE_STORAGE_UNAVAILABLE'` | - | - |
+| <a id="property-file_too_large"></a> `FILE_TOO_LARGE` | `readonly` | `"FILE_TOO_LARGE"` | `'FILE_TOO_LARGE'` | - | - |
+| <a id="property-file_type_not_allowed"></a> `FILE_TYPE_NOT_ALLOWED` | `readonly` | `"FILE_TYPE_NOT_ALLOWED"` | `'FILE_TYPE_NOT_ALLOWED'` | - | - |
+| <a id="property-file_upload_expired"></a> `FILE_UPLOAD_EXPIRED` | `readonly` | `"FILE_UPLOAD_EXPIRED"` | `'FILE_UPLOAD_EXPIRED'` | An upload left unfinished past its expiry: start again. A 410. | - |
+| <a id="property-file_upload_incomplete"></a> `FILE_UPLOAD_INCOMPLETE` | `readonly` | `"FILE_UPLOAD_INCOMPLETE"` | `'FILE_UPLOAD_INCOMPLETE'` | Finishing an upload some of whose parts have not arrived: `details.missingParts`. A 409. | - |
 
 ***
 
@@ -170,6 +177,63 @@ new EgradxFileService(
 
 #### Methods
 
+##### abandonExpiredUploads()
+
+```ts
+abandonExpiredUploads(limit): Promise<number>;
+```
+
+Abandons uploads left unfinished past their expiry, up to `limit` of them; returns how many were abandoned.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `limit` | `number` |
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### abortUpload()
+
+```ts
+abortUpload(caller, uploadId): Promise<void>;
+```
+
+Abandons an upload: its parts are removed. An expired one may still be abandoned.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `uploadId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### completeUpload()
+
+```ts
+completeUpload(caller, uploadId): Promise<EgradxFileDto>;
+```
+
+Joins the parts into the file, checks it as a single upload is (scanners, then the record), and ends the upload.
+Refuses with FILE_UPLOAD_INCOMPLETE (details.missingParts), FILE_UPLOAD_EXPIRED, FILE_REJECTED and FILE_STORAGE_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `uploadId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxFileDto`](#egradxfiledto)\>
+
 ##### delete()
 
 ```ts
@@ -207,6 +271,25 @@ The file's details; NotFoundException when there is no such file in the caller's
 ###### Returns
 
 `Promise`\<[`EgradxFileDto`](#egradxfiledto)\>
+
+##### getUpload()
+
+```ts
+getUpload(caller, uploadId): Promise<EgradxFileUploadDto>;
+```
+
+What has arrived of an upload, so a client can send the rest. NotFoundException for one not the caller's; FILE_UPLOAD_EXPIRED.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `uploadId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxFileUploadDto`](#egradxfileuploaddto)\>
 
 ##### list()
 
@@ -257,6 +340,37 @@ Opens a file's bytes, all of them or one range, or (with pre-signed downloads on
 ###### Returns
 
 `Promise`\<[`EgradxFileContent`](#egradxfilecontent)\>
+
+##### putPart()
+
+```ts
+putPart(
+   caller, 
+   uploadId, 
+   partNumber, 
+   contentLength, 
+   body, 
+   sha256?
+): Promise<EgradxFilePartDto>;
+```
+
+Stores one part, replacing an earlier copy of it, and pushes the upload's expiry back. Refuses with FILE_PART_INVALID,
+FILE_PART_CHECKSUM_MISMATCH, FILE_UPLOAD_EXPIRED and FILE_STORAGE_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) | - |
+| `uploadId` | `string` | - |
+| `partNumber` | `number` | - |
+| `contentLength` | `number` | the request's length, or -1 if unknown; a part must be exactly its size |
+| `body` | `Readable` | - |
+| `sha256?` | `string` \| `null` | the part's SHA-256 in hex as the client computed it, checked when given |
+
+###### Returns
+
+`Promise`\<[`EgradxFilePartDto`](#egradxfilepartdto)\>
 
 ##### removePendingBytes()
 
@@ -312,6 +426,26 @@ Replaces the caller's profile photo; the earlier one is deleted. Returns the new
 ###### Returns
 
 `Promise`\<[`EgradxFileDto`](#egradxfiledto)\>
+
+##### startUpload()
+
+```ts
+startUpload(caller, request): Promise<EgradxFileUploadDto>;
+```
+
+Starts a file sent in parts: checked as a single upload is, against the resumable limit. The upload's id becomes the
+file's id. Refuses with FILE_EMPTY, FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED and FILE_STORAGE_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `request` | [`EgradxStartUpload`](#egradxstartupload) |
+
+###### Returns
+
+`Promise`\<[`EgradxFileUploadDto`](#egradxfileuploaddto)\>
 
 ##### upload()
 
@@ -500,6 +634,34 @@ From settings; or pass `client`, an S3Client of the application's (its to config
 
 #### Methods
 
+##### abortParts()
+
+```ts
+abortParts(
+   key, 
+   handle, 
+   _parts
+): Promise<void>;
+```
+
+Removes the parts of an upload that will not be finished.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `_parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`abortParts`](#abortparts-1)
+
 ##### close()
 
 ```ts
@@ -511,6 +673,36 @@ Destroys the client this store made (not one it was given).
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### completeParts()
+
+```ts
+completeParts(
+   key, 
+   handle, 
+   parts, 
+   _contentType
+): Promise<void>;
+```
+
+Joins `parts`, in order, into `key`, and removes the parts.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+| `_contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`completeParts`](#completeparts-1)
 
 ##### delete()
 
@@ -624,6 +816,38 @@ Stores `size` bytes read from `content` under `key`, replacing anything there. O
 
 [`EgradxBlobStore`](#egradxblobstore).[`put`](#put-2)
 
+##### putPart()
+
+```ts
+putPart(
+   key, 
+   handle, 
+   number, 
+   content, 
+   size
+): Promise<string | null>;
+```
+
+Stores part `number`, replacing an earlier copy of it; returns the store's tag for it (null where it has none).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `number` | `number` |
+| `content` | `Readable` |
+| `size` | `number` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`putPart`](#putpart-2)
+
 ##### ready()
 
 ```ts
@@ -644,7 +868,44 @@ Loads the AWS SDK and makes the client: fails if the SDK is not installed.
   `s3`: `__module`;
 \}\>
 
+##### startParts()
+
+```ts
+startParts(key, contentType): Promise<string | null>;
+```
+
+S3's own multipart upload: parts go straight to the bucket, from any instance.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`startParts`](#startparts-1)
+
 ## Interfaces
+
+### EgradxBlobPart
+
+A part received: its number (from 1), size, and the store's tag for it (null where it has none).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-number"></a> `number` | `number` |
+| <a id="property-size"></a> `size` | `number` |
+| <a id="property-tag"></a> `tag` | `string` \| `null` |
+
+***
 
 ### EgradxBlobStore
 
@@ -658,6 +919,56 @@ Where a file's bytes live: local disk or an S3-compatible store. Keys are chosen
 | <a id="property-name-2"></a> `name` | `readonly` | `string` | `local`, `s3`, or an implementation's own name; stored with each file. |
 
 #### Methods
+
+##### abortParts()?
+
+```ts
+optional abortParts(
+   key, 
+   handle, 
+   parts
+): Promise<void>;
+```
+
+Removes the parts of an upload that will not be finished.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### completeParts()?
+
+```ts
+optional completeParts(
+   key, 
+   handle, 
+   parts, 
+   contentType
+): Promise<void>;
+```
+
+Joins `parts`, in order, into `key`, and removes the parts.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+| `contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
 
 ##### delete()
 
@@ -754,6 +1065,53 @@ Stores `size` bytes read from `content` under `key`, replacing anything there. O
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### putPart()?
+
+```ts
+optional putPart(
+   key, 
+   handle, 
+   number, 
+   content, 
+   size
+): Promise<string | null>;
+```
+
+Stores part `number`, replacing an earlier copy of it; returns the store's tag for it (null where it has none).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `number` | `number` |
+| `content` | `Readable` |
+| `size` | `number` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+##### startParts()?
+
+```ts
+optional startParts(key, contentType): Promise<string | null>;
+```
+
+Starts a file to be sent in parts and stored under `key`; returns the store's handle for it (null where it needs none).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
 
 ***
 
@@ -859,8 +1217,22 @@ A stored file, as the API answers it. `contentUrl`: where to download it, relati
 | <a id="property-organizationid-2"></a> `organizationId` | `string` |
 | <a id="property-purpose"></a> `purpose` | `string` |
 | <a id="property-sha256"></a> `sha256` | `string` |
-| <a id="property-size"></a> `size` | `number` |
+| <a id="property-size-1"></a> `size` | `number` |
 | <a id="property-uploadedby"></a> `uploadedBy` | `string` \| `null` |
+
+***
+
+### EgradxFilePartDto
+
+A part that arrived: its number (from 1), its size, and the SHA-256 of its bytes.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-partnumber"></a> `partNumber` | `number` |
+| <a id="property-sha256-1"></a> `sha256` | `string` |
+| <a id="property-size-2"></a> `size` | `number` |
 
 ***
 
@@ -909,15 +1281,16 @@ What the service needs to know of the settings.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-allowedcontenttypes"></a> `allowedContentTypes` | readonly `string`[] |
-| <a id="property-maxsize"></a> `maxSize` | `number` |
-| <a id="property-presigneddownloads"></a> `presignedDownloads` | `boolean` |
-| <a id="property-presignedttlms"></a> `presignedTtlMs` | `number` |
-| <a id="property-profilephoto"></a> `profilePhoto` | `object` |
-| `profilePhoto.contentTypes` | readonly `string`[] |
-| `profilePhoto.maxSize` | `number` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-allowedcontenttypes"></a> `allowedContentTypes` | readonly `string`[] | - |
+| <a id="property-maxsize"></a> `maxSize` | `number` | - |
+| <a id="property-presigneddownloads"></a> `presignedDownloads` | `boolean` | - |
+| <a id="property-presignedttlms"></a> `presignedTtlMs` | `number` | - |
+| <a id="property-profilephoto"></a> `profilePhoto` | `object` | - |
+| `profilePhoto.contentTypes` | readonly `string`[] | - |
+| `profilePhoto.maxSize` | `number` | - |
+| <a id="property-resumable"></a> `resumable?` | [`EgradxResumableSettings`](#egradxresumablesettings) | Large files sent in parts; Java's defaults when absent: on, 8MB parts, 5GB at most, 24 hours. |
 
 ***
 
@@ -932,7 +1305,43 @@ What is being uploaded. `content` is read once.
 | <a id="property-content"></a> `content` | `Readable` |
 | <a id="property-contenttype-1"></a> `contentType` | `string` \| `null` \| `undefined` |
 | <a id="property-name-4"></a> `name` | `string` \| `null` \| `undefined` |
-| <a id="property-size-1"></a> `size` | `number` |
+| <a id="property-size-3"></a> `size` | `number` |
+
+***
+
+### EgradxFileUploadDto
+
+A resumable upload under way: what the file will be, how it is cut into parts (`partSize` for every part but the last,
+which holds the rest), which part numbers (from 1) have arrived, in order, and when it is abandoned unless another part
+arrives.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-contenttype-2"></a> `contentType` | `string` |
+| <a id="property-expiresat"></a> `expiresAt` | `string` |
+| <a id="property-id-1"></a> `id` | `string` |
+| <a id="property-name-5"></a> `name` | `string` |
+| <a id="property-partcount"></a> `partCount` | `number` |
+| <a id="property-partsize"></a> `partSize` | `number` |
+| <a id="property-receivedparts"></a> `receivedParts` | `number`[] |
+| <a id="property-size-4"></a> `size` | `number` |
+
+***
+
+### EgradxResumableSettings
+
+Resumable uploads' settings, as Java's `egradx.files.resumable.*`, in bytes and milliseconds.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-enabled"></a> `enabled` | `boolean` |
+| <a id="property-maxsize-1"></a> `maxSize` | `number` |
+| <a id="property-partsize-1"></a> `partSize` | `number` |
+| <a id="property-ttlms"></a> `ttlMs` | `number` |
 
 ***
 
@@ -950,6 +1359,23 @@ Where the S3-compatible store is, as Java's `egradx.files.s3.*`.
 | <a id="property-pathstyle"></a> `pathStyle?` | `boolean` | Address the bucket in the path rather than the host name; most S3-compatible stores need it. Default false. |
 | <a id="property-region"></a> `region?` | `string` | Default `us-east-1`; any value for most S3-compatible stores. |
 | <a id="property-secretkey"></a> `secretKey?` | `string` \| `null` | - |
+
+***
+
+### EgradxStartUpload
+
+A file to be sent in parts.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-attachedid-2"></a> `attachedId?` | `string` \| `null` |
+| <a id="property-attachedtype-3"></a> `attachedType?` | `string` \| `null` |
+| <a id="property-contenttype-3"></a> `contentType` | `string` \| `null` \| `undefined` |
+| <a id="property-name-6"></a> `name` | `string` \| `null` \| `undefined` |
+| <a id="property-purpose-1"></a> `purpose?` | `string` \| `null` |
+| <a id="property-size-5"></a> `size` | `number` |
 
 ***
 
@@ -972,7 +1398,8 @@ Where the S3-compatible store is, as Java's `egradx.files.s3.*`.
 cleanup(): Promise<number>;
 ```
 
-One clean-up run: removes the bytes of deleted files whose removal failed; returns how many. Never throws.
+One clean-up run: removes the bytes of deleted files whose removal failed, and abandons uploads left unfinished past
+their expiry; returns how many files' bytes were removed. Never throws.
 
 ###### Returns
 
@@ -1074,13 +1501,13 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | <a id="property-allowedcontenttypes-1"></a> `allowedContentTypes?` | `string`[] | Content types that may be uploaded, such as `image/*` or `application/pdf`; empty (the default) allows any. | [`FilesSettings`](#filessettings).`allowedContentTypes` |
 | <a id="property-auth"></a> `auth` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\> | egradx-auth: the file permissions are contributed to it (before auth.start()), and profile photos set through its profiles. | - |
 | <a id="property-backend"></a> `backend?` | `"local"` \| `"s3"` | `local` (a folder, the default) or `s3` (any S3-compatible store; needs @aws-sdk/client-s3 and @aws-sdk/s3-request-presigner). | [`FilesSettings`](#filessettings).`backend` |
-| <a id="property-cleanup"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time: on by default, hourly. | [`FilesSettings`](#filessettings).`cleanup` |
+| <a id="property-cleanup"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, and abandoning expired uploads: on by default, hourly. | [`FilesSettings`](#filessettings).`cleanup` |
 | `cleanup.enabled?` | `boolean` | - | - |
 | `cleanup.intervalMs?` | `number` | - | - |
 | <a id="property-local"></a> `local?` | `object` | - | [`FilesSettings`](#filessettings).`local` |
 | `local.root?` | `string` | - | - |
 | <a id="property-log"></a> `log?` | [`FilesLog`](#fileslog) | - | - |
-| <a id="property-maxsize-1"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). | [`FilesSettings`](#filessettings).`maxSize` |
+| <a id="property-maxsize-2"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). | [`FilesSettings`](#filessettings).`maxSize` |
 | <a id="property-now"></a> `now?` | () => `Date` | - | - |
 | <a id="property-observations"></a> `observations?` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) | egradx.files.upload and egradx.files.download. By default the global OpenTelemetry providers. | - |
 | <a id="property-policies"></a> `policies?` | [`EgradxFileAccessPolicy`](#egradxfileaccesspolicy)[] | The application's access checks for files attached to its records, one per attachedType. | [`FilesSettings`](#filessettings).`policies` |
@@ -1088,6 +1515,11 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | <a id="property-profilephoto-1"></a> `profilePhoto?` | `object` | - | [`FilesSettings`](#filessettings).`profilePhoto` |
 | `profilePhoto.contentTypes?` | `string`[] | - | - |
 | `profilePhoto.maxSize?` | `string` \| `number` | - | - |
+| <a id="property-resumable-1"></a> `resumable?` | `object` | Large files sent in parts that survive a dropped connection: `/egradx/files/uploads`. As Java's `egradx.files.resumable.*`. | [`FilesSettings`](#filessettings).`resumable` |
+| `resumable.enabled?` | `boolean` | Offer resumable uploads at all. Default true. | - |
+| `resumable.maxSize?` | `string` \| `number` | The largest file sent this way: bytes, or `5GB` (the default). | - |
+| `resumable.partSize?` | `string` \| `number` | The size of each part but the last: bytes, or `8MB` (the default). At least 5MB with S3, the smallest part it accepts. | - |
+| `resumable.ttlMs?` | `number` | How long an upload waits for its next part before the clean-up abandons it. Default 24 hours. | - |
 | <a id="property-s3"></a> `s3?` | `Partial`\<[`EgradxS3Settings`](#egradxs3settings)\> & `object` | - | [`FilesSettings`](#filessettings).`s3` |
 | <a id="property-s3client"></a> `s3Client?` | `unknown` | An S3Client of the application's, for the s3 backend (its to configure and destroy). | [`FilesSettings`](#filessettings).`s3Client` |
 | <a id="property-scanners"></a> `scanners?` | [`EgradxFileScanner`](#egradxfilescanner)[] | Looks at each upload before it is kept, e.g. a virus scanner. None by default. | [`FilesSettings`](#filessettings).`scanners` |
@@ -1109,16 +1541,21 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | ------ | ------ | ------ |
 | <a id="property-allowedcontenttypes-2"></a> `allowedContentTypes?` | `string`[] | Content types that may be uploaded, such as `image/*` or `application/pdf`; empty (the default) allows any. |
 | <a id="property-backend-1"></a> `backend?` | `"local"` \| `"s3"` | `local` (a folder, the default) or `s3` (any S3-compatible store; needs @aws-sdk/client-s3 and @aws-sdk/s3-request-presigner). |
-| <a id="property-cleanup-1"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time: on by default, hourly. |
+| <a id="property-cleanup-1"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, and abandoning expired uploads: on by default, hourly. |
 | `cleanup.enabled?` | `boolean` | - |
 | `cleanup.intervalMs?` | `number` | - |
 | <a id="property-local-1"></a> `local?` | `object` | - |
 | `local.root?` | `string` | - |
-| <a id="property-maxsize-2"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). |
+| <a id="property-maxsize-3"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). |
 | <a id="property-policies-1"></a> `policies?` | [`EgradxFileAccessPolicy`](#egradxfileaccesspolicy)[] | The application's access checks for files attached to its records, one per attachedType. |
 | <a id="property-profilephoto-2"></a> `profilePhoto?` | `object` | - |
 | `profilePhoto.contentTypes?` | `string`[] | - |
 | `profilePhoto.maxSize?` | `string` \| `number` | - |
+| <a id="property-resumable-2"></a> `resumable?` | `object` | Large files sent in parts that survive a dropped connection: `/egradx/files/uploads`. As Java's `egradx.files.resumable.*`. |
+| `resumable.enabled?` | `boolean` | Offer resumable uploads at all. Default true. |
+| `resumable.maxSize?` | `string` \| `number` | The largest file sent this way: bytes, or `5GB` (the default). |
+| `resumable.partSize?` | `string` \| `number` | The size of each part but the last: bytes, or `8MB` (the default). At least 5MB with S3, the smallest part it accepts. |
+| `resumable.ttlMs?` | `number` | How long an upload waits for its next part before the clean-up abandons it. Default 24 hours. |
 | <a id="property-s3-1"></a> `s3?` | `Partial`\<[`EgradxS3Settings`](#egradxs3settings)\> & `object` | - |
 | <a id="property-s3client-1"></a> `s3Client?` | `unknown` | An S3Client of the application's, for the s3 backend (its to configure and destroy). |
 | <a id="property-scanners-1"></a> `scanners?` | [`EgradxFileScanner`](#egradxfilescanner)[] | Looks at each upload before it is kept, e.g. a virus scanner. None by default. |
@@ -1306,7 +1743,41 @@ const PROFILE_PHOTO: "profile-photo" = 'profile-photo';
 
 The purpose of a profile photo.
 
+***
+
+### RESUMABLE\_DEFAULTS
+
+```ts
+const RESUMABLE_DEFAULTS: EgradxResumableSettings;
+```
+
 ## Functions
+
+### abortParts()
+
+```ts
+function abortParts(
+   store, 
+   key, 
+   handle, 
+   parts
+): Promise<void>;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxBlobStore`](#egradxblobstore) |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
 
 ### cleanName()
 
@@ -1325,6 +1796,34 @@ The file name alone: no folders, no control characters, at most 255 characters.
 #### Returns
 
 `string`
+
+***
+
+### completeParts()
+
+```ts
+function completeParts(
+   store, 
+   key, 
+   handle, 
+   parts, 
+   contentType
+): Promise<void>;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxBlobStore`](#egradxblobstore) |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `parts` | readonly [`EgradxBlobPart`](#egradxblobpart)[] |
+| `contentType` | `string` |
+
+#### Returns
+
+`Promise`\<`void`\>
 
 ***
 
@@ -1475,6 +1974,24 @@ A policy from a function.
 
 ***
 
+### filesLicenseCatalog()
+
+```ts
+function filesLicenseCatalog(sql): EgradxLicenseCatalog;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sql` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
+
 ### inline()
 
 ```ts
@@ -1522,7 +2039,7 @@ percent-encoded, upper-case hex; a lone surrogate becomes `?`.
 function migrateFiles(database, log?): Promise<MigrateResult>;
 ```
 
-Applies egradx-file-storage's migrations (the egradx_file table) into the history table the Java library uses.
+Applies egradx-file-storage's migrations (the egradx_file and upload tables) into the history table the Java library uses.
 
 #### Parameters
 
@@ -1534,6 +2051,57 @@ Applies egradx-file-storage's migrations (the egradx_file table) into the histor
 #### Returns
 
 `Promise`\<[`MigrateResult`](/docs/reference/node/egradx-sdk#migrateresult)\>
+
+***
+
+### partKey()
+
+```ts
+function partKey(key, number): string;
+```
+
+Where part `number` of `key` is kept by the default implementation.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `number` | `number` |
+
+#### Returns
+
+`string`
+
+***
+
+### putPart()
+
+```ts
+function putPart(
+   store, 
+   key, 
+   handle, 
+   number, 
+   content, 
+   size
+): Promise<string | null>;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxBlobStore`](#egradxblobstore) |
+| `key` | `string` |
+| `handle` | `string` \| `null` |
+| `number` | `number` |
+| `content` | `Readable` |
+| `size` | `number` |
+
+#### Returns
+
+`Promise`\<`string` \| `null`\>
 
 ***
 
@@ -1554,6 +2122,30 @@ A size for a message: `25 MB`, `64 KB`, `900 bytes`; whole when exact, else one 
 #### Returns
 
 `string`
+
+***
+
+### startParts()
+
+```ts
+function startParts(
+   store, 
+   key, 
+   contentType
+): Promise<string | null>;
+```
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxBlobStore`](#egradxblobstore) |
+| `key` | `string` |
+| `contentType` | `string` |
+
+#### Returns
+
+`Promise`\<`string` \| `null`\>
 
 ***
 

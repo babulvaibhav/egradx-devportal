@@ -1,0 +1,277 @@
+---
+title: Set up a probe on a machine
+description: For the person installing a probe, usually the customer's IT staff — the Windows installer or the Linux package, which enrol and start it; then check it, restart it, upgrade or remove it, with no log reading needed.
+---
+
+<Parity id="probe.client" />
+
+This is for the person who puts a probe on a machine in a customer's network, usually the customer's IT staff. They need no knowledge of your application: two things from its administrator, and an installer. The probe brings its own Java.
+
+<Callout type="warn" title="Built in the repository, not in a package registry">
+The installers are built in the SDK's repository (`probes/packaging`) since 2026-11-15, and distributed by your EGRADX contact or team ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer): what is in one, the SmartScreen warning while it is unsigned, and checking its SHA-256). The Linux packages were installed, enrolled against a real hub, checked and removed in Debian 12 and Rocky 9. The Windows MSI passed Windows Installer's validation and a static check of its contents, and was installed and tried by the owner on 2026-11-28 on a Windows machine (enrolment, capability packs, scripts). Without an installer, see [without an installer](#without-an-installer).
+</Callout>
+
+## Before you start
+
+From the hub's administrator ([enrol a probe](/docs/recipes/enrol-a-probe), steps 1 and 2):
+
+- **the hub's address**, for example `https://probes.example.com`;
+- **an enrolment token**, `egpe_…`, by a channel you would trust with a password.
+
+The machine connects out to the hub on that address's port (443 unless it says otherwise). Nothing connects in: the probe listens on no port, and so does its tray app.
+
+## On Windows: the installer
+
+Double-click `egradx-probe-1.0.0-windows-x64.msi`. Windows asks for an administrator when it starts installing. It asks only this:
+
+1. **Connect to the hub:** the hub's address, the enrolment token (hidden as you type it; it is used once and never kept or logged), and a name for the probe (this computer's name if you leave it empty). Leave the token empty to enrol later.
+2. **How the probe runs:**
+   - **As a Windows service** (recommended): it starts with Windows, before anyone signs in.
+   - **When you sign in:** only for desktop automation (AutoIt, the Java Access Bridge), which needs a desktop. The probe then runs as you, started by its tray app.
+
+   Below that, a note: the probe runs JavaScript scripts and checks the network, and **other capabilities (SSH, SNMP, Windows remote, web browsers, desktop automation, Python) come from your app**. There is nothing to tick: your administrator adds them on the app's Capabilities page, and the probe installs them by itself.
+3. **Install.** The probe enrols as it installs. If it can't, you see what the probe said, for example `Cannot reach the hub at https://probes.example.com`, and choose **Yes** to try again (after fixing the network) or **No** to finish and enrol later. Installing never fails because of enrolment.
+4. **The last page** says what happened, in the probe's own words: `Enrolled. This probe is "branch-office-1" …`, then `Now: Connected to https://probes.example.com — healthy`. Leave **Open the probe's tray app now** ticked.
+
+What it puts where:
+
+| | Where |
+|---|---|
+| The probe, its Java, its tray app | `C:\Program Files\EGRADX\Probe` (`egradx-probe` is on every new command prompt's `PATH`) |
+| The service | **EGRADX probe** (`EgradxProbe`) in Services: automatic, delayed start, Local System |
+| Settings | `C:\ProgramData\EGRADX\Probe\probe.properties` (any [probe setting](/docs/guides/probe-program#settings) as `egradx.probe.client.*`; restart after a change; never a secret, every user can read it) |
+| Enrolment, keys, work | `C:\ProgramData\EGRADX\Probe\data`, Administrators only |
+| Status file | `C:\ProgramData\EGRADX\Probe\status\status.json`, which every user can read (the tray reads it) |
+| Logs | `C:\ProgramData\EGRADX\Probe\logs\probe.log` and `logs\service\`: in **Windows service** mode only administrators and the service can read them, because scripts can write private output to the log. In **when I sign in** mode they are that user's |
+
+### Silent install, for deployment tools
+
+As an administrator:
+
+```powershell
+msiexec /i egradx-probe-1.0.0-windows-x64.msi HUB=https://probes.example.com TOKEN=egpe_... NAME=branch-office-1 MODE=service /qn /l*v C:\Temp\egradx-probe-install.log
+```
+
+| Property | What it does |
+|---|---|
+| `HUB` | The hub's address |
+| `TOKEN` | The enrolment token. Windows Installer never writes it to its log. Leave it out to enrol later |
+| `NAME` | The probe's name (default: the computer's name) |
+| `MODE` | `service` (the default) or `user` (runs while the installing user is signed in) |
+| `RESTARTBYUSERS` | `0`: only administrators may restart the service from the tray (default `1`: anyone signed in) |
+| `INSTALLDIR` | Where the probe goes (default `C:\Program Files\EGRADX\Probe`) |
+
+A silent install doesn't stop on enrolment: what the probe said is in the log and in `C:\ProgramData\EGRADX\Probe\status\install-enrol.txt`. The token is on `msiexec`'s command line while it runs; to avoid that, install without `TOKEN` and [enrol afterwards](#enrol-later).
+
+### The tray
+
+A light by the clock shows the probe's state, in the same words as `egradx-probe status`. Windows may put it under the **^** arrow; drag it out to keep it in sight. It starts at every sign-in, for every user in service mode.
+
+| Light | Means |
+|---|---|
+| Green | Connected |
+| Amber | Running, not connected: it keeps trying by itself. **Check connection** says what to fix |
+| Red | Needs attention: not enrolled, or refused by the hub |
+| Grey | Not running: choose **Start probe** |
+
+Right-click it: **Open probe window** (see below), **Status…** (the details), **Check connection** (`doctor`), **Open logs** (in service mode it offers to open the log in Notepad as an administrator; Windows asks first), **Enrol…**, **Reset and enrol again…** (only when the app no longer recognises the probe; see [below](#when-the-app-no-longer-recognises-the-probe)), **Restart probe** (or **Start probe**), **Quit tray** (only the tray; the probe keeps running). In service mode, **Restart probe** restarts the Windows service: anyone signed in may do that, unless the installer was given `RESTARTBYUSERS=0`, when Windows asks for an administrator.
+
+### The probe window
+
+Double-click the tray's light, choose **Open probe window** in its menu, or open **EGRADX Probe** in the Start menu (under **EGRADX probe**). One window, in plain words:
+
+- **At the top:** a big light in the same colours, the probe's one-line verdict, and the next step under it.
+- **Buttons:** **Start**, **Stop** and **Restart** (only the ones that make sense now; **Stop** asks first, because the probe takes no work until it is started again), **Check**, **Enrol / Change hub…** and **Open log folder**, and **Reset and enrol again…** only when the app no longer recognises the probe. The button for the obvious next step is drawn bold: **Start** when the probe is stopped, **Enrol** when it isn't enrolled, **Reset and enrol again** when that is the fix.
+- **Details:** the probe's name and id, the hub, its state and since when, when it was last connected, the outbox, runs going, the version, the mode (Windows service or user-logon), and where the data, the log and the status file are. It updates every few seconds, and at once when the probe rewrites its status file.
+- **Check** is `egradx-probe doctor`: it runs in the window, with each check shown as Pass, Warning, Fail or Skipped and the next step under each one that needs it. **Copy** puts the results on the clipboard, to send to whoever helps you.
+- **Logs:** the probe's log as it is written (the last 5,000 lines). Show **All**, **Info**, **Warnings** or **Errors**; **Find** keeps the lines with your text; **Pause** stops following so you can read; **Copy** copies the selected lines, or all those shown. It carries on across the log rolling over. In Windows service mode only administrators can read the log, so the tab says so and shows **Show as administrator**: Windows asks for an administrator, then the tab shows the log's last 5,000 lines as they were then (choose it again for newer lines).
+
+- **Capabilities:** what the probe can do ("This probe can: run JavaScript, ping and connect over SSH."), and each capability pack it has, with its state in words: **Active**, **Downloading 61%** (with a bar), **Checking the signature…**, **Installing…**, **Waiting to restart**, **Failed** (in red, with what went wrong; "Your administrator has been told, and can choose Retry in the app."), **Refused** or **Turned off: its publisher key was blocked**. Each pack shows its summary, what it can reach and who signed it.
+  - **Try it** runs the pack's sample here, with a small form for what it needs, and shows the result and its log lines with **Copy**. Nothing is sent to the app, and nothing you type is kept.
+  - **Restart now**, by a pack that is waiting to restart: the probe finishes its running work (at most 10 minutes), takes no new work meanwhile, then restarts. Back in under a minute.
+  - **Add…** opens the packs your app offers, each with **Add**: "Asked your app for SNMP. It installs in a moment." It is greyed out with the reason when it can't be used: "Your administrator adds capabilities in the app." (the cluster doesn't let local staff add packs), or "The probe needs to be connected to its app to add capabilities."
+  - **Install from file…** (only when your administrator allows it) takes a signed `.egpack` file you brought, checks it at once, and asks: "Install Desktop automation 1.0.0 from EGRADX? It controls this machine's desktop: mouse, keyboard and windows. Your app will check it and record that you added it." A bad file is refused there, in plain words, before anything is sent. It works while the probe is offline: "Waiting for the app: the probe is offline. Your request is sent when it reconnects."
+  - **Remove** is shown only for packs added from this machine.
+  - **Requests from this machine** lists what was asked for and the app's answer.
+  - On a probe installed as a Windows service, Add, Remove, Install from file, Restart now and Try it ask Windows for an administrator first. If nobody says yes: "Windows didn't get an administrator's yes, so nothing changed. Choose it again and answer Yes when Windows asks."
+
+When the probe stopped itself, the window shows the probe's own words for why, and the button to press: an administrator ended its session on the hub (**Start** it again; no token needed), or it was disabled there (enable it on the hub, then **Enrol** again with a new enrolment token).
+
+Anyone signed in can use it: it reads the status file and the service's state, so a user who isn't an administrator sees the truth, never a false failure. Opening it again brings the open window to the front; the tray never runs twice.
+
+### Enrol later
+
+- **From the tray:** right-click it, **Enrol…**. In service mode it asks for the hub's address, then opens a PowerShell window as administrator (Windows asks first) that asks for the token there and starts the service. In user mode it asks for both and offers to start the probe.
+- **From a command prompt:** in service mode, open PowerShell **as administrator**:
+
+  ```powershell
+  egradx-probe enrol --hub https://probes.example.com      # asks for the token; it isn't shown
+  Restart-Service EgradxProbe
+  ```
+
+  In user mode, the same without administrator, then **Start probe** in the tray.
+
+## On Linux: the package
+
+```sh
+sudo apt install ./egradx-probe_1.0.0_amd64.deb          # Debian, Ubuntu
+sudo dnf install ./egradx-probe-1.0.0-1.x86_64.rpm       # Rocky, RHEL, Fedora
+```
+
+It makes a system user, `egradx-probe`, and a systemd unit, `egradx-probe`, and then says what to do next:
+
+```sh
+sudo egradx-probe enrol --hub https://probes.example.com   # asks for the token; it isn't shown
+sudo systemctl enable --now egradx-probe
+sudo egradx-probe status
+```
+
+`sudo egradx-probe …` runs as the `egradx-probe` user, so the files stay the service's own. In a script, give the token in the environment, never on the command line: `export EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN=egpe_...`, then `sudo --preserve-env=EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN egradx-probe enrol --hub …`.
+
+| | Where |
+|---|---|
+| The probe and its Java | `/opt/egradx-probe`; the command `/usr/bin/egradx-probe` |
+| Settings | `/etc/egradx-probe/probe.env` (`EGRADX_PROBE_CLIENT_*` lines; `sudo systemctl restart egradx-probe` after a change) |
+| Enrolment, keys, work, status file, logs | `/var/lib/egradx-probe`, the `egradx-probe` user only |
+
+The unit restarts the probe after a failure, but not when it exits with 3 (not enrolled) or 9 (a setting is wrong): nothing changes until someone acts. It is hardened (a read-only system, its own data folder writable) and still lets scripts reach the network, run ping and start headless browsers.
+
+**No dpkg or rpm?** Unpack `egradx-probe-1.0.0-linux-x64.tar.gz`, run `sudo ./install.sh`, and follow what it prints.
+
+## Check it
+
+```sh
+egradx-probe status
+```
+
+On Windows in service mode, run it in a prompt opened as administrator (the service's data is Administrators only); on Linux, with `sudo`. The first line is the verdict:
+
+```text
+● Connected to https://probes.example.com — healthy
+```
+
+Anything else comes with the next step to take. Exit code 0 means connected, so a script or a monitoring tool can use it; `--json` gives the details for tools.
+
+## When something is wrong
+
+```sh
+egradx-probe doctor
+```
+
+On Windows, the probe window's **Check** runs the same and shows the results in the window. It checks the settings, the data directory and its permissions, the keys, the enrolment, DNS, the network, TLS, the hub and the clock, and prints `OK`, `WARN`, `FAIL` or `SKIP` for each, with a fix under every failure. Fix the `FAIL` lines, then check again (Check in the probe window or tray, or `egradx-probe doctor`). The usual ones:
+
+| It says | Usually |
+|---|---|
+| `FAIL  DNS` | The hub's address is misspelt, or the machine's DNS can't resolve it |
+| `FAIL  Network` | A firewall or proxy stops the machine connecting out to the hub's port |
+| `FAIL  TLS` | A private CA, or a proxy that inspects TLS: set `egradx.probe.client.tls.trust-certificates` in the settings (Linux: `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` in `probe.env`) to its CA's `.pem` file |
+| `FAIL  Hub` | The address is the application's web address, not its probe address; ask its administrator |
+| `FAIL  Clock` | The machine's clock is more than 5 minutes off: turn on time sync |
+| `Needs attention: …` in `status` | Something to fix on the hub (a changed device, a used token); tell its administrator what it says |
+| `Stopped: an administrator ended this probe's session in the app` | Someone stopped it on purpose. Start it again when ready (**Start** in the probe window or tray, or its service); no token needed |
+| `Stopped: this probe (or its cluster) was disabled in the app` | Ask the administrator to enable it and give you a new enrolment token, then `egradx-probe enrol --token egpe_…` (the hub is known) and start it. It stays the same probe ([enrol again](/docs/recipes/enrol-a-probe#enrol-again-after-the-probe-was-disabled)) |
+
+`doctor` also prints an `INFO  Scripts` line: the script languages this probe runs. It is information only, not a problem. More in [troubleshooting](/docs/operate/troubleshooting#installing-a-probe).
+
+## Capabilities: SSH, SNMP, Python and the rest (from the app)
+
+The installed probe is the **light probe**: it runs JavaScript scripts, pings and checks TCP ports. Everything else it
+can do comes as a **capability pack** from its app, and nothing is installed on the machine for it:
+
+- Your administrator adds packs on the app's **Capabilities** page, to the probe's cluster or to this probe. The probe
+  downloads each from its app, checks its signature, and installs it: SSH, SNMP, Windows remote, web browsers and
+  extension servers at once; desktop automation and Python after its running work finishes, by restarting itself (it is
+  back in under a minute).
+- See what it has: the probe window's **Capabilities** tab, or `egradx-probe packs`. Try one: **Try it** there, or
+  `egradx-probe packs try egradx.ssh --param host=server-01 --param user=probe`.
+- Where the cluster allows it, people at this machine can add a pack from the app's catalogue (**Add…**) or install one
+  from a file the app accepts (**Install from file…**), for machines without internet. Either way the app checks and
+  records it.
+- Upgrading a probe that had SSH, SNMP or Python built in (the general probe, or the old Python add-on)? It tells its app
+  what it had, and the app gives it the same packs by itself.
+
+More: [capability packs](/docs/guides/capability-packs) · [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe).
+
+## Where the logs are
+
+| | The probe's log |
+|---|---|
+| Windows, installed | `C:\ProgramData\EGRADX\Probe\logs\probe.log` (the probe window's **Logs**, or the tray's **Open logs**); the service wrapper's own in `logs\service`. In service mode only administrators and the service can read them: use **Show as administrator**, or `egradx-probe logs` in PowerShell opened with **Run as administrator** |
+| Linux, installed | `/var/lib/egradx-probe/logs/probe.log` (the `egradx-probe` user only: `sudo egradx-probe logs`), and `journalctl -u egradx-probe` |
+| Without an installer | `logs/probe.log` in the data directory: `~/.egradx-probe` for the user it runs as, unless `EGRADX_PROBE_CLIENT_DATADIR` names another |
+
+A new file starts every 10 MB, and the last 7 are kept.
+
+```sh
+egradx-probe logs            # the last 50 lines
+egradx-probe logs --follow   # and new lines as they come, until Ctrl+C
+```
+
+## Restart it
+
+**Restart** in the probe window, or the tray's **Restart probe**; or `Restart-Service EgradxProbe` (as administrator) on Windows, `sudo systemctl restart egradx-probe` on Linux. It resumes its session by itself. Work it holds carries on, and results made while it was down go to the hub once it reconnects. Run `egradx-probe status` to see it back.
+
+## Upgrade it
+
+Install the newer package over it, the same way. It keeps the enrolment, the settings, the logs and the mode, and its packs (in its data folder). Upgrading from a probe with the Python feature removes that feature's files: the light probe tells its app it had Python, and gets the Python scripts pack instead. Silently: `msiexec /i egradx-probe-<version>-windows-x64.msi /qn`, needing no other property.
+
+## Remove it
+
+- **Windows:** **Settings > Apps > EGRADX probe > Uninstall**, or `msiexec /x egradx-probe-1.0.0-windows-x64.msi /qn`. It deletes `C:\ProgramData\EGRADX\Probe` too. To keep the enrolment, settings and logs for a later install, use **Modify > Remove** and tick **Keep**, or add `KEEPDATA=1`.
+- **Linux:** `sudo apt remove egradx-probe` (or `dnf remove`) keeps `/var/lib/egradx-probe`; `sudo apt purge egradx-probe` deletes it, the settings and the user. With rpm, the package says the commands to delete them.
+
+Ask the hub's administrator to delete the probe on the hub too.
+
+## Start over
+
+To move it to another hub, or hand the machine to someone else: stop the probe (`Stop-Service EgradxProbe`, or `sudo systemctl stop egradx-probe`), then, as administrator or with `sudo`:
+
+```sh
+egradx-probe reset
+```
+
+It asks you to type `yes` (or pass `--yes`), and removes the probe's enrolment: its id, its keys and the work and results it still holds. The log stays. Then [enrol again](#enrol-later) with a new token and start it. The hub's administrator deletes the old probe there.
+
+### When the app no longer recognises the probe
+
+The probe window says "Needs attention: This probe was enrolled with a different app, or the app at … was set up again, so the probe no longer recognises it". This happens when the app was set up again, or the probe was enrolled with another app. Check the hub address is right, get a new enrolment token from the app's administrator, then choose **Reset and enrol again…** in the probe window (or the tray's menu):
+
+1. It explains what a reset removes: the probe's id and keys, the app's keys, its session, and work and results not yet sent (those are lost). It keeps the logs and this computer's device id. The old probe stays listed in the app until an administrator deletes it there.
+2. Choose **Reset and enrol again**. In Windows service mode, Windows asks for an administrator, and one PowerShell window stops the service, resets the probe, enrols it (paste the new token there; it isn't shown) and starts the service.
+3. In "when I sign in" mode the probe stops, is reset, and the Enrol form opens with the hub address filled in; once enrolled the probe starts.
+
+On the command line: stop the probe, then `egradx-probe reset`, then `egradx-probe enrol --hub https://probes.example.com` with the new token, and start it.
+
+To move a probe to new hardware and keep it the same probe instead, see [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine).
+
+## Without an installer
+
+### On Windows: the portable folder and the tray
+
+Unzip `egradx-probe-1.0.0-windows-x64.zip` to a folder of your choice. It has everything it needs, Java included; nothing else is installed. Start `egradx-probe-tray.exe`: not enrolled yet, the light is red, so choose **Enrol…** and type the hub's address and the token. It answers as `enrol` does and offers to start the probe, which then runs as you. To start both when you sign in, put a shortcut to `egradx-probe-tray.exe --start-probe` in your Startup folder (type `shell:startup` in the Run box). Its capabilities (SSH, SNMP, Python, ...) come as packs from its app, as for an installed probe; restart packs need the tray (or a service manager) to start it again when it exits with code 12.
+
+### Anywhere, with Java 21
+
+The probe is one file, `egradx-probe-client-1.0.0-exec.jar`; below, `egradx-probe` stands for `java -jar egradx-probe-client-1.0.0-exec.jar`.
+
+```sh
+egradx-probe enrol --hub https://probes.example.com     # asks for the token; add --name to name it
+egradx-probe run                                         # until stopped; or your own service manager
+```
+
+`enrol` answers with the probe's name and what to do next:
+
+```text
+Enrolled. This probe is "branch-office-1" (probe id 7d0c…), in cluster 51a2…, with https://probes.example.com.
+The enrolment token is used up; it is not needed again.
+
+Next: start the probe:   egradx-probe run   (or start its service)
+Then check it:           egradx-probe status
+```
+
+Under a service manager of your own, don't restart it when it exits with code 3 (not enrolled) or 9 (a setting is wrong): nothing changes until someone acts ([exit codes](/docs/guides/probe-command-line#exit-codes)).
+
+## See also
+
+- [The probe's command line](/docs/guides/probe-command-line): every command, the exit codes, the status file, the installers and the tray
+- [The probe program](/docs/guides/probe-program): settings, the data directory, Docker, TLS · [Enrol a probe](/docs/recipes/enrol-a-probe) · [Add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe) · [Troubleshooting](/docs/operate/troubleshooting#installing-a-probe)

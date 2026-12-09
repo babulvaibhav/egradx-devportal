@@ -1,0 +1,73 @@
+---
+title: Let containers enrol themselves
+description: Issue a cluster enrolment token with a number of uses and an expiry, so probes started on demand enrol without an administrator adding each one — and revoke it when you're done.
+---
+
+<Parity id="probe.service" />
+
+Adding each probe by hand suits a server someone installs. For probes that come and go, such as containers started on demand, an administrator issues **one cluster token** instead: up to its number of uses, each new probe that presents it enrols into the cluster by itself. (The hub side is the [probe service](/docs/guides/probes). [The probe program](/docs/guides/probe-program) is built in the repository and distributed by your EGRADX contact or team, not in a package registry: [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer).)
+
+You need `egradx.probe.manage`. The examples use an access token in `$TOKEN` and your API's base URL in `$API`.
+
+## 1. Issue the cluster token
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/tokens" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "uses": 20, "lifetimeSeconds": 2592000 }'
+```
+
+```json title="201"
+{ "token": { "id": "7b1f…", "kind": "enrol_cluster", "clusterId": "9a1e…", "usesAllowed": 20, "uses": 0, "expiresAt": "…" },
+  "value": "egpe_….Xk3pV1rQ…" }
+```
+
+- **`uses`**, 1 to 10,000: how many probes may enrol with it. Set it to what you expect to run, not the maximum.
+- **`lifetimeSeconds`**, 5 minutes to 90 days (7 days by default; the application may raise the maximum, and `GET /egradx/probe/limits` gives it). Here, 30 days. It is only the deadline to enrol new containers with the token: those already enrolled keep working after it ([what expires and what doesn't](/docs/recipes/enrol-a-probe#what-expires-and-what-doesnt)).
+- **`value`** is shown this once. Keep it in your secret store, like a database password.
+
+## 2. Give it to the containers
+
+Pass the token to each container from your secret store (an orchestrator secret, not an image layer or a file in the repository), and give each container a **volume** for the probe's own data. A probe keeps its keys and session id there: a container restarted on the same volume signs back in as the same probe, while one started on a fresh volume enrols as a new probe and spends one use.
+
+```sh
+docker run -d --restart unless-stopped \
+  -v egradx-probe-1:/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_DATADIR=/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+  -e EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN \
+  <an image with Java 21 and the -exec jar>
+```
+
+- **`-e EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN`** with no value passes the variable from the shell that starts the container, filled from your secret store, so the token isn't written in a script or a compose file.
+- **One volume per container** (`egradx-probe-1`, `egradx-probe-2`…). Two containers on one volume are the same probe, and a probe has one session at a time.
+- **The device fingerprint** inside a container is a random ID kept on the volume, so recreating the container on the same volume keeps it. Copying the volume copies the probe: guard it like a key.
+- **A passphrase for the keys** (optional): mount a Docker secret and set `EGRADX_PROBE_CLIENT_KEY_PASSPHRASEFILE=/run/secrets/<name>`.
+
+There is no published image yet: build one with Java 21 and `egradx-probe-client-1.0.0-exec.jar` ([the probe program](/docs/guides/probe-program#in-docker)). To see how a container's probe is, run its command line inside it: `docker exec <container> java -jar <the jar> status` ([the probe's command line](/docs/guides/probe-command-line)).
+
+Each probe that enrols appears in the cluster as its own probe, already `active`, and the audit trail shows `probe.probe.enrolled`.
+
+## 3. Watch the uses
+
+```sh
+curl -s "$API/egradx/probe/clusters/$CLUSTER_ID/tokens" -H "Authorization: Bearer $TOKEN"
+```
+
+Each token shows `uses` against `usesAllowed`, `expiresAt` and `revokedAt`, never its secret. Once the uses are spent, or it has expired, an enrolment with it is refused with `PROBE_ENROLMENT_TOKEN_INVALID`: issue a new token.
+
+## 4. Revoke it when you're done
+
+```sh
+curl -s -X DELETE "$API/egradx/probe/tokens/$TOKEN_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+204. No new probe can enrol with it. Probes already enrolled are not affected: disable or delete those one by one, or disable the whole cluster (`POST …/clusters/{id}/disable`), which ends all their sessions.
+
+## Clean up probes that are gone
+
+Containers that stopped for good leave their probes behind. Their sessions end on their own after the cluster's offline window plus a day; delete the probes you won't see again (`DELETE /egradx/probe/probes/{probeId}`), which also removes their tokens and keys.
+
+## See also
+
+- [Probe service](/docs/guides/probes#1-enrolling-once) · [The probe program](/docs/guides/probe-program#in-docker) · [Enrol a probe](/docs/recipes/enrol-a-probe) · [Deploy with Docker Compose](/docs/recipes/deploy-with-docker-compose)

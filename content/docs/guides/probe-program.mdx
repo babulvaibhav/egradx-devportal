@@ -1,0 +1,328 @@
+---
+title: The probe program
+description: Run egradx-probe-client on a machine or in a container — its modules, command line, settings, data directory, device fingerprint, keys on disk, TLS to nginx, what it does by itself, and what to do when it needs attention.
+---
+
+<Parity id="probe.client" />
+
+<Callout type="warn" title="Built in the repository, not in a package registry">
+Built and tested since 2026-11-07, in the SDK's repository at `probes/egradx-probe-client`. The probe program, its installers and its tray are distributed by your EGRADX contact or team, not in a package registry: [hand out the probe installer](/docs/recipes/hand-out-the-probe-installer). The hub it connects to is the [probe service](/docs/guides/probes), published in 1.0.0 in Java, Node and Python.
+</Callout>
+
+<Callout title="Two things to know first">
+- **The probe connects out; the app never calls it.** The probe connects out to the hub over gRPC (the hub's gRPC port, 9090 by default, or 443 behind nginx) and listens on no port. Your application never opens a connection to a probe: work and answers travel on the stream the probe opened.
+- **Your backend sends the work, in code.** The probe runs what the app's backend sends: `EgradxProbeScripts` and `EgradxProbeWork` in Java, `probes.scripts` and `probes.work` in Node and Python, or the admin REST API under `/egradx/probe/**` ([sending work to probes](/docs/guides/probe-work)). The admin screens are one user of that API, not the only way in.
+</Callout>
+
+## What it is
+
+`egradx-probe-client` is the program you install on a machine in a customer's network, or run in a container. It connects out to your application, the **hub**, which serves the [probe service](/docs/guides/probes) in Java, Node or Python. The probe sees no difference between the three.
+
+It keeps the probe connected:
+
+- it enrols once, with an enrolment token;
+- it keeps its keys and its session ID on disk;
+- it signs in by signing a challenge, and resumes its session after a crash or a restart;
+- it keeps one encrypted and signed gRPC stream open, with heartbeats;
+- it reconnects by itself after network cuts and hub restarts.
+
+And it runs the work your application sends ([sending work to probes](/docs/guides/probe-work)):
+
+- it keeps the work on its disk, with its secrets sealed;
+- it runs each work on its schedule (once, repeat or cron), offline too;
+- it runs the script on GraalVM, in JavaScript, or in Python with the [Python scripts pack](#python-scripts), with the names older scripts use ([writing probe scripts](/docs/guides/probe-scripts)) and the helper classes: ping in every probe, and SNMP, SSH, WMI over WinRM, browsers, AutoItX and more from their [capability packs](/docs/guides/capability-packs) ([probe helpers](/docs/guides/probe-helpers));
+- it reports each run, with its log and the files its script uploaded, and keeps every report until the hub has it;
+- offline, it keeps running the work that may run offline, within its cluster's offline window, and reports the runs it missed ([probe results](/docs/guides/probe-results#offline-work));
+- while connected, it sends its scripts' log lines, and its own warnings and errors, as they happen, for the admin screens' live log ([live log lines](/docs/guides/probe-admin-screens#live-log-lines-from-the-probe)).
+
+It is Java 21 on Spring Boot, in these modules under `probes/`:
+
+| Module | What | Use it for |
+|---|---|---|
+| `egradx-probe-core` | Connection, enrolment, keys, sign-in, the stream, work, schedules, offline rules, results, files, logs, ping and the TCP check, the capability packs' loader, the status file and the [command line](/docs/guides/probe-command-line). Scripts in JavaScript. No tool libraries | A specialised probe of your own ([below](#a-specialised-probe)) |
+| `packs/egradx-pack-*` | The [capability packs](/docs/guides/capability-packs#the-egradx-packs): `egradx-pack-ssh`, `egradx-pack-windows`, `egradx-pack-snmp`, `egradx-pack-browser`, `egradx-pack-extension-servers`, `egradx-pack-desktop`, `egradx-pack-python`, and the ITSM example `egradx-pack-itsm` (signed with OIM's app key). Each a signed `.egpack` the probe gets from its app, and a jar a specialised probe can build in | Capabilities: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python; ITSM inventory, discovery and checks |
+| `egradx-pack-maven-plugin` | The Maven step that builds and signs a pack (`egradx-pack:pack`) | Packs, the EGRADX ones and your own |
+| `egradx-probe-helpers`, `egradx-probe-desktop`, `egradx-probe-python` | For compatibility: poms (`<type>pom</type>`) that bring the packs they became | A specialised probe that used them |
+| `egradx-probe-client` | **The light probe**, the one that ships: the core alone, as `egradx-probe-client-1.0.0-exec.jar` (101 MB) and in the installers. Its capabilities come as packs from its app | Running a probe as it is |
+
+The program is Java whichever language your application is in. Its settings, files and behaviour are the same as before the split into modules: a probe enrolled earlier carries on as it is.
+
+## Run it
+
+You need Java 21. Build the jar, then start it with the hub's address and the enrolment token an administrator issued ([enrol a probe](/docs/recipes/enrol-a-probe)). Or enrol first with `enrol`, then start it with `run`: the step by step for the person installing it is [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine).
+
+```sh
+mvn -f probes/pom.xml clean package -DskipTests
+
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN=egpe_... \
+java -jar probes/egradx-probe-client/target/egradx-probe-client-1.0.0-exec.jar
+```
+
+The token is a probe's own, or a cluster's that several probes can use. After the first start the probe is enrolled, and you can remove the token from its settings, and the hub's address too: it then uses the hub it enrolled with. Its log, also in `logs/probe.log` in the data directory, says so:
+
+```text
+Probe starting: hub https://probes.example.com, data directory /home/probe/.egradx-probe, device fingerprint from the machine
+Made the probe's keys in /home/probe/.egradx-probe (…)
+Pinned the hub's keys (…)
+Enrolled as probe 5f0c… in cluster 9a1e…; the enrolment token is no longer needed
+Signed in with a new session
+Connected to the hub as probe 5f0c…
+```
+
+To try it against OIM on your machine, use `http://localhost:9090`: OIM serves the hub in all three backends, on `EGRADX_GRPC_PORT` (9090 by default) ([running OIM](/docs/showcase/running-oim#a-probe)).
+
+## Settings
+
+| Environment | What it does | Default |
+|---|---|---|
+| `EGRADX_PROBE_CLIENT_HUB` | The hub's gRPC address: `https://host[:port]` through TLS (as behind nginx), or `http://host:port` in plain text for local work | the hub it enrolled with; required to enrol |
+| `EGRADX_PROBE_CLIENT_DATADIR` | Where the probe keeps its keys, the hub's keys, its id, its session, its work, its status file and its log | `~/.egradx-probe` |
+| `EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN` | The token to enrol with; needed only until the probe is enrolled | none |
+| `EGRADX_PROBE_CLIENT_NAME` | The name it enrols with | the host name |
+| `EGRADX_PROBE_CLIENT_ACTIVATION_KEY` | An administrator's activation key, sent only when the hub refuses the probe for a changed device or a lost session | none |
+| `EGRADX_PROBE_CLIENT_KEY_PASSPHRASE`, `EGRADX_PROBE_CLIENT_KEY_PASSPHRASEFILE` | Also encrypts the private keys on disk; the file form suits Docker secrets | none: the keys are protected by file permissions |
+| `EGRADX_PROBE_CLIENT_DEVICE_MODE` | `auto`, `machine` or `volume`: how the device fingerprint is made | `auto` |
+| `EGRADX_PROBE_CLIENT_DEVICE_MACADDRESSES` | `false` leaves MAC addresses out of the machine fingerprint | `true` |
+| `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` | A PEM file of CA certificates to trust, for a private CA | the system's |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS` | `full`: scripts reach Java classes, files and processes, as before. `helpers`: only the objects bound into them and the helper classes (`com.egradx.probe.helpers.*`) | `full` |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES` | The script languages this probe may run, to narrow them, such as `JavaScript` | empty: every installed language (JavaScript; Python with the [Python scripts pack](#python-scripts)) |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES` | `false` refuses libraries (jars) sent with a script | `true` |
+| `EGRADX_PROBE_CLIENT_WORK_MAXRUNNING` | Runs at once, across all work | 10 |
+| `EGRADX_PROBE_CLIENT_WORK_OUTBOXLIMIT` | The most the outbox may hold: reports waiting for the hub and the files kept for them, together. At the limit, due runs are missed (`outbox_full`); nothing saved is dropped ([the outbox limit](/docs/guides/probe-results#the-outbox-limit)) | `1GB` |
+| `EGRADX_PROBE_CLIENT_WORK_ONLINEGRACE` | How long after losing the hub the probe still counts as online ([offline work](/docs/guides/probe-results#when-a-run-falls-due)) | `60s` |
+| `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_DRIVERPATH` | A folder holding `chromedriver` and `geckodriver`, for sites without internet ([browsers](/docs/guides/probe-helpers#browsers)) | none: Selenium Manager |
+| `EGRADX_PROBE_CLIENT_HELPERS_BROWSER_HEADLESS` | `false` starts the scripts' browsers with a window | `true` |
+| `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_AUTOITDLL` | The path of `AutoItX3_x64.dll`, on Windows ([AutoItX](/docs/guides/probe-helpers#autoitx)) | the library path |
+| `EGRADX_PROBE_CLIENT_HELPERS_ROBOTICS_JAVAACCESSBRIDGEPORT` | The Java Access Bridge controller's port on this machine | `9999` |
+| `EGRADX_PROBE_CLIENT_LIVE_ENABLED` | `false` sends no live log lines to the hub ([turn off live logs](/docs/recipes/turn-off-live-logs-on-a-probe)) | `true` |
+| `EGRADX_PROBE_CLIENT_LIVE_MAXLINESPERSECOND` | The most live log lines sent each second; the rest are counted as dropped | 50 |
+| `EGRADX_PROBE_CLIENT_STATUS_FILE` | Where the [status file](/docs/guides/probe-command-line#the-status-file) goes | `status.json` in the data directory |
+| `EGRADX_PROBE_CLIENT_STATUS_ENABLED` | `false` stops writing the status file | `true` |
+| `EGRADX_PROBE_CLIENT_PACKS_*` | The owner's limits on [capability packs](#capability-packs): `ENABLED`, `ALLOWED`, `REFUSED`, `TRUSTAPPKEYS`, `TRUSTEDKEYS`, `BLOCKEDKEYS`, `LOCALREQUESTS`, `AUTORESTART`, `DRAINTIMEOUT` | below |
+| `EGRADX_PROBE_CONFIG` | A config file (properties or YAML) with any of these settings as `egradx.probe.client.*`, for every command | none |
+| `logging.file.name` | The probe's own log file (10 MB a file, 7 kept) | `logs/probe.log` in the data directory |
+
+The browser settings belong to `egradx-probe-helpers`, and the robotics ones to `egradx-probe-desktop`; their names are unchanged.
+
+The same settings work as `egradx.probe.client.*` properties, for example `--egradx.probe.client.hub=…` on the command line. `egradx.probe.client.reconnect.min-delay` and `max-delay` (1 second and 1 minute) set the backoff. Settings are read at start.
+
+## Capability packs
+
+The probe takes [capability packs](/docs/guides/capability-packs) from its app (built in step 7b, 2026-11-25): signed files that add capabilities such as SSH or Python. The app decides which packs a probe should have; these settings are the probe owner's own limits on top. The installers keep them out of their screens; put them in the probe's config file (`probe.properties`, `probe.env`).
+
+| Setting (`egradx.probe.client.packs.*`) | Default | What |
+|---|---|---|
+| `enabled` | `true` | `false`: no packs at all; each one the app plans is refused with "This probe's owner doesn't allow packs (egradx.probe.client.packs.enabled=false)." |
+| `allowed` | empty (any) | Only these pack ids, e.g. `egradx.ssh,egradx.snmp` |
+| `refused` | empty | Never these pack ids |
+| `trust-app-keys` | `true`, or `false` when scripts are limited (`scripts.libraries=false` or `scripts.host-access=helpers`) | Whether the publisher keys the app passes on are trusted. A probe that limits what the app's scripts may do also limits its keys |
+| `trusted-keys` | none | A `.public.json` file as `egradx-pack keygen` writes it (or a JSON array of them): publishers this owner trusts, such as one of the app's keys when `trust-app-keys` is off |
+| `blocked-keys` | none | Publisher key ids this probe refuses, whatever the app says; packs they signed are turned off |
+| `local-requests` | `true` | Whether the probe window and `egradx-probe packs` may ask the app for packs |
+| `auto-restart` | `true` | Whether the probe restarts by itself (after its running work ends) for packs that need a restart; `false`: it waits for **Restart now** |
+| `drain-timeout` | `10m` | How long a restart waits for running work; then that work is stopped, with "The probe restarted to install …" as its error |
+| `settings.<id>.<key>` | — | A pack's setting on this machine, e.g. `egradx.probe.client.packs.settings.egradx.ssh.strictHostKeys=true`; it wins over the app's |
+
+- **What the probe keeps:** `packs/` in the data directory (`state.json`, the pack plan sealed with the probe's key, `trust.json`, `downloads/`, one folder per pack and version, at most two versions each, `requests/`), and `packs-data/<id>/` for each pack's own data, kept when a pack is removed. `reset` removes both.
+- **Hot packs** install at once and replace an older version without a restart: a run going on keeps the version it started with. **Restart packs** (a script language, native libraries) wait for a restart: the probe takes no new work, lets running work finish, writes `RESTARTING` in its status file and exits with code **12**, so its service manager starts it again at once.
+- **A pack that fails** to start goes back to the previous version; one that stopped the probe from starting twice is skipped on the third start. The words go to the app, the status file and `doctor`.
+- **Python from a pack:** GraalPy runs in the pack's own class loader (the probe builds its script engine with the packs). The Python pack replaces the old add-on; when both are there, the pack wins.
+- **A probe upgraded to the light probe** tells its app what it had built in (`migratedFrom`), and the app assigns it the matching packs ([capability packs](/docs/guides/capability-packs#a-full-probe-upgraded-to-the-light-one)).
+
+## Python scripts
+
+The probe runs JavaScript. Python (GraalPy) is about 160 MB, so it is a capability pack, **Python scripts**
+(`egradx.python`). Only the probes that run Python scripts need it.
+
+- **Adding it:** an administrator assigns it on the app's Capabilities page, to a cluster or a probe. The probe
+  downloads it, finishes its running work, restarts by itself and comes back with Python. The step by step is
+  [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe).
+- **Without it,** the app refuses Python work where no probe has or is assigned Python (`PROBE_CAPABILITY_MISSING`), and
+  a probe that gets a Python run anyway fails it at once: "This probe can't run Python scripts: Python isn't installed
+  here. Ask your administrator to add the Python scripts pack to this probe in the app (it installs with a restart)…".
+- **The old add-on** (`addons\egradx-probe-python`) still loads through 1.x, with a `doctor` warning that it isn't signed.
+- **The hub knows** which languages each probe has: the probe sends them as it connects, and its view has
+  `scriptLanguages` (`["JavaScript", "Python"]`, or `null` for an older probe). The admin screens show them as
+  **Script languages**.
+- **A specialised probe** can build Python in with the Maven dependency `com.egradx:egradx-pack-python:1.0.0`
+  ([below](#a-specialised-probe)).
+
+## The data directory
+
+Everything the probe keeps is in one directory. Every file is written to a temporary file first, then moved into place in one step, and every file is readable by the probe's own user only.
+
+| File | Holds |
+|---|---|
+| `keys.json` | The probe's private keys (X25519 and Ed25519), plain or sealed with the passphrase |
+| `hub.json` | The hub's public keys: checked against the enrolment token's fingerprint on first contact, then pinned |
+| `probe.json` | The probe's id, organization and cluster after enrolment, and the hub it enrolled with |
+| `session.json` | The current session ID |
+| `device-id` | The random device ID, in volume mode only |
+| `work.mv.db` | The work the probe accepted (its secrets sealed with a key derived from the probe's own), schedules, each work's last run info, the reports the hub hasn't acknowledged yet, when the probe was last connected, and the runs it missed |
+| `outbox-files/` | The files scripts uploaded that the hub hasn't stored yet, sealed in 1 MiB segments (AES-256-GCM under the store's key). Each is deleted once the hub has stored or refused it |
+| `scripts/` | The scripts it fetched, each version with its resources and libraries, checked by SHA-256 |
+| `known_hosts` | The SSH host keys its scripts have trusted, in OpenSSH's format ([host keys](/docs/guides/probe-helpers#host-keys)) |
+| `status.json` | How the running probe is, rewritten on every change and at least every 30 seconds ([the status file](/docs/guides/probe-command-line#the-status-file)) |
+| `logs/probe.log` | The probe's own log, rolling ([`logs`](/docs/guides/probe-command-line#logs)) |
+| `packs/`, `packs-data/` | Its [capability packs](#capability-packs), and each pack's own data |
+| `status/packs.json` | Its packs in detail, for the probe window and `egradx-probe packs` |
+
+Keep the directory for the life of the probe. Losing it loses the probe: its keys can't be made again. Copying it to another machine copies the probe, which is why the device fingerprint is checked too.
+
+## The device fingerprint
+
+The hub refuses a sign-in from a device other than the one the probe enrolled on (`PROBE_DEVICE_CHANGED`), unless the probe brings an activation key. The key then replaces the saved fingerprint ([move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine)).
+
+| Mode | When | The fingerprint |
+|---|---|---|
+| `machine` | `auto` on a machine | SHA-256 of the operating system's machine ID plus the machine's physical MAC addresses. The machine ID is `/etc/machine-id` on Linux, `MachineGuid` on Windows and `IOPlatformUUID` on macOS |
+| `volume` | `auto` inside a container (Docker, Podman, Kubernetes, containerd, LXC), or set by `EGRADX_PROBE_CLIENT_DEVICE_MODE=volume` | A random ID made once and kept in the data directory (`device-id`) |
+
+- **On a machine,** adding or removing a network card changes the fingerprint. `EGRADX_PROBE_CLIENT_DEVICE_MACADDRESSES=false` uses the machine ID alone. If `auto` can't read the machine ID, the probe logs it and uses volume mode instead; `machine` set by hand fails at start.
+- **In a container,** recreating the container on the same volume keeps the fingerprint. Copying the volume copies the ID too, so in Docker it is the probe's key, not the fingerprint, that protects it: guard the volume.
+
+## Keys on disk
+
+The probe makes its own keys on first start. Its private keys never leave the data directory.
+
+- **Always:** `keys.json` is readable by the probe's own user only, like an SSH key.
+- **With a passphrase,** the file is also encrypted: AES-256-GCM, with the key derived by PBKDF2-HMAC-SHA256. Set `EGRADX_PROBE_CLIENT_KEY_PASSPHRASE`, or `EGRADX_PROBE_CLIENT_KEY_PASSPHRASEFILE` with a file that holds it, such as a Docker secret.
+- **Restarts need no person** either way: the probe reads the passphrase from its settings.
+- **Adding a passphrase later** seals the existing plain keys at the next start ("Sealed the probe's keys with the passphrase").
+- **A sealed key file without the passphrase,** or with the wrong one, stops the probe at start. The keys can't be read without it, so keep the passphrase in your secret store.
+
+## In Docker
+
+Mount the data directory as a volume. It holds the keys and the session ID, so a restarted or recreated container carries on without anyone stepping in:
+
+```sh
+docker run -d --restart unless-stopped \
+  -v egradx-probe:/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_DATADIR=/var/lib/egradx-probe \
+  -e EGRADX_PROBE_CLIENT_HUB=https://probes.example.com \
+  -e EGRADX_PROBE_CLIENT_ENROLMENT_TOKEN=egpe_... \
+  <an image with Java 21 and the -exec jar>
+```
+
+There is no published image yet: build one with Java 21 and the jar. With a passphrase from a Docker secret, set `EGRADX_PROBE_CLIENT_KEY_PASSPHRASEFILE=/run/secrets/<name>`.
+
+Keep a restart policy (`--restart unless-stopped`, or `restart: on-failure` in Compose): it is required. To install a restart pack, or after **Restart now**, the probe exits with code 12 and relies on Docker to start it again; without a policy the container stays stopped, and the app warns that the probe didn't come back after restarting.
+
+With a cluster enrolment token, every new container enrols itself ([let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves)). Each container needs its own volume: two containers on one volume are the same probe, and the hub allows one session per probe.
+
+## TLS to nginx
+
+The hub's gRPC port normally sits behind nginx, which ends TLS ([put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)). Point the probe at nginx with `https://`:
+
+```sh
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com        # port 443
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com:8443   # another port
+```
+
+- **A public certificate** needs nothing more: the probe trusts the system's CAs.
+- **A private CA:** set `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` to a PEM file of its CA certificates.
+- **`http://host:port`** is plain text, for local work only, and needs its port. On top of TLS, every message is also encrypted for its receiver and signed by its sender, so nginx can't read them.
+
+## What it does by itself
+
+1. **Keys.** It loads its keys, or makes new ones on first start.
+2. **The hub's keys.** It fetches them. On first contact their fingerprint must match the one in the enrolment token, and they are pinned. Later they must equal the pinned ones, or the probe stops and asks for attention.
+3. **Enrolment, once.** With the enrolment token, it sends its public keys and device details, and keeps the id it gets.
+4. **Signing in, on every connection.** It asks for a challenge, signs in with its saved session ID (none the first time), and writes the new session ID to disk before using it.
+5. **The stream.** It opens the stream and sends the new session ID, which confirms it and retires the old one.
+6. **Heartbeats.** It sends one at the cluster's interval (15 seconds by default), with heap and CPU use, its running count and its outbox size, and expects an answer to each. Three missed answers count as a lost connection. The hub keeps the figures and shows them live ([live status](/docs/guides/probe-admin-screens)).
+7. **Reconnecting.** After any failure it reconnects with exponential backoff and jitter, from 1 second up to 1 minute, and resumes its session each time. gRPC keep-alive pings every 20 seconds find a dead connection.
+8. **A fresh token.** It reconnects a minute before its access token expires (once an hour with the hub's default token lifetime), so fetching a script never meets an expired token.
+
+So a network cut, a restart of the probe or a restart of the hub needs no one. When a hub shuts down, it ends its probes' streams first, so the restart is quick and the probes reconnect at once, to it or to another instance. When the sweep ends a session after the offline window, or an activation key replaces it, the probe signs in again with a new one.
+
+**When an administrator ends its session, the probe stops** and stays stopped until someone starts it again on its machine, which needs no token. **When it or its cluster is disabled, it stops too**, and once enabled it enrols again with a new enrolment token ([end a probe's session](/docs/recipes/end-a-probes-session#disable-it)). Either way it writes `STOPPED` and the reason to its status file and exits with code 0, so its service manager leaves it stopped.
+
+## When it needs a person
+
+Some answers from the hub need someone to act. The probe then logs `The probe needs attention: …` (once per reason), puts the same words in its status file (`status` shows them as `Needs attention: …`), and tries again every 5 minutes, so a fix made on the hub is picked up without a restart. A fix made in the probe's own settings, such as an activation key, needs a restart, since settings are read at start.
+
+| The probe logs "needs attention" because | The hub said | What to do |
+|---|---|---|
+| "The probe is not enrolled; set … enrolment.token" | (nothing yet) | Run `enrol` ([set up a probe](/docs/recipes/set-up-a-probe-on-a-machine)), or give it an enrolment token, and restart it. Started through its command line, the probe says this once and exits with code 3 instead of waiting |
+| "The hub refused the enrolment token" | `PROBE_ENROLMENT_TOKEN_INVALID` | Issue a new token ([enrol a probe](/docs/recipes/enrol-a-probe#if-the-token-was-lost-or-ran-out)), set it, restart |
+| "The hub says this is not the device the probe enrolled on" | `PROBE_DEVICE_CHANGED` | If the move is yours, issue an activation key and set `EGRADX_PROBE_CLIENT_ACTIVATION_KEY` ([move a probe](/docs/recipes/move-a-probe-to-a-new-machine)). If not, disable the probe |
+| "The hub holds a live session for this probe, but its session ID is not in …" | `PROBE_SESSION_ACTIVE` | The session file was lost. End the session on the hub ([end a probe's session](/docs/recipes/end-a-probes-session)), or set an activation key. Or wait: it ends by itself after the offline window |
+| "Stopped: this probe (or its cluster) was disabled in the app" | `PROBE_DISABLED` | The probe stops (exit 0) and stays stopped. Enable it, give its machine a new enrolment token, then `egradx-probe enrol --token …` ([enrol again](/docs/recipes/enrol-a-probe#enrol-again-after-the-probe-was-disabled)) |
+| "Stopped: an administrator ended this probe's session in the app" | `PROBE_SESSION_ENDED` | The probe stops (exit 0). Start it again on its machine when ready; no token |
+| "The hub refused the activation key" | `PROBE_ACTIVATION_KEY_INVALID` | Issue a new key, set it, restart |
+| "The hub refused the probe's signed message" | `PROBE_MESSAGE_REFUSED` | Check the machine's clock (within 5 minutes). If the probe was deleted on the hub, make it again and enrol with a fresh data directory |
+| "This probe was enrolled with a different app, or the app at … was set up again, so the probe no longer recognises it (expected app key fingerprint …)" | (keys differ from `hub.json`; `attentionReason: HUB_KEYS_CHANGED`) | The app was set up again, or the address points at another app. If the address is wrong, fix it. Otherwise reset and enrol again: **Reset and enrol again** in the probe window, or `egradx-probe reset` then `egradx-probe enrol` with a new token ([troubleshooting](/docs/operate/troubleshooting#probes)) |
+| "The enrolment token was issued by a different app than the one at …" | (fingerprint differs from the token's; `TOKEN_FROM_OTHER_HUB`) | The token is for another app, or the address is wrong. Check the address, or get a token from that app's administrator |
+| "The probe's data folder … is incomplete: it has the probe's id but not the app's keys (hub.json)" | — (`HUB_KEYS_MISSING`) | `hub.json` was lost. Restore the folder from a backup, or reset and enrol again as above |
+
+The words before 2026-11-28 were "The hub at … does not have the keys this probe enrolled with", "… is not the one the enrolment token was issued by" and "… has the probe's id but not its hub's keys". The three codes are in `status.json` as `attentionReason` ([the status file](/docs/guides/probe-command-line#the-status-file)); the probe window offers **Reset and enrol again** for the first and the last only.
+
+A saved session ID the hub refuses (`PROBE_SESSION_INVALID`) needs no one: the probe forgets it and signs in without one. `PROBE_SESSION_ENDED` and `PROBE_DISABLED` stop the probe instead, as the stream's close or a sign-in's refusal: it writes `STOPPED` and the reason to its status file and exits with code 0 ([stopping a probe from the app](/docs/recipes/end-a-probes-session)).
+
+**The activation key is sent only when the hub asks for it,** after a refusal for a changed device or a session the probe can't resume. It is never sent ahead of time, because it works once. Once accepted, the probe logs "The activation key was accepted and is used up; it can be removed from the probe's settings".
+
+Errors in the probe's own settings stop it at start instead: no hub address, an address that isn't `https://` or `http://host:port`, a CA file it can't read, a sealed key file without its passphrase. `doctor` finds each of these and says how to fix it ([the command line](/docs/guides/probe-command-line#doctor)). See [troubleshooting](/docs/operate/troubleshooting#probes).
+
+## A specialised probe
+
+Build it on `com.egradx:egradx-probe-core`, and either take its capabilities as packs from its app, like the light probe, or build in only the pack modules its scripts need (`egradx-pack-ssh`, `egradx-pack-snmp`, ..., `egradx-pack-python` for Python). The core connects with the same `egradx.probe.client.*` settings as soon as the application starts. Set `egradx.probe.client.kind` to your probe's name: the hub shows it as the probe's `probeKind`. `EgradxProbeClient.status()` says whether it is connecting, connected, reconnecting or needs attention.
+
+```java
+@SpringBootApplication
+public class ItsmProbeApplication {
+    public static void main(String[] args) {
+        // enrol, status, doctor, run (the default), reset, logs
+        EgradxProbeCommandLine.main(ItsmProbeApplication.class, args);
+    }
+}
+```
+
+**Helpers come from the classpath.** Each helper module registers an `EgradxProbeScriptHelpers` bean through its own auto-configuration; the probe asks every one as each run starts. A probe can add objects of its own to its scripts the same way:
+
+```java
+@Bean
+EgradxProbeScriptHelpers ticketHelpers(TicketApi tickets) {
+    return bindings -> {
+        bindings.put("tickets", tickets);   // the script's name for it
+        return null;                        // or what closes it when the run ends
+    };
+}
+```
+
+`scriptClassPrefixes()` names library classes that scripts limited to `helpers` host access may load. Script-facing names never change: the bound names (`serviceParameters`, `probeClient`, …) and `com.egradx.probe.helpers.*`.
+
+It runs the work its hub sends, as the program does. Kinds of work of its own come in phase 7.
+
+## Live log lines
+
+While connected, the probe sends log lines to the hub as they happen, on its own stream. It listens on no port.
+
+- **Sent:** every line a running script logs at INFO and above, with its work and run ids; and every other WARN and ERROR line of the probe itself. Each message is cut at 8 KiB.
+- **Never sent:** the probe's own lines below WARN; lines from the sending path (gRPC, Netty, protobuf, the envelopes, the stream, the live log itself, logback, SLF4J); secrets, which the probe never logs.
+- **At most 50 lines a second,** in batches at most every 500 ms. The rest are counted as dropped.
+- **Best effort:** never acknowledged or kept in the outbox; lines logged while offline are dropped. The run's stored log stays the record ([run logs](/docs/guides/probe-results#run-logs)).
+
+The details, and what viewers see, are in [probe admin screens and live status](/docs/guides/probe-admin-screens#live-log-lines-from-the-probe).
+
+## Guarantees and limits
+
+- **The same against every hub:** the conformance suite runs this program against OIM's Java, Node and Python backends, through network cuts, its own restart without its token, the hub's restart, and an administrator ending its session.
+- **No person for restarts:** keys, session and fingerprint are on disk; a passphrase comes from its settings.
+- **The activation key is never sent unasked.**
+- **Java only** for now, whatever the hub's language.
+- **Work and results.** It runs work and reports each run ([sending work to probes](/docs/guides/probe-work)), with its log and files, oldest first after every reconnect. The hub drops a report it already has, so each result reaches your handler once in effect ([probe results](/docs/guides/probe-results)).
+- **The helper classes** (SNMP, SSH, WMI, …) come with their packs, under `com.egradx.probe.helpers.*` as before ([probe helpers](/docs/guides/probe-helpers)); ping is in every probe.
+- **The jar is 101 MB,** most of it GraalJS. Each pack is its own download, only where a probe needs it: SSH 0.6 MB, SNMP 0.7 MB, Windows remote 2 MB, desktop 3 MB, extension servers 11 MB, browsers 24 MB, Python 157 MB.
+- **A stop at the wrong moment:** if the probe stops between the hub accepting its enrolment and `probe.json` being written, the token is used up but the probe doesn't know its id. Delete the probe on the hub and make it again, with a new token.
+- **Settings are read at start:** an activation key added while the probe waits is used after a restart.
+- **Installers are built in the repository and distributed by your EGRADX contact or team, not in a package registry** ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)): a Windows MSI (a service, or "when this user signs in"; checked statically, and installed and tried by the owner on 2026-11-28 on a Windows machine (enrolment, capability packs, scripts)) and Linux deb, rpm and tar.gz with a systemd unit ([the installers](/docs/guides/probe-command-line#the-installers)). There is no Docker image yet: run it in your own image, and stop restarting it on exit codes 3 and 9. Windows' service recovery can't skip those codes; it restarts the probe twice, then leaves it for a person.
+- **No port:** the probe listens on none. Its command line and the status file are how you see it.
+
+## See also
+
+- [Probe service](/docs/guides/probes): the hub side · [Sending work to probes](/docs/guides/probe-work) · [Probe admin screens and live status](/docs/guides/probe-admin-screens) · [Writing probe scripts](/docs/guides/probe-scripts) · [Probe helpers](/docs/guides/probe-helpers) · [Serve gRPC](/docs/guides/grpc)
+- [The probe's command line](/docs/guides/probe-command-line): `enrol`, `status`, `doctor`, `run`, `reset`, `logs`, exit codes and the status file
+- Recipes: [set up a probe on a machine](/docs/recipes/set-up-a-probe-on-a-machine) · [add Python scripting to a probe](/docs/recipes/add-python-scripting-to-a-probe) · [enrol a probe](/docs/recipes/enrol-a-probe) · [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) · [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) · [end a probe's session](/docs/recipes/end-a-probes-session) · [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)
+- [Troubleshooting](/docs/operate/troubleshooting#probes)

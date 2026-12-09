@@ -9,7 +9,7 @@ Token handling for the EGRADX server SDK for Node; the counterpart of the Java `
 
 | Export | What it is |
 |---|---|
-| `createTokenVerifier({ issuer, publicKey? \| jwksUri? })` | Verifies RS256 access tokens (signature, issuer, expiry, `typ: access`, the EGRADX session claims) into an `EgradxUserTokenContext`, the same fields as Java's. The key is a PEM or key object, or comes from a JWKS URL, or is discovered from `${issuer}/.well-known/openid-configuration`. A refused token throws `TokenRejectedException` (401). |
+| `createTokenVerifier({ issuer, publicKey? | keyResolver? | jwksUri? })` | Verifies RS256 access tokens (signature, issuer, expiry, `typ: access`, the EGRADX session claims) into an `EgradxUserTokenContext`, the same fields as Java's. The key is a PEM or key object, or `keyResolver(kid)` finds it by the token's `kid` (null refuses the token; egradx-auth passes its rotating signing keys), or comes from a JWKS URL, or is discovered from `${issuer}/.well-known/openid-configuration`. A refused token throws `TokenRejectedException` (401). |
 | `createServiceTokenManager({ issuer \| tokenEndpoint, clientId, clientSecret })` | Client-credentials tokens for calling other services: discovered, cached until shortly before expiry, one request for concurrent callers. |
 
 Tests sign tokens with the claims Java's `EgradxTokenIssuer` issues. A token from a running Java `egradx-auth` was also verified with this package; see docs/architecture/restructure-log.md, step 5.
@@ -150,7 +150,8 @@ Verifies a token (with or without its `Bearer ` prefix). Throws TokenRejectedExc
 | <a id="property-clocktoleranceseconds"></a> `clockToleranceSeconds?` | `number` | Seconds of clock difference to tolerate on `exp`. Default 0, as the Java SDK. |
 | <a id="property-fetch-1"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | For discovery. Default: the global fetch. |
 | <a id="property-issuer-2"></a> `issuer` | `string` | The `iss` every accepted token must carry (egradx.auth.issuer-uri of the issuing application). |
-| <a id="property-jwksuri"></a> `jwksUri?` | `string` | Where the issuer publishes its keys. Without `publicKey` or this, it is discovered from `${issuer}/.well-known/openid-configuration`. |
+| <a id="property-jwksuri"></a> `jwksUri?` | `string` | Where the issuer publishes its keys. Without `keyResolver`, `publicKey` or this, it is discovered from `${issuer}/.well-known/openid-configuration`. |
+| <a id="property-keyresolver"></a> `keyResolver?` | (`kid`) => \| `CryptoKey` \| `KeyObject` \| `Promise`\<`CryptoKey` \| `KeyObject` \| `null`\> \| `null` | Finds the key a token names in its `kid` (undefined when it has none), or null when that key is unknown or retired: the token is then refused. egradx-auth passes its rotating signing keys. As Java's EgradxJwtTokenUtil keyResolver. |
 | <a id="property-publickey"></a> `publicKey?` | `string` \| `CryptoKey` \| `KeyObject` | The issuer's RSA public key (a PEM SPKI string, or a key object). Use it when this application issued the tokens itself or was given the key. |
 
 ## Functions

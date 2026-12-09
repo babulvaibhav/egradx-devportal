@@ -1,0 +1,121 @@
+---
+title: Build your own live probe view
+description: A screen of your own that shows probes live — with useProbeLive in React, or createProbeLive and openProbeLiveStream without React — reloading from REST each time the stream opens.
+---
+
+<Parity id="probe.live" />
+
+When the [copy-in screens](/docs/recipes/add-the-probe-admin-screens) don't fit, build your own on the same pieces. A status board on a dashboard is the usual case ([live status](/docs/guides/probe-admin-screens)).
+
+The rule is the same as for the copy-in screens: talk only to your backend, and never to a probe. You need `egradx.probe.view`.
+
+## In React: `useProbeLive`
+
+One hook, one stream. It loads the probes from REST, keeps them current from the stream, and reloads each time the stream opens.
+
+```tsx title="ProbeBoard.tsx"
+import { Can, useAction, useProbeLive, useProbeSession } from '@babulvaibhav/egradx-react';
+
+export function ProbeBoard({ clusterId }: { clusterId?: string }) {
+  const live = useProbeLive({ clusterId });   // the organization's probes without clusterId
+
+  if (live.loading) return <p>Loading…</p>;
+  if (live.error) return <p>{live.error.message}</p>;
+  return (
+    <>
+      <p>{live.status === 'open' ? 'Live' : 'Reconnecting…'}</p>
+      <ul>
+        {live.list.map((probe) => (
+          <li key={probe.id}>
+            {probe.name}: {probe.connected ? 'connected' : 'offline'}, {probe.running} running,
+            CPU {probe.cpuUsedPercent}%, heap {probe.heapUsedPercent}%, outbox {probe.outboxSize}
+          </li>
+        ))}
+      </ul>
+      {live.lastRun && <p>Last run: {live.lastRun.script} {live.lastRun.status}</p>}
+    </>
+  );
+}
+```
+
+**A probe and its live log, on the same stream:**
+
+```tsx
+const probe = useProbeLive({ probeId, logs: true });
+const session = useProbeSession(probeId);
+const end = useAction(session.end);
+
+<pre>{probe.log.lines.map((l) => `${l.at} ${l.level} ${l.message}`).join('\n')}</pre>
+<button onClick={probe.log.paused ? probe.resume : probe.pause}>{probe.log.paused ? `Resume (${probe.log.held})` : 'Pause'}</button>
+{probe.log.dropped > 0 && <p>{probe.log.dropped} lines dropped</p>}
+<Can authority="egradx.probe.manage">
+  <button onClick={() => end.run()} disabled={end.pending}>End session</button>
+</Can>
+```
+
+The command is a REST call to your backend, which closes the probe's stream. The status follows on the live stream.
+
+**React to events:** `onProbe`, `onRun` and `onWork` run after the hook took the event in. For example, reload a work list when work changes:
+
+```tsx
+const work = useProbeWork(clusterId);
+const live = useProbeLive({ clusterId, onWork: () => void work.reload() });
+```
+
+Only the log, for a panel of its own: `useProbeLiveLog(probeId, { max: 500 })` gives `lines`, `paused`, `held`, `dropped`, `pause`, `resume` and `clear`.
+
+## Without React: `createProbeLive`
+
+The same store, for any framework. Subscribe, start, and stop when the view goes away.
+
+```ts
+import { createProbeLive } from '@babulvaibhav/egradx-client';
+
+const live = createProbeLive(client, { clusterId });
+const unsubscribe = live.subscribe(() => render(live.getSnapshot()));
+live.start();
+// … when the view closes:
+unsubscribe();
+live.stop();
+```
+
+## Just the stream: `openProbeLiveStream`
+
+For full control, take the events yourself. Then **you** must reload from REST each time the status becomes `open`: nothing is replayed.
+
+```ts
+import { createProbeAdmin, openProbeLiveStream, type Probe } from '@babulvaibhav/egradx-client';
+
+const admin = createProbeAdmin(client);
+const probes = new Map<string, Probe>();
+
+const close = openProbeLiveStream(client, { clusterId }, {
+  onStatus: async (status) => {
+    if (status !== 'open') return;
+    for (const probe of await admin.probes(clusterId)) probes.set(probe.id, probe);   // reload on every open
+    render();
+  },
+  onProbe: (state) => {
+    const probe = probes.get(state.probeId);
+    if (probe) probes.set(state.probeId, { ...probe, ...state });
+    render();
+  },
+  onRun: (run) => console.log(run.script, run.status),
+  onError: (error) => console.warn('Refused for good:', error.code),   // NOT_FOUND, ACCESS_DENIED, …
+});
+// … when the view closes:
+close();
+```
+
+The client sends the current token on each attempt, refreshes once on a 401, backs off up to 30 seconds, and lets go of the stream while the page is hidden. `logs: true` needs `probeId`.
+
+## Good to know
+
+- **One stream per screen.** Each hook or store opens its own stream, and the backend closes a person's oldest one past five. Use one `useProbeLive` high in the screen and pass its data down.
+- **Don't poll.** No `setInterval` over the REST views: the stream tells you when something changes, and a reload on open covers what you missed.
+- **Compare times as instants.** Times leave out a zero fraction (`2026-11-10T09:15:00Z`); `probeTimeMillis(value)` reads either form.
+- **The live log is best effort.** For every line a run kept, read its stored log: `useProbeRunLog(runId)`, or `admin.runLog(runId)`.
+
+## See also
+
+- [In the browser](/docs/guides/probe-admin-screens#in-the-browser) · [The live stream](/docs/guides/probe-admin-screens#the-live-stream) · [Add the probe admin screens](/docs/recipes/add-the-probe-admin-screens) · [Web API reference](/docs/reference/web)

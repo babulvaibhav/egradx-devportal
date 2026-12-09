@@ -1,0 +1,56 @@
+---
+title: Run a development licensing portal
+description: Start the licensing portal on your own machine with the TEST keys, start OIM without its development licence, and go through activation, a limit change, suspend and resume end to end.
+---
+
+<Parity id="licensing" />
+
+The licensing portal (`apps/egradx-license-portal`) is an EGRADX app. A **development portal** signs with the published
+TEST keys, which an app trusts only with `egradx.license.development=true`, so you can try the real flow without real
+keys. You need Java 21, Node 20 or later and PostgreSQL.
+
+## 1. Build and start the portal
+
+```sh
+mvn -pl apps/egradx-license-portal/backend,apps/egradx-oim/backend -am clean package -DskipTests
+
+DB_URL=jdbc:postgresql://localhost:5432/egradx_license_portal \
+EGRADX_LICENSE_PORTAL_SIGNING_KEYS=test \
+EGRADX_KEY_PASSPHRASE=a-development-passphrase \
+EGRADX_AUTH_PLATFORM_ADMIN_PASSWORD=change-me \
+java -jar apps/egradx-license-portal/backend/target/egradx-license-portal-1.0.0.jar --spring.profiles.active=local
+```
+
+It listens on 8095. The screens: `cd apps/egradx-license-portal/frontend && npm install && npm run dev`, then
+http://localhost:5190 and sign in as `platform-admin`. The `local` profile asks staff for no second factor; production
+does.
+
+A portal that made its own keys (`signing-keys: generated`, the default) works too: its **Keys** page shows the
+`egradx.license.development-keys` snippet to give the app, still only with `egradx.license.development=true`. Such a
+portal mints real licences, so it refuses to start with a passphrase under 16 characters or the default `changeit`
+(`EGRADX_KEY_PASSPHRASE` has no default).
+
+## 2. Start OIM without its development licence
+
+OIM's `local` profile installs a development licence so it works with no portal. Turn that off and point it at yours:
+
+```sh
+EGRADX_LICENSE_DEVELOPMENT_LICENSE=false \
+EGRADX_LICENSE_PORTAL_URL=http://localhost:8095 \
+java -jar apps/egradx-oim/backend/target/egradx-oim-1.0.0.jar --spring.profiles.active=local
+```
+
+Sign in: every screen but the Licence page says *Licence not found*.
+
+## 3. Go through it
+
+1. In the portal, add the customer and the product `oim`, and import OIM's catalogue (in OIM, as its platform
+   administrator, **Administration → Licence → Download catalogue**; or `GET /api/egradx/license/catalog`).
+2. Make an edition, then **Issue a licence** for a new connected deployment and copy the code.
+3. In OIM, **Administration → Licence → Connect with an activation code** ([activate with a code](/docs/recipes/activate-an-app-with-a-code)).
+4. In the portal, **Change plan** to lower `oim.warehouses`: OIM refuses the next warehouse within seconds with
+   `LICENSE_LIMIT_REACHED`.
+5. **Suspend**, then **Resume**: OIM follows within seconds, and the **Commands** tab shows each applied and acknowledged.
+
+`node apps/egradx-license-portal/scripts/licensing-e2e.mjs` does all of this and more (expiry, a copied database, an
+offline server) against both jars, with no Redis, and prints a line per check.

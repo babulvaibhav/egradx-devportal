@@ -47,6 +47,8 @@ The bytes are stored under `org/{organizationId}/{yyyy}/{mm}/{id}`; the row is i
 
 ## Wiring it in
 
+The Initializr's **File storage** choice ([/start?caps=files](/start?caps=files)) makes a project with this in place, in any of the three languages.
+
 <Languages>
 <Tab value="Java">
 
@@ -203,14 +205,145 @@ The three languages use the same keys and table, so a Java, a Node and a Python 
 | The largest file | `max-size` | `maxSize` (bytes or `'25MB'`) | `max_size` (bytes) | 25 MB |
 | Types that may be uploaded | `allowed-content-types` | `allowedContentTypes` | `allowed_content_types` | any |
 | Profile photos | `profile-photo.max-size`, `.content-types` | `profilePhoto: { maxSize, contentTypes }` | `profile_photo=ProfilePhotoSettings(…)` | 5 MB; PNG, JPEG, WebP |
-| Clean-up of bytes a delete left | `cleanup.enabled`, `.interval` | `cleanup: { enabled, intervalMs }` | `cleanup_enabled`, `cleanup_interval_seconds` | on, hourly |
+| Clean-up of bytes a delete left, and of expired uploads | `cleanup.enabled`, `.interval` | `cleanup: { enabled, intervalMs }` | `cleanup_enabled`, `cleanup_interval_seconds` | on, hourly |
+| Files sent in parts | `resumable.enabled`, `.part-size`, `.max-size`, `.ttl` | `resumable: { enabled, partSize, maxSize, ttlMs }` | `resumable=ResumableSettings(…)` | on, 8 MB parts, 5 GB, 24 hours ([resumable upload](#settings)) |
 | Migrating the table | `schema.migrate` | `migrateEgradx` / `migrateFiles` | `migrate_egradx` / `migrate_files` | on |
 
 Content types are written `image/*` or `application/pdf`; a file sent without one is `application/octet-stream`. The file name is cleaned: no path, no control characters, at most 255 characters. The [configuration reference](/docs/reference/configuration#file-storage-egradx-file-storage) lists every Java key.
 
 <Callout type="warn" title="A proxy in front has its own limit">
-  nginx refuses bodies over 1 MB by default, with a bare 413 the browser can't explain. Raise `client_max_body_size` above `max-size` (OIM uses `30m` for 25 MB), so the API answers `FILE_TOO_LARGE` itself. The same goes for a load balancer or ingress with a body limit.
+  nginx refuses bodies over 1 MB by default, with a bare 413 the browser can't explain. Raise `client_max_body_size` above `max-size` (OIM uses `30m` for 25 MB), so the API answers `FILE_TOO_LARGE` itself. The same goes for a load balancer or ingress with a body limit. A [resumable upload](#large-files-resumable-upload) sends one part per request, so the limit must also be above the part size (8 MB).
 </Callout>
+
+## Large files: resumable upload
+
+<Parity id="files.resumable" />
+
+A single upload is one request: if the connection drops at 90%, the file starts again. A **resumable upload** sends the file in numbered parts instead, so a dropped connection costs one part. The browser client does it for you; this section says what happens underneath.
+
+<Mermaid chart={`sequenceDiagram
+  participant B as Browser
+  participant A as Your API (with egradx-file-storage)
+  participant S as Disk or bucket
+  B->>A: POST /egradx/files/uploads { name, contentType, size, attachedType, attachedId }
+  A->>A: the same checks as a single upload, against resumable.max-size
+  A-->>B: 201 { id, partSize, partCount, receivedParts: [], expiresAt }
+  par 3 parts at a time
+    B->>A: PUT /egradx/files/uploads/{id}/parts/1 (X-Egradx-Part-Sha256)
+    A->>S: store part 1
+    A-->>B: 200 { partNumber, size, sha256 }
+  end
+  Note over B,A: the connection drops: GET /egradx/files/uploads/{id} lists receivedParts, the rest are sent
+  B->>A: POST /egradx/files/uploads/{id}/complete
+  A->>S: join the parts, sha256 of the whole file
+  A->>A: scanners, then the row and the audit record
+  A-->>B: 201 the file, as a single upload answers it`} />
+
+1. **Start.** `POST /egradx/files/uploads` with `name`, `contentType`, `size`, and optionally `purpose`, `attachedType` and `attachedId`. It is checked as a single upload is (the purpose, the record's policy or the permission, the content type), but against `resumable.max-size`, 5 GB by default. The answer says how to cut the file: `partSize` (8 MB) and `partCount`. **The upload's id becomes the file's id.**
+2. **Send the parts.** `PUT /egradx/files/uploads/{id}/parts/{n}`, the bytes as the body, numbered from 1. Every part is `partSize` but the last, which holds the rest. Send the part's SHA-256 in hex in `X-Egradx-Part-Sha256` to have it checked. Parts may come in any order and in parallel; sending one again replaces it. Each part pushes the expiry back by `ttl` (24 hours).
+3. **Resume.** `GET /egradx/files/uploads/{id}` answers the upload with `receivedParts`: send the ones not in it.
+4. **Finish.** `POST /egradx/files/uploads/{id}/complete` joins the parts, computes the whole file's SHA-256 as a stream (never in memory), runs the scanners, and records the file and its audit record (`files.file.uploaded`, with `resumable: true`). It answers 201 with the file. With parts missing it answers `FILE_UPLOAD_INCOMPLETE` (409), naming them in `details.missingParts`.
+5. **Or abandon.** `DELETE /egradx/files/uploads/{id}` (204) removes the parts.
+
+- **An upload is its starter's alone.** Anyone else, in the same organization or another, gets 404.
+- **Past its expiry** an upload answers `FILE_UPLOAD_EXPIRED` (410). It can still be abandoned, and the hourly clean-up abandons it anyway.
+- **Downloads need nothing new:** `GET /egradx/files/{id}/content` already answers `Range`, which browsers and HTTP clients resume with.
+
+The uploads are in `egradx_file_upload` and `egradx_file_upload_part`, added by the files migration V2 ([database](/docs/reference/database#file-storage)). The [HTTP reference](/docs/reference/http/files) has each request.
+
+### Settings
+
+On by default, in every language:
+
+| | Java (`egradx.files.resumable.*`) | Node (`createFileStorage({ resumable })`) | Python (`ResumableSettings`) | Default |
+|---|---|---|---|---|
+| Offer resumable uploads | `enabled` | `enabled` | `enabled` | on |
+| The size of each part but the last | `part-size` | `partSize` (bytes or `'8MB'`) | `part_size` (bytes) | 8 MB |
+| The largest file sent this way | `max-size` | `maxSize` (bytes or `'5GB'`) | `max_size` (bytes) | 5 GB |
+| How long an upload waits for its next part | `ttl` | `ttlMs` | `ttl_seconds` | 24 hours |
+
+<Languages>
+<Tab value="Java">
+
+```yaml title="application.yml"
+egradx:
+  files:
+    max-size: 25MB          # a single upload
+    resumable:
+      part-size: 8MB
+      max-size: 5GB         # a file sent in parts
+      ttl: 24h
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+files: createFileStorage({
+  maxSize: '25MB',                                                  // a single upload
+  resumable: { partSize: '8MB', maxSize: '5GB', ttlMs: 24 * 3_600_000 }, // a file sent in parts
+}),
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.files import FilesOptions, ResumableSettings
+
+MB = 1024 * 1024
+
+files=FilesOptions(
+    max_size=25 * MB,                                    # a single upload
+    resumable=ResumableSettings(part_size=8 * MB, max_size=5 * 1024 * MB, ttl_seconds=24 * 3600),
+),
+```
+
+</Tab>
+</Languages>
+
+`max-size` and `resumable.max-size` are separate: a file can be refused as a single upload and accepted in parts. The clean-up that abandons expired uploads is the same hourly one (`cleanup.*`). A part size of 0 stops the application from starting.
+
+With `enabled: false`, starting an upload answers `INVALID_REQUEST` (400). The browser client then sends the file as a single upload by itself (it does the same for a server without resumable uploads), so the screens need no change; the single upload's own limit (`max-size`) then applies.
+
+### S3 and local disk
+
+- **On S3**, the parts go to S3's own multipart upload. They never touch the application's disk, and any instance takes any part. S3 refuses parts under 5 MB, so a `part-size` under 5 MB with `backend: s3` stops the application from starting.
+- **On local disk** (or a store of your own), each part is stored as an object beside the file's final place, and the parts are joined into the file at the end. With several instances, the folder must be shared, as for single uploads.
+
+### In the browser
+
+| | `@babulvaibhav/egradx-client` | `@babulvaibhav/egradx-react` | Copy-in screen |
+|---|---|---|---|
+| Upload in parts | `client.files.uploadResumable(file, { attachedType, attachedId, onProgress, signal, parallel, retries, retryDelayMs, singleUploadUpTo, remember })` | `useResumableUpload({ attachedType, attachedId, accept, maxSize, parallel, … })`: `upload`, `pause`, `resume`, `cancel`, `progress`, `paused`, `error` | `file-upload` and `attachments`, `resumable` on by default |
+| Drop an interrupted upload | `client.files.abandonUpload(file, { attachedType, attachedId })` | `cancel()` | Cancel |
+| Will it resume? | `client.files.hasRememberedUpload(file, target)` | `resumable`, `file` | — |
+
+`uploadResumable` does the whole protocol:
+
+- **Small files go as a single upload.** A file up to `singleUploadUpTo` (8 MB) is sent with `files.upload`, in one request. `0` sends every file in parts.
+- **Parts of the server's size, 3 at a time** (`parallel`), each with its SHA-256 (Web Crypto, so the page must be on https or localhost to send it).
+- **A part that fails is sent again**: a network error, a 5xx, 408 or 429, or a damaged part (`FILE_PART_CHECKSUM_MISMATCH`), 3 times (`retries`), waiting 1 s, then 2 s, 4 s… (`retryDelayMs`, at most 30 s). Parts that finishing names as missing are sent again too.
+- **The upload is remembered**, in `localStorage` by default, under a key made of the file's name, size and date and the purpose and record. Calling again with the same file, after a pause, an error or a reload, sends only the parts the server is missing. An expired upload starts over once. `remember: false` turns this off; the client's `uploadStorage` option changes where (`null` remembers nothing).
+- **Aborting the signal pauses.** The parts that arrived wait on the server until the upload expires; `abandonUpload` removes them now.
+- **A refusal that resuming can't fix** (a type not allowed, too large, no permission) abandons the upload on the server at once.
+- **Progress** counts the bytes that arrived, across parts, in `onProgress`.
+
+```tsx
+const upload = useResumableUpload({ attachedType: 'order', attachedId: order.id, maxSize: 5 * 1024 ** 3 });
+
+<input type="file" onChange={(event) => event.target.files?.[0] && upload.upload(event.target.files[0])} />
+{upload.uploading && <progress value={upload.progress?.fraction ?? 0} />}
+{upload.resumable && (upload.paused ? <button onClick={upload.resume}>Resume</button> : <button onClick={upload.pause}>Pause</button>)}
+```
+
+The copy-in `file-upload` screen, and `attachments` through it, send files over 8 MB in parts, with the bytes sent so far, **Pause**, **Resume** and **Cancel**. After a dropped connection or a damaged part, **Try again** sends only the missing parts. Set `maxSize` to the server's `resumable.max-size` (or to `max-size` with `resumable={false}`); `parallel` sets the parts at a time. Leaving the page pauses: choosing the same file again, even after a reload, resumes it.
+
+**With Next.js**, the parts pass through the backend-for-frontend's catch-all route like any request. It reads each part whole (8 MB) so it can send it again after a refresh, and passes its length on, which the API checks.
+
+### Proxies
+
+Each part is one request of `part-size`. A proxy in front of the API must allow bodies above the part size **and** above the single-upload `max-size`, since small files still go in one request. For nginx, `client_max_body_size 30m;` covers the 8 MB parts and the 25 MB default. Large files no longer need a huge limit, or a long timeout: each request carries 8 MB.
 
 ## Who may do what
 
@@ -407,6 +540,7 @@ These endpoints are served by `egradx-file-storage`, not by sign-in: without the
 | | `@babulvaibhav/egradx-client` | `@babulvaibhav/egradx-react` | Copy-in screen |
 |---|---|---|---|
 | Upload, with progress and cancel | `client.files.upload(file, { attachedType, attachedId, onProgress, signal })` | `useFileUpload({ attachedType, attachedId, accept, maxSize, onUploaded })` | `file-upload` |
+| A large file, in parts, with pause and resume | `client.files.uploadResumable(file, options)`, `abandonUpload`, `hasRememberedUpload` | `useResumableUpload(options)` | `file-upload`, `attachments` ([resumable upload](#in-the-browser)) |
 | A record's files | `createAttachments(client, { attachedType, attachedId })`, `client.files.list(…)` | `useAttachments({ attachedType, attachedId })`: `files`, `upload`, `remove`, `download` | `attachments` |
 | Show or save one | `displayUrl(file)`, `objectUrl(file)`, `download(file, { range })`, `save(file)`, `contentUrl(file)` | `useFileObjectUrl(file)` | — |
 | Delete | `client.files.remove(id)` | `useAttachments().remove` | `attachments` |
@@ -434,8 +568,8 @@ npx shadcn@latest add https://<this portal>/r/attachments.json https://<this por
 
 | Item | What you get |
 |---|---|
-| [`/r/file-upload.json`](/r/file-upload.json) | `FileUpload`: a drop zone and a button, with progress and cancel; `accept` and `maxSize` checked and shown as a hint; `attachedType`/`attachedId`, `multiple`, `compact`, `onUploaded` |
-| [`/r/attachments.json`](/r/attachments.json) | `Attachments`: a record's files with name, size and date, download, delete with a confirmation, and `FileUpload` above. `canUpload` and `canDelete` hide what a role may not do; the server still decides |
+| [`/r/file-upload.json`](/r/file-upload.json) | `FileUpload`: a drop zone and a button, with progress and cancel; files over 8 MB in parts, with pause, resume and "try again" (`resumable`, `parallel`); `accept` and `maxSize` checked and shown as a hint; `attachedType`/`attachedId`, `multiple`, `compact`, `onUploaded` |
+| [`/r/attachments.json`](/r/attachments.json) | `Attachments`: a record's files with name, size and date, download, delete with a confirmation, and `FileUpload` above (`resumable`). `canUpload` and `canDelete` hide what a role may not do; the server still decides |
 | [`/r/avatar-upload.json`](/r/avatar-upload.json) | `AvatarUpload`: the person's photo, previewed while it uploads, changed by choosing or dropping a file, removed with a confirmation. `ProfilePhoto`: the photo or the initials, for a header or menu |
 
 ## Errors
@@ -449,7 +583,11 @@ npx shadcn@latest add https://<this portal>/r/attachments.json https://<this por
 | `FILE_STORAGE_UNAVAILABLE` (503) | the folder can't be written, or the bucket doesn't answer | try again later; check the backend |
 | `INVALID_REQUEST` (400) | `attachedType` without `attachedId` or the other way round, a bad `purpose`, or `purpose: profile-photo` on `POST /egradx/files` | |
 | `ACCESS_DENIED` (403) | in the caller's organization, but not allowed | |
-| `NOT_FOUND` (404) | no such file, deleted, or another organization's | |
+| `NOT_FOUND` (404) | no such file, deleted, or another organization's; an upload someone else started | |
+| `FILE_PART_INVALID` (400) | a part number outside the upload, or a part of the wrong size (every part is `partSize` but the last) | cut the parts as the start answered |
+| `FILE_PART_CHECKSUM_MISMATCH` (400) | the part's SHA-256 isn't the one in `X-Egradx-Part-Sha256`: it was damaged on the way | send it again (the client does) |
+| `FILE_UPLOAD_INCOMPLETE` (409) | finishing with parts missing; `details.missingParts` names them (the first 1,000) | send those, then finish again |
+| `FILE_UPLOAD_EXPIRED` (410) | no part for `resumable.ttl` (24 hours) | start again; the client does, once |
 
 The [error codes reference](/docs/reference/errors#file-storage) has them all.
 
@@ -457,7 +595,7 @@ The [error codes reference](/docs/reference/errors#file-storage) has them all.
 
 | Audit action | Recorded when |
 |---|---|
-| `files.file.uploaded` | a file is kept, with its name, size, type, purpose and record |
+| `files.file.uploaded` | a file is kept, with its name, size, type, purpose and record; `resumable: true` for a file sent in parts |
 | `files.file.deleted` | a file is deleted, by someone or by replacing a profile photo |
 | `files.file.download_denied` | a read is refused in the caller's organization. Successful reads are not recorded |
 
@@ -469,7 +607,7 @@ The upload's audit record is written in the row's transaction. Uploads and downl
 - **Organization-scoped**: a file is never visible outside its organization, whatever the policy says.
 - **Sizes are enforced while streaming**, not after: an oversized upload is cut off at the limit.
 - **The same table, keys and endpoints in every language**: Java, Node and Python services can share one database and one bucket.
-- **One request per upload.** There is no resumable or chunked upload yet: a large file on a bad connection starts again. That is the next step, on the same files API.
+- **Large files resume.** A file sent in parts survives a dropped connection, a pause or a reload, up to `resumable.max-size` (5 GB). An unfinished upload is kept for `resumable.ttl` (24 hours) after its last part, then abandoned. Only the browser client sends in parts: the Java, Node and Python libraries have no upload client of their own ([call the API directly](/docs/recipes/call-the-resumable-upload-api)).
 - **Profile photos are one per person** and readable only within the organization they were uploaded in.
 - **No image processing**: photos are kept as uploaded (no resizing or thumbnails), and the browser scales them.
 - **Downloads go through your application** unless pre-signed downloads are on, which needs S3.
@@ -491,7 +629,16 @@ All three OIM backends store files on local disk, in the `oim_files` volume of `
 
 <RepoSnippet file="apps/egradx-oim/backend-node/src/runtime.ts" region="sdk-wiring" title="backend-node/src/runtime.ts" />
 
-The policy, `orderFileAccess(prisma)`, is in the same file.
+`fileStorage` is made just before it, in the same file, with the policies:
+
+```ts
+const fileStorage = createFileStorage({
+  backend: config.files.backend, maxSize: config.files.maxSize, local: { root: config.files.root },
+  s3: config.files.s3, policies: [orderFileAccess(prisma), probeFileAccessPolicy(prisma)],
+});
+```
+
+The policy, `orderFileAccess(prisma)`, is in the same file too.
 
 </Tab>
 <Tab value="Python">
@@ -503,9 +650,9 @@ The policy, `order_file_access(engine)`, is in `orders.py`.
 </Tab>
 </Languages>
 
-The Vite frontend shows an order's files with `OrderAttachments` (on `useAttachments` and `useFileUpload`), the photo on the account page with `ProfilePhotoCard`, and the photo in the header with `UserAvatar` (both on `useProfilePhoto`). Its nginx allows bodies of 30 MB (`client_max_body_size 30m`) for the 25 MB limit, and its Content-Security-Policy allows `blob:` in `img-src`. The Next.js frontend uses the copy-in `attachments` and `avatar-upload` screens.
+The Vite frontend shows an order's files with `OrderAttachments` (on `useAttachments`, and `FileDropZone` on `useResumableUpload`, so attachments go up to 5 GB, in parts over 8 MB), the photo on the account page with `ProfilePhotoCard`, and the photo in the header with `UserAvatar` (both on `useProfilePhoto`). Its nginx allows bodies of 30 MB (`client_max_body_size 30m`), above the 25 MB single-upload limit and the 8 MB parts, and its Content-Security-Policy allows `blob:` in `img-src`. The Next.js frontend uses the copy-in `attachments` screen (with `maxSize` 5 GB, resumable) and `avatar-upload`.
 
 ## See also
 
-- Recipes: [attach files to your records](/docs/recipes/attach-files-to-records) · [let people set a profile photo](/docs/recipes/set-a-profile-photo) · [store files in S3 or MinIO](/docs/recipes/store-files-in-s3) · [scan uploads](/docs/recipes/scan-uploads)
+- Recipes: [attach files to your records](/docs/recipes/attach-files-to-records) · [upload large files](/docs/recipes/upload-large-files) · [resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload) · [call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api) · [let people set a profile photo](/docs/recipes/set-a-profile-photo) · [store files in S3 or MinIO](/docs/recipes/store-files-in-s3) · [scan uploads](/docs/recipes/scan-uploads)
 - [HTTP: file storage](/docs/reference/http/files) · [Error codes](/docs/reference/errors#file-storage) · [Web](/docs/guides/web#files)

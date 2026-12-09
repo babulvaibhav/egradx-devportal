@@ -1,0 +1,44 @@
+---
+title: Update a script without resending work
+description: Register a new version of a script; work already on probes runs it from its next run — and what happens offline.
+---
+
+<Parity id="probe.work" />
+
+Work names a script, not a frozen copy of it. Each run uses the version that is current when it starts ([sending work to probes](/docs/guides/probe-work)).
+
+You need `egradx.probe.script.manage`.
+
+## 1. See the current version
+
+```sh
+curl -s "$API/egradx/probe/scripts/check-host" -H "Authorization: Bearer $TOKEN"
+```
+
+The answer has its `version`, `language`, `content` and SHA-256. `?version=1` reads an older one.
+
+## 2. Register the new version
+
+```sh
+curl -s -X POST "$API/egradx/probe/scripts/check-host/versions" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "language": "JavaScript", "content": "…the new script…" }'
+```
+
+201 with the next version, which is now the current one. Send the whole version each time: its content, and its stop script and files if it has them. A version doesn't take them from the one before.
+
+## 3. Nothing else
+
+- **Repeating and cron work** already on probes runs the new version from its next run. Before each run, a connected probe asks the hub for the current version and fetches it once.
+- **Each run records its version** (`scriptVersion`), so the runs show when the change took effect.
+- **A probe offline** runs the newest version it has, and picks up the new one once it reconnects.
+
+The work's own `scriptVersion` stays the version that was current when it was sent.
+
+## To go back
+
+Register the old content again: it becomes a new version. Versions are never removed or changed.
+
+## See also
+
+- [Which version a run uses](/docs/guides/probe-work#which-version-a-run-uses) · [Writing probe scripts](/docs/guides/probe-scripts)

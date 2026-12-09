@@ -1,0 +1,79 @@
+---
+title: Query WMI on a Windows server
+description: Set up WinRM over HTTPS on a Windows server, then query WMI from a probe script — the operating system, disks and services — with the account sent as a secret.
+---
+
+<Parity id="probe.helpers" />
+
+The probe reaches Windows through WinRM, from a probe on Linux or Windows. Each WMI query runs as PowerShell `Get-CimInstance` on the server and comes back as rows ([WMI and Windows scripts](/docs/guides/probe-helpers#windows-wmi-and-scripts-over-winrm)). The work is sent as in [sending work to probes](/docs/guides/probe-work).
+
+## 1. Set up WinRM on the server
+
+In an administrator's PowerShell on the server, with a certificate for the server's name in its machine store:
+
+```powershell
+winrm quickconfig -transport:https
+New-NetFirewallRule -DisplayName "WinRM HTTPS" -Direction Inbound -Protocol TCP -LocalPort 5986 -Action Allow
+```
+
+- **The account** the probe signs in with is an administrator, or a member of `Remote Management Users` with rights on the WMI namespace.
+- **NTLM** is the default sign-in, for local and domain accounts. Leave the server's `CbtHardeningLevel` at `Relaxed`, its default.
+- **A private CA:** put its certificate, as PEM, on the probe's machine, for `withTrustedCertificates`.
+
+## 2. Write the script
+
+```js title="windows-health.js"
+var WmiClientBuilder = Java.type('com.egradx.probe.helpers.windows.WmiClientBuilder');
+
+var results = new WmiClientBuilder().withHost(serviceParameters.get('host'))
+    .withCredentials(serviceParameters.get('user'), serviceParameters.get('password'))   // 'CORP\\probe'
+    .withTrustedCertificates('/etc/egradx-probe/corp-ca.pem')
+    .withQuery('select Caption, LastBootUpTime from Win32_OperatingSystem', ['Caption', 'LastBootUpTime'], ['os', 'boot'])
+    .withQuery("select DeviceID, FreeSpace, Size from Win32_LogicalDisk where DriveType = 3", ['DeviceID', 'FreeSpace', 'Size'])
+    .withQuery("select Name, State from Win32_Service where StartMode = 'Auto' and State <> 'Running'", ['Name', 'State'])
+    .build().execute();
+
+({ os: results.get(0).getQueryResult(), disks: results.get(1).getQueryResult(), stopped: results.get(2).getQueryResult() })
+```
+
+- **One `WmiQueryResult` per query,** in order. `getQueryResult()` is a list of maps, keyed by the display names when given, or the columns.
+- **Values:** `FreeSpace` and `Size` are numbers; `boot` is an ISO 8601 string.
+- **A query that failed** gives null, and the probe logs why. The others still come back.
+- **The queries travel together,** in as few PowerShell commands as fit.
+
+## 3. Register it and send it
+
+Register `windows-health.js` as in [poll an SNMP device](/docs/recipes/poll-an-snmp-device#2-register-it). Send the account as secrets:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "windows-health", "parameters": { "host": "srv1.corp.example.com" },
+        "secrets": { "user": "CORP\\probe", "password": "…" } }'
+```
+
+## 4. If the server has only HTTP
+
+WinRM over HTTP 5985 works only where the server allows unencrypted traffic, and the helpers don't encrypt messages themselves. Use it only on a trusted network:
+
+```powershell
+winrm set winrm/config/service '@{AllowUnencrypted="true"}'
+```
+
+```js
+new WmiClientBuilder().withHost(host).withHttps(false) // ...
+```
+
+## 5. Start and stop a process
+
+The same client runs Win32_Process:
+
+```js
+var wmi = new WmiClientBuilder().withHost(host).withCredentials(user, password).build();
+var pid = wmi.startProcess('cmd.exe /c echo probe > C:\\Temp\\probe.txt');
+wmi.killProcess(pid);
+```
+
+## See also
+
+- [WMI and Windows scripts](/docs/guides/probe-helpers#windows-wmi-and-scripts-over-winrm) · [Troubleshooting: WinRM](/docs/operate/troubleshooting#winrm-refused-the-sign-in-http-401) · [Security checklist](/docs/operate/security)

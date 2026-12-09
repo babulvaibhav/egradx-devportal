@@ -1,0 +1,148 @@
+---
+title: Put gRPC behind nginx
+description: Let nginx take TLS from the outside and pass gRPC to the application in plain text, with timeouts long enough for streams that stay open. TLS at the application is optional.
+---
+
+<Parity id="grpc.serve" />
+
+The usual set-up, as for REST: nginx ends TLS and passes gRPC to the application over plain HTTP/2 on the private network. The application needs no certificate, and logs at start that it listens in plain text, which is expected ([serve gRPC](/docs/guides/grpc)).
+
+## 1. Pass gRPC through
+
+```nginx title="nginx.conf"
+server {
+    listen 443 ssl;
+    http2 on;
+    ssl_certificate     /etc/nginx/tls/server.crt;
+    ssl_certificate_key /etc/nginx/tls/server.key;
+
+    location / {
+        grpc_pass grpc://app-host:9090;
+        grpc_read_timeout 1h;
+        grpc_send_timeout 1h;
+        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        grpc_set_header X-Request-ID $request_id;
+        client_max_body_size 4m;
+    }
+}
+```
+
+- **`http2 on`** on the listening side: gRPC needs HTTP/2 all the way.
+- **`grpc_read_timeout` and `grpc_send_timeout`:** nginx's default of 60 seconds ends any stream that is quiet that long. A probe's stream stays open for days; its heartbeat and the server's answer keep it busy well inside an hour.
+- **`client_max_body_size`** as the server's own message limit (4 MiB).
+- **`X-Request-ID`** gives each call an id when the client sent none; the application keeps a well-formed one and returns it.
+
+nginx answers HTTP/2 pings itself, so a client's keep-alive pings never reach the application; that is fine.
+
+## 2. Keep the application's port private
+
+Listen where only nginx reaches it: the host's private address, or the container network.
+
+<Languages>
+<Tab value="Java">
+
+```yaml title="application.yml"
+spring:
+  grpc:
+    server:
+      address: 10.0.0.12   # or 0.0.0.0 inside a container only nginx can reach
+      port: 9090
+```
+
+</Tab>
+<Tab value="Node">
+
+```sh
+EGRADX_GRPC_HOST=10.0.0.12
+EGRADX_GRPC_PORT=9090
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+EGRADX_GRPC_HOST=10.0.0.12
+EGRADX_GRPC_PORT=9090
+```
+
+</Tab>
+</Languages>
+
+Every language listens on the host given: `spring.grpc.server.address` in Java (Spring Boot binds it), `EGRADX_GRPC_HOST` in Node and Python. With no host set, all three listen on every address, IPv4 and IPv6 (Node and Python default to `::`).
+
+## 3. Check it
+
+```sh
+grpcurl -proto proto/notes.proto -H "authorization: Bearer $ACCESS_TOKEN" \
+  grpc.example.com:443 notes.v1.Notes/ListNotes
+```
+
+(`-proto` because reflection is off.) The application's log shows the call with nginx's request id.
+
+## Point probes at nginx
+
+[The probe program](/docs/guides/probe-program#tls-to-nginx) connects to nginx with `https://`, port 443 unless you name another:
+
+```sh
+EGRADX_PROBE_CLIENT_HUB=https://probes.example.com
+EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES=/etc/egradx-probe/ca.pem   # only for a private CA
+```
+
+It trusts the system's CAs by default. Its keep-alive pings every 20 seconds and its heartbeats keep the stream well inside the timeouts above. When the application restarts, its probe service ends the probes' streams first, so they reconnect at once.
+
+## TLS at the application (optional)
+
+For TLS on the second leg too, or with no proxy at all, give the server a certificate and its key:
+
+<Languages>
+<Tab value="Java">
+
+```yaml title="application.yml"
+spring:
+  ssl:
+    bundle:
+      pem:
+        grpc-server:
+          keystore:
+            certificate: file:/run/secrets/server.crt
+            private-key: file:/run/secrets/server.key
+  grpc:
+    server:
+      ssl:
+        bundle: grpc-server
+```
+
+A PKCS12 keystore works too, as a `jks` bundle: that is how the SDK's own TLS test runs. nginx then uses `grpc_pass grpcs://…`.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+EGRADX_GRPC_TLS_CERTIFICATE=/run/secrets/server.crt
+EGRADX_GRPC_TLS_PRIVATEKEY=/run/secrets/server.key
+```
+
+Or in code: `tls: { certificate, privateKey }`, each a file's path or its contents.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+EGRADX_GRPC_TLS_CERTIFICATE=/run/secrets/server.crt
+EGRADX_GRPC_TLS_PRIVATEKEY=/run/secrets/server.key
+```
+
+Or in code: `GrpcServerSettings(certificate="server.crt", private_key="server.key")`.
+
+</Tab>
+</Languages>
+
+A certificate without its key, or a key without its certificate, fails at start in Node and Python, rather than serving plain text by mistake.
+
+## What nginx sees
+
+nginx reads every call it passes on, tokens included. That is the normal trust placed in your own proxy. Probe messages stay private even so: each is encrypted for its receiver and signed by its sender ([probe service](/docs/guides/probes#security)). To pass only the probe gateway, use `location /egradx.probe.v1.ProbeGateway/` instead of `/`.
+
+## See also
+
+- [Serve gRPC](/docs/guides/grpc#tls) · [Probe service](/docs/guides/probes) · [The probe program](/docs/guides/probe-program) · [Security checklist](/docs/operate/security)

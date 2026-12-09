@@ -52,6 +52,7 @@ The kinds of account message, as Java's EgradxNotificationAccountMessageSender d
 | <a id="property-sign_in_code"></a> `SIGN_IN_CODE` | `"egradx.auth.sign-in-code"` | `'egradx.auth.sign-in-code'` |
 | <a id="property-sign_in_method_added"></a> `SIGN_IN_METHOD_ADDED` | `"egradx.auth.sign-in-method-added"` | `'egradx.auth.sign-in-method-added'` |
 | <a id="property-signup_code"></a> `SIGNUP_CODE` | `"egradx.auth.signup-code"` | `'egradx.auth.signup-code'` |
+| <a id="property-two_factor_code"></a> `TWO_FACTOR_CODE` | `"egradx.auth.two-factor-code"` | `'egradx.auth.two-factor-code'` |
 
 ***
 
@@ -237,3 +238,26 @@ authorities and adds the resolvers, the account-message types and their template
 #### Returns
 
 [`NotificationsOptions`](/docs/reference/node/egradx-sdk#notificationsoptions)
+
+***
+
+### notificationTwoFactorCodes()
+
+```ts
+function notificationTwoFactorCodes(notifications, now?): EgradxTwoFactorCodeSender;
+```
+
+Sends two-factor codes (docs/auth/two-factor.md) on the method's channel — email, SMS or WhatsApp — to the verified address
+egradx-auth gives; setUp tells a code for setting a method up from one for signing in. Queued through the outbox in
+egradx-auth's transaction. As Java's EgradxNotificationTwoFactorCodeSender.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notifications` | [`Notifications`](/docs/reference/node/egradx-sdk#notifications) |
+| `now` | () => `Date` |
+
+#### Returns
+
+[`EgradxTwoFactorCodeSender`](/docs/reference/node/egradx-sdk#egradxtwofactorcodesender)

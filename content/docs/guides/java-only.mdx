@@ -1,20 +1,21 @@
 ---
 title: Java-only modules
-description: The Java SDK's older and partial modules — gRPC and WebFlux context, the WebService base class, the request-context interceptor — what each does, and what to use instead.
+description: The Java SDK's older and partial modules — WebFlux security, the WebService base class, the request-context interceptor — what each does, and what to use instead.
 ---
 
 <Parity id="java.webservice" />
 
 `egradx-sdk` is all a Java application needs. The modules below are separate, older, or partial; most applications should not add them.
 
+**gRPC is no longer Java-only.** `egradx-grpc-context-manager` and `egradx-grpc-service` serve gRPC beside REST with the same callers, permission checks and error codes, as Node's `@babulvaibhav/egradx-grpc` and Python's `egradx-grpc` do (all published in 1.0.0). See [serve gRPC](/docs/guides/grpc).
+
 | Module | What it is | Status | Use instead |
 |---|---|---|---|
 | `egradx-bom` | the versions of every EGRADX artifact | ✓ | import it, as the generated projects do |
-| `egradx-sdk-root` | a parent POM with Spring Boot 3.4.9, Java 21 and aligned Spring Cloud / gRPC versions | ✓ | optional; the BOM is enough |
+| `egradx-sdk-root` | a parent POM with Spring Boot 4.2.0, Java 21 and aligned Spring Cloud / gRPC versions | ✓ | optional; the BOM is enough |
 | `egradx-webservice` | `WebService` base class (`getCurrentUserId()`, `getAccessToken()`…) and an application-wide error handler | partial | `EgradxTenantContextAccessor`, and `egradx-sdk`'s [error fallback](/docs/guides/errors#wiring-the-envelope-in) |
 | `egradx-web-context-manager` | an interceptor on `/api/**` storing the caller's token data; `EgradxWebRequestContextUtil` | partial | `EgradxTenantContextAccessor` |
 | `egradx-web-security` | token utilities, the service-token manager, a shared `RestTemplate` | ✓ (comes with `egradx-sdk`) | — |
-| `egradx-grpc-context-manager`, `egradx-grpc-service` | the caller on gRPC calls | partial | — |
 | `egradx-webflux-security` | token conversion for reactive applications | partial | — |
 | `egradx-autoconfigure` | annotations only | vestigial | nothing |
 
@@ -24,7 +25,6 @@ description: The Java SDK's older and partial modules — gRPC and WebFlux conte
 - **`WebService.getMessage(...)` fails:** it needs an application context that is never given to it.
 - **`EgradxWebRequestContextUtil.getTraceId()` fails** when the caller sent no `X-Trace-Id`. Use `EgradxRequestContext.currentRequestId()`, never null in a request.
 - **An expired token** reaching the `/api/**` interceptor becomes a 500 with `egradx-webservice`'s handler, not a 401.
-- **gRPC:** the token and locale are never stored, so `getAccessToken()` and `getLocale()` return null.
 - **WebFlux:** token conversion only — no caller context, no service-token manager.
 
 ## Service-to-service tokens
@@ -44,8 +44,8 @@ egradx:
 spring.security.oauth2.resourceserver.jwt.issuer-uri: https://auth.example.com/realms/acme   # its token endpoint is discovered here
 ```
 
-Inject it and send `Bearer ` + `getAccessToken()` with the shared `RestTemplate`. egradx-auth does **not** issue these tokens, and it treats any non-person token as anonymous: to call another application on the SDK, forward the signed-in person's token instead (both must share the keys and the database). Node (`createServiceTokenManager` in `@babulvaibhav/egradx-security`) and Python (`egradx.security.ServiceTokenManager`) have the same client.
+Inject it and send `Bearer ` + `getAccessToken()` with the shared `RestTemplate`. It finds the token endpoint from the issuer's `/.well-known/openid-configuration`, which egradx-auth doesn't publish, so it can't get tokens from an application on the SDK. To call one of those as a service, use a [service account key](/docs/recipes/call-with-a-service-account), directly or at its `/egradx/auth/oauth/token`; to call it as the signed-in person, forward their token. Node (`createServiceTokenManager` in `@babulvaibhav/egradx-security`) and Python (`egradx.security.ServiceTokenManager`) have the same client, and also take the token endpoint itself (`tokenEndpoint`, `token_endpoint`).
 
 ## See also
 
-- [Parity](/docs/reference/parity)
+- [Parity](/docs/reference/parity) · [Serve gRPC](/docs/guides/grpc)
