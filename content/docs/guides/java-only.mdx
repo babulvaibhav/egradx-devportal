@@ -18,6 +18,8 @@ description: The Java SDK's older and partial modules — WebFlux security, the 
 | `egradx-web-security` | token utilities, the service-token manager, a shared `RestTemplate` | ✓ (comes with `egradx-sdk`) | — |
 | `egradx-webflux-security` | token conversion for reactive applications | partial | — |
 | `egradx-autoconfigure` | annotations only | vestigial | nothing |
+| `egradx-tenancy` | PostgreSQL row-level security: the organization on every connection, `EgradxOrgScope` for jobs, `EgradxRls` for migrations ([row-level security](/docs/guides/multi-tenancy#row-level-security-java)) | ✓ (in the repository; arrives with the next republish) | in Node and Python, filter every query yourself |
+| `egradx-tenancy-test` | `@EgradxRlsTest` and `EgradxRlsTester`, to prove a service's tables stay with their organization | ✓ (in the repository; arrives with the next republish) | — |
 
 ## What doesn't work
 

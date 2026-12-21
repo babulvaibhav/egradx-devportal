@@ -1,0 +1,32 @@
+{
+  "description": "egradx-tenancy: what a role without BYPASSRLS sees and may change in a table carrying the standard policy (contracts/tenancy/policy.sql), for each value of the two session settings. Load the rows as an owner that bypasses row-level security, then run each case in its own transaction as the app role and roll it back. 'error' is the SQLSTATE the statement must fail with: EGT01 for no organisation (egradx-tenancy's own), 42501 for a write the policy refuses (PostgreSQL's), 22P02 for a setting that is not a UUID.",
+  "table": "tenancy_vector_item",
+  "createTable": "CREATE TABLE tenancy_vector_item (id TEXT PRIMARY KEY, org_id UUID NOT NULL)",
+  "orgs": {
+    "a": "1003e974-c21a-4633-a0eb-71f5ecf84885",
+    "b": "d7d34573-f025-4e32-a144-480299c14cae",
+    "c": "807f674a-11b7-490b-b55a-4c9db0b6e370"
+  },
+  "rows": [
+    { "id": "a1", "org": "a" },
+    { "id": "a2", "org": "a" },
+    { "id": "b1", "org": "b" }
+  ],
+  "cases": [
+    { "name": "an organisation sees its own rows", "org": "a", "required": "on", "op": { "select": true }, "expect": { "rows": ["a1", "a2"] } },
+    { "name": "another organisation sees only its rows", "org": "b", "required": "on", "op": { "select": true }, "expect": { "rows": ["b1"] } },
+    { "name": "an organisation with no rows sees none", "org": "c", "required": "on", "op": { "select": true }, "expect": { "rows": [] } },
+    { "name": "no organisation, required: the statement fails", "org": null, "required": "on", "op": { "select": true }, "expect": { "error": "EGT01" } },
+    { "name": "an empty setting counts as no organisation", "org": "", "required": "on", "op": { "select": true }, "expect": { "error": "EGT01" } },
+    { "name": "required never set counts as on", "org": null, "required": null, "op": { "select": true }, "expect": { "error": "EGT01" } },
+    { "name": "no organisation, not required: no rows", "org": null, "required": "off", "op": { "select": true }, "expect": { "rows": [] } },
+    { "name": "no organisation, not required: a write is refused", "org": null, "required": "off", "op": { "insert": { "id": "x1", "org": "a" } }, "expect": { "error": "42501" } },
+    { "name": "a row for the organisation itself is written", "org": "a", "required": "on", "op": { "insert": { "id": "a3", "org": "a" } }, "expect": { "changed": 1 } },
+    { "name": "a row for another organisation is refused", "org": "a", "required": "on", "op": { "insert": { "id": "x2", "org": "b" } }, "expect": { "error": "42501" } },
+    { "name": "moving a row to another organisation is refused", "org": "a", "required": "on", "op": { "update": { "id": "a1", "org": "b" } }, "expect": { "error": "42501" } },
+    { "name": "another organisation's row cannot be changed", "org": "a", "required": "on", "op": { "update": { "id": "b1", "org": "a" } }, "expect": { "changed": 0 } },
+    { "name": "another organisation's row cannot be deleted", "org": "a", "required": "on", "op": { "delete": { "id": "b1" } }, "expect": { "changed": 0 } },
+    { "name": "its own row is deleted", "org": "a", "required": "on", "op": { "delete": { "id": "a2" } }, "expect": { "changed": 1 } },
+    { "name": "a setting that is not a UUID fails", "org": "not-a-uuid", "required": "on", "op": { "select": true }, "expect": { "error": "22P02" } }
+  ]
+}

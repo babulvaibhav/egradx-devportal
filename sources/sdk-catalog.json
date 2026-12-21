@@ -213,7 +213,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
+      "docs": "/docs/recipes/run-a-job-for-every-organization"
     },
     {
       "language": "java",
@@ -364,6 +364,36 @@
       "version": "1.0.0",
       "role": "add-on",
       "docs": "/docs/guides/assistant"
+    },
+    {
+      "language": "java",
+      "name": "egradx-tenancy",
+      "dir": "sdks/java/egradx-tenancy",
+      "coordinate": "com.egradx:egradx-tenancy",
+      "packaging": "jar",
+      "description": "EGRADX tenancy: PostgreSQL row-level security as the default isolation between organisations. Sets the organisation on every connection, runs background work as an organisation, adds the standard policy (contracts/tenancy).",
+      "dependsOn": [],
+      "optionalDependsOn": [
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/multi-tenancy"
+    },
+    {
+      "language": "java",
+      "name": "egradx-tenancy-test",
+      "dir": "sdks/java/egradx-tenancy-test",
+      "coordinate": "com.egradx:egradx-tenancy-test",
+      "packaging": "jar",
+      "description": "EGRADX tenancy test kit: @EgradxRlsTest checks every table with the organisation column has its policy and the app's role is held to it; EgradxRlsTester proves reads and writes stay within one organisation.",
+      "dependsOn": [
+        "egradx-tenancy"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/java-only"
     },
     {
       "language": "java",
@@ -842,7 +872,7 @@
         "egradx-fastapi"
       ],
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
+      "docs": "/docs/recipes/run-a-job-for-every-organization"
     },
     {
       "language": "python",
@@ -1486,7 +1516,8 @@
       "egradx.probe",
       "egradx.redis",
       "egradx.rest-template",
-      "egradx.security.client"
+      "egradx.security.client",
+      "egradx.tenancy"
     ],
     "probe": [
       "egradx.probe.client",

@@ -2025,6 +2025,53 @@
       "module": "egradx-web-security",
       "defaultValue": false,
       "description": "Creates the EgradxServiceTokenManager, which gets client-credentials tokens from an outside OAuth server (egradx.security.client.*)."
+    },
+    {
+      "name": "egradx.tenancy.column",
+      "type": "java.lang.String",
+      "module": "egradx-tenancy",
+      "defaultValue": "org_id",
+      "description": "The column holding the organisation, for the start-up check."
+    },
+    {
+      "name": "egradx.tenancy.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-tenancy",
+      "defaultValue": false,
+      "description": "On: set the organisation on every connection, migrate the function, bring EgradxOrgScope. Off by default."
+    },
+    {
+      "name": "egradx.tenancy.exclude-data-sources",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-tenancy",
+      "description": "Data source beans left alone, such as a platform administration one whose role bypasses row-level security."
+    },
+    {
+      "name": "egradx.tenancy.require-org",
+      "type": "java.lang.Boolean",
+      "module": "egradx-tenancy",
+      "defaultValue": true,
+      "description": "A protected table touched with no organisation: true raises \"no organisation is set for this work\"; false shows no rows and refuses writes, with no error."
+    },
+    {
+      "name": "egradx.tenancy.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-tenancy",
+      "defaultValue": true,
+      "description": "Apply the function's migration at start, before the application's own migrations."
+    },
+    {
+      "name": "egradx.tenancy.setting-name",
+      "type": "java.lang.String",
+      "module": "egradx-tenancy",
+      "defaultValue": "app.org_id",
+      "description": "The session setting the policies read."
+    },
+    {
+      "name": "egradx.tenancy.shared-tables",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-tenancy",
+      "description": "Tables with the column that are shared on purpose; the start-up check doesn't report them."
     }
   ]
 }

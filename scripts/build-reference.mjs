@@ -135,6 +135,7 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['probe', 'Probe service', 'egradx_probe_schema_history'],
     ['licensing', 'Licensing (egradx-licensing)', 'egradx_license_schema_history'],
     ['assistant', 'Assistant (contract only, not built yet)', 'egradx_assistant_schema_history'],
+    ['tenancy', 'Tenancy (egradx-tenancy): the function egradx_org_id(), no tables', 'egradx_tenancy_schema_history'],
   ];
   const unlistedDb = readdirSync(root).filter((folder) => statSync(path.join(root, folder)).isDirectory() && !capabilities.some(([listed]) => listed === folder));
   if (unlistedDb.length) {
@@ -382,6 +383,7 @@ function expandParameter(parameter, schemas) {
     ['probe', 'Probe service (egradx-probe-service)', '/docs/guides/probes'],
     ['license', 'Licensing (egradx-licensing)', '/docs/guides/licensing'],
     ['assistant', 'The assistant (egradx-assistant)', '/docs/guides/assistant'],
+    ['tenancy', 'Row-level security (egradx-tenancy)', '/docs/guides/multi-tenancy#row-level-security-java'],
   ];
   const areaOf = (name) => name.split('.')[1];
   const envOf = (name) => name.replace(/-/g, '').replace(/\./g, '_').toUpperCase();

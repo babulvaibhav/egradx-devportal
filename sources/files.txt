@@ -90,6 +90,7 @@ contracts/db/postgresql/probe/V7__probe_session_history.sql
 contracts/db/postgresql/probe/V8__probe_packs.sql
 contracts/db/postgresql/probe/V9__probe_pack_hub.sql
 contracts/db/postgresql/probe/checksum-history.json
+contracts/db/postgresql/tenancy/V1__tenancy.sql
 contracts/events/asyncapi.yaml
 contracts/events/schemas/cloudevent.json
 contracts/events/schemas/egradx.assistant.knowledge.record.changed.v1.json
@@ -173,6 +174,8 @@ contracts/schemas/error-codes.json
 contracts/schemas/error.json
 contracts/schemas/headers.md
 contracts/schemas/jwt-claims.json
+contracts/tenancy/README.md
+contracts/tenancy/policy.sql
 contracts/test-vectors/argon2-password.json
 contracts/test-vectors/assistant-budgets.json
 contracts/test-vectors/assistant-call-marker.json
@@ -202,6 +205,7 @@ contracts/test-vectors/probe-script-files.json
 contracts/test-vectors/probe-service-request-order.json
 contracts/test-vectors/refresh-token.json
 contracts/test-vectors/secret-envelope.json
+contracts/test-vectors/tenancy.json
 contracts/test-vectors/tls-keystore.json
 contracts/test-vectors/totp.json
 contracts/test-vectors/uuid-parse.json

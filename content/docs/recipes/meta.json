@@ -102,6 +102,8 @@
     "---Data---",
     "migrations-order",
     "add-a-column",
+    "keep-organizations-apart-with-row-level-security",
+    "run-a-job-for-every-organization",
     "store-a-secret",
     "---Testing and running---",
     "integration-test",

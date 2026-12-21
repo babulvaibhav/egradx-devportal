@@ -69,6 +69,18 @@
         "description": "The in-app assistant.",
         "docs": "/docs/guides/assistant",
         "capability": "assistant"
+      },
+      {
+        "name": "egradx-tenancy",
+        "coordinate": "com.egradx:egradx-tenancy",
+        "description": "EGRADX tenancy.",
+        "docs": "/docs/guides/multi-tenancy"
+      },
+      {
+        "name": "egradx-tenancy-test",
+        "coordinate": "com.egradx:egradx-tenancy-test",
+        "description": "EGRADX tenancy test kit.",
+        "docs": "/docs/guides/java-only"
       }
     ],
     "node": [

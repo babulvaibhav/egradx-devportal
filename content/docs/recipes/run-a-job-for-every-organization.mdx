@@ -1,0 +1,45 @@
+---
+title: Run a job for every organization
+description: Java. A scheduled job with no caller runs once per organization, each in its own transaction, under row-level security.
+---
+
+A scheduled job has no caller, so with [row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) it sees nothing until it says which organization it works for. `EgradxOrgScope.forEachOrg` runs it once for each organization. It is in `egradx-tenancy`, in the repository, and arrives with the next republish.
+
+## 1. Say which organizations there are
+
+`forEachOrg` asks an `EgradxOrgDirectory` bean. With egradx-auth in the same app, the SDK supplies one that reads its active organizations. A service with its own database supplies its own, for example from the organizations it learns through events:
+
+```java title="Organizations.java"
+@Bean
+EgradxOrgDirectory organizations(JdbcTemplate jdbc) {
+  return () -> jdbc.queryForList("SELECT id FROM known_organization WHERE active", UUID.class);
+}
+```
+
+Keep `known_organization` free of the policy and list it in `egradx.tenancy.shared-tables`: it is about organizations, not owned by one.
+
+## 2. Run the job
+
+```java title="SlaSweep.java"
+@Scheduled(fixedDelay = 60_000)
+void sweep() {
+  scope.forEachOrg(orgId -> {
+    // Runs as orgId, in its own transaction: only orgId's rows are visible.
+    jdbc.update("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()");
+  });
+}
+```
+
+- Each organization gets its own transaction, which commits or rolls back on its own.
+- One organization failing doesn't stop the others. When the run ends, `EgradxOrgBatchException` lists each organization that failed, with its error.
+- Call `forEachOrg` outside a transaction: it refuses to run inside one.
+
+## One organization
+
+When the organization comes from somewhere else, such as an event's `organizationId`, run the work as that organization, and start the transaction inside:
+
+```java title="WorkOrderEvents.java"
+scope.runAs(event.organizationId(), () -> transactions.executeWithoutResult(status -> apply(event)));
+```
+
+To hand the work to another thread, wrap it where the organization is known: `executor.submit(scope.wrap(task))`.

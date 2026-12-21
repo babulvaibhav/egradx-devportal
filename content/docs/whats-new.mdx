@@ -5,6 +5,18 @@ description: What changed in the SDK and the portal, by date — while every pac
 
 Every package is published as **1.0.0** until the SDK is complete, so changes are listed here by date. To pick up a republished package, see [upgrading](/docs/operate/upgrading).
 
+## 2026-12-21
+
+**Row-level security in Java: `egradx-tenancy`** (in the repository; it arrives with the next republish). PostgreSQL now keeps each organization to its own rows, so a query that forgets its organization filter returns nothing instead of another customer's data.
+
+- **`egradx-tenancy`**, turned on with `egradx.tenancy.enabled: true`. It sets the organization on every connection the pool hands out, for JPA, JdbcTemplate and anything else that uses the `DataSource`. Its migration creates `egradx_org_id()` before yours, so your policies can call it. The organization comes from `EgradxOrgScope.runAs` first, then the caller (egradx-auth's `EgradxTenantContextAccessor`, or the token's `organizationId` claim).
+- **Jobs:** `EgradxOrgScope.forEachOrg` runs work once per organization, each in its own transaction, and reports the failures together at the end. `runAs` refuses to switch organizations inside a running transaction.
+- **No organization** is a clear error, SQLSTATE `EGT01` "no organisation is set for this work", or no rows with `egradx.tenancy.require-org: false`.
+- **`egradx-tenancy-test`:** `@EgradxRlsTest` fails a test class when a table with `org_id` lacks its policy or the role skips policies. `EgradxRlsTester` proves that reads and writes stay within one organization.
+- **Contract:** `contracts/tenancy/` (the policy, the settings, who is held to it) and `contracts/test-vectors/tenancy.json` (15 cases), for Node and Python to follow.
+
+See [row-level security](/docs/guides/multi-tenancy#row-level-security-java), [keep organizations apart](/docs/recipes/keep-organizations-apart-with-row-level-security) and [run a job for every organization](/docs/recipes/run-a-job-for-every-organization).
+
 ## 2026-12-09
 
 **The Licence endpoints' contract, and the assistant's extensions in Python's served OpenAPI** (republished 2026-12-09).

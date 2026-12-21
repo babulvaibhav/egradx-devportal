@@ -76,6 +76,8 @@ Packages of their own that this project doesn't use yet, each added beside `egra
 | `com.egradx:egradx-probe-service` | The application side of EGRADX probes. | `/docs/guides/probes` |
 | `com.egradx:egradx-licensing` | EGRADX licensing for a deployment. | `/docs/guides/licensing` |
 | `com.egradx:egradx-assistant` | The in-app assistant. | `/docs/guides/assistant` |
+| `com.egradx:egradx-tenancy` | EGRADX tenancy. | `/docs/guides/multi-tenancy` |
+| `com.egradx:egradx-tenancy-test` | EGRADX tenancy test kit. | `/docs/guides/java-only` |
 
 ## Docker image
 

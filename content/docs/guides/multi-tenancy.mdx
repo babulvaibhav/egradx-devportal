@@ -16,8 +16,8 @@ One deployment serves many organizations (tenants), in one database. The SDK res
 | Keeps its own tables (users, audit, notifications) apart | Checks that an id the client sends belongs to that organization |
 | Gives each organization its own roles | Answers another organization's id with **404**, never 403 |
 
-<Callout type="warn" title="Not automatic">
-  There is no row-level security or query filter that does it for you yet. One forgotten `WHERE organization_id = …` shows one customer's data to another.
+<Callout type="warn" title="Not automatic, except with egradx-tenancy in Java">
+  In Node and Python, and in Java without `egradx-tenancy`, nothing filters your queries for you: one forgotten `WHERE organization_id = …` shows one customer's data to another. In Java, [row-level security](#row-level-security-java) makes PostgreSQL refuse it.
 </Callout>
 
 ## The caller's organization
@@ -71,7 +71,89 @@ In Java the repository makes it hard to forget:
 | `@Async`, executors, after-commit listeners on another thread | see nothing | — | — |
 | Timers or consumers started outside a request | see nothing | see nothing | see nothing |
 
-Capture the organization (and user) in the request and pass them along. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event.
+Capture the organization (and user) in the request and pass them along. In Java with [row-level security](#row-level-security-java), run the work with `EgradxOrgScope.runAs` or `forEachOrg`, or wrap it with `scope.wrap(…)` for another thread. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event.
+
+## Row-level security (Java)
+
+`egradx-tenancy` makes PostgreSQL keep each organization to its own rows, so a forgotten filter returns nothing instead of another customer's data. It is in the repository and arrives with the next republish. The contract every language will follow is `contracts/tenancy/README.md`.
+
+**How it works.** Each time the pool hands your code a connection, the SDK sets `app.org_id` on it to the organization of the work in hand, or clears it when there is none. Every table you protect gets one policy: rows whose `org_id` equals that setting, for reads and for writes. It works for JPA, JdbcTemplate and anything else that takes connections from the `DataSource`.
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-tenancy</artifactId>
+</dependency>
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-tenancy-test</artifactId>
+  <scope>test</scope>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  tenancy:
+    enabled: true          # off by default
+```
+
+**Protect a table** in a migration. The SDK's own migration runs before yours and creates the function the policy calls, `egradx_org_id()`:
+
+```sql title="V202701040900__work_order.sql"
+CREATE TABLE work_order (
+    id     UUID PRIMARY KEY,
+    org_id UUID NOT NULL,
+    number TEXT NOT NULL
+);
+ALTER TABLE work_order ENABLE ROW LEVEL SECURITY;
+ALTER TABLE work_order FORCE ROW LEVEL SECURITY;
+CREATE POLICY work_order_egradx_org ON work_order
+    USING (org_id = (SELECT egradx_org_id('app.org_id')))
+    WITH CHECK (org_id = (SELECT egradx_org_id('app.org_id')));
+```
+
+In a Flyway Java migration, `EgradxRls.enable(context.getConnection(), "work_order")` writes the same three statements. `EgradxRls.policyStatements(table, column, setting)` gives them as text.
+
+**Connect as the right role.** A superuser or a role with `BYPASSRLS` skips every policy. The application connects as a role that is neither. Work across organizations, such as platform administration or a data migration, uses a separate role with `BYPASSRLS` through its own data source, listed in `egradx.tenancy.exclude-data-sources`. At start-up the log says whether the role skips policies and names every table with `org_id` but no policy. List tables that are shared on purpose in `egradx.tenancy.shared-tables`.
+
+**Where the organization comes from**, in order:
+
+1. `EgradxOrgScope.runAs(orgId, work)`, for jobs and consumers that have no caller.
+2. The caller: with egradx-auth in the same app, its `EgradxTenantContextAccessor` (people, service accounts, `EgradxRunAs`); in a service that only verifies tokens, the `organizationId` claim. Add an `EgradxOrgResolver` bean for any other source.
+
+```java title="SlaSweep.java"
+// One organization: start the transaction inside runAs, not around it.
+scope.runAs(orgId, () -> transactions.executeWithoutResult(status -> sweep()));
+
+// Every organization, each in its own transaction. Failures are thrown together at the end.
+scope.forEachOrg(orgId -> sweep());
+```
+
+`forEachOrg` takes the organizations from an `EgradxOrgDirectory` bean, which your service supplies. With egradx-auth in the same app, the SDK supplies one that reads egradx-auth's active organizations. `runAs` refuses to switch organizations inside a transaction that already runs as another, because that transaction's connection already carries its organization. On another thread, use `scope.wrap(runnable)`.
+
+**With no organization**, touching a protected table fails with SQLSTATE `EGT01`, "no organisation is set for this work". With `egradx.tenancy.require-org: false` it shows no rows and refuses writes instead. A write for another organization fails with PostgreSQL's `42501`, "new row violates row-level security policy".
+
+**Prove it in a test.** `@EgradxRlsTest` checks the test database before the class runs: every table with `org_id` has its policy, and the role is held to it. `EgradxRlsTester` runs work as two made-up organizations:
+
+```java title="WorkOrderRlsTest.java"
+@SpringBootTest
+@EgradxRlsTest
+class WorkOrderRlsTest {
+  @Autowired WorkOrders orders;
+
+  @Test
+  void workOrdersStayWithTheirOrganization(EgradxRlsTester rls) {
+    UUID id = rls.asOrg(rls.orgA(), () -> orders.create("WO-1"));
+    rls.assertHidden(rls.orgB(), () -> orders.find(id));
+    rls.assertHidden(rls.orgB(), orders::findAll);
+    rls.assertWriteRefused(rls.orgB(), () -> orders.createFor(rls.orgA(), "WO-2"));
+  }
+}
+```
+
+The test's database role must not be a superuser, or every check passes for the wrong reason: `@EgradxRlsTest` fails the class when it is.
+
+**Limits.** Row-level security protects against mistakes in your queries, not against SQL injection: a session can set `app.org_id` itself, so bound parameters are still required. Keep checking ids the client sends, and answer another organization's id with 404. The SDK's own tables (`egradx_*`) are kept apart by the SDK, not by these policies.
 
 ## Guarantees and limits
 

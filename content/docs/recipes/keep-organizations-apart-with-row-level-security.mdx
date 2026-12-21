@@ -1,0 +1,104 @@
+---
+title: Keep organizations apart with row-level security
+description: Java. Protect your table with a PostgreSQL policy, connect as a role that is held to it, and prove it in a test.
+---
+
+With `egradx-tenancy`, PostgreSQL refuses to show or change another organization's rows, even when a query forgets its filter. It is in the repository and arrives with the next republish. The background is in [multi-tenancy](/docs/guides/multi-tenancy#row-level-security-java).
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-tenancy</artifactId>
+</dependency>
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-tenancy-test</artifactId>
+  <scope>test</scope>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  tenancy:
+    enabled: true
+```
+
+## 2. Protect the table
+
+Every table an organization owns has `org_id UUID NOT NULL` and the standard policy:
+
+```sql title="src/main/resources/db/migration/V202701040900__work_order.sql"
+CREATE TABLE work_order (
+    id     UUID PRIMARY KEY,
+    org_id UUID NOT NULL,
+    number TEXT NOT NULL,
+    UNIQUE (org_id, number)
+);
+ALTER TABLE work_order ENABLE ROW LEVEL SECURITY;
+ALTER TABLE work_order FORCE ROW LEVEL SECURITY;
+CREATE POLICY work_order_egradx_org ON work_order
+    USING (org_id = (SELECT egradx_org_id('app.org_id')))
+    WITH CHECK (org_id = (SELECT egradx_org_id('app.org_id')));
+```
+
+`FORCE` holds the table's owner to the policy too, so it still applies when the application's role owns the table. `egradx_org_id()` exists by then, because the SDK's migration runs before yours. In a Flyway Java migration, `EgradxRls.enable(context.getConnection(), "work_order")` does the same.
+
+## 3. Connect as a role the policy holds
+
+```sql
+CREATE ROLE acme_app LOGIN PASSWORD '…' NOSUPERUSER NOBYPASSRLS;
+CREATE DATABASE acme OWNER acme_app;
+```
+
+Connect the application as `acme_app`. A superuser or a `BYPASSRLS` role skips every policy, and the start-up log says so:
+
+```text
+egradx-tenancy: The connection's role postgres is a superuser, so it skips every policy. Connect the application as a role that is neither.
+```
+
+When all is well, the log says `every table with org_id has its organisation policy`.
+
+## 4. Write the repository as usual
+
+Keep the `org_id` filter in your queries: it uses the index, and row-level security is the safety net. A row you insert takes the organization from the caller:
+
+```java title="WorkOrders.java"
+public UUID create(String number) {
+  UUID id = UUID.randomUUID();
+  jdbc.update("INSERT INTO work_order (id, org_id, number) VALUES (?, ?, ?)", id, scope.require(), number);
+  return id;
+}
+```
+
+`scope` is the `EgradxOrgScope` bean. `require()` throws when there is no organization, rather than writing a row nobody can read.
+
+## 5. Prove it
+
+```java title="src/test/java/…/WorkOrderRlsTest.java"
+@SpringBootTest
+@EgradxRlsTest
+class WorkOrderRlsTest {
+  @Autowired WorkOrders orders;
+
+  @Test
+  void workOrdersStayWithTheirOrganization(EgradxRlsTester rls) {
+    UUID id = rls.asOrg(rls.orgA(), () -> orders.create("WO-1"));
+    rls.assertHidden(rls.orgB(), () -> orders.find(id));
+    rls.assertHidden(rls.orgB(), orders::findAll);
+    rls.assertWriteRefused(rls.orgB(), () -> orders.createFor(rls.orgA(), "WO-2"));
+  }
+}
+```
+
+Run the test against PostgreSQL as the application's role, not as `postgres`. Before the tests, `@EgradxRlsTest` fails the class if any table with `org_id` lacks its policy or the role skips policies.
+
+## When it goes wrong
+
+| You see | It means | Do |
+|---|---|---|
+| `egradx-tenancy: no organisation is set for this work` (SQLSTATE `EGT01`) | code touched a protected table with no caller and no `runAs` | run it with `EgradxOrgScope.runAs(orgId, …)`, or [for every organization](/docs/recipes/run-a-job-for-every-organization) |
+| `new row violates row-level security policy` (`42501`) | a write for another organization | take `org_id` from `scope.require()`, never from the request body |
+| `runAs(…) inside a transaction that runs as …` | a transaction started before `runAs` | start the transaction inside `runAs` |
+| `the function egradx_org_id is missing` | the SDK's migration didn't run first | keep `egradx.tenancy.schema.migrate` on, or apply `db/egradx-tenancy/postgresql/V1__tenancy.sql` from the jar |

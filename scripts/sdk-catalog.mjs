@@ -161,6 +161,8 @@ const ROLE_OVERRIDES = {
   // Added to serve gRPC; egradx-probe-service also requires them.
   'java:egradx-grpc-service': 'add-on',
   'python:egradx-grpc': 'add-on',
+  // Added for row-level security; its test kit, egradx-tenancy-test, also requires it.
+  'java:egradx-tenancy': 'add-on',
 };
 
 function assignRoles(packages) {
