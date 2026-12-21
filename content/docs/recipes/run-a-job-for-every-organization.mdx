@@ -34,6 +34,8 @@ void sweep() {
 - One organization failing doesn't stop the others. When the run ends, `EgradxOrgBatchException` lists each organization that failed, with its error.
 - Call `forEachOrg` outside a transaction: it refuses to run inside one.
 
+**With more than one replica,** `@Scheduled` runs the job on each of them. Use [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) instead: `@EgradxJob(name = "omniserve.sla-sweep", every = "PT60S", perOrg = true)` runs it on one replica at a time, once per organization, and records which organizations failed.
+
 ## One organization
 
 When the organization comes from somewhere else, such as an event's `organizationId`, run the work as that organization, and start the transaction inside:

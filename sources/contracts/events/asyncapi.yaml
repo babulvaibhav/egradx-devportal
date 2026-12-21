@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: EGRADX platform events
-  version: 2.0.0
+  version: 2.1.0
   description: |
     Events every EGRADX SDK publishes and handles, whatever the transport.
 
@@ -19,22 +19,36 @@ info:
                   A failed event waits in <queue>.retry (dead-lettered back after the retry delay),
                   counting its deliveries in the x-egradx-deliveries header; past the delivery limit
                   it goes to <queue>.dead. Message properties: content_type application/cloudevents+json,
-                  message_id = id, type = type, persistent.
-      kafka       one topic per type (an optional prefix before it), key = subject; consumer
+                  message_id = id, type = type, persistent; header x-egradx-shard = the shard of the
+                  ordering key as a decimal string (README.md, Ordering).
+                  With partitions (egradx.events.rabbitmq.partitions = N, 1 to 64) a service instead
+                  binds the types to a headers exchange <queue>.partitions, which sends shard s to the
+                  quorum queue <queue>.p<s mod N> (single active consumer); a message without the
+                  header goes to <queue>.p0 through the alternate exchange <queue>.unsharded. A failed
+                  event is retried in place every retry delay, holding back its partition, then goes
+                  to <queue>.dead.
+      kafka       one topic per type (an optional prefix before it), key = the ordering key
+                  (partitionkey, else subject, else id); a content-type header of
+                  application/cloudevents+json (CloudEvents' Kafka binding, structured mode); consumer
                   group = the service. A handler that keeps failing is retried with backoff, then
                   the record goes, as it came, to <topic>.DLT with Spring Kafka's kafka_dlt-* headers
                   (original topic, partition as 4 bytes and offset as 8, big-endian; exception
-                  class and message); so does a record that is not an event.
+                  class and message); so does a record that is not an event. TLS, mutual TLS and SASL
+                  (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) by configuration (README.md, Kafka security).
 
-    Order: nothing promises that events are handled in the order they were published. Relays
-    send in claim order and retry failures later, several relays run at once, and on Kafka the
-    key only keeps one subject's events of one type in the order they were sent. Where order
-    matters, carry a sequence number in data and let handlers cope with an older event late.
+    Order (README.md, Ordering): events with one ordering key (partitionkey, else subject) are
+    relayed from the outbox in the order they were published, one at a time; Kafka keeps them in
+    order per type, RabbitMQ with partitions per key across types. In-process handlers get them
+    in that order. Events without a subject or partitionkey are in no order.
 
     Delivery is at least once. Events a change produces are written to the outbox table in the
     change's own transaction and relayed afterwards; handlers are deduplicated by event id through
     the inbox table (db/postgresql/events/). Log records are the exception: they go straight to the
     transport, best effort, and are not deduplicated.
+
+    Replay (README.md, Replay; openapi/events.yaml): stored events (sent outbox rows, and events
+    received from other services) can be run again through one named handler, past the inbox,
+    for egradx.events.replay.retention (7 days by default).
 
 channels:
   logRecords:

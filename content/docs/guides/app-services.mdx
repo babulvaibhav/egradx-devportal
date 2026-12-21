@@ -1,0 +1,127 @@
+---
+title: Apps on one identity service
+description: Java. Several app services share one identity service — each registers its app's permissions and default roles, members get a role per app, and the app services run in client mode, trusting the identity service's sign-in and live permissions.
+---
+
+<Parity id="identity.client-mode" />
+
+## What it is
+
+A platform such as a suite of products has one **identity service**, which runs egradx-auth and owns sign-in, organizations and members, and several **app services**, one per product. Java has the pieces since 2026-12-22 (in egradx-auth and egradx-web-security, arriving with the next republish):
+
+- **App manifests.** Each app declares its permissions and default roles to the identity service, which creates those roles in every organization.
+- **App roles.** A member holds one organization role and, per app, at most one app role. An app's roles hold only that app's permissions, so no app can widen another's access.
+- **The authority API.** `GET /egradx/auth/authorities?app=<key>` answers what the caller may do in that app right now, asked with the caller's own token.
+- **Client mode.** An app service that doesn't run egradx-auth verifies tokens by the identity service's keys and asks the authority API for permissions, kept for at most 60 seconds.
+
+**Rule:** an app service on a platform with an identity service runs in client mode. It never copies users, roles or sessions into its own database, and never checks permissions against anything but the caller's live authorities.
+
+<Mermaid chart={`sequenceDiagram
+  participant B as Browser
+  participant A as App service (client mode)
+  participant I as Identity service (egradx-auth)
+  B->>I: sign in
+  I-->>B: access token
+  B->>A: request with the token
+  A->>A: verify the token (JWKS)
+  A->>I: GET /egradx/auth/authorities?app=omniserve (the caller's token)
+  I-->>A: authorities, roleIds, maxAgeSeconds
+  A->>A: keep it up to 60 s, check @PreAuthorize`} />
+
+## Register the app
+
+An app's manifest names its permissions, all `<key>.<area>.<action>`, and the roles every organization starts with:
+
+```json title="src/main/resources/egradx-app.json"
+{
+  "key": "omniserve",
+  "name": "OmniServe",
+  "authorities": [
+    { "name": "omniserve.ticket.read", "description": "See tickets", "category": "Tickets" },
+    { "name": "omniserve.ticket.manage", "description": "Create, assign and close tickets", "category": "Tickets" }
+  ],
+  "roles": [
+    { "name": "OmniServe admin", "authorities": ["omniserve.ticket.read", "omniserve.ticket.manage"], "organizationAdmin": true },
+    { "name": "OmniServe agent", "authorities": ["omniserve.ticket.read", "omniserve.ticket.manage"] },
+    { "name": "OmniServe viewer", "authorities": ["omniserve.ticket.read"] }
+  ]
+}
+```
+
+An app service in client mode sends it at start-up (`registration.*` below) with `PUT /egradx/auth/apps/omniserve`. That needs `egradx.app.register`, which only a role in the platform organization can hold, so give a platform service account that permission and use its key. The identity service itself may declare an `EgradxAppManifest` bean instead.
+
+- **Registering again adds** new permissions and roles to every organization. It never takes anything away: a role keeps a permission a later manifest drops, until an administrator removes it.
+- **New organizations** get the app's default roles when they are created.
+- **`organizationAdmin: true`** (at most one role per app) is the role every organization administrator holds in the app, unless they have another of their own.
+- A manifest with a permission of another app, or a key that isn't lower-case letters, digits and hyphens starting with a letter, is refused `INVALID_REQUEST`.
+
+`GET /egradx/auth/apps` and `GET /egradx/auth/apps/{key}` list what is registered.
+
+## Give members a role in an app
+
+| Endpoint, under `/egradx/auth/my/users/{userId}` | Does | Needs |
+|---|---|---|
+| `GET /app-roles` | their role in each app; `implied` when it comes from being the organization's administrator | `egradx.user.read` |
+| `PUT /app-roles/{app}` `{ roleId }` | replaces their role in that app | `egradx.user.manage` |
+| `DELETE /app-roles/{app}` | takes away their own role there | `egradx.user.manage` |
+
+An organization creates roles of its own for an app with `POST /egradx/auth/my/roles` and `app` in the body; role names are unique per organization and app. As everywhere, a caller can't give a role holding permissions they don't hold themselves (`PERMISSION_NOT_HELD`). An app role can't be a member's organization role, an invitation's or a service account's (`ROLE_NOT_FOUND`): service accounts stay organization-scoped for now.
+
+## Run the app service in client mode
+
+The app service carries `egradx-web-security` (it comes with `egradx-sdk`) and not egradx-auth's sign-in. Turn client mode on:
+
+```yaml title="application.yml"
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://id.example.com/api     # the identity service's issuer
+egradx:
+  security:
+    client-mode:
+      enabled: true
+      app: omniserve
+      registration:
+        manifest: classpath:egradx-app.json
+        key: ${OMNISERVE_REGISTRATION_KEY}            # a platform service account with egradx.app.register
+```
+
+Then protect endpoints as usual: `@PreAuthorize("hasAuthority('omniserve.ticket.manage')")`. The caller is an `EgradxClientCaller`: read it with `@AuthenticationPrincipal EgradxClientCaller caller` for `userId()`, `organizationId()`, `sessionId()`, `userType()`, `authorities()` and `hasAuthority(name)`.
+
+- **Tokens** are verified with the issuer's JWKS, found through its discovery document. It is fetched when first needed, so an app service may start before the identity service. For discovery to work, the identity service's `egradx.auth.issuer-uri` must be its public URL, context path included ([keys](/docs/guides/keys)).
+- **Permissions** come from the authority API with the caller's token: the organization role's and the role's in this app. Each answer is kept for `cache-ttl` (60 seconds), never longer than the identity service's `maxAgeSeconds` or the token's expiry. So a session ended or a role taken away at the identity service is refused here within a minute. To act at once, call `evictRole`, `evictUser`, `evictSession` or `evictAll` on `EgradxClientAuthorities`.
+- **Answers:** 401 `NOT_AUTHENTICATED` without a token, 401 `SESSION_EXPIRED` when the identity service refuses it, 403 `ACCESS_DENIED`, and **503** with `Retry-After: 5` while the identity service can't be reached. A caller is never signed out by an outage, and never let in with permissions that couldn't be checked.
+- **API keys** (`egx_…`) are refused here. A service account gets a token at the identity service's `/egradx/auth/oauth/token` and calls the app service with that.
+- **Your own security chain:** with no `SecurityFilterChain` of yours, client mode's applies: `public-paths` are open (health and `/error`), everything else needs a signed-in caller. With your own chain, call `EgradxClientModeSecurity.apply(http)` in it, then add your rules.
+- **Registration** that fails is logged and the app starts anyway; set `registration.required: true` to stop start-up instead.
+
+**A service that runs egradx-auth in-process** and is also one of the platform's apps sets `egradx.auth.app-key: omniserve` instead: callers' authorities then include their role's in that app.
+
+## Configuration
+
+| Key (`egradx.security.client-mode.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns client mode on |
+| `app` | — | this service's app key; unset, only organization roles count |
+| `issuer-uri` | `spring.security.oauth2.resourceserver.jwt.issuer-uri` | the identity service's issuer |
+| `authorities-uri` | `{issuer-uri}/egradx/auth/authorities` | the authority API |
+| `cache-ttl`, `cache-max-entries` | `60s`, `10000` | how long and how many callers' permissions are kept |
+| `connect-timeout`, `read-timeout` | `2s`, `5s` | calls to the identity service |
+| `default-chain`, `public-paths` | `true`, health and `/error` | client mode's own security chain |
+| `registration.manifest`, `.key`, `.uri`, `.required` | —, —, `{issuer-uri}/egradx/auth/apps/{app}`, `false` | registering the manifest at start-up |
+
+Every key, with its environment variable: [configuration](/docs/reference/configuration#keys-service-tokens-and-client-mode).
+
+## Guarantees and limits
+
+- **No app widens another:** an organization role can't hold an app's permission, and an app role holds only its own app's.
+- **A session ended at the identity service** is refused by every app service within `cache-ttl`, at once with an eviction.
+- **Not yet:** client mode for WebFlux; egradx-redis relaying role and session changes to client-mode caches; app roles for service accounts; screens and hooks in the web packages; Node and Python.
+
+## See also
+
+- [Recipe: register an app's roles](/docs/recipes/register-an-apps-roles) · [run an app service in client mode](/docs/recipes/run-an-app-service-in-client-mode)
+- [Authorization](/docs/guides/authorization) · [Service accounts](/docs/guides/service-accounts) · [Keys and the JWKS](/docs/guides/keys)
+- [HTTP reference](/docs/reference/http/auth)

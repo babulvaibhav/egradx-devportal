@@ -501,6 +501,12 @@
       "description": "How long a password-reset link works."
     },
     {
+      "name": "egradx.auth.app-key",
+      "type": "java.lang.String",
+      "module": "egradx-auth",
+      "description": "The app this service is, when it runs egradx-auth in-process and is also one of the identity service's apps: a caller's authorities then include their role's in this app. Unset (the default), only organization roles count."
+    },
+    {
       "name": "egradx.auth.cleanup.enabled",
       "type": "java.lang.Boolean",
       "module": "egradx-auth",
@@ -905,6 +911,13 @@
       "description": "Which types may be set up: totp, email, sms, whatsapp."
     },
     {
+      "name": "egradx.auth.two-factor.recovery-codes",
+      "type": "java.lang.Integer",
+      "module": "egradx-auth",
+      "defaultValue": 10,
+      "description": "How many recovery codes a set has."
+    },
+    {
       "name": "egradx.auth.two-factor.remember-device",
       "type": "java.time.Duration",
       "module": "egradx-auth",
@@ -959,11 +972,89 @@
       "description": "Deliveries of one event before it goes to the dead-letter topic, {@code <topic>.DLT}."
     },
     {
+      "name": "egradx.events.kafka.properties",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "module": "egradx-platform-events",
+      "description": "Further Kafka client settings, by Kafka's own names, for every producer and consumer; applied last."
+    },
+    {
+      "name": "egradx.events.kafka.sasl.mechanism",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512."
+    },
+    {
+      "name": "egradx.events.kafka.sasl.password",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The SASL password. Never logged."
+    },
+    {
+      "name": "egradx.events.kafka.sasl.username",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The SASL user name."
+    },
+    {
+      "name": "egradx.events.kafka.security-protocol",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL. Default: SASL_SSL when a SASL mechanism is set, SSL when a trust or key store is, else PLAINTEXT."
+    },
+    {
       "name": "egradx.events.kafka.send-timeout",
       "type": "java.time.Duration",
       "module": "egradx-platform-events",
       "defaultValue": "10s",
       "description": "How long a send waits for the broker to acknowledge it."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.endpoint-identification-algorithm",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "{@code https} checks the broker's host name (Kafka's default); empty turns that off."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.key-password",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The private key's password, for mutual TLS. Never logged."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.key-store-location",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "This client's certificate and key, for mutual TLS: a file path."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.key-store-password",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The key store's password. Never logged."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.key-store-type",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "JKS, PKCS12 or PEM."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.trust-store-location",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The CAs to trust: a JKS, PKCS12 or PEM file. Default: the JVM's own."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.trust-store-password",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "The trust store's password. Never logged."
+    },
+    {
+      "name": "egradx.events.kafka.ssl.trust-store-type",
+      "type": "java.lang.String",
+      "module": "egradx-platform-events",
+      "description": "JKS, PKCS12 or PEM. Default: Kafka's (JKS)."
     },
     {
       "name": "egradx.events.kafka.topic-prefix",
@@ -977,7 +1068,7 @@
       "type": "java.lang.Integer",
       "module": "egradx-platform-events",
       "defaultValue": 1,
-      "description": "Consumers of this service's queue, per instance."
+      "description": "Consumers of this service's queue, per instance (without partitions)."
     },
     {
       "name": "egradx.events.rabbitmq.confirm-timeout",
@@ -999,6 +1090,13 @@
       "module": "egradx-platform-events",
       "defaultValue": "egradx.events",
       "description": "The topic exchange every service publishes to."
+    },
+    {
+      "name": "egradx.events.rabbitmq.partitions",
+      "type": "java.lang.Integer",
+      "module": "egradx-platform-events",
+      "defaultValue": 0,
+      "description": "0: one queue, events in any order. 1 to 64: that many partition queues, each with a single active consumer, so one ordering key's events are handled in order (a failing one is retried in place, holding back its partition)."
     },
     {
       "name": "egradx.events.rabbitmq.queue",
@@ -1039,7 +1137,7 @@
       "type": "java.time.Duration",
       "module": "egradx-platform-events",
       "defaultValue": "7d",
-      "description": "How long sent events stay in the outbox."
+      "description": "How long sent events stay in the outbox; with replay on, at least {@code egradx.events.replay.retention}."
     },
     {
       "name": "egradx.events.relay.lease",
@@ -1063,11 +1161,59 @@
       "description": "The longest wait between two attempts at sending one event."
     },
     {
+      "name": "egradx.events.relay.ordered",
+      "type": "java.lang.Boolean",
+      "module": "egradx-platform-events",
+      "defaultValue": true,
+      "description": "Send one ordering key's events (the partition key, else the subject) in the order they were published, one at a time. Off: any order, for the most throughput."
+    },
+    {
       "name": "egradx.events.relay.poll-interval",
       "type": "java.time.Duration",
       "module": "egradx-platform-events",
       "defaultValue": "2s",
       "description": "How often the outbox is looked at when nothing wakes the relay."
+    },
+    {
+      "name": "egradx.events.replay.default-limit",
+      "type": "java.lang.Integer",
+      "module": "egradx-platform-events",
+      "defaultValue": 500,
+      "description": "Events replayed per call when the request does not say."
+    },
+    {
+      "name": "egradx.events.replay.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-platform-events",
+      "defaultValue": true,
+      "description": "The replay API (Java and {@code /egradx/events/replay}), and keeping events for it."
+    },
+    {
+      "name": "egradx.events.replay.exclude-types",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-platform-events",
+      "description": "Types never kept as received (log records never are)."
+    },
+    {
+      "name": "egradx.events.replay.max-limit",
+      "type": "java.lang.Integer",
+      "module": "egradx-platform-events",
+      "defaultValue": 5000,
+      "description": "The most events one call may replay."
+    },
+    {
+      "name": "egradx.events.replay.retention",
+      "type": "java.time.Duration",
+      "module": "egradx-platform-events",
+      "defaultValue": "7d",
+      "description": "How long delivered events are kept to be replayed: sent ones in the outbox, received ones beside it."
+    },
+    {
+      "name": "egradx.events.replay.store-received",
+      "type": "java.lang.Boolean",
+      "module": "egradx-platform-events",
+      "defaultValue": true,
+      "description": "Keep events received from other services over a broker (one row per event). Off for very high volumes; the events this application published can still be replayed."
     },
     {
       "name": "egradx.events.schema.migrate",
@@ -1273,6 +1419,52 @@
       "type": "java.lang.String",
       "module": "egradx-licensing",
       "description": "A licence file installed at start when newer than the installed one; EGRADX_LICENSE holds the text itself."
+    },
+    {
+      "name": "egradx.license.organisations.apps",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-licensing",
+      "description": "The apps whose features and limits organisation licences decide: a name's first part ({@code omniserve} of {@code omniserve.iot}). Default: the product alone. Names of other apps (such as {@code egradx.*}) are decided by the deployment licence only."
+    },
+    {
+      "name": "egradx.license.organisations.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-licensing",
+      "defaultValue": false,
+      "description": "On: a call is allowed only when the deployment licence and the caller's organisation licence both allow it."
+    },
+    {
+      "name": "egradx.license.organisations.keys",
+      "type": "java.util.List<com.egradx.licensing.config.EgradxLicenseProperties$Key>",
+      "module": "egradx-licensing",
+      "description": "The keys trusted to sign organisation licences (the subscription service's), by kid and raw Ed25519 public key."
+    },
+    {
+      "name": "egradx.license.organisations.pull-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "60s",
+      "description": "The least time between two pulls for one organisation."
+    },
+    {
+      "name": "egradx.license.organisations.pull-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "3s",
+      "description": "How long one pull may take (connect and read each)."
+    },
+    {
+      "name": "egradx.license.organisations.pull-url",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "Where to pull an organisation's licence from, with {@code {orgId}} in it. Fetched at start for stale licences, and whenever one is missing or stale. Unset: licences arrive only by the event or from code."
+    },
+    {
+      "name": "egradx.license.organisations.refresh-ahead",
+      "type": "java.time.Duration",
+      "module": "egradx-licensing",
+      "defaultValue": "1h",
+      "description": "A licence is pulled again this long before its validUntil."
     },
     {
       "name": "egradx.license.portal.check-in-interval",
@@ -1984,6 +2176,102 @@
       "description": "How long to wait for data once connected."
     },
     {
+      "name": "egradx.security.client-mode.app",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "This service's app key in the identity service's catalogue ({@code omniserve}): callers' permissions include their role's in it. Unset: only their organization role's."
+    },
+    {
+      "name": "egradx.security.client-mode.authorities-uri",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "The authority API. Unset: {@code {issuer-uri}/egradx/auth/authorities}."
+    },
+    {
+      "name": "egradx.security.client-mode.cache-max-entries",
+      "type": "java.lang.Integer",
+      "module": "egradx-web-security",
+      "defaultValue": 10000,
+      "description": "At most this many callers are kept; past it, the oldest go first."
+    },
+    {
+      "name": "egradx.security.client-mode.cache-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-web-security",
+      "defaultValue": "60s",
+      "description": "How long a caller's permissions are kept before asking again, and so how long a session ended at the identity service, or a role taken away, may still be honoured here. Never longer than the identity service says ({@code maxAgeSeconds})."
+    },
+    {
+      "name": "egradx.security.client-mode.connect-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-web-security",
+      "defaultValue": "2s",
+      "description": "How long to wait for the identity service to connect."
+    },
+    {
+      "name": "egradx.security.client-mode.default-chain",
+      "type": "java.lang.Boolean",
+      "module": "egradx-web-security",
+      "defaultValue": true,
+      "description": "With no {@code SecurityFilterChain} of the application's own, client mode's: the public paths are open, every other needs a signed-in caller. An application with its own chain calls {@code EgradxClientModeSecurity.apply(http)}."
+    },
+    {
+      "name": "egradx.security.client-mode.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-web-security",
+      "defaultValue": false,
+      "description": "Turn client mode on."
+    },
+    {
+      "name": "egradx.security.client-mode.issuer-uri",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "The identity service's issuer; tokens must carry it, and its discovery document is at {@code {issuer-uri}/.well-known/openid-configuration}. Unset: {@code spring.security.oauth2.resourceserver.jwt.issuer-uri}."
+    },
+    {
+      "name": "egradx.security.client-mode.public-paths",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-web-security",
+      "defaultValue": [
+        "/actuator/health",
+        "/actuator/health/**",
+        "/error"
+      ],
+      "description": "Paths open to anyone in client mode's own chain (Ant-style patterns)."
+    },
+    {
+      "name": "egradx.security.client-mode.read-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-web-security",
+      "defaultValue": "5s",
+      "description": "How long to wait for the identity service to answer."
+    },
+    {
+      "name": "egradx.security.client-mode.registration.key",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "The API key of a platform-organization service account holding {@code egradx.app.register}. Unset: nothing is registered."
+    },
+    {
+      "name": "egradx.security.client-mode.registration.manifest",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "The manifest, a JSON resource ({@code classpath:egradx-app.json}): the app's authorities and default roles. Unset: nothing is registered."
+    },
+    {
+      "name": "egradx.security.client-mode.registration.required",
+      "type": "java.lang.Boolean",
+      "module": "egradx-web-security",
+      "defaultValue": false,
+      "description": "Fail start-up when registration fails, rather than log it and carry on."
+    },
+    {
+      "name": "egradx.security.client-mode.registration.uri",
+      "type": "java.lang.String",
+      "module": "egradx-web-security",
+      "description": "The registration endpoint. Unset: {@code {issuer-uri}/egradx/auth/apps/{app}}."
+    },
+    {
       "name": "egradx.security.client.authorization-grant-type",
       "type": "java.lang.String",
       "module": "egradx-web-security",
@@ -2072,6 +2360,205 @@
       "type": "java.util.List<java.lang.String>",
       "module": "egradx-tenancy",
       "description": "Tables with the column that are shared on purpose; the start-up check doesn't report them."
+    },
+    {
+      "name": "egradx.scheduler.default-lease",
+      "type": "java.time.Duration",
+      "module": "egradx-scheduler",
+      "defaultValue": "5m",
+      "description": "A job's lease when its annotation names none."
+    },
+    {
+      "name": "egradx.scheduler.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scheduler",
+      "defaultValue": false,
+      "description": "On: register the jobs, run them, serve the admin API. Off by default."
+    },
+    {
+      "name": "egradx.scheduler.history-days",
+      "type": "java.lang.Integer",
+      "module": "egradx-scheduler",
+      "defaultValue": 30,
+      "description": "Runs older than this many days are deleted, daily at 03:30 UTC."
+    },
+    {
+      "name": "egradx.scheduler.instance-name",
+      "type": "java.lang.String",
+      "module": "egradx-scheduler",
+      "description": "This replica's name in leases and runs; the host name when empty."
+    },
+    {
+      "name": "egradx.scheduler.jobs",
+      "type": "java.util.Map<java.lang.String,com.egradx.scheduler.config.EgradxSchedulerProperties$Job>",
+      "module": "egradx-scheduler",
+      "description": "Per job, by name: settings that override the code: {@code enabled} (false: registered but never run here), {@code cron} (Spring's six fields), {@code every} (an ISO-8601 delay), {@code zone}."
+    },
+    {
+      "name": "egradx.scheduler.leader-lease",
+      "type": "java.time.Duration",
+      "module": "egradx-scheduler",
+      "defaultValue": "10s",
+      "description": "A leader role's lease; renewed every 3 seconds, so a standby takes over within about 12 seconds."
+    },
+    {
+      "name": "egradx.scheduler.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-scheduler",
+      "defaultValue": "5s",
+      "description": "How often each replica looks for due jobs."
+    },
+    {
+      "name": "egradx.scheduler.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scheduler",
+      "defaultValue": true,
+      "description": "Apply the scheduler's tables at start (own Flyway history, egradx_scheduler_schema_history)."
+    },
+    {
+      "name": "egradx.api.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-api",
+      "defaultValue": false,
+      "description": "On: the page argument, ETag handling, deprecation headers and their error answers. Off by default; the cursor, ETag and diff helpers work without it."
+    },
+    {
+      "name": "egradx.api.etags.versioned-bodies",
+      "type": "java.lang.Boolean",
+      "module": "egradx-api",
+      "defaultValue": true,
+      "description": "An {@code EgradxVersioned} body of a GET gets its ETag, and 304, without code."
+    },
+    {
+      "name": "egradx.api.pagination.default-limit",
+      "type": "java.lang.Integer",
+      "module": "egradx-api",
+      "defaultValue": 50,
+      "description": "{@code limit} when the client sends none."
+    },
+    {
+      "name": "egradx.api.pagination.max-limit",
+      "type": "java.lang.Integer",
+      "module": "egradx-api",
+      "defaultValue": 200,
+      "description": "The largest {@code limit} accepted; more is a 400."
+    },
+    {
+      "name": "egradx.secrets.aws-kms.key-id",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Reserved: the aws-kms provider is not built yet. The KMS key's id or ARN."
+    },
+    {
+      "name": "egradx.secrets.aws-kms.region",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Reserved: the aws-kms provider is not built yet. The AWS region."
+    },
+    {
+      "name": "egradx.secrets.azure-kv.key-name",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Reserved: the azure-kv provider is not built yet. The key's name."
+    },
+    {
+      "name": "egradx.secrets.azure-kv.vault-url",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Reserved: the azure-kv provider is not built yet. The Key Vault's URL."
+    },
+    {
+      "name": "egradx.secrets.cache.ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-secrets",
+      "defaultValue": "10m",
+      "description": "How long an unwrapped data key stays in memory; 0 keeps none (every use asks the provider)."
+    },
+    {
+      "name": "egradx.secrets.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-secrets",
+      "defaultValue": false,
+      "description": "On: per-organisation data keys and the credential store. Off by default."
+    },
+    {
+      "name": "egradx.secrets.gcp-kms.key-name",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Reserved: the gcp-kms provider is not built yet. The key's full resource name."
+    },
+    {
+      "name": "egradx.secrets.local.directory",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "defaultValue": "egradx-secrets",
+      "description": "The folder the master-key file is made in on first start; relative to the working folder."
+    },
+    {
+      "name": "egradx.secrets.local.key-file",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "The master-key file; when empty, master-key.json in the directory."
+    },
+    {
+      "name": "egradx.secrets.provider",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "defaultValue": "local",
+      "description": "Who wraps the data keys: local (a master-key file, for Compact installs), vault (HashiCorp Vault Transit). aws-kms, azure-kv and gcp-kms are named but not built yet; an application's own EgradxKeyProvider bean replaces this setting."
+    },
+    {
+      "name": "egradx.secrets.rotation.data-key-days",
+      "type": "java.lang.Integer",
+      "module": "egradx-secrets",
+      "defaultValue": 90,
+      "description": "A data key older than this many days is replaced at the next encrypt; 0 never rotates."
+    },
+    {
+      "name": "egradx.secrets.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-secrets",
+      "defaultValue": true,
+      "description": "Apply the tables at start-up (own Flyway history, egradx_secrets_schema_history)."
+    },
+    {
+      "name": "egradx.secrets.vault.key-name",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "defaultValue": "egradx",
+      "description": "The Transit key that wraps data keys."
+    },
+    {
+      "name": "egradx.secrets.vault.mount",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "defaultValue": "transit",
+      "description": "The Transit engine's mount path."
+    },
+    {
+      "name": "egradx.secrets.vault.namespace",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Vault Enterprise namespace; empty for none."
+    },
+    {
+      "name": "egradx.secrets.vault.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-secrets",
+      "defaultValue": "10s",
+      "description": "For connecting and for each answer."
+    },
+    {
+      "name": "egradx.secrets.vault.token",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "The token; its policy must allow update on the mount's encrypt and decrypt paths for the key."
+    },
+    {
+      "name": "egradx.secrets.vault.uri",
+      "type": "java.lang.String",
+      "module": "egradx-secrets",
+      "description": "Vault's address, e.g. https://vault.example.com:8200."
     }
   ]
 }

@@ -1,0 +1,119 @@
+{
+  "description": "egradx-api ETags and deprecation headers (contracts/api/README.md, 'ETags' and 'Deprecation'). etags: version gives etag. matches: whether an If-None-Match or If-Match header value names the etag (weak comparison; '*' matches; null or blank matches nothing). deprecation: the annotation's since/sunset/link (empty = not given) give the three headers exactly, null = header not sent; 'error' = refused at start-up.",
+  "etags": [
+    {
+      "version": 0,
+      "etag": "W/\"0\""
+    },
+    {
+      "version": 7,
+      "etag": "W/\"7\""
+    },
+    {
+      "version": 4294967296,
+      "etag": "W/\"4294967296\""
+    }
+  ],
+  "matches": [
+    {
+      "header": "W/\"7\"",
+      "etag": "W/\"7\"",
+      "expected": true
+    },
+    {
+      "header": "\"7\"",
+      "etag": "W/\"7\"",
+      "expected": true
+    },
+    {
+      "header": "W/\"6\"",
+      "etag": "W/\"7\"",
+      "expected": false
+    },
+    {
+      "header": "*",
+      "etag": "W/\"7\"",
+      "expected": true
+    },
+    {
+      "header": " W/\"5\", W/\"7\" ",
+      "etag": "W/\"7\"",
+      "expected": true
+    },
+    {
+      "header": "W/\"5\",\"6\"",
+      "etag": "W/\"7\"",
+      "expected": false
+    },
+    {
+      "header": "7",
+      "etag": "W/\"7\"",
+      "expected": false
+    },
+    {
+      "header": "W/\"77\"",
+      "etag": "W/\"7\"",
+      "expected": false
+    },
+    {
+      "header": "",
+      "etag": "W/\"7\"",
+      "expected": false
+    },
+    {
+      "header": null,
+      "etag": "W/\"7\"",
+      "expected": false
+    }
+  ],
+  "deprecation": [
+    {
+      "since": "2027-01-01",
+      "sunset": "2027-12-31",
+      "link": "https://example.com/changes/v2",
+      "headers": {
+        "Deprecation": "@1798761600",
+        "Sunset": "Fri, 31 Dec 2027 00:00:00 GMT",
+        "Link": "<https://example.com/changes/v2>; rel=\"deprecation\""
+      }
+    },
+    {
+      "since": "2027-03-01T12:30:00Z",
+      "sunset": "",
+      "link": "",
+      "headers": {
+        "Deprecation": "@1803904200",
+        "Sunset": null,
+        "Link": null
+      }
+    },
+    {
+      "since": "2027-01-01",
+      "sunset": "2027-02-05T09:15:00+05:30",
+      "link": "",
+      "headers": {
+        "Deprecation": "@1798761600",
+        "Sunset": "Fri, 05 Feb 2027 03:45:00 GMT",
+        "Link": null
+      }
+    },
+    {
+      "since": "2027-02-30",
+      "sunset": "",
+      "link": "",
+      "error": true
+    },
+    {
+      "since": "2027-06-01",
+      "sunset": "2027-01-01",
+      "link": "",
+      "error": true
+    },
+    {
+      "since": "",
+      "sunset": "",
+      "link": "",
+      "error": true
+    }
+  ]
+}

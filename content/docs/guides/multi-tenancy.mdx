@@ -71,7 +71,7 @@ In Java the repository makes it hard to forget:
 | `@Async`, executors, after-commit listeners on another thread | see nothing | — | — |
 | Timers or consumers started outside a request | see nothing | see nothing | see nothing |
 
-Capture the organization (and user) in the request and pass them along. In Java with [row-level security](#row-level-security-java), run the work with `EgradxOrgScope.runAs` or `forEachOrg`, or wrap it with `scope.wrap(…)` for another thread. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event.
+Capture the organization (and user) in the request and pass them along. In Java with [row-level security](#row-level-security-java), run the work with `EgradxOrgScope.runAs` or `forEachOrg`, or wrap it with `scope.wrap(…)` for another thread. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event. A Java job that runs once per organization is an [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) job with `perOrg = true`.
 
 ## Row-level security (Java)
 

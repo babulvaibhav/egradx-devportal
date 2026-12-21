@@ -1,0 +1,2506 @@
+{
+  "description": "Organisation licences (contracts/licensing/README.md, 'Organisation licences'): checking one, its states (VALID, GRACE, READ_ONLY, BLOCKED), which grant decides for an organisation, and the rule that a call is allowed only when the deployment licence AND the organisation's grant allow it. Keys come from their seeds as in licensing.json (sha256 of the seed is the raw Ed25519 private key). 'trusted' keys are what each check trusts, by kid and purpose. Written by sdks/java/egradx-licensing's EgradxOrgLicensingContractTest (-Degradx.contracts.write=true); do not edit by hand.",
+  "keys": {
+    "org-test-1": {
+      "seed": "egradx-license test key (not for real use): org-test-1",
+      "private": "0iDZOi1cFY35fsQW5Wyy6lFxof9nQdQ_RhN0VaMo8qY",
+      "public": "L82joty4ICRGq35le1gsJNYde8Ao-xEzrbFfyWlcpoM",
+      "kid": "egradx-org-test-1",
+      "purpose": "organisation",
+      "trusted": true,
+      "label": "Organisation licence test key 1, as the subscription service's (TEST ONLY, not for real use)"
+    },
+    "org-test-2": {
+      "seed": "egradx-license test key (not for real use): org-test-2",
+      "private": "mD1qK2Qibyvqjw86eOP4NcwXhH5LtoMK5lbUJAsGgLQ",
+      "public": "D5Bwr0DrJTbQ4baeo2tXBLPB-Rh4Zq2YNSTOWwE-kWs",
+      "kid": "egradx-org-test-2",
+      "purpose": "organisation",
+      "trusted": false,
+      "label": "An organisation key this deployment does not trust (TEST ONLY)"
+    },
+    "lic-test-1": {
+      "seed": "egradx-license test key (not for real use): lic-test-1",
+      "private": "a21NzwGDmf3JjhTxnaCc4zGGNvFF9SnSA4qSOLughMA",
+      "public": "YBJFPNF8pBla0wCLdh7HJXRUq88SgjqJCo-jshHHyvA",
+      "kid": "egradx-lic-test-1",
+      "purpose": "license",
+      "trusted": true,
+      "label": "EGRADX licence test key 1: trusted, but for deployment licences only (TEST ONLY)"
+    }
+  },
+  "defaults": {
+    "typ": "egradx-org-license+jws",
+    "purpose": "organisation",
+    "graceHours": 72,
+    "readOnlyHours": 168,
+    "readMethods": ["GET", "HEAD", "OPTIONS", "TRACE"],
+    "metric": "egradx_license_org_stale_seconds",
+    "event": "commerce.entitlement.changed.v1",
+    "pull": "GET /internal/v1/licences/{orgId}"
+  },
+  "files": {
+    "org-a": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+    "org-a-later": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjUwLCJpc3N1ZWRBdCI6IjIwMjctMDQtMTBUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMTFUMDA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.FX07Oni8RDWUJKCM6sX2J0rfFUkBEsa6SK9NHtf4YzffM08-RF1cVJcjj_LZPNpCweYWA9E9X9V4SDKW2KegAQ",
+    "org-defaults": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.6DtjKYmbhsXrvhRjj-F1ODISssewejEUkzoEZzo7eC62ovqhPcyS8WwMBENgklDKEhVwm_x2BTv3JREUKO7RBg",
+    "org-no-grace": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6MCwicmVhZE9ubHlIb3VycyI6MCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.yyyzpg49q8qHifptHDmmRk_HRyeHA1BEPMUonf06sxnrR7eEW8ddH42VQ2Azb8YL8nzDPLM3dXdtrkZRMT_uCg",
+    "org-b": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0wMDAwMDAwMDAwMGIiLCJzZXEiOjEsImlzc3VlZEF0IjoiMjAyNy0wNC0wMVQxMDowMDowMFoiLCJ2YWxpZFVudGlsIjoiMjAyNy0wNC0wMlQxMDowMDowMFoiLCJhcHBzIjp7ImZhY2lsaXRxIjp7InN0YXRlIjoic3VzcGVuZGVkIiwicmVhc29uIjoiVkVORE9SX1NVU1BFTkRFRCJ9fSwiZmVhdHVyZXMiOlsiZmFjaWxpdHEub3B0aW1pc2F0aW9uIl0sImxpbWl0cyI6e319.6UdJBREgq0GlRhJ2insOLZ8a54CH_ak-LM2f9tsYEmWzzAOws-j3Z1YImb5VO5gAJk2jNANB6wUe_q87K3qHBw"
+  },
+  "checks": [
+    {
+      "name": "a licence signed by the trusted organisation key",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": true,
+      "expect": {
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "seq": 42
+      }
+    },
+    {
+      "name": "for the organisation expected (asked in upper case)",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": "0193B7AA-4C1E-7D2A-9F00-1A2B3C4D5E6F",
+      "heldSeq": null,
+      "accepted": true,
+      "expect": {
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "seq": 42
+      }
+    },
+    {
+      "name": "newer than the one held",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+      "heldSeq": 41,
+      "accepted": true,
+      "expect": {
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "seq": 42
+      }
+    },
+    {
+      "name": "the same seq as the one held",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+      "heldSeq": 42,
+      "accepted": false,
+      "reason": "seq"
+    },
+    {
+      "name": "an older seq than the one held",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+      "heldSeq": 50,
+      "accepted": false,
+      "reason": "seq"
+    },
+    {
+      "name": "for another organisation",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "organisation"
+    },
+    {
+      "name": "signed by a key not trusted",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMiJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.8yKV5al9KTdRLnvZFh8wdIjt7DJKPbrIJuTZVfzm2anpVtrihIbho3_jD5GYFJYbEgw5FdTRAmbRzo35Gw88Aw",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "signed by a deployment licence key",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtbGljLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.pZzIieMfc-PyLVxzrPUaSFVbtlk9E-IW7HUl_2tPPW2mWtIE2qg5ZmF6Np5M5mbQmmA5AjRDTDGi2y-I8qDMCg",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "wrong_purpose"
+    },
+    {
+      "name": "a deployment licence's typ",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1saWNlbnNlK2p3cyIsImtpZCI6ImVncmFkeC1vcmctdGVzdC0xIn0.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.ro4ZCu0hDF43FI87fmSQ2Fj_OAX58bjI2P13uWdfkoLy4suuaN9IshTsnafQJyJKqTw50Maxnk_v3lMfeZrJAg",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "typ"
+    },
+    {
+      "name": "a payload changed after signing",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQzLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.cgePIL-daHQ8sKT5rwC_3NEv8nAo8H1mAXut025B9-vaZFCqJfXftqVf6kD9PIn37ZtHtEAkiVO1PlvtpxBcBw",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "signature"
+    },
+    {
+      "name": "an unknown field",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSIsImV4dHJhIjp0cnVlfQ.shlWmweOP1kaSq-bwyNeQT-ZBms0JPO_wgUsjjepBoshk_s2L6Bmjx84Xr2rQ4PuxEC9_cDkpyaOhq8ZcEWBAQ",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "no apps",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiZmVhdHVyZXMiOlsiZmFjaWxpdHEub3B0aW1pc2F0aW9uIiwiZmFjaWxpdHEucmVwb3J0cyIsIm9ic2VydmFsZW50Lm1vbml0b3JpbmciLCJvYnNlcnZhbGVudC52aWRlbyIsIm9tbmlzZXJ2ZS5pb3QiXSwibGltaXRzIjp7ImZhY2lsaXRxLmVuZHBvaW50cyI6MjAwMCwib2JzZXJ2YWxlbnQuZGV2aWNlcyI6LTEsIm9ic2VydmFsZW50LmNhbWVyYXMiOjE2fSwiY29ubmVjdGlvbnMiOlsiZmFjaWxpdHEtb21uaXNlcnZlLndvcmstb3JkZXJzIl0sIm5vdGVzIjoiVmVjdG9yIG9yZ2FuaXNhdGlvbiBBIn0.Bb9rNiNH8LyZV5AtZH7rH431BKyKBGKFL_JbKMdc8seiPHOHIBRiobTltAxXQCmXgU_rZnco-TS1yZjk0u_0Bw",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "an organisation id in upper case",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzQjdBQS00QzFFLTdEMkEtOUYwMC0xQTJCM0M0RDVFNkYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.fqbx2tvUzbUnQ6WRJA-ADszieL-lQBjUjxFPlN9yeg5Q4GNA6q1EFA9xIGC_jbyj5_RqgumIDQKoGzpvIXIBBw",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "an unknown app state",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6InBhdXNlZCIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.tSM8jLFJgT_zloOc7rdke2-nMdsJnr0gVVLVCFBeJ4GhB3ci89fEk76_Tc15GgrXX7_PsQX-ala8kfJvjemsDA",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "graceHours above 720",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIxLCJyZWFkT25seUhvdXJzIjoxNjgsImFwcHMiOnsiZmFjaWxpdHEiOnsic3RhdGUiOiJhY3RpdmUiLCJwbGFuIjoicHJvZmVzc2lvbmFsIn0sIm9tbmlzZXJ2ZSI6eyJzdGF0ZSI6ImhvbGQiLCJyZWFzb24iOiJJTlZPSUNFX09WRVJEVUUiLCJpbnZvaWNlIjoiSU5WLzIwMjctMjgvMDAwMTIzIn0sIm9ic2VydmFsZW50Ijp7InN0YXRlIjoidHJpYWwiLCJ0cmlhbEVuZHNBdCI6IjIwMjctMDQtMTBUMDA6MDA6MDBaIn19LCJmZWF0dXJlcyI6WyJmYWNpbGl0cS5vcHRpbWlzYXRpb24iLCJmYWNpbGl0cS5yZXBvcnRzIiwib2JzZXJ2YWxlbnQubW9uaXRvcmluZyIsIm9ic2VydmFsZW50LnZpZGVvIiwib21uaXNlcnZlLmlvdCJdLCJsaW1pdHMiOnsiZmFjaWxpdHEuZW5kcG9pbnRzIjoyMDAwLCJvYnNlcnZhbGVudC5kZXZpY2VzIjotMSwib2JzZXJ2YWxlbnQuY2FtZXJhcyI6MTZ9LCJjb25uZWN0aW9ucyI6WyJmYWNpbGl0cS1vbW5pc2VydmUud29yay1vcmRlcnMiXSwibm90ZXMiOiJWZWN0b3Igb3JnYW5pc2F0aW9uIEEifQ.nLY8vQpQEY9yASGTwrtfkr3uWDbfA8haxdd77ce2c_5Yi_l3bh7tPOXpURCa-O0KQULsRD-zrgJdD9K5ybyKBA",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "validUntil not after issuedAt",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.BSZAB_b9Isqw_UhKKuLg3fvx6NL3UMpr5yVGHPiegYmZ9Y9xii2TuS2VmOhEjW2fxLvd5jpXX8fjhZw0sqSdBg",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "kind deployment",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoiZGVwbG95bWVudCIsIm9yZ0lkIjoiMDE5M2I3YWEtNGMxZS03ZDJhLTlmMDAtMWEyYjNjNGQ1ZTZmIiwic2VxIjo0MiwiaXNzdWVkQXQiOiIyMDI3LTA0LTAxVDEwOjAwOjAwWiIsInZhbGlkVW50aWwiOiIyMDI3LTA0LTAyVDEwOjAwOjAwWiIsImdyYWNlSG91cnMiOjcyLCJyZWFkT25seUhvdXJzIjoxNjgsImFwcHMiOnsiZmFjaWxpdHEiOnsic3RhdGUiOiJhY3RpdmUiLCJwbGFuIjoicHJvZmVzc2lvbmFsIn0sIm9tbmlzZXJ2ZSI6eyJzdGF0ZSI6ImhvbGQiLCJyZWFzb24iOiJJTlZPSUNFX09WRVJEVUUiLCJpbnZvaWNlIjoiSU5WLzIwMjctMjgvMDAwMTIzIn0sIm9ic2VydmFsZW50Ijp7InN0YXRlIjoidHJpYWwiLCJ0cmlhbEVuZHNBdCI6IjIwMjctMDQtMTBUMDA6MDA6MDBaIn19LCJmZWF0dXJlcyI6WyJmYWNpbGl0cS5vcHRpbWlzYXRpb24iLCJmYWNpbGl0cS5yZXBvcnRzIiwib2JzZXJ2YWxlbnQubW9uaXRvcmluZyIsIm9ic2VydmFsZW50LnZpZGVvIiwib21uaXNlcnZlLmlvdCJdLCJsaW1pdHMiOnsiZmFjaWxpdHEuZW5kcG9pbnRzIjoyMDAwLCJvYnNlcnZhbGVudC5kZXZpY2VzIjotMSwib2JzZXJ2YWxlbnQuY2FtZXJhcyI6MTZ9LCJjb25uZWN0aW9ucyI6WyJmYWNpbGl0cS1vbW5pc2VydmUud29yay1vcmRlcnMiXSwibm90ZXMiOiJWZWN0b3Igb3JnYW5pc2F0aW9uIEEifQ.jG2sHrR4LsRLbPJ75ErKzl9eZ1d9teCWrlOc-PvKC_bsEInLekKj8FIVuWvClbc-QKPOrGRQ32aOSJ9kfZDMBQ",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "schema"
+    },
+    {
+      "name": "not a JWS",
+      "jws": "not-a-licence",
+      "orgId": null,
+      "heldSeq": null,
+      "accepted": false,
+      "reason": "malformed"
+    }
+  ],
+  "states": [
+    {
+      "name": "before validUntil",
+      "license": "org-a",
+      "now": "2027-04-02T09:59:59Z",
+      "expect": {
+        "state": "VALID",
+        "staleSeconds": 0,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "at validUntil: grace starts",
+      "license": "org-a",
+      "now": "2027-04-02T10:00:00Z",
+      "expect": {
+        "state": "GRACE",
+        "staleSeconds": 0,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "an hour stale",
+      "license": "org-a",
+      "now": "2027-04-02T11:00:00Z",
+      "expect": {
+        "state": "GRACE",
+        "staleSeconds": 3600,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "a second before the grace ends",
+      "license": "org-a",
+      "now": "2027-04-05T09:59:59Z",
+      "expect": {
+        "state": "GRACE",
+        "staleSeconds": 259199,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "72 hours stale: read-only",
+      "license": "org-a",
+      "now": "2027-04-05T10:00:00Z",
+      "expect": {
+        "state": "READ_ONLY",
+        "staleSeconds": 259200,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "a second before blocking",
+      "license": "org-a",
+      "now": "2027-04-12T09:59:59Z",
+      "expect": {
+        "state": "READ_ONLY",
+        "staleSeconds": 863999,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "72 + 168 hours stale: blocked",
+      "license": "org-a",
+      "now": "2027-04-12T10:00:00Z",
+      "expect": {
+        "state": "BLOCKED",
+        "staleSeconds": 864000,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "graceHours and readOnlyHours absent: 72 and 168",
+      "license": "org-defaults",
+      "now": "2027-04-05T10:00:00Z",
+      "expect": {
+        "state": "READ_ONLY",
+        "staleSeconds": 259200,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-05T10:00:00Z",
+        "blockAt": "2027-04-12T10:00:00Z"
+      }
+    },
+    {
+      "name": "no grace and no read-only time: blocked at validUntil",
+      "license": "org-no-grace",
+      "now": "2027-04-02T10:00:00Z",
+      "expect": {
+        "state": "BLOCKED",
+        "staleSeconds": 0,
+        "validUntil": "2027-04-02T10:00:00Z",
+        "graceEndsAt": "2027-04-02T10:00:00Z",
+        "blockAt": "2027-04-02T10:00:00Z"
+      }
+    }
+  ],
+  "grants": [
+    {
+      "name": "its own licence",
+      "context": {
+        "orgLicense": "org-a",
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "organisation",
+        "state": "VALID",
+        "grantOrgId": null
+      }
+    },
+    {
+      "name": "its own licence, stale",
+      "context": {
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-02T10:01:00Z"
+      },
+      "expect": {
+        "source": "organisation",
+        "state": "GRACE",
+        "grantOrgId": null
+      }
+    },
+    {
+      "name": "no licence: the deployment licence's entry for it",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "deployment",
+        "state": "VALID",
+        "grantOrgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f"
+      }
+    },
+    {
+      "name": "an exact entry before '*'",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "*",
+              "features": ["facilitq.reports"],
+              "limits": {}
+            },
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "EXPIRING",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "deployment",
+        "state": "VALID",
+        "grantOrgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f"
+      }
+    },
+    {
+      "name": "'*' for any other organisation",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "*",
+              "features": ["facilitq.reports"],
+              "limits": {}
+            },
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "deployment",
+        "state": "VALID",
+        "grantOrgId": "*"
+      }
+    },
+    {
+      "name": "a deployment grant lasts as the deployment licence: GRACE",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "GRACE",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "deployment",
+        "state": "GRACE",
+        "grantOrgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f"
+      }
+    },
+    {
+      "name": "a deployment grant of an inactive deployment licence",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "EXPIRED",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "deployment",
+        "state": "BLOCKED",
+        "grantOrgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f"
+      }
+    },
+    {
+      "name": "no entry for it, development",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+        "development": true,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "development",
+        "state": "VALID",
+        "grantOrgId": null
+      }
+    },
+    {
+      "name": "nothing, development",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": true,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "development",
+        "state": "VALID",
+        "grantOrgId": null
+      }
+    },
+    {
+      "name": "nothing, not development",
+      "context": {
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null
+        },
+        "deploymentState": "VALID",
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "expect": {
+        "source": "none",
+        "state": "BLOCKED",
+        "grantOrgId": null
+      }
+    }
+  ],
+  "features": [
+    {
+      "name": "both licences allow it",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "the deployment licence is not active",
+      "context": {
+        "deploymentState": "EXPIRED",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_EXPIRED",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_EXPIRED"
+      }
+    },
+    {
+      "name": "the deployment licence lacks the feature (the organisation lists it)",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.reports",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_FEATURE_NOT_INCLUDED",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_FEATURE_NOT_INCLUDED"
+      }
+    },
+    {
+      "name": "the organisation lacks the feature (the deployment lists it)",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.forecasts",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_FEATURE_NOT_INCLUDED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_FEATURE_NOT_INCLUDED:organisation"
+      }
+    },
+    {
+      "name": "the app is on hold for the organisation",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "omniserve.iot",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "omniserve",
+        "reason": "hold",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:hold"
+      }
+    },
+    {
+      "name": "the app is not in the organisation's licence",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "dms.records",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "dms",
+        "reason": "not_included",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE"
+      }
+    },
+    {
+      "name": "a trial before trialEndsAt",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "a trial after trialEndsAt",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a-later",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-10T01:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "observalent",
+        "reason": "trial_ended",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:trial_ended"
+      }
+    },
+    {
+      "name": "a suspended app",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+        "orgLicense": "org-b",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": "suspended",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:suspended"
+      }
+    },
+    {
+      "name": "GRACE: a write still allowed",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-02T11:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "GRACE",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "GRACE: a hold stays enforced",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-02T11:00:00Z"
+      },
+      "feature": "omniserve.iot",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "GRACE",
+        "app": "omniserve",
+        "reason": "hold",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:hold"
+      }
+    },
+    {
+      "name": "READ_ONLY: a read allowed",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-06T14:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "READ_ONLY",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "READ_ONLY: a write refused",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-06T14:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_READ_ONLY",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "READ_ONLY",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_ORG_READ_ONLY"
+      }
+    },
+    {
+      "name": "BLOCKED: a read refused",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-12T10:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_BLOCKED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "BLOCKED",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_ORG_BLOCKED"
+      }
+    },
+    {
+      "name": "the deployment's refusal comes first",
+      "context": {
+        "deploymentState": "SUSPENDED",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-12T10:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_SUSPENDED",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_SUSPENDED"
+      }
+    },
+    {
+      "name": "no organisation licence held: unavailable (503)",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_UNAVAILABLE",
+        "status": 503,
+        "scope": "organisation",
+        "source": "none",
+        "state": "BLOCKED",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_ORG_UNAVAILABLE"
+      }
+    },
+    {
+      "name": "no organisation licence held, development: allowed",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "development": true,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "development",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "development does not lift the deployment's refusal",
+      "context": {
+        "deploymentState": "MISSING",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "development": true,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_NOT_FOUND",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_NOT_FOUND"
+      }
+    },
+    {
+      "name": "self-hosted: the deployment licence's grant",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation", "facilitq.forecasts"],
+              "limits": {
+                "facilitq.endpoints": 300
+              }
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.forecasts",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "deployment",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "self-hosted: the grant lacks the feature",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation", "facilitq.forecasts"],
+              "limits": {
+                "facilitq.endpoints": 300
+              }
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_FEATURE_NOT_INCLUDED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "deployment",
+        "state": "VALID",
+        "app": "observalent",
+        "reason": null,
+        "messageKey": "LICENSE_FEATURE_NOT_INCLUDED:organisation"
+      }
+    },
+    {
+      "name": "self-hosted: deployment GRACE is the grant's GRACE",
+      "context": {
+        "deploymentState": "GRACE",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation", "facilitq.forecasts"],
+              "limits": {
+                "facilitq.endpoints": 300
+              }
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "deployment",
+        "state": "GRACE",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "self-hosted: '*' covers every organisation",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "*",
+              "apps": {
+                "facilitq": {
+                  "state": "active"
+                }
+              },
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "deployment",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "self-hosted: a grant listing apps refuses the others",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-00000000000b",
+        "orgLicense": null,
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "*",
+              "apps": {
+                "facilitq": {
+                  "state": "active"
+                }
+              },
+              "features": ["facilitq.optimisation"],
+              "limits": {}
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "deployment",
+        "state": "VALID",
+        "app": "observalent",
+        "reason": "not_included",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE"
+      }
+    },
+    {
+      "name": "an organisation licence beats the deployment's grant",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": {
+          "v": 1,
+          "id": "lic_8f3a2c71",
+          "seq": 3,
+          "product": "ione",
+          "customer": {
+            "id": "cus_acme",
+            "name": "Acme Ltd"
+          },
+          "deployment": {
+            "id": "dep_5d1e9a40",
+            "name": "Acme on premises"
+          },
+          "edition": "compact",
+          "trial": false,
+          "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+          "limits": {
+            "facilitq.endpoints": 5000
+          },
+          "issuedAt": "2027-01-01T00:00:00Z",
+          "notBefore": "2027-01-01T00:00:00Z",
+          "expiresAt": "2028-01-01T00:00:00Z",
+          "graceDays": 14,
+          "checkIn": {
+            "mode": "offline",
+            "warnAfterHours": 72,
+            "blockAfterDays": 30
+          },
+          "notes": null,
+          "organisations": [
+            {
+              "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+              "features": ["facilitq.optimisation", "facilitq.forecasts"],
+              "limits": {
+                "facilitq.endpoints": 300
+              }
+            }
+          ]
+        },
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.forecasts",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_FEATURE_NOT_INCLUDED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_FEATURE_NOT_INCLUDED:organisation"
+      }
+    },
+    {
+      "name": "organisation licences off: the deployment decides alone",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": false,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "omniserve.iot",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "another app's feature: the deployment decides alone",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "egradx.audit.export",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "a caller without an organisation: the deployment decides alone",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": null,
+        "orgLicense": null,
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.forecasts",
+      "write": true,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    }
+  ],
+  "limits": [
+    {
+      "name": "within both",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 10,
+      "add": 1,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "the deployment's limit reached first",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 10,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 10,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_LIMIT_REACHED",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_LIMIT_REACHED"
+      }
+    },
+    {
+      "name": "exactly at the organisation's limit",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 1999,
+      "add": 1,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "over the organisation's limit",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 2000,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_LIMIT_REACHED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_LIMIT_REACHED:organisation"
+      }
+    },
+    {
+      "name": "unlimited for the organisation (-1), unlimited for the deployment",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "observalent.devices",
+      "used": 100000,
+      "add": 1,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "an app on hold refuses before its limit is counted",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100,
+          "omniserve.sites": 10
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "omniserve.sites",
+      "used": 0,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "omniserve",
+        "reason": "hold",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:hold"
+      }
+    },
+    {
+      "name": "not listed for the organisation, app active: 0",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100,
+          "facilitq.sites": 10
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.sites",
+      "used": 0,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_LIMIT_REACHED",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_LIMIT_REACHED:organisation"
+      }
+    },
+    {
+      "name": "READ_ONLY: adding is a write",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-06T14:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 10,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_READ_ONLY",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "READ_ONLY",
+        "app": "facilitq",
+        "reason": null,
+        "messageKey": "LICENSE_ORG_READ_ONLY"
+      }
+    },
+    {
+      "name": "the deployment licence not active",
+      "context": {
+        "deploymentState": "REVOKED",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-a",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "facilitq.endpoints",
+      "used": 0,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_REVOKED",
+        "status": 403,
+        "scope": "deployment",
+        "source": null,
+        "state": null,
+        "app": null,
+        "reason": null,
+        "messageKey": "LICENSE_REVOKED"
+      }
+    }
+  ],
+  "deploymentSchema": [
+    {
+      "name": "no organisations field (every licence so far)",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null
+      },
+      "valid": true
+    },
+    {
+      "name": "one organisation's grant",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null,
+        "organisations": [
+          {
+            "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+            "apps": {
+              "facilitq": {
+                "state": "active",
+                "plan": "compact"
+              }
+            },
+            "features": ["facilitq.optimisation"],
+            "limits": {
+              "facilitq.endpoints": 300
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "'*' for every organisation",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null,
+        "organisations": [
+          {
+            "orgId": "*",
+            "features": [],
+            "limits": {}
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "a grant without features",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null,
+        "organisations": [
+          {
+            "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+            "limits": {}
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "a grant with an unknown field",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null,
+        "organisations": [
+          {
+            "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+            "features": [],
+            "limits": {},
+            "validUntil": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "an organisation id that is not a UUID",
+      "payload": {
+        "v": 1,
+        "id": "lic_8f3a2c71",
+        "seq": 3,
+        "product": "ione",
+        "customer": {
+          "id": "cus_acme",
+          "name": "Acme Ltd"
+        },
+        "deployment": {
+          "id": "dep_5d1e9a40",
+          "name": "Acme on premises"
+        },
+        "edition": "compact",
+        "trial": false,
+        "features": ["facilitq.optimisation", "facilitq.forecasts", "facilitq.reports"],
+        "limits": {
+          "facilitq.endpoints": 5000
+        },
+        "issuedAt": "2027-01-01T00:00:00Z",
+        "notBefore": "2027-01-01T00:00:00Z",
+        "expiresAt": "2028-01-01T00:00:00Z",
+        "graceDays": 14,
+        "checkIn": {
+          "mode": "offline",
+          "warnAfterHours": 72,
+          "blockAfterDays": 30
+        },
+        "notes": null,
+        "organisations": [
+          {
+            "orgId": "org-a",
+            "features": [],
+            "limits": {}
+          }
+        ]
+      },
+      "valid": false
+    }
+  ],
+  "messages": {
+    "file": "contracts/licensing/organisation-messages.json",
+    "cases": [
+      {
+        "key": "LICENSE_ORG_UNAVAILABLE",
+        "audience": "everyone",
+        "params": {},
+        "text": "Your organisation's subscription could not be checked just now. Try again in a few minutes."
+      },
+      {
+        "key": "LICENSE_ORG_READ_ONLY",
+        "audience": "everyone",
+        "params": {
+          "validUntilOn": "2027-04-02T10:00:00Z",
+          "blockOn": "2027-04-12T10:00:00Z"
+        },
+        "text": "Your organisation's subscription could not be renewed since 2 April 2027, so you can look at your data but not change it. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_READ_ONLY",
+        "audience": "administrator",
+        "params": {
+          "validUntilOn": "2027-04-02T10:00:00Z",
+          "blockOn": "2027-04-12T10:00:00Z"
+        },
+        "text": "Renew the subscription, or check that this service can reach the subscription service. Access stops on 12 April 2027."
+      },
+      {
+        "key": "LICENSE_ORG_BLOCKED",
+        "audience": "everyone",
+        "params": {
+          "validUntilOn": "2027-04-02T10:00:00Z"
+        },
+        "text": "Your organisation's subscription has not been renewed since 2 April 2027. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE",
+        "audience": "everyone",
+        "params": {
+          "app": "dms"
+        },
+        "text": "Your organisation's subscription does not include dms. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE:hold",
+        "audience": "everyone",
+        "params": {
+          "app": "omniserve",
+          "reason": "INVOICE_OVERDUE"
+        },
+        "text": "omniserve is on hold for your organisation. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE:hold",
+        "audience": "administrator",
+        "params": {
+          "app": "omniserve",
+          "reason": "INVOICE_OVERDUE"
+        },
+        "text": "The reason: INVOICE_OVERDUE."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE:trial_ended",
+        "audience": "everyone",
+        "params": {
+          "app": "observalent",
+          "trialEndsOn": "2027-04-10T00:00:00Z"
+        },
+        "text": "Your organisation's trial of observalent ended on 10 April 2027. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_FEATURE_NOT_INCLUDED:organisation",
+        "audience": "everyone",
+        "params": {
+          "featureLabel": "Forecasts"
+        },
+        "text": "Your organisation's subscription does not include Forecasts. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_LIMIT_REACHED:organisation",
+        "audience": "everyone",
+        "params": {
+          "max": 2000,
+          "limitLabel": "endpoints"
+        },
+        "text": "Your organisation has reached its limit of 2000 endpoints. Ask your administrator."
+      }
+    ]
+  }
+}

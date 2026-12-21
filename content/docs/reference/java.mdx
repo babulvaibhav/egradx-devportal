@@ -21,5 +21,11 @@ The Java SDK's API is its javadoc, built from the source of every module with `m
 | `com.egradx.events` | `EgradxEventPublisher`, `EgradxEventHandler`, `EgradxEvent` |
 | `com.egradx.core.exception` | the exceptions every endpoint answers with the error envelope |
 | `com.egradx.observability` | request ids, `EgradxMetrics`, log shipping |
+| `com.egradx.scheduler` | `@EgradxJob`, `EgradxJobContext`, `@EgradxLeader`, `EgradxScheduler` ([scheduled jobs](/docs/guides/scheduler)) |
+| `com.egradx.api` | `EgradxPageRequest`, `EgradxPage`, `EgradxEtags`, `@EgradxIfMatchRequired`, `@EgradxDeprecated`; `.openapi`: `EgradxOpenApiDiff` ([public API conventions](/docs/guides/public-api)) |
+| `com.egradx.secrets` | `EgradxSecrets`, `EgradxCredentials`, `EgradxKeyProvider` ([secrets](/docs/guides/secrets)) |
+| `com.egradx.webservice.security.client` | client mode: `EgradxClientCaller`, `EgradxClientModeSecurity`, `EgradxClientAuthorities` ([apps on one identity service](/docs/guides/app-services)) |
+
+The last four packages were added on 2026-12-22; their javadoc joins the published one with the next republish.
 
 Most applications depend on `egradx-sdk` alone, which brings the others, plus `egradx-platform-events` when they publish events. Configuration keys are listed in [configuration](/docs/reference/configuration).

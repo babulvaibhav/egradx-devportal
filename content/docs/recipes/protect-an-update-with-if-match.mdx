@@ -1,0 +1,61 @@
+---
+title: Protect an update with If-Match
+description: Java. Two people edit the same record; the second save is refused with 412 instead of silently overwriting the first, and a client without the header gets 428.
+---
+
+<Parity id="core.api-conventions" />
+
+Without a check, the last save wins and the first person's change is lost without anyone knowing. With [egradx-api](/docs/guides/public-api#etags-and-if-match), the client sends back the ETag it read and the server refuses a stale one. It is in the repository (added 2026-12-22) and arrives with the next republish; turn it on with `egradx.api.enabled: true`.
+
+## 1. A version column
+
+```sql title="V202701060900__ticket_version.sql"
+ALTER TABLE ticket ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+```
+
+With JPA, `@Version long version` raises it on every update. With JdbcTemplate, raise it yourself (step 3).
+
+## 2. Return the version, get the ETag
+
+```java title="TicketController.java"
+public record TicketView(UUID id, String title, String status, long version) implements EgradxVersioned {}
+
+@GetMapping("/tickets/{id}")
+TicketView get(@PathVariable UUID id) {
+  return tickets.view(id);
+}
+```
+
+The answer carries `ETag: W/"3"`. A `GET` with `If-None-Match: W/"3"` answers `304` with no body while the ticket is unchanged.
+
+## 3. Check it on the update
+
+```java title="TicketController.java"
+@EgradxIfMatchRequired
+@PutMapping("/tickets/{id}")
+TicketView update(@PathVariable UUID id, @RequestBody UpdateTicket body) {
+  Ticket current = tickets.find(id);
+  EgradxEtags.checkIfMatch(current.version());
+  int changed = jdbc.update("UPDATE ticket SET title = ?, status = ?, version = version + 1 WHERE id = ? AND version = ?",
+      body.title(), body.status(), id, current.version());
+  if (changed == 0) throw EgradxApiException.preconditionFailed();     // changed meanwhile: 412
+  return tickets.view(id);
+}
+```
+
+| The client sends | The answer |
+|---|---|
+| `If-Match: W/"3"` and the ticket is at 3 | `200`, the ticket at version 4 |
+| `If-Match: W/"3"` and someone saved meanwhile | `412 PRECONDITION_FAILED`: "read it again and retry" |
+| no `If-Match` | `428 PRECONDITION_REQUIRED`, before the method runs |
+
+The `WHERE … AND version = ?` closes the gap between the check and the write, when two saves pass the check at once.
+
+## 4. In the frontend
+
+Keep the ETag from the read and send it with the save. On `412`, reload the record and show what changed before the person saves again; never retry the save blindly.
+
+## Rules
+
+- Every update of a record that people edit in a form checks `If-Match`.
+- `@EgradxIfMatchRequired` may sit on the whole controller: reads are never refused for it.

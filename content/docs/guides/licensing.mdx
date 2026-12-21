@@ -375,6 +375,71 @@ java -cp app.jar -Dloader.main=com.egradx.licensing.cli.EgradxLicenseCli \
 #   reset-deployment --jdbc-url jdbc:postgresql://host/db --user app --yes   (EGRADX_DB_PASSWORD)
 ```
 
+## Organization licences (Java)
+
+<Parity id="licensing.organisations" />
+
+A deployment licence says the installation may run. On a platform that sells apps to many organizations, each
+organization also has a licence of its own: the apps, features and limits it bought, and until when. With organization
+licences on, **a call is allowed only when the deployment licence and the caller's organization licence both allow it**.
+Java has them since 2026-12-22 (in `egradx-licensing`, arriving with the next republish); Node and Python follow the
+same contract later.
+
+```yaml title="application.yml"
+egradx:
+  license:
+    product: omniserve
+    organisations:
+      enabled: true                    # off by default; off, nothing changes
+      apps: [omniserve]                # the names organization licences decide; default: the product
+      keys:
+        - kid: commerce-2027
+          public-key: ${COMMERCE_LICENCE_KEY}     # raw Ed25519 public key, base64url
+      pull-url: https://commerce.internal/internal/v1/licences/{orgId}
+```
+
+**What decides.** First the deployment licence, exactly as before; its refusal wins. Then, for a feature or limit whose
+first part is one of `organisations.apps` (`omniserve` of `omniserve.iot`) and a caller with an organization, that
+organization's grant. Names of other apps, such as the SDK's own `egradx.*`, and callers without an organization (the
+platform's staff, system jobs) are decided by the deployment licence alone. `has`, `require`, `requireWithin`,
+`@EgradxFeature` and the route gate all check both; no code changes.
+
+**The states** of an organization's licence:
+
+| From | Until | State | What works |
+|---|---|---|---|
+| issue | `validUntil` | `VALID` | everything the licence lists |
+| `validUntil` | + `graceHours` (72) | `GRACE` | the same |
+| end of grace | + `readOnlyHours` (168) | `READ_ONLY` | reads only: `GET`, `HEAD`, `OPTIONS`; a write is refused `LICENSE_ORG_READ_ONLY` |
+| after that | | `BLOCKED` | nothing: `LICENSE_ORG_BLOCKED` |
+
+An app on hold, suspended or past its trial is refused `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`. A feature
+the organization didn't buy is `LICENSE_FEATURE_NOT_INCLUDED`, and a limit reached is `LICENSE_LIMIT_REACHED`, both with
+`details.scope` `organisation`. With no licence for the organization at all, calls answer **503**
+`LICENSE_ORG_UNAVAILABLE`; in development, everything is allowed.
+
+**How licences arrive.** An organization licence is a JWS signed by the subscription service's key (`typ`
+`egradx-org-license+jws`), trusted from `organisations.keys` and never interchangeable with a deployment licence. It
+reaches the service in three ways, and each instance keeps the newest (`seq`) in `egradx_license_org`:
+
+- **The event** `commerce.entitlement.changed.v1`: add a handler that passes its data to
+  `license.organisations().onEntitlementChanged(event.data())`.
+- **A pull** from `organisations.pull-url`: at start for stale licences, an hour before `validUntil`, and when a call
+  finds none (that call waits at most 3 seconds).
+- **From code:** `license.organisations().install(jws, EgradxOrgLicenses.SOURCE_CODE)`.
+
+**Self-hosted installs** need no subscription service: the deployment licence may carry an `organisations` list, an entry
+per organization or `*` for all. It applies whenever an organization has no licence of its own.
+
+**In code:** `license.forOrganisation(orgId)` gives one organization's `state()`, `source()`, `validUntil()`, and `has`,
+`require`, `requireRead` and `requireWithin` for it. A report job that only reads calls `requireRead`. The caller's
+organization comes from the token's `organizationId` claim or egradx-auth's tenant context; add an
+`EgradxLicenseOrgResolver` bean for any other source. The metric `egradx_license_org_stale_seconds` shows the stalest
+licence held.
+
+The rules are `contracts/licensing/README.md`, "Organisation licences", with the cases in
+`contracts/test-vectors/licensing-organisations.json`. See [gate an app on organization licences](/docs/recipes/gate-an-app-on-organization-licences).
+
 ## In development
 
 `egradx.license.development=true` trusts the published TEST keys and shows *Development licence: not for real use.* to

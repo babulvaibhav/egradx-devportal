@@ -1,0 +1,104 @@
+{
+  "description": "Ordering keys (contracts/events/README.md, 'Ordering'). 'events': the CloudEvents Partitioning extension: an SDK reads 'json' as 'fields' (orderingKey = partitionkey, else subject, else null; partitionKey as stored: null when it equals the subject) and writes 'fields' back as 'json', key order aside. 'shards': shard = the first four bytes of SHA-256(UTF-8 key), unsigned big-endian, modulo 64; null key = shard 0; partition = shard modulo the partition count.",
+  "shardCount": 64,
+  "shardHeader": "x-egradx-shard",
+  "events": [
+    {
+      "name": "an ordering key other than the subject",
+      "json": {
+        "specversion": "1.0",
+        "id": "01928c6e-7a3b-7c2d-9e4f-000000000010",
+        "type": "acme.telemetry.reading.recorded.v1",
+        "source": "telemetry",
+        "subject": "reading-991",
+        "time": "2026-12-22T08:00:00Z",
+        "datacontenttype": "application/json",
+        "partitionkey": "device:7c9e6679/sensor-3",
+        "data": { "value": 21.5 }
+      },
+      "fields": {
+        "subject": "reading-991",
+        "partitionKey": "device:7c9e6679/sensor-3",
+        "orderingKey": "device:7c9e6679/sensor-3"
+      }
+    },
+    {
+      "name": "the subject is the ordering key: no partitionkey is written",
+      "json": {
+        "specversion": "1.0",
+        "id": "01928c6e-7a3b-7c2d-9e4f-000000000011",
+        "type": "acme.order.shipped.v1",
+        "source": "orders",
+        "subject": "order-42",
+        "time": "2026-12-22T08:00:01Z",
+        "datacontenttype": "application/json",
+        "data": {}
+      },
+      "fields": {
+        "subject": "order-42",
+        "partitionKey": null,
+        "orderingKey": "order-42"
+      }
+    },
+    {
+      "name": "an ordering key without a subject",
+      "json": {
+        "specversion": "1.0",
+        "id": "01928c6e-7a3b-7c2d-9e4f-000000000012",
+        "type": "acme.order.shipped.v1",
+        "source": "orders",
+        "time": "2026-12-22T08:00:02Z",
+        "datacontenttype": "application/json",
+        "partitionkey": "order-42",
+        "data": {}
+      },
+      "fields": {
+        "subject": null,
+        "partitionKey": "order-42",
+        "orderingKey": "order-42"
+      }
+    },
+    {
+      "name": "unordered: neither",
+      "json": {
+        "specversion": "1.0",
+        "id": "01928c6e-7a3b-7c2d-9e4f-000000000013",
+        "type": "acme.order.shipped.v1",
+        "source": "orders",
+        "time": "2026-12-22T08:00:03Z",
+        "datacontenttype": "application/json",
+        "data": {}
+      },
+      "fields": {
+        "subject": null,
+        "partitionKey": null,
+        "orderingKey": null
+      }
+    }
+  ],
+  "readsAsSubject": [
+    {
+      "name": "a partitionkey equal to the subject reads as no partitionkey",
+      "json": {
+        "specversion": "1.0",
+        "id": "01928c6e-7a3b-7c2d-9e4f-000000000014",
+        "type": "acme.order.shipped.v1",
+        "source": "orders",
+        "subject": "order-42",
+        "time": "2026-12-22T08:00:04Z",
+        "datacontenttype": "application/json",
+        "partitionkey": "order-42",
+        "data": {}
+      },
+      "orderingKey": "order-42"
+    }
+  ],
+  "shards": [
+    { "key": "0f8fad5b-d9cb-469f-a165-70867728950e", "shard": 45, "partitions": { "1": 0, "4": 1, "7": 3, "16": 13 } },
+    { "key": "order-42", "shard": 23, "partitions": { "1": 0, "4": 3, "7": 2, "16": 7 } },
+    { "key": "device:7c9e6679/sensor-3", "shard": 54, "partitions": { "1": 0, "4": 2, "7": 5, "16": 6 } },
+    { "key": "Zürich", "shard": 30, "partitions": { "1": 0, "4": 2, "7": 2, "16": 14 } },
+    { "key": "", "shard": 2, "partitions": { "1": 0, "4": 2, "7": 2, "16": 2 } },
+    { "key": null, "shard": 0, "partitions": { "1": 0, "4": 0, "7": 0, "16": 0 } }
+  ]
+}

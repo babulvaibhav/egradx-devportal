@@ -1,0 +1,45 @@
+---
+title: Give users recovery codes
+description: Java. After someone turns on two-factor, offer a set of single-use recovery codes, show them once, and accept one at sign-in when the phone is lost.
+---
+
+<Parity id="identity.recovery-codes" />
+
+With recovery codes, a person who loses their phone signs in without waiting for an administrator's [reset](/docs/recipes/reset-two-factor). The Java SDK serves them since 2026-12-22, arriving with the next republish; the browser packages have no screen for them yet, so call the endpoints. See [recovery codes](/docs/guides/two-factor#recovery-codes-java).
+
+## 1. Offer them after a method is confirmed
+
+On the account page, once the person has a confirmed method (`GET /egradx/auth/my/two-factor` shows `recoveryCodes`):
+
+```ts title="RecoveryCodesCard.tsx"
+// api: your signed-in HTTP client (through the backend-for-frontend in Next.js)
+const status = await api.get('/egradx/auth/my/two-factor/recovery-codes');   // { remaining, generatedAt }
+```
+
+Show how many remain and a **Generate new codes** button. Without a confirmed method the call answers `TWO_FACTOR_METHOD_UNAVAILABLE`: hide the card until then.
+
+## 2. Show a new set once
+
+```ts title="RecoveryCodesCard.tsx"
+const { codes } = await api.post('/egradx/auth/my/two-factor/recovery-codes');   // 201, 10 codes
+```
+
+- Show the codes once, in a monospaced list, with **Download** and **Print**. They are never shown again; only their hashes are kept.
+- Tell the person to keep them apart from their phone, and that each works once.
+- A new set replaces the old one: say so on the button.
+
+## 3. Accept one at the second step
+
+At sign-in, while codes remain, the challenge's options end with `{ id: "recovery", hint: "Recovery code" }`. Show it as a link, **Use a recovery code**, under the other methods. Verify as with any method, with the challenge, `methodId: "recovery"` and what was typed:
+
+```ts title="SignInSecondStep.tsx"
+await client.verifyTwoFactor({ challenge, methodId: 'recovery', code: typed });   // @babulvaibhav/egradx-client
+```
+
+The person may type the code in any case, with or without hyphens or spaces. After signing in with one, suggest generating a new set and setting up the new phone.
+
+## Rules
+
+- Never store or log the codes in your application; the SDK keeps only hashes.
+- Removing the last method, or an administrator's reset, deletes the codes: offer a new set once a method is set up again.
+- Audit has `auth.two_factor.recovery_codes_generated` and `auth.two_factor.recovery_code_used`; an alert on the second is a good idea.

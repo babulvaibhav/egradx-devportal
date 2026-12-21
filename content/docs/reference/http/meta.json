@@ -9,6 +9,8 @@
     "probe",
     "assistant",
     "license",
-    "license-portal"
+    "license-portal",
+    "events",
+    "scheduler"
   ]
 }

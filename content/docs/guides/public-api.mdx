@@ -1,0 +1,137 @@
+---
+title: Public API conventions
+description: Java. egradx-api gives your own REST endpoints the same conventions — cursor pages, weak ETags with If-None-Match and If-Match, deprecation headers — and a test that fails on a breaking change to your OpenAPI document.
+---
+
+<Parity id="core.api-conventions" />
+
+## What it is
+
+Every application on the SDK serves its own endpoints beside the SDK's. `egradx-api` makes them behave alike, so a client written for one service works with the next:
+
+- **Cursor pages:** `?cursor=&limit=`, answered `{"items": [...], "nextCursor": "..."}`.
+- **ETags:** `ETag: W/"7"` from the row's version; `304` for `If-None-Match`; `412` when `If-Match` names an old version.
+- **Deprecation headers:** `Deprecation`, `Sunset` and `Link` on a route you are retiring.
+- **A breaking-change check** for your OpenAPI document, run in your tests.
+
+It is a Java module of its own, `egradx-api`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/api/README.md`, with vectors for Node and Python to follow. API keys are not part of it: [service accounts](/docs/guides/service-accounts) are the per-organization API keys.
+
+**Rule:** every new list endpoint pages with a cursor, and every update of a record that clients edit checks `If-Match`.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-api</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  api:
+    enabled: true          # off by default
+```
+
+With `enabled: true`, a controller method can take an `EgradxPageRequest`, `EgradxVersioned` bodies get their ETag, `@EgradxIfMatchRequired` and `@EgradxDeprecated` take effect, and their errors are answered in the [error envelope](/docs/reference/errors). `EgradxCursor`, `EgradxEtags` and `EgradxOpenApiDiff` work without it.
+
+## Cursor pages
+
+```java title="WorkOrderController.java"
+@GetMapping("/work-orders")
+EgradxPage<WorkOrder> list(EgradxPageRequest page) {
+  List<WorkOrder> rows = page.hasCursor()
+      ? jdbc.query("SELECT * FROM work_order WHERE (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?",
+          mapper, page.cursor().getInstant(0), page.cursor().getUuid(1), page.fetchSize())
+      : jdbc.query("SELECT * FROM work_order ORDER BY created_at, id LIMIT ?", mapper, page.fetchSize());
+  return page.page(rows, w -> List.of(w.createdAt(), w.id()));
+}
+```
+
+- **Order by sort keys whose last one is unique**, such as `created_at, id`. `fetchSize()` is `limit + 1`: the extra row tells the SDK there is a next page, and is dropped.
+- **The cursor** holds the last row's sort-key values, as a JSON array in base64url. Read them with `getInstant`, `getUuid`, `getLong`, `getString`, `getBoolean`, `getLocalDate`, `getEnum`.
+- **`nextCursor` is always in the answer:** a string while there may be more, `null` on the last page. The client sends it back unchanged as `?cursor=`.
+- **`limit`** defaults to `egradx.api.pagination.default-limit` (50) and may be at most `max-limit` (200). An empty `?cursor=` is the first page.
+- **A bad cursor or limit** (`limit=0`, `limit=201`, `limit=+5`, a cursor that doesn't decode or doesn't fit the query) is `400 INVALID_REQUEST` with `details.parameter`, before your method runs.
+- **The cursor is not signed.** It only says where to start reading: the query still applies the caller's filters and row-level security. Put only sort-key values in a cursor, never a filter, an organization or a role.
+
+Outside a controller (gRPC, a test), `EgradxPageRequest.parse(cursor, limit, defaultLimit, maxLimit)` does the same checks.
+
+## ETags and If-Match
+
+The ETag is weak and made from the row's version number, which every change raises: `W/"7"`.
+
+```java title="WorkOrderController.java"
+public record WorkOrderView(UUID id, String title, long version) implements EgradxVersioned {}
+
+@GetMapping("/work-orders/{id}")
+WorkOrderView get(@PathVariable UUID id) {
+  return orders.view(id);                       // ETag and 304 without code
+}
+
+@EgradxIfMatchRequired                          // no If-Match: 428 before the method runs
+@PutMapping("/work-orders/{id}")
+WorkOrderView update(@PathVariable UUID id, @RequestBody UpdateWorkOrder body) {
+  WorkOrder current = orders.find(id);
+  EgradxEtags.checkIfMatch(current.version());  // another version: 412
+  return orders.update(current, body);          // raises the version
+}
+```
+
+| Request | Answer |
+|---|---|
+| `GET` of an `EgradxVersioned` body | `200` with `ETag: W/"<version>"` |
+| `GET` with `If-None-Match` naming the current version | `304 Not Modified`, no body |
+| a write with `If-Match` naming another version | `412 PRECONDITION_FAILED`; nothing is changed |
+| a write without `If-Match` on an `@EgradxIfMatchRequired` route | `428 PRECONDITION_REQUIRED` |
+| a write without `If-Match` elsewhere | goes ahead |
+
+- Both headers compare weakly: `W/"7"` and `"7"` are the same version, and `*` matches any.
+- `@EgradxIfMatchRequired` may sit on a whole controller: `GET`, `HEAD` and `OPTIONS` are never refused for it.
+- For a body that isn't `EgradxVersioned`, answer with `EgradxEtags.ok(version, body)`. `EgradxEtags.requireIfMatch(version)` refuses a missing header in code.
+- Make the update itself conditional too (`UPDATE … WHERE id = ? AND version = ?`), so two requests that pass the check at once can't both write.
+
+## Deprecating a route
+
+```java title="LegacyController.java"
+@EgradxDeprecated(since = "2027-01-01", sunset = "2027-12-31", link = "https://docs.example.com/changes/v2")
+@GetMapping("/v1/work-orders")
+List<WorkOrder> oldList() { ... }
+```
+
+Every answer of the route then carries `Deprecation: @<epoch seconds>`, `Sunset: Fri, 31 Dec 2027 00:00:00 GMT` and `Link: <…>; rel="deprecation"` (added beside any other `Link`). The annotation goes on a method or a whole controller; the method's wins. Dates are an ISO date (midnight UTC) or an ISO instant with offset. A date that doesn't parse, a sunset before `since`, or a bad link stops the application at start-up.
+
+## Checking for breaking changes
+
+Keep the OpenAPI document you published in the repository, and compare what the application serves now in a test:
+
+```java title="OpenApiCompatibilityTest.java"
+@Test
+void noBreakingChanges() throws Exception {
+  String published = Files.readString(Path.of("openapi/v1.yaml"));
+  String served = rest.getForObject("/v3/api-docs", String.class);   // YAML or JSON both work
+  EgradxOpenApiDiff.assertNoBreakingChanges(published, served);
+}
+```
+
+`breakingChanges(old, new)` lists each change as one sentence, such as `GET /work-orders: new required query parameter 'site'.` Breaking: a removed path, operation or 2xx response; a media type a 2xx response returned or a request accepted, removed; a property removed from a 2xx response; a new required parameter, body or request property; a request type that narrows; an enum value a request no longer accepts. Adding anything optional is not breaking, nor is renaming a path parameter. `oneOf`, `anyOf`, response headers and external `$ref`s are not compared.
+
+## Configuration
+
+| Key (`egradx.api.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | the page argument, ETag handling, deprecation headers and their errors |
+| `pagination.default-limit` | `50` | `limit` when the client sends none |
+| `pagination.max-limit` | `200` | the largest `limit`; more is a 400 |
+| `etags.versioned-bodies` | `true` | `EgradxVersioned` bodies of a GET get their ETag and 304 |
+
+## Guarantees and limits
+
+- **Same bytes in every language:** the cursor encoding, the ETag comparison and the diff's sentences are pinned by `contracts/test-vectors/api-pagination.json`, `api-http.json` and `api-openapi-diff.json`.
+- **One page limit per application;** per-endpoint limits are not built.
+- **Not yet:** Node and Python; response enum changes are not reported.
+
+## See also
+
+- [Recipe: page a list with cursors](/docs/recipes/page-a-list-with-cursors) · [protect an update with If-Match](/docs/recipes/protect-an-update-with-if-match)
+- [Error codes](/docs/reference/errors) · [Configuration](/docs/reference/configuration#public-api-conventions-egradx-api)

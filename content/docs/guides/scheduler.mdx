@@ -1,0 +1,174 @@
+---
+title: Scheduled jobs
+description: Java. Jobs that run on one replica at a time with egradx-scheduler — cron in a time zone or a fixed delay, a rule for missed runs, a run per organization, run history, leader election, and an admin API to run, pause and resume them.
+---
+
+<Parity id="core.scheduler" />
+
+## What it is
+
+Spring's `@Scheduled` runs a job on **every** replica. With three replicas, the nightly invoice job runs three times. `egradx-scheduler` makes a job run on one replica at a time, records every run, and lets an administrator run, pause or resume it without a release. It is a Java module of its own, `egradx-scheduler`, added 2026-12-22; it arrives with the next republish. Node and Python follow the same contract later.
+
+- **Leases on PostgreSQL.** A replica claims a job by taking its lease, a row in `egradx_job_lease`, timed by the database's clock. The others see the lease and skip the job.
+- **Cron or a fixed delay.** Spring's six-field cron (seconds first) in the job's own time zone, or an ISO-8601 delay counted from the end of the previous run.
+- **Missed runs.** When no replica was up at the due time, the job's rule decides: run once, skip, or run each missed one.
+- **Per organization.** A job can run once for each organization, each in its own transaction, with [row-level security](/docs/guides/multi-tenancy#row-level-security-java) applied.
+- **Leader election.** Long-running work, such as a stream reader, runs on one replica and moves to another within about 12 seconds when that replica stops.
+
+**Rule:** on an application with more than one replica, schedule through `egradx-scheduler`, never with a bare `@Scheduled`.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scheduler</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    enabled: true          # off by default
+```
+
+The scheduler migrates its tables (`egradx_job`, `egradx_job_lease`, `egradx_job_run`) before your migrations, with its own history table `egradx_scheduler_schema_history`.
+
+## A job
+
+```java title="InvoiceJobs.java"
+@Component
+class InvoiceJobs {
+
+  @EgradxJob(name = "billing.invoice-run", cron = "0 0 2 * * *", zone = "Asia/Kolkata", lease = "PT30M")
+  void invoiceRun(EgradxJobContext ctx) {
+    for (Batch batch : batches.pending()) {
+      if (ctx.isCancelled()) return;           // the lease was lost, or the app is stopping
+      invoices.issue(batch);
+      ctx.heartbeat();                         // renew the lease during long work
+    }
+  }
+}
+```
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `name` | unique across the deployment, such as `billing.invoice-run` | required |
+| `cron` | Spring's six fields, seconds first; macros such as `@daily` work | — |
+| `every` | an ISO-8601 delay counted from the end of the previous run, such as `PT60S` | — |
+| `zone` | the zone the cron is read in | `UTC` |
+| `lease` | how long a run may go without renewing before another replica may take the job | `egradx.scheduler.default-lease`, 5 minutes |
+| `perOrg` | run once for each organization | `false` |
+| `missed` | `ONCE`, `SKIP` or `EVERY` | `ONCE` |
+
+Give exactly one of `cron` and `every`. The method takes no argument or an `EgradxJobContext`, which tells it its `name()`, `orgId()` (in a per-organization pass), `lastRun()`, `scheduledAt()` and `trigger()` (`SCHEDULE`, `CATCH_UP` or `MANUAL`).
+
+**The lease** is renewed every third of its length while the job runs. Choose a lease longer than any pause in the work, such as a slow query. When a replica loses the lease, `heartbeat()` answers `false`, `isCancelled()` turns true and the job's thread is interrupted: stop the work.
+
+**Settings override the code**, per job, so operations can change a schedule without a release:
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    jobs:
+      billing.invoice-run:
+        cron: "0 30 1 * * *"
+        zone: Europe/London
+      reports.weekly:
+        enabled: false        # registered, never run on this deployment
+```
+
+Libraries and generated jobs declare an `EgradxJobDefinition` bean instead of the annotation: `new EgradxJobDefinition(name, EgradxSchedule.cron("0 0 * * * *", "UTC"), lease, perOrg, missed, ctx -> work())`.
+
+## When a job runs
+
+- **A new job** with a cron first runs at the cron's next time; one with `every` runs at once.
+- **The next run** of a cron is its next time after the run ended; of `every`, the run's end plus the delay.
+- **A changed schedule** counts from now at the next start-up.
+- **Missed runs** are runs due more than 30 seconds late (or twice the poll interval, if longer):
+
+| `missed` | What happens |
+|---|---|
+| `ONCE` | runs once (trigger `CATCH_UP`), then counts the next run from now |
+| `SKIP` | doesn't run; counts the next run from now |
+| `EVERY` | runs each missed run in turn |
+
+Each replica looks for due jobs every `egradx.scheduler.poll-interval` (5 seconds), so a job starts up to that long after its time.
+
+## A run per organization
+
+With `perOrg = true` and `egradx-tenancy` in the application, the job runs once for each organization, each in its own transaction, as `EgradxOrgScope.forEachOrg` does. `ctx.orgId()` is the organization of the pass, and row-level security shows only its rows.
+
+```java title="SlaJobs.java"
+@EgradxJob(name = "omniserve.sla-sweep", every = "PT60S", perOrg = true)
+void slaSweep(EgradxJobContext ctx) {
+  jdbc.update("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()");
+}
+```
+
+One organization failing doesn't stop the others. The run's outcome is `PARTIAL`, and its `failures` name each organization that failed with its error.
+
+## Leader election
+
+```java title="Optimiser.java"
+@EgradxLeader("facilitq.optimiser")
+void runLoops(EgradxLeaderContext leader) {
+  while (leader.isLeader()) {
+    optimiseOnce();
+  }
+}
+```
+
+The method runs while this replica holds the lease `leader:facilitq.optimiser`. The lease lasts `egradx.scheduler.leader-lease` (10 seconds) and is renewed every 3 seconds. A standby tries every 2 seconds, so it takes over within about 12 seconds of the leader stopping. When `isLeader()` turns false, return.
+
+## Runs and the admin API
+
+Every run is a row in `egradx_job_run` with an outcome:
+
+| Outcome | When |
+|---|---|
+| `RUNNING` | started, not ended |
+| `OK` | the job returned; for a per-organization job, every organization did |
+| `PARTIAL` | some organizations failed |
+| `FAILED` | the job threw, or every organization failed |
+| `ABANDONED` | the replica running it stopped and its lease expired |
+
+Errors are kept to 2,000 characters. Runs older than `egradx.scheduler.history-days` (30) are deleted by the built-in job `egradx.scheduler.history-purge`, daily at 03:30 UTC.
+
+The admin API is under `/egradx/scheduler` ([HTTP reference](/docs/reference/http/scheduler)):
+
+| Endpoint | Does | Needs |
+|---|---|---|
+| `GET /jobs`, `GET /jobs/{name}` | every job and leader role, its schedule, next run, lease holder and last run | `egradx.scheduler.read` |
+| `GET /jobs/{name}/runs?limit=50` | the newest runs first, at most 500 | `egradx.scheduler.read` |
+| `POST /jobs/{name}/trigger` | runs the job on the next poll of whichever replica takes it | `egradx.scheduler.manage` |
+| `POST /jobs/{name}/pause`, `/resume` | stops and restarts its schedule | `egradx.scheduler.manage` |
+
+Both authorities are platform-only: jobs belong to the deployment, not to one organization. A trigger of a paused job waits until it is resumed. In code, `EgradxScheduler` gives the same: `jobs()`, `runs(name, limit)`, `trigger(name, by)`, `pause(name)`, `resume(name)`.
+
+## Configuration
+
+| Key (`egradx.scheduler.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | registers and runs the jobs, serves the admin API |
+| `poll-interval` | `5s` | how often each replica looks for due jobs |
+| `default-lease` | `5m` | a job's lease when its annotation names none |
+| `leader-lease` | `10s` | a leader role's lease |
+| `history-days` | `30` | how long runs are kept |
+| `instance-name` | the host name | this replica's name in leases and runs |
+| `jobs.<name>.enabled`, `.cron`, `.every`, `.zone` | — | per-job overrides |
+| `schema.migrate` | `true` | apply the tables at start |
+
+Every key, with its environment variable: [configuration](/docs/reference/configuration#scheduled-jobs-egradx-scheduler).
+
+## Guarantees and limits
+
+- **One replica at a time** per job, in every language that shares the tables: the lease statements are the contract (`contracts/scheduler/README.md`).
+- **Stopping the app** doesn't interrupt a running job (an interrupt closes JDBC connections). `isCancelled()` turns true, the job gets 10 seconds, and the next replica to take the lease marks the run `ABANDONED`.
+- **Jobs run on virtual threads**, one per run.
+- **Not yet:** organization administrators seeing their own part of a per-organization run; metrics for runs; Node and Python.
+
+## See also
+
+- [Recipe: schedule a job](/docs/recipes/schedule-a-job) · [run a job for every organization](/docs/recipes/run-a-job-for-every-organization)
+- [System callers for jobs](/docs/guides/service-accounts#system-callers-your-own-jobs) · [HTTP: scheduled jobs](/docs/reference/http/scheduler)

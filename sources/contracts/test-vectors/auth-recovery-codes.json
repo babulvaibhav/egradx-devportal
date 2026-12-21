@@ -1,0 +1,58 @@
+{
+  "description": "Two-factor recovery codes (docs/auth/two-factor.md), alike in every SDK. A code is 16 characters of Crockford's base32 alphabet (80 random bits), shown as four groups of four joined by hyphens. What a person types is normalized before comparing: upper-cased, hyphens and whitespace removed, O read as 0 and I and L as 1; anything that is not then exactly 16 characters of the alphabet is no code (normalized and hash null). Stored is the lower-case hex SHA-256 of the normalized code's ASCII bytes. A set has 10 codes by default; generating a new set deletes the old one; each is used once. At a two-factor challenge a recovery code is sent as methodId \"recovery\" with the code, counts as a wrong code (attempts) when it does not match an unused code of the person, is offered among the challenge's methods (last, id and type \"recovery\") while the person has an unused one, and the session's second factor is \"recovery\". Its hint is the one given here.",
+  "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+  "shownFormat": "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$",
+  "methodId": "recovery",
+  "hint": {
+    "type": "recovery",
+    "address": null,
+    "hint": "Recovery code"
+  },
+  "normalize": [
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW",
+      "normalized": "7KQ2M9XD4TPAE0RW",
+      "hash": "899cba3b6111d6127013873b086499182e14c53df710921cd308745353ad9045"
+    },
+    {
+      "typed": "7kq2m9xd4tpae0rw",
+      "normalized": "7KQ2M9XD4TPAE0RW",
+      "hash": "899cba3b6111d6127013873b086499182e14c53df710921cd308745353ad9045"
+    },
+    {
+      "typed": " 7KQ2 M9XD 4TPA E0RW ",
+      "normalized": "7KQ2M9XD4TPAE0RW",
+      "hash": "899cba3b6111d6127013873b086499182e14c53df710921cd308745353ad9045"
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-EORW",
+      "normalized": "7KQ2M9XD4TPAE0RW",
+      "hash": "899cba3b6111d6127013873b086499182e14c53df710921cd308745353ad9045"
+    },
+    {
+      "typed": "1111-iiii-LLLL-llll",
+      "normalized": "1111111111111111",
+      "hash": "807ae5f38db47bff8b09b37ad803cb10ef5147567a89a33a66bb3282df4ad966"
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0R",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RWX",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RU",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "",
+      "normalized": null,
+      "hash": null
+    }
+  ]
+}

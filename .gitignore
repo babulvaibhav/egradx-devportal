@@ -52,6 +52,8 @@ keys/
 /content/docs/reference/http/notification.mdx
 /content/docs/reference/http/files.mdx
 /content/docs/reference/http/probe.mdx
+/content/docs/reference/http/events.mdx
+/content/docs/reference/http/scheduler.mdx
 /content/docs/reference/packages.mdx
 /content/docs/reference/errors.mdx
 /content/docs/reference/headers-and-tokens.mdx

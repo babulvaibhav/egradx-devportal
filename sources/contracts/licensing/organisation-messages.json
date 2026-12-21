@@ -1,0 +1,41 @@
+{
+  "description": "The words of every organisation-licence refusal (contracts/licensing/README.md, 'Organisation licences'), rendered as contracts/licensing's other messages are: {name} filled from the parameters, names ending in 'On' written as dates (1 December 2027, UTC). The administrator's words follow everyone's for a caller holding egradx.license.manage. contracts/test-vectors/licensing-organisations.json pins each code's use and words.",
+  "templates": {
+    "LICENSE_ORG_UNAVAILABLE": {
+      "everyone": "Your organisation's subscription could not be checked just now. Try again in a few minutes.",
+      "administrator": "No licence for this organisation has reached this service yet. Check that the service can reach the subscription service."
+    },
+    "LICENSE_ORG_READ_ONLY": {
+      "everyone": "Your organisation's subscription could not be renewed since {validUntilOn}, so you can look at your data but not change it. Ask your administrator.",
+      "administrator": "Renew the subscription, or check that this service can reach the subscription service. Access stops on {blockOn}."
+    },
+    "LICENSE_ORG_BLOCKED": {
+      "everyone": "Your organisation's subscription has not been renewed since {validUntilOn}. Ask your administrator.",
+      "administrator": "Renew the subscription, or check that this service can reach the subscription service."
+    },
+    "LICENSE_ORG_APP_UNAVAILABLE": {
+      "everyone": "Your organisation's subscription does not include {app}. Ask your administrator.",
+      "administrator": null
+    },
+    "LICENSE_ORG_APP_UNAVAILABLE:hold": {
+      "everyone": "{app} is on hold for your organisation. Ask your administrator.",
+      "administrator": "The reason: {reason}."
+    },
+    "LICENSE_ORG_APP_UNAVAILABLE:suspended": {
+      "everyone": "{app} is suspended for your organisation. Ask your administrator.",
+      "administrator": "The reason: {reason}."
+    },
+    "LICENSE_ORG_APP_UNAVAILABLE:trial_ended": {
+      "everyone": "Your organisation's trial of {app} ended on {trialEndsOn}. Ask your administrator.",
+      "administrator": null
+    },
+    "LICENSE_FEATURE_NOT_INCLUDED:organisation": {
+      "everyone": "Your organisation's subscription does not include {featureLabel}. Ask your administrator.",
+      "administrator": null
+    },
+    "LICENSE_LIMIT_REACHED:organisation": {
+      "everyone": "Your organisation has reached its limit of {max} {limitLabel}. Ask your administrator.",
+      "administrator": null
+    }
+  }
+}

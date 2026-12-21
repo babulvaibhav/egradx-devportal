@@ -1,0 +1,58 @@
+---
+title: Replay events to a handler
+description: Java. After fixing a handler, run it again on the last days' events — a dry run first, then in pages — without other handlers or services seeing them again.
+---
+
+<Parity id="events.replay" />
+
+A handler had a bug and built a wrong read model for two days. [Replay](/docs/guides/events#replay-java) runs that one handler again on the events this application stored. It is in Java since 2026-12-22, arriving with the next republish.
+
+## 1. Make the handler safe to run again
+
+```java title="InvoiceProjection.java"
+@Component
+class InvoiceProjection implements EgradxEventHandler {
+  public String name() { return "billing.invoice-projection"; }
+  public String type() { return "shop.order.paid.v1"; }
+
+  public void handle(EgradxEvent event) {
+    invoices.upsertFrom(event.data());                  // the same result however often it runs
+    if (!EgradxEventDispatcher.isReplay()) {
+      mail.sendReceipt(event.data());                   // only the first time
+    }
+  }
+}
+```
+
+## 2. Count first
+
+With a token holding `egradx.events.replay` (a role of the platform organization):
+
+```bash
+curl -X POST https://billing.example.com/api/egradx/events/replay -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"handler": "billing.invoice-projection", "from": "2027-01-04T00:00:00Z", "to": "2027-01-06T00:00:00Z", "dryRun": true}'
+```
+
+`matched` says how many events the window holds (at most `limit`). `GET /egradx/events/replay/handlers` lists the handler names. Add `organizationId` to replay one organization's events, or `types` to narrow to some of the handler's types.
+
+## 3. Replay in pages
+
+Send the same request without `dryRun`. The answer:
+
+```json
+{ "handler": "billing.invoice-projection", "dryRun": false, "matched": 500, "replayed": 499,
+  "failed": 1, "skipped": 2, "failures": [ { "eventId": "…", "type": "shop.order.paid.v1", "time": "…", "error": "…" } ],
+  "next": "2027-01-04T09:12:44Z|8812|0194…" }
+```
+
+While `next` is not `null`, send the request again with `"after": "<next>"`. Each call runs at most `limit` events (500, at most 5000), so it finishes well inside nginx's timeouts.
+
+- Each event runs in the handler's own transaction; a failure rolls back that event only and leaves the inbox as it was.
+- After a failure, the later events of the same ordering key in that call are **skipped**, so a key's order holds. Fix the cause and replay the window again.
+
+## Rules
+
+- Replay reaches only the handler you name, in this application. To make another service handle events again, replay there.
+- Events are kept for `egradx.events.replay.retention` (7 days). Lengthen it before you need an older window.
+- Dead letters never reached a handler: move them back as [dead letters](/docs/recipes/dead-letters) shows.

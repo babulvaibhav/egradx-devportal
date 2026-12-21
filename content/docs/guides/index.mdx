@@ -10,6 +10,7 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Sign-up & sign-in methods" href="/docs/guides/sign-in-methods">Sign-up with a new organization, emailed codes, Google, Zoho and other OpenID Connect providers, accounts without a password.</Card>
   <Card title="Two-factor sign-in" href="/docs/guides/two-factor">Authenticator apps and codes by email, SMS or WhatsApp; the organization's rule, remembered devices, the administrator's reset.</Card>
   <Card title="Service accounts & system callers" href="/docs/guides/service-accounts">API keys and client credentials for other services; your own jobs as named system callers.</Card>
+  <Card title="Apps on one identity service" href="/docs/guides/app-services">Java: app manifests, a role per app, the authority API, and app services in client mode.</Card>
   <Card title="Authorization" href="/docs/guides/authorization">Your permissions, the roles that hold them, and protecting an endpoint.</Card>
   <Card title="Access control within an organization" href="/docs/guides/access-control">No escalation for roles and members; record rules per kind of record, with the owner rule.</Card>
   <Card title="Multi-tenancy" href="/docs/guides/multi-tenancy">What the SDK knows about the caller's organization, and what your queries must do with it.</Card>
@@ -22,7 +23,10 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Database & migrations" href="/docs/guides/database">The SDK's tables beside yours, and the order they are made in.</Card>
   <Card title="Keys" href="/docs/guides/keys">The signing keys in the database, their rotation, and the JWKS other services verify with.</Card>
   <Card title="Core utilities" href="/docs/guides/core-utilities">Sealed secrets, ids, random strings, gzip, lifecycle.</Card>
+  <Card title="Scheduled jobs" href="/docs/guides/scheduler">Java: jobs on one replica at a time, cron in a zone, missed runs, a run per organization, run history, leader election.</Card>
+  <Card title="Secrets" href="/docs/guides/secrets">Java: a data key per organization, wrapped by Vault or a local master key, and a sealed credential store.</Card>
   <Card title="Serve gRPC" href="/docs/guides/grpc">A gRPC server beside REST: the same callers, permission checks, request ids and error codes, with TLS.</Card>
+  <Card title="Public API conventions" href="/docs/guides/public-api">Java: cursor pages, ETags and If-Match, deprecation headers, a breaking-change check for your OpenAPI.</Card>
   <Card title="Probe service" href="/docs/guides/probes">Programs in your customers' networks that connect over gRPC: clusters, enrolment, one session per probe, end-to-end encryption, an admin API.</Card>
   <Card title="Sending work to probes" href="/docs/guides/probe-work">Scripts and their versions, work sent to a cluster or a probe, schedules, sealed secrets, cancelling, and each run.</Card>
   <Card title="Probe results" href="/docs/guides/probe-results">Each run's results handed to your handler, in order, retried then parked; work that keeps running offline; files scripts upload; run logs.</Card>

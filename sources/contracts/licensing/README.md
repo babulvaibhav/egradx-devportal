@@ -284,7 +284,7 @@ portal, where `{lastCheckInOn}` is the day its licence was installed).
 `egradx_license` (every licence version installed), `egradx_license_deployment` (one row: identity, keys, sequences,
 suspension, clock, lease, last check-in), `egradx_license_command`, `egradx_license_revoked`,
 `egradx_license_trusted_key`, `egradx_license_banner`, `egradx_license_usage` (hourly counts, 35 days),
-`egradx_license_instance`. No Redis: `license:changed` on the relay only shortens the 60 s re-read
+`egradx_license_instance`; `V2__licensing_organisations.sql` adds `egradx_license_org` ("Organisation licences"). No Redis: `license:changed` on the relay only shortens the 60 s re-read
 (`contracts/redis/README.md`). A file or variable newer than the database copy is installed at start-up, still for this
 deployment only. A copied database clears its identity and licence as "Resetting a copied database" says.
 
@@ -308,6 +308,86 @@ them, once, at start-up, before licensing reads the tables:
 
 `egradx-license reset-deployment` (Java's command line) does the same against a database named on its command line.
 
+## Organisation licences
+
+A deployment licence says the installation may run. With `egradx.license.organisations.enabled=true` (default off;
+off, nothing in this contract changes) each **organisation** inside the deployment also has a licence saying what it
+has bought: apps, features, limits and validity. A call is allowed only when **the deployment licence AND the
+organisation's grant** allow it. Vectors: `contracts/test-vectors/licensing-organisations.json`.
+
+**The licence.** A compact JWS, header exactly `{"alg":"EdDSA","typ":"egradx-org-license+jws","kid":...}`, payload
+`organisation-license.schema.json`: `v` 1, `kind` `organisation`, `orgId` (lower-case UUID), `seq`, `issuedAt`,
+`validUntil` (after `issuedAt`), `graceHours` (default 72), `readOnlyHours` (default 168), `apps`, `features`, `limits`,
+optional `connections` and `notes`. Not bound to a deployment: every service of a platform checks the same licence. It
+is signed by the subscription service (ione-commerce) with its own key, trusted for the purpose `organisation` from the
+deployment's settings (`egradx.license.organisations.keys`: kid and raw Ed25519 public key; in Java also an
+`EgradxLicenseExtraKeys` key of that purpose). Deployment licence keys never sign organisation licences and the other way
+round.
+
+**Checking one** (vectors `checks`): steps 1 to 4 of "Signed files" with `typ` above (`malformed`, `alg`, `typ`,
+`header`); the kid trusted (`unknown_key`) for `organisation` (`wrong_purpose`); the signature (`signature`); the schema
+and `validUntil` after `issuedAt` (`schema`); the organisation expected, when one is (`organisation`); a `seq` above the
+one held for that organisation (`seq`).
+
+**States** (vectors `states`), from the effective now (the later of the clock and the high-water mark):
+
+| From | Until | State | What works |
+|---|---|---|---|
+| | `validUntil` | `VALID` | everything the grant lists |
+| `validUntil` | + `graceHours` | `GRACE` | the same: the last app states (active, trial) are kept; hold and suspended stay enforced |
+| grace end | + `readOnlyHours` | `READ_ONLY` | reads only; a write is refused `LICENSE_ORG_READ_ONLY` |
+| block time | | `BLOCKED` | nothing: `LICENSE_ORG_BLOCKED` |
+
+A read is an HTTP `GET`, `HEAD`, `OPTIONS` or `TRACE`; every other method, a limit check, and a check outside an HTTP
+request are writes (Java's `requireRead` asks for a read explicitly). `staleSeconds` is how long past `validUntil` a
+licence is; the metric `egradx_license_org_stale_seconds` is the largest over the licences held.
+
+**Which grant decides** (vectors `grants`), for the caller's organisation:
+
+1. Its own organisation licence, when one is held: source `organisation`, its state.
+2. Else the deployment licence's optional `organisations` entry for it, else its `*` entry (self-hosted installs: the
+   customer installs one file): source `deployment`; state `GRACE` while the deployment licence is in GRACE, `VALID` while
+   it is otherwise active.
+3. Else, in development (`egradx.license.development=true`), everything: source `development`, `VALID`.
+4. Else none: source `none`, `BLOCKED`, and checks refuse **503** `LICENSE_ORG_UNAVAILABLE`.
+
+**The rule** (vectors `features` and `limits`). First the deployment licence exactly as "States" and "Route gating" say
+(its refusal wins). Then, only when organisation licences are on, the name's app (its first part: `omniserve` of
+`omniserve.iot`) is one of this service's apps (`egradx.license.organisations.apps`, default the product), and the caller
+has an organisation:
+
+1. No grant: 503 `LICENSE_ORG_UNAVAILABLE`. Development: allowed.
+2. `BLOCKED`: `LICENSE_ORG_BLOCKED`. `READ_ONLY` and a write: `LICENSE_ORG_READ_ONLY`.
+3. When the grant has `apps`: the app not listed (`not_included`), `hold`, `suspended`, or `trial` at or after
+   `trialEndsAt` (`trial_ended`) refuse `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`.
+4. A feature the grant doesn't list: `LICENSE_FEATURE_NOT_INCLUDED`; a limit where `used + add` is above the grant's
+   (not listed 0, -1 unlimited): `LICENSE_LIMIT_REACHED`. The limit is counted by the counter declared with it, on the
+   caller's thread (with egradx-tenancy, row-level security makes that the organisation's count).
+
+Names of other apps (such as `egradx.*`) and callers without an organisation are decided by the deployment licence alone.
+An organisation refusal carries `details.scope` `organisation`, `organizationId`, `state`, `source`, and `app` and
+`reason` where they apply. Its words are `organisation-messages.json` (keys with a suffix as in "Messages":
+`LICENSE_ORG_APP_UNAVAILABLE:hold`, `:suspended`, `:trial_ended`, `LICENSE_FEATURE_NOT_INCLUDED:organisation`,
+`LICENSE_LIMIT_REACHED:organisation`).
+
+**The caller's organisation** comes from the request: the access token's `organizationId` claim, the SDK's own sign-in
+context (Java: egradx-auth's tenant context), or a lookup the application adds (Java: an `EgradxLicenseOrgResolver`
+bean); the first answer wins.
+
+**Delivery and storage.** Licences are held in memory and in `egradx_license_org`
+(`contracts/db/postgresql/licensing/V2__licensing_organisations.sql`): one row per organisation, the newest JWS as
+received, replaced only by a higher `seq`. Every instance re-reads rows whose `seq` changed at each refresh and verifies
+them itself; an install sends `license:changed` (reason `license_installed`) so others re-read at once. They arrive:
+
+- pushed by the event `commerce.entitlement.changed.v1` (data `{orgId, seq, licence}`): the SDK's hook installs the
+  licence; one refused or not newer is logged and dropped (never retried), a database failure is retried;
+- pulled from `egradx.license.organisations.pull-url` (with `{orgId}`, such as
+  `https://commerce/internal/v1/licences/{orgId}`), answering JSON `{orgId, seq, licence}` or the JWS as text: at start
+  for every stale licence, in the background when one held is within `refresh-ahead` (1 h) of `validUntil`, and when a
+  call finds none held (that call waits at most `pull-timeout`, 3 s); at most once per `pull-interval` (60 s) per
+  organisation;
+- installed from code.
+
 ## App endpoints (built in L1)
 
 `GET /egradx/license` (every signed-in user), `GET /egradx/license/details` (`egradx.license.read`), `PUT
@@ -323,3 +403,7 @@ catalogue takes, as served; the Licence page's Download catalogue saves it as `<
 `LICENSE_SUSPENDED`, `LICENSE_REVOKED`, `LICENSE_NOT_YET_VALID`, `LICENSE_CHECK_IN_OVERDUE`,
 `LICENSE_FEATURE_NOT_INCLUDED` (`details.feature`), `LICENSE_LIMIT_REACHED` (`details.limit`, `used`, `max`); 400
 `LICENSE_INVALID` (`details.reason`), `LICENSE_ACTIVATION_FAILED` (`details.reason`).
+
+Organisation licences add (to be listed in `LicensingErrorCode`): 503 `LICENSE_ORG_UNAVAILABLE`; 403
+`LICENSE_ORG_READ_ONLY`, `LICENSE_ORG_BLOCKED`, `LICENSE_ORG_APP_UNAVAILABLE` (`details.app`, `reason`). An organisation's
+`LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` carry `details.scope` `organisation`.

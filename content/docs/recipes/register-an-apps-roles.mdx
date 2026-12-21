@@ -1,0 +1,80 @@
+---
+title: Register an app's roles
+description: Java. Declare an app's permissions and default roles in a manifest, register it with the identity service, and give members a role in the app.
+---
+
+<Parity id="identity.app-roles" />
+
+On a platform with one identity service and several apps, each app registers its permissions and the roles every organization starts with. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, arriving with the next republish.
+
+## 1. Write the manifest
+
+```json title="src/main/resources/egradx-app.json"
+{
+  "key": "facilitq",
+  "name": "FacilitQ",
+  "description": "Facility work orders",
+  "authorities": [
+    { "name": "facilitq.work-order.read", "description": "See work orders", "category": "Work orders" },
+    { "name": "facilitq.work-order.manage", "description": "Create and close work orders", "category": "Work orders" },
+    { "name": "facilitq.site.manage", "description": "Add and edit sites", "category": "Sites" }
+  ],
+  "roles": [
+    { "name": "FacilitQ admin", "authorities": ["facilitq.work-order.read", "facilitq.work-order.manage", "facilitq.site.manage"], "organizationAdmin": true },
+    { "name": "FacilitQ technician", "authorities": ["facilitq.work-order.read", "facilitq.work-order.manage"] },
+    { "name": "FacilitQ viewer", "authorities": ["facilitq.work-order.read"] }
+  ]
+}
+```
+
+- Every permission starts with the app's key: `facilitq.<area>.<action>`.
+- `organizationAdmin: true` marks the role each organization's administrators hold in the app without being given it.
+
+## 2. Register it
+
+**From the app service, at start-up** (client mode): a service account of the platform organization whose role holds `egradx.app.register`, and its key in the environment:
+
+```yaml title="application.yml"
+egradx:
+  security:
+    client-mode:
+      enabled: true
+      app: facilitq
+      registration:
+        manifest: classpath:egradx-app.json
+        key: ${FACILITQ_REGISTRATION_KEY}
+```
+
+**Or by hand**, from a release script:
+
+```bash
+curl -X PUT https://id.example.com/api/egradx/auth/apps/facilitq -H "Authorization: Bearer $PLATFORM_TOKEN" \
+  -H "Content-Type: application/json" --data @src/main/resources/egradx-app.json
+```
+
+Registering again adds what is new to every organization and takes nothing away. To retire a permission, remove it from the roles that hold it as an administrator, then from the manifest.
+
+## 3. Give a member a role in the app
+
+```bash
+curl https://id.example.com/api/egradx/auth/my/roles -H "Authorization: Bearer $ADMIN_TOKEN"      # find the role's id
+curl -X PUT https://id.example.com/api/egradx/auth/my/users/$USER_ID/app-roles/facilitq \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d "{\"roleId\": \"$ROLE_ID\"}"
+```
+
+This needs `egradx.user.manage`, and the administrator must hold every permission of the role (`PERMISSION_NOT_HELD` otherwise). `GET /egradx/auth/my/users/{userId}/app-roles` lists a member's role in each app; `DELETE …/app-roles/facilitq` takes theirs away. An organization may also create roles of its own for the app: `POST /egradx/auth/my/roles` with `"app": "facilitq"`.
+
+## 4. Check the permission in the app
+
+```java title="WorkOrderController.java"
+@PreAuthorize("hasAuthority('facilitq.work-order.manage')")
+@PostMapping("/work-orders")
+WorkOrder create(@RequestBody NewWorkOrder body) { ... }
+```
+
+In client mode the caller's authorities include their organization role's and their role's in `facilitq`.
+
+## Rules
+
+- One app, one key; never register another app's permissions.
+- A member holds at most one role per app.

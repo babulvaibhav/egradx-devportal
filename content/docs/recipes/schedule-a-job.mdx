@@ -1,0 +1,80 @@
+---
+title: Schedule a job
+description: Java. A nightly job that runs on one replica of many, with its own time zone, a rule for missed runs, a record of every run, and a button that runs it now.
+---
+
+<Parity id="core.scheduler" />
+
+`@Scheduled` runs on every replica, so three replicas send three nightly reports. [egradx-scheduler](/docs/guides/scheduler) runs each job on one replica at a time. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scheduler</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    enabled: true
+```
+
+## 2. Write the job
+
+```java title="ReportJobs.java"
+@Component
+class ReportJobs {
+  private final Reports reports;
+
+  ReportJobs(Reports reports) {
+    this.reports = reports;
+  }
+
+  @EgradxJob(name = "reports.daily-summary", cron = "0 0 7 * * *", zone = "Asia/Kolkata",
+      missed = EgradxMissedRuns.SKIP, lease = "PT15M")
+  void dailySummary(EgradxJobContext ctx) {
+    for (Report report : reports.due()) {
+      if (ctx.isCancelled()) return;
+      reports.send(report);
+      ctx.heartbeat();
+    }
+  }
+}
+```
+
+- **The cron has six fields, seconds first:** `0 0 7 * * *` is 07:00:00 every day, read in `Asia/Kolkata`.
+- **`missed = SKIP`:** a summary missed while every replica was down isn't sent late. Leave the default `ONCE` for work that must catch up, such as billing.
+- **The lease** must outlast any pause in the work. `heartbeat()` renews it in a long loop; `isCancelled()` turns true when another replica took the job or the application is stopping.
+- **The name** is unique across the deployment and never changes: it is the key of the job's row and its history.
+
+For a fixed delay instead of a cron, write `every = "PT5M"`: five minutes after the previous run ended.
+
+## 3. Change it without a release
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    jobs:
+      reports.daily-summary:
+        cron: "0 30 6 * * MON-FRI"
+```
+
+The new schedule counts from the next start-up. `enabled: false` keeps the job registered but never runs it on that deployment.
+
+## 4. Run it now, pause it, read its runs
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/scheduler/jobs/reports.daily-summary/trigger -H "Authorization: Bearer $TOKEN"
+curl https://ops.example.com/api/egradx/scheduler/jobs/reports.daily-summary/runs?limit=10 -H "Authorization: Bearer $TOKEN"
+```
+
+A trigger runs the job on the next poll of whichever replica takes it, within 5 seconds. Each run has an outcome (`OK`, `FAILED`, `ABANDONED`, and `PARTIAL` for per-organization jobs) and its error. Reading needs `egradx.scheduler.read`; trigger, pause and resume need `egradx.scheduler.manage`. Both belong to the platform organization's roles only.
+
+## Rules
+
+- On an application with more than one replica, never schedule with a bare `@Scheduled`.
+- Make the job safe to run twice: a replica that stops mid-run leaves the run `ABANDONED`, and the next run starts again.
+- For one run per organization, add `perOrg = true`: see [run a job for every organization](/docs/recipes/run-a-job-for-every-organization).

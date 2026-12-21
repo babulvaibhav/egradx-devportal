@@ -50,7 +50,9 @@ const written = [];
     ['FilesErrorCode', 'File storage', 'From `/egradx/files/**` and `/egradx/auth/my/profile/photo`. Also the generic `NOT_FOUND`, `ACCESS_DENIED` and `NOT_AUTHENTICATED`.'],
     ['ProbeErrorCode', 'Probe service', 'What the [probe service](/docs/guides/probes) answers probes with over gRPC. Here **Status** is the gRPC status; the code travels in the `egradx-error-code` trailer, as every gRPC error does ([serve gRPC](/docs/guides/grpc#status-codes)), and in `close` on an open stream. The admin API, `/egradx/probe/**`, answers with the generic codes, and `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work no connected probe can take ([sending work to probes](/docs/guides/probe-work#standard-or-lightweight)). `PROBE_FILE_REFUSED` is a file a script uploaded that the hub will not store ([probe results](/docs/guides/probe-results#refused-files)).'],
     ['AssistantErrorCode', 'Assistant (contract only)', 'From `/egradx/assistant/**`, which is designed and not built yet: the codes are fixed now so all three languages answer alike when it ships ([the assistant](/docs/guides/assistant)).'],
-    ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`.'],
+    ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`. The `LICENSE_ORG_*` codes come from organization licences, in Java for now ([organization licences](/docs/guides/licensing#organization-licences-java)).'],
+    ['ApiErrorCode', 'Public API conventions (egradx-api)', 'From your own endpoints with `egradx-api` (Java for now; [public API conventions](/docs/guides/public-api)). A bad `cursor` or `limit` is the generic `INVALID_REQUEST` with `details.parameter`.'],
+    ['SecretsErrorCode', 'Secrets (egradx-secrets)', 'Raised to your code by `egradx-secrets` (Java for now; [secrets](/docs/guides/secrets)), which serves no endpoint: an endpoint of yours that lets one through answers with it.'],
   ];
   const unlisted = Object.keys(contract.$defs).filter((id) => /ErrorCode$/.test(id) && !groups.some(([group]) => group === id));
   if (unlisted.length) {
@@ -136,6 +138,8 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['licensing', 'Licensing (egradx-licensing)', 'egradx_license_schema_history'],
     ['assistant', 'Assistant (contract only, not built yet)', 'egradx_assistant_schema_history'],
     ['tenancy', 'Tenancy (egradx-tenancy): the function egradx_org_id(), no tables', 'egradx_tenancy_schema_history'],
+    ['scheduler', 'Scheduled jobs (egradx-scheduler)', 'egradx_scheduler_schema_history'],
+    ['secrets', 'Secrets (egradx-secrets)', 'egradx_secrets_schema_history'],
   ];
   const unlistedDb = readdirSync(root).filter((folder) => statSync(path.join(root, folder)).isDirectory() && !capabilities.some(([listed]) => listed === folder));
   if (unlistedDb.length) {
@@ -264,6 +268,8 @@ function readCatalog() {
     ['license', 'Licence', '/egradx/license/**: this deployment\'s licence for the Licence page: its state for every signed-in user, the details, the declared catalogue, installing a licence file, activating with a code, checking in now, and the offline files ([licensing your app](/docs/guides/licensing)). Each endpoint checks its own permission (`egradx.license.read`, `egradx.license.manage`) in its body, so none carries `x-egradx-authorities` and none can be an assistant tool.'],
     ['license-portal', 'Licensing portal', '/portal/v1/**: what a deployment calls on the EGRADX licensing portal: activate, check in, wait for commands, replace its key. Served by the portal, not by your application; every body and answer is a signed JWS ([licensing your app](/docs/guides/licensing); the portal is `apps/egradx-license-portal`).'],
     ['assistant', 'Assistant (contract only)', '/egradx/assistant/**: designed, not built yet (phase 0). Whether the assistant is set up, conversations and turns streamed as server-sent events, confirming proposed actions, the tools a caller may use, and an organization\'s settings, own provider keys (write-only), budgets, usage and knowledge ([the assistant](/docs/guides/assistant)).'],
+    ['events', 'Events replay', '/egradx/events/replay/**: the handlers that can be run again, and replaying stored events to one of them ([events](/docs/guides/events#replay-java)). Java only for now; both need the platform-only `egradx.events.replay`.', 'java'],
+    ['scheduler', 'Scheduled jobs', '/egradx/scheduler/**: the deployment\'s jobs and leader roles, their runs, and running, pausing and resuming them ([scheduled jobs](/docs/guides/scheduler)). Java only for now; reading needs `egradx.scheduler.read`, the rest `egradx.scheduler.manage`, both platform-only.', 'java'],
   ];
   const unlistedApis = readdirSync(path.join(contracts, 'openapi'))
     .filter((file) => file.endsWith('.yaml'))
@@ -272,7 +278,7 @@ function readCatalog() {
   if (unlistedApis.length) {
     throw new Error(`contracts/openapi has APIs with no reference page: ${unlistedApis.join(', ')}. Add each to the apis in scripts/build-reference.mjs, and to content/docs/reference/http/meta.json.`);
   }
-  for (const [name, title, scope] of apis) {
+  for (const [name, title, scope, only] of apis) {
     const spec = parse(read(`openapi/${name}.yaml`));
     const schemas = spec.components?.schemas ?? {};
     const tags = new Map();
@@ -286,7 +292,8 @@ function readCatalog() {
       }
     }
     const tagInfo = new Map((spec.tags ?? []).map((t) => [t.name, t.description]));
-    let body = `${text(scope)} The same endpoints in Java, Node and Python, mounted under your application's base path; every refusal is the [error envelope](/docs/reference/errors). Generated from \`contracts/openapi/${name}.yaml\`.\n`;
+    const languages = only === 'java' ? 'Served by the Java SDK' : 'The same endpoints in Java, Node and Python';
+    let body = `${text(scope)} ${languages}, mounted under your application's base path; every refusal is the [error envelope](/docs/reference/errors). Generated from \`contracts/openapi/${name}.yaml\`.\n`;
     for (const [tag, operations] of tags) { // in the order the contract first uses them
       body += `\n## ${text(/^[a-z0-9-]+$/.test(tag) ? humanize(tag) : tag)}\n\n${tagInfo.get(tag) ? `${text(tagInfo.get(tag))}\n\n` : ''}`;
       for (const { route, method, operation } of operations.sort((a, b) => a.route.localeCompare(b.route))) {
@@ -369,7 +376,7 @@ function expandParameter(parameter, schemas) {
   const { properties } = JSON.parse(readFileSync(path.join(app, 'data', 'java-configuration.json'), 'utf8'));
   const areas = [
     ['auth', 'Sign-in and identity', '/docs/guides/identity'],
-    ['security', 'Keys and service tokens', '/docs/guides/keys'],
+    ['security', 'Keys, service tokens and client mode', '/docs/guides/keys'],
     ['audit', 'Audit trail', '/docs/guides/audit'],
     ['notification', 'Notifications', '/docs/guides/notifications'],
     ['events', 'Events', '/docs/guides/events'],
@@ -384,6 +391,9 @@ function expandParameter(parameter, schemas) {
     ['license', 'Licensing (egradx-licensing)', '/docs/guides/licensing'],
     ['assistant', 'The assistant (egradx-assistant)', '/docs/guides/assistant'],
     ['tenancy', 'Row-level security (egradx-tenancy)', '/docs/guides/multi-tenancy#row-level-security-java'],
+    ['scheduler', 'Scheduled jobs (egradx-scheduler)', '/docs/guides/scheduler'],
+    ['api', 'Public API conventions (egradx-api)', '/docs/guides/public-api'],
+    ['secrets', 'Secrets (egradx-secrets)', '/docs/guides/secrets'],
   ];
   const areaOf = (name) => name.split('.')[1];
   const envOf = (name) => name.replace(/-/g, '').replace(/\./g, '_').toUpperCase();

@@ -1,0 +1,83 @@
+{
+  "description" : "egradx-scheduler schedules (contracts/scheduler/README.md, section 2): CRON is Spring's six-field cron in the job's zone, EVERY an ISO-8601 duration. 'next' lists the next three times after 'from', as UTC instants. 'error' true means the schedule must be refused at start-up. Generated from Java (EgradxSchedulerContractTest with -Degradx.contracts.write=true) and checked by every SDK.",
+  "cron" : [ {
+    "name" : "every quarter hour",
+    "expression" : "0 */15 * * * *",
+    "zone" : "UTC",
+    "from" : "2027-01-04T10:07:30Z",
+    "next" : [ "2027-01-04T10:15:00Z", "2027-01-04T10:30:00Z", "2027-01-04T10:45:00Z" ]
+  }, {
+    "name" : "02:00 in India",
+    "expression" : "0 0 2 * * *",
+    "zone" : "Asia/Kolkata",
+    "from" : "2027-01-04T00:00:00Z",
+    "next" : [ "2027-01-04T20:30:00Z", "2027-01-05T20:30:00Z", "2027-01-06T20:30:00Z" ]
+  }, {
+    "name" : "weekdays at 09:00 in London",
+    "expression" : "0 0 9 * * MON-FRI",
+    "zone" : "Europe/London",
+    "from" : "2027-01-08T10:00:00Z",
+    "next" : [ "2027-01-11T09:00:00Z", "2027-01-12T09:00:00Z", "2027-01-13T09:00:00Z" ]
+  }, {
+    "name" : "a time skipped when New York moves its clocks forward",
+    "expression" : "0 30 2 * * *",
+    "zone" : "America/New_York",
+    "from" : "2027-03-13T12:00:00Z",
+    "next" : [ "2027-03-15T06:30:00Z", "2027-03-16T06:30:00Z", "2027-03-17T06:30:00Z" ]
+  }, {
+    "name" : "a time repeated when New York moves its clocks back",
+    "expression" : "0 30 1 * * *",
+    "zone" : "America/New_York",
+    "from" : "2027-11-06T12:00:00Z",
+    "next" : [ "2027-11-07T05:30:00Z", "2027-11-07T06:30:00Z", "2027-11-08T06:30:00Z" ]
+  }, {
+    "name" : "the @daily macro",
+    "expression" : "@daily",
+    "zone" : "UTC",
+    "from" : "2027-01-04T10:00:00Z",
+    "next" : [ "2027-01-05T00:00:00Z", "2027-01-06T00:00:00Z", "2027-01-07T00:00:00Z" ]
+  }, {
+    "name" : "last day of the month",
+    "expression" : "0 0 0 L * *",
+    "zone" : "UTC",
+    "from" : "2027-01-04T10:00:00Z",
+    "next" : [ "2027-01-31T00:00:00Z", "2027-02-28T00:00:00Z", "2027-03-31T00:00:00Z" ]
+  }, {
+    "name" : "five fields (Unix cron) is refused",
+    "expression" : "*/5 * * * *",
+    "zone" : "UTC",
+    "from" : "2027-01-04T10:00:00Z",
+    "error" : true
+  }, {
+    "name" : "an unknown zone is refused",
+    "expression" : "0 0 2 * * *",
+    "zone" : "Mars/Olympus",
+    "from" : "2027-01-04T10:00:00Z",
+    "error" : true
+  } ],
+  "every" : [ {
+    "name" : "a minute",
+    "duration" : "PT60S",
+    "seconds" : 60
+  }, {
+    "name" : "five minutes",
+    "duration" : "PT5M",
+    "seconds" : 300
+  }, {
+    "name" : "a day",
+    "duration" : "P1D",
+    "seconds" : 86400
+  }, {
+    "name" : "not ISO-8601",
+    "duration" : "60s",
+    "error" : true
+  }, {
+    "name" : "zero",
+    "duration" : "PT0S",
+    "error" : true
+  }, {
+    "name" : "negative",
+    "duration" : "-PT5M",
+    "error" : true
+  } ]
+}

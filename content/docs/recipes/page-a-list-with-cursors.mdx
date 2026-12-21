@@ -1,0 +1,69 @@
+---
+title: Page a list with cursors
+description: Java. A list endpoint that answers {items, nextCursor}, reads one page with a keyset query, and refuses a bad cursor or limit before your code runs.
+---
+
+<Parity id="core.api-conventions" />
+
+Offset pages (`?page=40`) slow down as the table grows and skip or repeat rows when rows are added between two pages. A cursor says where the last page ended. [egradx-api](/docs/guides/public-api#cursor-pages) is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-api</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  api:
+    enabled: true
+```
+
+## 2. Index the sort keys
+
+Order by keys whose last one is unique. Newest first, by time then id:
+
+```sql title="V202701050900__ticket_page_index.sql"
+CREATE INDEX ticket_created_desc ON ticket (created_at DESC, id DESC);
+```
+
+## 3. Read one page
+
+```java title="TicketController.java"
+@GetMapping("/tickets")
+EgradxPage<TicketView> list(EgradxPageRequest page) {
+  List<Ticket> rows = page.hasCursor()
+      ? jdbc.query("""
+          SELECT * FROM ticket WHERE (created_at, id) < (?, ?)
+          ORDER BY created_at DESC, id DESC LIMIT ?""",
+          mapper, page.cursor().getInstant(0), page.cursor().getUuid(1), page.fetchSize())
+      : jdbc.query("SELECT * FROM ticket ORDER BY created_at DESC, id DESC LIMIT ?", mapper, page.fetchSize());
+  return page.page(rows, t -> List.of(t.createdAt(), t.id())).map(TicketView::of);
+}
+```
+
+- `fetchSize()` is the limit plus one. `page(rows, sortKeys)` drops the extra row and, when there was one, makes `nextCursor` from the last row kept.
+- Newest first means `<` after the cursor; oldest first would be `>`.
+- The query still filters by the caller's organization (or [row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) does): a cursor only says where to start.
+
+## 4. What the client sees
+
+```http
+GET /api/tickets?limit=2
+```
+
+```json
+{ "items": [ { "id": "…", "title": "Printer offline" }, { "id": "…", "title": "VPN slow" } ],
+  "nextCursor": "WyIyMDI3LTAxLTA1VDEwOjAwOjAwWiIsIjAxOTQuLi4iXQ" }
+```
+
+The client sends `nextCursor` back unchanged as `?cursor=` until it is `null`. `limit` is 50 when absent and at most 200 (`egradx.api.pagination.*`). `limit=0`, `limit=500`, `limit=+5` or a cursor that doesn't decode answers `400 INVALID_REQUEST` with `details.parameter` naming which.
+
+## Rules
+
+- Every new list endpoint pages this way; never return an unbounded list.
+- Put only sort-key values in a cursor, never a filter, an organization or a role.
+- Keep the same filters on every page: pass them as query parameters again, beside the cursor.

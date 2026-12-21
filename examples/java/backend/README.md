@@ -78,6 +78,9 @@ Packages of their own that this project doesn't use yet, each added beside `egra
 | `com.egradx:egradx-assistant` | The in-app assistant. | `/docs/guides/assistant` |
 | `com.egradx:egradx-tenancy` | EGRADX tenancy. | `/docs/guides/multi-tenancy` |
 | `com.egradx:egradx-tenancy-test` | EGRADX tenancy test kit. | `/docs/guides/java-only` |
+| `com.egradx:egradx-scheduler` | EGRADX scheduler. | `/docs/guides/scheduler` |
+| `com.egradx:egradx-api` | EGRADX public API conventions. | `/docs/guides/public-api` |
+| `com.egradx:egradx-secrets` | EGRADX secrets. | `/docs/guides/secrets` |
 
 ## Docker image
 

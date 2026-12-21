@@ -12,19 +12,25 @@ contracts/
 │   ├── notification.yaml
 │   ├── probe.yaml        the probe service's admin API (clusters, probes, tokens, sessions)
 │   ├── assistant.yaml    the assistant's API: contract only, written by hand until phase 1 generates it
-│   └── license-portal.yaml  the licensing portal's deployment API, /portal/v1/** (served by the portal, not by an SDK; phase L0)
+│   ├── license-portal.yaml  the licensing portal's deployment API, /portal/v1/** (served by the portal, not by an SDK; phase L0)
+│   ├── scheduler.yaml    egradx-scheduler's admin API, /egradx/scheduler
+│   └── events.yaml       egradx-platform-events' replay API, /egradx/events/replay
 ├── events/
+│   ├── README.md         ordering keys, partitions, Kafka security and replay (what the ports must follow)
 │   ├── asyncapi.yaml     event types, the CloudEvents envelope, and how each transport carries them
 │   └── schemas/          cloudevent.json (the envelope) and <type>.json (each type's data)
 ├── db/postgresql/        the tables each capability owns, as versioned migrations
 │   ├── auth/             V1–V5
 │   ├── audit/            V1
 │   ├── notification/     V1–V8
-│   ├── events/           V1: the event outbox and inbox
+│   ├── events/           V1: the event outbox and inbox; V2: ordering keys and the kept-for-replay table
+│   ├── tenancy/          V1: the function egradx_org_id() (no tables)
+│   ├── scheduler/        V1: jobs, leases and run history
+│   ├── secrets/          V1: per-organization data keys and sealed credentials
 │   ├── assistant/        V1–V3: conversations, actions, usage, settings, provider keys; the chunk table; optional pgvector
 │   ├── probe/            V1: probe clusters, probes, tokens, sessions, challenges, the hub's keys;
 │   │                     checksum-history.json: earlier checksums of migrations reworded after release
-│   └── licensing/        V1: the licence, the deployment's identity, commands, banners, usage (phase L0: contract only)
+│   └── licensing/        V1: the licence, the deployment's identity, commands, banners, usage; V2: organisation licences
 ├── notification-templates/  the libraries' own message templates
 │   ├── egradx-notification/       the channel test
 │   ├── egradx-notification-auth/  password reset, invitation, email change, contact verification
@@ -35,7 +41,11 @@ contracts/
 ├── grpc/README.md        how every SDK serves gRPC: port, TLS, metadata, errors and status codes
 ├── probe/                the gRPC contract between a probe and egradx-probe-service (see probe/README.md)
 │   └── egradx/probe/v1/gateway.proto
-├── licensing/            licences, commands, check-ins, stats and the built-in keys (see licensing/README.md; phase L0)
+├── licensing/            licences, organisation licences, commands, check-ins, stats and the built-in keys (licensing/README.md)
+├── tenancy/              row-level security: the policy template and the no-organisation error (tenancy/README.md)
+├── scheduler/            leased jobs: the lease SQL, due rules, outcomes and the admin API (scheduler/README.md)
+├── api/                  cursor pages, ETags, deprecation headers and the OpenAPI breaking-change rules (api/README.md)
+├── secrets/              key providers, the secret token format and the credential store (secrets/README.md)
 ├── test-vectors/         values every SDK must read or produce alike
 │   ├── secret-envelope.json   a sealed secret to open, as an envelope and as text
 │   ├── core-utils.json        gzip to unzip, the random-string alphabet
@@ -48,7 +58,10 @@ contracts/
 │   ├── probe-envelope.json    probe envelopes to seal byte for byte, open, and refuse once altered
 │   ├── assistant-*.json       the assistant's guards, tool schema, filter, confirmation, call marker, resolution,
 │   │                          budgets, SSE, chunker and retrieval gate (assistant/README.md, section 13)
-│   └── licensing.json         licences, states, routes, commands, check-ins and answers, each with its outcome
+│   ├── licensing.json         licences, states, routes, commands, check-ins and answers, each with its outcome
+│   ├── licensing-organisations.json  organisation licence states and the deployment-and-organisation rule
+│   ├── tenancy.json, scheduler-*.json, api-*.json, secrets.json, events-ordering.json, auth-*.json
+│   │                          the P1 additions (Java first; Node and Python follow from these)
 └── schemas/
     ├── error.json        the error envelope on every non-2xx response
     ├── error-codes.json  known error.code values, per module
@@ -71,6 +84,7 @@ contracts/
 | `probe/` | `egradx-probe-protocol` generates its messages and stubs from it (`io.github.ascopes:protobuf-maven-plugin`) and seals and opens the envelope (`EgradxProbeEnvelopes`) | each SDK's envelope test with `test-vectors/probe-envelope.json`: Java `EgradxProbeEnvelopeContractTest`, Node and Python `egradx-probe-service` |
 | `openapi/` | generated from the libraries' controllers | `Egradx{Auth,Audit,Notification,Files,Probe,License}OpenApiContractTest`, which fail when the served API differs (`assistant.yaml` and `license-portal.yaml` are written by hand) |
 | `licensing/`, `test-vectors/licensing.json` | phase L0: no library yet. `sdks/java/egradx-licensing`'s `EgradxLicensingContractTest` (outside the reactor until L1) writes `licensing/keys.json` and the vectors with `-Degradx.contracts.write=true`, and checks them against a step-by-step reference of `licensing/README.md` and the schemas | each SDK's own licensing library, from L1 (Java) and L2 (Node, Python) |
+| `tenancy/`, `scheduler/`, `api/`, `secrets/` and their vectors | `egradx-tenancy`, `egradx-scheduler`, `egradx-api` and `egradx-secrets` (Java only so far); each module's contract test reads the vectors | each SDK's own port, when built |
 | `schemas/` | written from the code: see the `description` in each file for the Java classes it mirrors | review |
 
 The Java modules find this folder through the `egradx.contracts.dir` property in `sdks/java/pom.xml`.

@@ -60,6 +60,8 @@ gRPC methods are checked the same way, with the same codes, as `UNAUTHENTICATED`
 
 Authorities live in a catalog in the SDK's tables. Your application adds its own once, at start-up — creating one that exists fails, hence "list, then create what is missing" — and gives them to roles.
 
+**On a platform of several apps** with one identity service, an app doesn't create its permissions itself: it registers an app manifest, and members get a role per app. See [apps on one identity service](/docs/guides/app-services) (Java).
+
 <Languages>
 <Tab value="Java">
 
@@ -154,5 +156,5 @@ OIM has twelve permissions of its own, and gives each new organization a Manager
 ## See also
 
 - [Multi-tenancy](/docs/guides/multi-tenancy): an authority is per organization; your data must be too.
-- [Recipe: add a permission and give it to a role](/docs/recipes/add-a-permission).
+- [Recipe: add a permission and give it to a role](/docs/recipes/add-a-permission) · [register an app's roles](/docs/recipes/register-an-apps-roles).
 - [Access control within an organization](/docs/guides/access-control): no escalation, record rules, the owner rule. Recipes: [let people act only on their own records](/docs/recipes/act-only-on-own-records), [delegate managing people](/docs/recipes/delegate-managing-people).

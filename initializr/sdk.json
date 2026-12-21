@@ -81,6 +81,24 @@
         "coordinate": "com.egradx:egradx-tenancy-test",
         "description": "EGRADX tenancy test kit.",
         "docs": "/docs/guides/java-only"
+      },
+      {
+        "name": "egradx-scheduler",
+        "coordinate": "com.egradx:egradx-scheduler",
+        "description": "EGRADX scheduler.",
+        "docs": "/docs/guides/scheduler"
+      },
+      {
+        "name": "egradx-api",
+        "coordinate": "com.egradx:egradx-api",
+        "description": "EGRADX public API conventions.",
+        "docs": "/docs/guides/public-api"
+      },
+      {
+        "name": "egradx-secrets",
+        "coordinate": "com.egradx:egradx-secrets",
+        "description": "EGRADX secrets.",
+        "docs": "/docs/guides/secrets"
       }
     ],
     "node": [

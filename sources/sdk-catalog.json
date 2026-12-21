@@ -133,7 +133,9 @@
         "egradx-core",
         "egradx-observability"
       ],
-      "optionalDependsOn": [],
+      "optionalDependsOn": [
+        "egradx-auth"
+      ],
       "version": "1.0.0",
       "role": "add-on",
       "docs": "/docs/guides/events"
@@ -394,6 +396,54 @@
       "version": "1.0.0",
       "role": "add-on",
       "docs": "/docs/guides/java-only"
+    },
+    {
+      "language": "java",
+      "name": "egradx-scheduler",
+      "dir": "sdks/java/egradx-scheduler",
+      "coordinate": "com.egradx:egradx-scheduler",
+      "packaging": "jar",
+      "description": "EGRADX scheduler: durable cron and fixed-delay jobs on PostgreSQL with leases, so one replica runs each job; per-organisation fan-out, run history, missed-run policy, manual trigger, and leader election (contracts/scheduler).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-tenancy",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/scheduler"
+    },
+    {
+      "language": "java",
+      "name": "egradx-api",
+      "dir": "sdks/java/egradx-api",
+      "coordinate": "com.egradx:egradx-api",
+      "packaging": "jar",
+      "description": "EGRADX public API conventions: cursor pagination envelope, weak ETags with If-None-Match and If-Match, Deprecation/Sunset headers, and an OpenAPI breaking-change diff for an application's tests (contracts/api).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/public-api"
+    },
+    {
+      "language": "java",
+      "name": "egradx-secrets",
+      "dir": "sdks/java/egradx-secrets",
+      "coordinate": "com.egradx:egradx-secrets",
+      "packaging": "jar",
+      "description": "EGRADX secrets: per-organisation data keys (AES-256-GCM envelope encryption) wrapped by a key provider (local master-key file or HashiCorp Vault Transit), lazy rotation, and a sealed credential store for devices and connectors (contracts/secrets).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/secrets"
     },
     {
       "language": "java",
@@ -1504,6 +1554,7 @@
   ],
   "configPrefixes": {
     "sdk": [
+      "egradx.api",
       "egradx.app",
       "egradx.assistant",
       "egradx.audit",
@@ -1516,7 +1567,10 @@
       "egradx.probe",
       "egradx.redis",
       "egradx.rest-template",
+      "egradx.scheduler",
+      "egradx.secrets",
       "egradx.security.client",
+      "egradx.security.client-mode",
       "egradx.tenancy"
     ],
     "probe": [
@@ -1552,6 +1606,8 @@
     "EGRADX_DEB_IMAGE",
     "EGRADX_EVENTS",
     "EGRADX_EVENTS_KAFKA_BROKERS",
+    "EGRADX_EVENTS_KAFKA_SASL_PASSWORD",
+    "EGRADX_EVENTS_RABBITMQ_PARTITIONS",
     "EGRADX_EVENTS_RABBITMQ_URL",
     "EGRADX_EVENTS_SOURCE",
     "EGRADX_EVENTS_TRANSPORT",

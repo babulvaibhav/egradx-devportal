@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/licensing/organisation-license.schema.json",
+  "title": "EgradxOrganisationLicense",
+  "description": "The payload of an organisation licence: what one organisation inside a deployment has bought (contracts/licensing/README.md, 'Organisation licences'). The JSON inside a compact JWS whose header is exactly {\"alg\":\"EdDSA\",\"typ\":\"egradx-org-license+jws\",\"kid\":<a key trusted for the purpose 'organisation'>}. Signed by the subscription service (ione-commerce) with its own key; a deployment trusts that key id from its settings (egradx.license.organisations.keys). Not bound to a deployment: every service of a platform checks the same licence. Unknown fields are refused at every level. Beyond this schema every SDK also checks that validUntil is after issuedAt. graceHours defaults to 72 and readOnlyHours to 168 when absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "kind", "orgId", "seq", "issuedAt", "validUntil", "apps", "features", "limits"],
+  "properties": {
+    "v": { "const": 1 },
+    "kind": { "const": "organisation" },
+    "orgId": { "$ref": "license.schema.json#/$defs/orgId" },
+    "seq": {
+      "description": "The version of this organisation's licence. A service refuses a seq lower than or equal to the one it holds for the organisation.",
+      "type": "integer", "minimum": 1, "maximum": 9007199254740991
+    },
+    "issuedAt": { "$ref": "license.schema.json#/$defs/instant" },
+    "validUntil": {
+      "description": "Until when the licence is current. The issuer re-issues it before then (typically every 24 hours); after it the licence is stale and goes through GRACE, READ_ONLY and BLOCKED.",
+      "$ref": "license.schema.json#/$defs/instant"
+    },
+    "graceHours": {
+      "description": "Hours of full service after validUntil (GRACE). Default 72.",
+      "type": "integer", "minimum": 0, "maximum": 720
+    },
+    "readOnlyHours": {
+      "description": "Hours of read-only service after the grace (READ_ONLY: reads allowed, writes refused), then BLOCKED. Default 168.",
+      "type": "integer", "minimum": 0, "maximum": 8760
+    },
+    "apps": { "$ref": "license.schema.json#/$defs/apps" },
+    "features": {
+      "description": "The allow-list. Names carry the app's prefix (omniserve.iot, observalent.video). What is not listed is off.",
+      "type": "array", "maxItems": 1024, "uniqueItems": true,
+      "items": { "$ref": "license.schema.json#/$defs/name" }
+    },
+    "limits": {
+      "description": "A whole number per limit name. A limit not listed is 0; -1 is unlimited.",
+      "type": "object", "maxProperties": 1024,
+      "propertyNames": { "$ref": "license.schema.json#/$defs/name" },
+      "additionalProperties": { "type": "integer", "minimum": -1, "maximum": 9007199254740991 }
+    },
+    "connections": {
+      "description": "Cross-app connections the organisation may use (facilitq-omniserve.work-orders). Carried for the services that read them; egradx-licensing does not.",
+      "type": "array", "maxItems": 256, "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 128 }
+    },
+    "notes": {
+      "description": "Free text for people, never read by code.",
+      "type": ["string", "null"], "maxLength": 1000
+    }
+  }
+}

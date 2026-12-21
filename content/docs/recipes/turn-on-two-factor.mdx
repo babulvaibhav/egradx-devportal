@@ -116,7 +116,7 @@ Nothing more. The backend-for-frontend passes the two-factor endpoints through, 
 - **Sign-in asks** once a person has a confirmed method, after the password or emailed code. Provider sign-ins are never asked.
 - **"Remember this device"** skips the step on that browser for 30 days. Adding the first method or removing one forgets every remembered device.
 - **A code** is 6 digits, works 10 minutes, and can be sent again after 60 seconds. A challenge allows 5 wrong codes, then sign-in starts over.
-- **No recovery codes:** someone who loses their only method asks an administrator to [reset it](/docs/recipes/reset-two-factor).
+- **Recovery codes** are in Java only (since 2026-12-22): offer them as [give users recovery codes](/docs/recipes/give-users-recovery-codes) shows. In Node and Python, someone who loses their only method asks an administrator to [reset it](/docs/recipes/reset-two-factor).
 
 ## What can go wrong
 

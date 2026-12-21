@@ -1,0 +1,81 @@
+---
+title: Gate an app on organization licences
+description: Java. Each customer organization's licence decides what it may use of your app, beside the deployment licence — set up the keys, receive licences, and handle grace, read-only and blocked.
+---
+
+<Parity id="licensing.organisations" />
+
+On a platform that sells your app to many organizations, the deployment licence says the platform may run, and each organization's licence says what that organization bought. [Organization licences](/docs/guides/licensing#organization-licences-java) are in `egradx-licensing` in Java since 2026-12-22, arriving with the next republish.
+
+## 1. Turn them on and trust the issuer
+
+```yaml title="application.yml"
+egradx:
+  license:
+    product: omniserve
+    organisations:
+      enabled: true
+      keys:
+        - kid: commerce-2027
+          public-key: ${COMMERCE_LICENCE_KEY}
+      pull-url: https://commerce.internal/internal/v1/licences/{orgId}
+```
+
+The key is the subscription service's Ed25519 public key (raw, base64url). The pull URL answers one organization's licence, as JSON `{orgId, seq, licence}` or the JWS as text. Without a pull URL, licences arrive only by the event or from code.
+
+## 2. Receive licence changes
+
+The subscription service publishes `commerce.entitlement.changed.v1` when an organization's licence changes. Hand it to the SDK:
+
+```java title="EntitlementChanged.java"
+@Component
+class EntitlementChanged implements EgradxEventHandler {
+  private final EgradxLicense license;
+
+  EntitlementChanged(EgradxLicense license) {
+    this.license = license;
+  }
+
+  public String name() {
+    return "omniserve.entitlement-changed";
+  }
+
+  public String type() {
+    return EgradxOrgLicenses.EVENT_TYPE;
+  }
+
+  public void handle(EgradxEvent event) {
+    license.organisations().onEntitlementChanged(event.data());
+  }
+}
+```
+
+A licence that is refused or not newer is logged and dropped; a database failure throws, so the event comes again.
+
+## 3. Nothing else changes in your code
+
+Your features and limits are declared as before ([declare a licence feature and a limit](/docs/recipes/declare-a-licence-feature-and-limit)). With organization licences on, `@EgradxFeature`, `license.require(...)`, `requireWithin(...)` and the route gate check the caller's organization too, for names that start with `omniserve.`.
+
+For a job that works for one organization, check it by name:
+
+```java title="MonthlyReport.java"
+license.forOrganisation(orgId).requireRead("omniserve.reports");   // allowed in READ_ONLY too
+```
+
+## 4. Handle the refusals in the frontend
+
+| Error | Status | Show |
+|---|---|---|
+| `LICENSE_ORG_READ_ONLY` | 403 | the subscription has lapsed: the data can be read, not changed; ask an administrator to renew |
+| `LICENSE_ORG_BLOCKED` | 403 | the subscription has ended; nothing works until it is renewed |
+| `LICENSE_ORG_APP_UNAVAILABLE` | 403 | `details.reason`: `not_included`, `hold`, `suspended` or `trial_ended` |
+| `LICENSE_FEATURE_NOT_INCLUDED`, `LICENSE_LIMIT_REACHED` | 403 | with `details.scope: "organisation"`: the organization's plan lacks it |
+| `LICENSE_ORG_UNAVAILABLE` | 503 | the licence hasn't arrived yet: try again shortly |
+
+After `validUntil` an organization has 72 hours of grace with everything working, then 7 days read-only, then it is blocked. The issuer may set other lengths per plan.
+
+## Rules
+
+- Names of the SDK (`egradx.*`) and callers without an organization stay with the deployment licence: don't list them in an organization's licence.
+- A self-hosted install with one customer doesn't need a subscription service: its deployment licence carries an `organisations` entry instead.
+- Watch `egradx_license_org_stale_seconds`: above zero, some organization's licence is past `validUntil`.

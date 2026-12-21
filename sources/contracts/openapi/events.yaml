@@ -1,0 +1,152 @@
+openapi: 3.1.0
+info:
+  title: EGRADX events admin API
+  version: 1.0.0
+tags:
+- description: Replaying stored events to one of this application's handlers
+  name: Events
+paths:
+  /egradx/events/replay:
+    post:
+      description: "Runs the named handler again on the stored events of its types\
+        \ that happened in [from, to), in time order, at most limit of them; next\
+        \ continues. A dry run only counts. Needs egradx.events.replay."
+      operationId: replay
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventReplayRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EventReplayResult"
+          description: OK
+      summary: Replay events to a handler
+      tags:
+      - Events
+  /egradx/events/replay/handlers:
+    get:
+      description: "The handlers a replay can name, with the type each handles. Needs\
+        \ egradx.events.replay."
+      operationId: handlers
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EventHandler"
+          description: OK
+      summary: List the handlers
+      tags:
+      - Events
+components:
+  schemas:
+    EventHandler:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+      required:
+      - name
+      - type
+    EventReplayFailure:
+      type: object
+      properties:
+        error:
+          type: string
+        eventId:
+          type: string
+          format: uuid
+        time:
+          type: string
+          format: date-time
+        type:
+          type: string
+      required:
+      - error
+      - eventId
+      - time
+      - type
+    EventReplayRequest:
+      type: object
+      properties:
+        after:
+          type:
+          - string
+          - "null"
+        dryRun:
+          type:
+          - boolean
+          - "null"
+        from:
+          type: string
+          format: date-time
+        handler:
+          type: string
+        limit:
+          type:
+          - integer
+          - "null"
+          format: int32
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        to:
+          type: string
+          format: date-time
+        types:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+      required:
+      - from
+      - handler
+      - to
+    EventReplayResult:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+        failed:
+          type: integer
+          format: int32
+        failures:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventReplayFailure"
+        handler:
+          type: string
+        matched:
+          type: integer
+          format: int32
+        next:
+          type:
+          - string
+          - "null"
+        replayed:
+          type: integer
+          format: int32
+        skipped:
+          type: integer
+          format: int32
+      required:
+      - dryRun
+      - failed
+      - failures
+      - handler
+      - matched
+      - next
+      - replayed
+      - skipped

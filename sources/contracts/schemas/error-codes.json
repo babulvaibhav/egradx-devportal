@@ -59,9 +59,18 @@
         "ASSISTANT_ACTION_USED", "ASSISTANT_ACTION_EXPIRED", "ASSISTANT_ACTION_CHANGED"]
     },
     "LicensingErrorCode": {
-      "description": "egradx-licensing's codes (contracts/licensing/README.md; contracts/test-vectors/licensing.json pins when each is given and its words). 403, on any route but the essentials, by the licence's state: LICENSE_NOT_FOUND (nothing installed, or nothing that verifies), LICENSE_EXPIRED, LICENSE_SUSPENDED, LICENSE_REVOKED, LICENSE_NOT_YET_VALID, LICENSE_CHECK_IN_OVERDUE. 403 while the licence is active: LICENSE_FEATURE_NOT_INCLUDED (details.feature, null for a route that maps to no feature), LICENSE_LIMIT_REACHED (details.limit, used, max). 400: LICENSE_INVALID (details.reason: malformed, alg, typ, header, unknown_key, wrong_purpose, signature, schema, product, deployment, revoked, seq) for a licence file refused at install; LICENSE_ACTIVATION_FAILED (details.reason: code_malformed, code_unknown, code_used, code_expired, portal_unreachable, wrong_portal).",
+      "description": "egradx-licensing's codes (contracts/licensing/README.md; contracts/test-vectors/licensing.json pins when each is given and its words). 403, on any route but the essentials, by the licence's state: LICENSE_NOT_FOUND (nothing installed, or nothing that verifies), LICENSE_EXPIRED, LICENSE_SUSPENDED, LICENSE_REVOKED, LICENSE_NOT_YET_VALID, LICENSE_CHECK_IN_OVERDUE. 403 while the licence is active: LICENSE_FEATURE_NOT_INCLUDED (details.feature, null for a route that maps to no feature), LICENSE_LIMIT_REACHED (details.limit, used, max). 400: LICENSE_INVALID (details.reason: malformed, alg, typ, header, unknown_key, wrong_purpose, signature, schema, product, deployment, revoked, seq) for a licence file refused at install; LICENSE_ACTIVATION_FAILED (details.reason: code_malformed, code_unknown, code_used, code_expired, portal_unreachable, wrong_portal). Organisation licences (egradx.license.organisations.enabled; contracts/test-vectors/licensing-organisations.json): 503 LICENSE_ORG_UNAVAILABLE (no organisation licence is known yet and none could be fetched), 403 LICENSE_ORG_READ_ONLY (a write after the 72-hour grace), 403 LICENSE_ORG_BLOCKED (after the read-only period), 403 LICENSE_ORG_APP_UNAVAILABLE (the app is on hold or suspended for the organisation).",
       "enum": ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID",
-        "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"]
+        "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED",
+        "LICENSE_ORG_UNAVAILABLE", "LICENSE_ORG_READ_ONLY", "LICENSE_ORG_BLOCKED", "LICENSE_ORG_APP_UNAVAILABLE"]
+    },
+    "ApiErrorCode": {
+      "description": "egradx-api's codes (contracts/api/README.md; contracts/test-vectors/api-http.json). 412 PRECONDITION_FAILED: If-Match names a version that is no longer current. 428 PRECONDITION_REQUIRED: the route requires If-Match and none was sent. A bad cursor or limit is the generic 400 INVALID_REQUEST.",
+      "enum": ["PRECONDITION_FAILED", "PRECONDITION_REQUIRED"]
+    },
+    "SecretsErrorCode": {
+      "description": "egradx-secrets' codes (contracts/secrets/README.md; contracts/test-vectors/secrets.json). Raised to the calling code, not answered by an endpoint of the module. SECRET_TOKEN_INVALID: malformed or tampered token. SECRET_WRONG_ORGANIZATION: the token belongs to another organization. SECRET_KEY_VERSION_UNKNOWN: no data key of that version. SECRET_PROVIDER_UNAVAILABLE: the key provider could not be reached or is not built. SECRET_PROVIDER_MISMATCH: data keys were sealed by a different provider or master key.",
+      "enum": ["SECRET_TOKEN_INVALID", "SECRET_WRONG_ORGANIZATION", "SECRET_KEY_VERSION_UNKNOWN", "SECRET_PROVIDER_UNAVAILABLE", "SECRET_PROVIDER_MISMATCH"]
     }
   }
 }

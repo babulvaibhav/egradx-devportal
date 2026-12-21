@@ -1,0 +1,266 @@
+openapi: 3.1.0
+info:
+  title: EGRADX scheduler API
+  version: 1.0.0
+tags:
+- description: "The deployment's scheduled jobs and leader roles: their state, runs,\
+    \ and running, pausing and resuming them"
+  name: Scheduler
+paths:
+  /egradx/scheduler/jobs:
+    get:
+      description: "Every job and leader role with its schedule, next run, lease holder\
+        \ and last run. Needs egradx.scheduler.read."
+      operationId: jobs
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/JobView"
+          description: OK
+      summary: List the jobs
+      tags:
+      - Scheduler
+  /egradx/scheduler/jobs/{name}:
+    get:
+      description: Needs egradx.scheduler.read.
+      operationId: job
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/JobView"
+          description: OK
+      summary: Get a job
+      tags:
+      - Scheduler
+  /egradx/scheduler/jobs/{name}/pause:
+    post:
+      description: It stops running on schedule until resumed. Needs egradx.scheduler.manage.
+      operationId: pause
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Pause a job
+      tags:
+      - Scheduler
+  /egradx/scheduler/jobs/{name}/resume:
+    post:
+      description: Needs egradx.scheduler.manage.
+      operationId: resume
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Resume a job
+      tags:
+      - Scheduler
+  /egradx/scheduler/jobs/{name}/runs:
+    get:
+      description: "Newest first, at most limit (1 to 500, default 50). Needs egradx.scheduler.read."
+      operationId: runs
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RunView"
+          description: OK
+      summary: List a job's runs
+      tags:
+      - Scheduler
+  /egradx/scheduler/jobs/{name}/trigger:
+    post:
+      description: "On the next poll of whichever replica takes it, even when paused.\
+        \ Needs egradx.scheduler.manage."
+      operationId: trigger
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Accepted
+      summary: Run a job now
+      tags:
+      - Scheduler
+components:
+  schemas:
+    JobView:
+      type: object
+      properties:
+        enabled:
+          type:
+          - boolean
+          - "null"
+        kind:
+          type:
+          - string
+          - "null"
+        lastRun:
+          anyOf:
+          - $ref: "#/components/schemas/RunView"
+          - type: "null"
+        lastRunAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lease:
+          anyOf:
+          - $ref: "#/components/schemas/LeaseView"
+          - type: "null"
+        leaseSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+        missed:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        nextRunAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        paused:
+          type:
+          - boolean
+          - "null"
+        perOrg:
+          type:
+          - boolean
+          - "null"
+        schedule:
+          type:
+          - string
+          - "null"
+        scheduleKind:
+          type:
+          - string
+          - "null"
+        triggerRequestedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        zone:
+          type:
+          - string
+          - "null"
+    LeaseView:
+      type: object
+      properties:
+        acquiredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        owner:
+          type:
+          - string
+          - "null"
+    RunView:
+      type: object
+      properties:
+        endedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        error:
+          type:
+          - string
+          - "null"
+        failures:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+        orgsFailed:
+          type:
+          - integer
+          - "null"
+          format: int32
+        orgsTotal:
+          type:
+          - integer
+          - "null"
+          format: int32
+        outcome:
+          type:
+          - string
+          - "null"
+        owner:
+          type:
+          - string
+          - "null"
+        scheduledAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        trigger:
+          type:
+          - string
+          - "null"
+        triggeredBy:
+          type:
+          - string
+          - "null"

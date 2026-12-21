@@ -1,0 +1,20 @@
+{
+  "description": "egradx-scheduler leases (contracts/scheduler/README.md, section 1): run the steps in order on one lease named 'vector-job', with the README's statements. 'expire' sets expires_at one second in the past (a holder that stopped renewing). 'held' is whether the statement held the lease: a row returned for acquire, one row changed for renew.",
+  "name": "vector-job",
+  "lease": "PT30S",
+  "steps": [
+    { "do": "acquire", "owner": "A", "held": true },
+    { "do": "acquire", "owner": "B", "held": false },
+    { "do": "renew", "owner": "A", "held": true },
+    { "do": "acquire", "owner": "A", "held": true },
+    { "do": "renew", "owner": "B", "held": false },
+    { "do": "expire" },
+    { "do": "renew", "owner": "A", "held": false },
+    { "do": "acquire", "owner": "B", "held": true },
+    { "do": "renew", "owner": "A", "held": false },
+    { "do": "release", "owner": "A" },
+    { "do": "acquire", "owner": "A", "held": false },
+    { "do": "release", "owner": "B" },
+    { "do": "acquire", "owner": "A", "held": true }
+  ]
+}

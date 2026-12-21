@@ -110,7 +110,7 @@ Code doesn't change between them: set the transport.
 | Kafka | `spring-kafka` + `egradx.events.kafka.bootstrap-servers` | `@confluentinc/kafka-javascript` + `EGRADX_EVENTS_KAFKA_BROKERS` | `egradx-events[kafka]` + `EGRADX_EVENTS_KAFKA_BROKERS` |
 | Source (who publishes) | `spring.application.name` | `source` (required) | `source` (required) |
 
-RabbitMQ: a topic exchange `egradx.events`, routed by type; a quorum queue `egradx.events.<source>` per service, shared by its instances. Kafka: one topic per type, keyed by the subject; the consumer group is the source. In-process with two **different** services on one database loses events: a service without the handler can relay and mark them sent. Use a broker once services differ.
+RabbitMQ: a topic exchange `egradx.events`, routed by type; a quorum queue `egradx.events.<source>` per service, shared by its instances. Kafka: one topic per type, keyed by the subject (in Java, by the [ordering key](#ordering)); the consumer group is the source. In-process with two **different** services on one database loses events: a service without the handler can relay and mark them sent. Use a broker once services differ.
 
 ## Starting it (Node and Python)
 
@@ -118,11 +118,79 @@ Java starts everything when the package is on the classpath. Node and Python sta
 
 ## Ordering
 
-**No order is promised.** Relays retry later and several run at once; Kafka keeps one subject's events of one type in order, no more. Where order matters, put a sequence number in `data` and let the handler ignore or reconcile an older event.
+<Parity id="events.ordering" />
+
+**Node and Python promise no order.** Relays retry later and several run at once; Kafka keeps one subject's events of one type in order, no more. Where order matters there, put a sequence number in `data` and let the handler ignore or reconcile an older event.
+
+**Java keeps one key's events in order** (added 2026-12-22; arrives with the next republish). An event's **ordering key** is its subject, unless you publish it with another. Use the aggregate's id, such as an order or a device, so one aggregate's events arrive in the order they were published:
+
+```java title="ReadingService.java"
+// Ordered by the device, not by the reading the event is about.
+events.publish("acme.telemetry.reading.recorded.v1", reading.id().toString(), organizationId,
+    reading.deviceId().toString(), new ReadingRecorded(reading.id(), reading.value()));
+```
+
+| Where | Order kept | Setting |
+|---|---|---|
+| Outbox relay, in-process | per key, across types | `egradx.events.relay.ordered: true` (the default); `false` sends in any order, for the most throughput |
+| Kafka | per key, **within one type** (one topic per type) | nothing: the record key is the ordering key |
+| RabbitMQ | none by default; per key, across types, with partitions | `egradx.events.rabbitmq.partitions: 8` (1 to 64) |
+
+- **A failing event holds back its key** until it is sent or marked dead. A dead event holds back nothing, so one bad event can't stop an aggregate for ever.
+- **RabbitMQ partitions** are queues `<queue>.p0` to `<queue>.p<N-1>`, each with a single active consumer and prefetch 1. They spread work over threads; other instances are standbys. For ordered work over many instances, use Kafka. Turning partitions on or changing their number changes the broker's queues: do it in a release of its own, with the old queues drained.
+- Events without a key are in no order. There is no order between events of different services.
+
+The rules are `contracts/events/README.md` (section 3) and `contracts/test-vectors/events-ordering.json`. See [keep events in order per key](/docs/recipes/keep-events-in-order-per-key).
+
+## Kafka security (Java)
+
+Java connects to Kafka over TLS, mutual TLS or SASL (added 2026-12-22; arrives with the next republish). One setting is usually enough: the protocol follows from what you set.
+
+```yaml title="application.yml"
+egradx:
+  events:
+    transport: kafka
+    kafka:
+      bootstrap-servers: kafka-1.internal:9093
+      sasl:
+        mechanism: SCRAM-SHA-512          # or PLAIN, SCRAM-SHA-256
+        username: billing
+        password: ${KAFKA_PASSWORD}
+      ssl:
+        trust-store-location: /etc/egradx/kafka-ca.pem
+        trust-store-type: PEM
+```
+
+- **Protocol:** `kafka.security-protocol` defaults to `SASL_SSL` when a SASL mechanism is set, `SSL` when a trust or key store is set, else `PLAINTEXT`.
+- **Mutual TLS:** `ssl.key-store-location`, `ssl.key-store-password`, `ssl.key-store-type`, `ssl.key-password`.
+- **Anything else** (another SASL mechanism, `ssl.truststore.certificates`): `kafka.properties.*`, by Kafka's own names, applied last.
+- Store locations are file paths, not the classpath. Passwords come from the environment and are never logged. A setting that can't work, such as SASL without credentials, stops start-up and names the setting to fix.
+
+## Replay (Java)
+
+<Parity id="events.replay" />
+
+Java can run one of your handlers again on events it has already stored (added 2026-12-22; arrives with the next republish). Use it after fixing a handler that did the wrong thing, or to fill a new read model.
+
+- **What is stored:** the events this application published (sent outbox rows), and the events it received from other services over a broker (`egradx_event_received`), for `egradx.events.replay.retention` (7 days).
+- **What a replay reaches:** the one handler you name, in this application only. Other handlers and other services see nothing again.
+- **How it runs:** in time order, each event in the handler's own transaction, past the inbox. `EgradxEventDispatcher.isReplay()` is true while it runs, so the handler can skip what must happen once, such as sending an email. When the handler fails on an event, the later events of the same ordering key in that call are skipped and reported.
+- **How to call it:** `POST /egradx/events/replay` with `handler`, `from` and `to`, optionally `types`, `organizationId`, `limit` (500, at most 5000), `dryRun`, and `after` set to the previous answer's `next` to continue. `GET /egradx/events/replay/handlers` lists the handlers. Both need `egradx.events.replay`, which only the platform organization's roles can hold. In code, call `EgradxEventReplay.replay(request, requestedBy)`.
+
+```java title="WelcomeEmailHandler.java"
+public void handle(EgradxEvent event) {
+  projection.apply(event);                     // safe to run again
+  if (!EgradxEventDispatcher.isReplay()) {
+    mail.sendWelcome(event);                   // once only
+  }
+}
+```
+
+For very high volumes, turn off keeping received events with `egradx.events.replay.store-received: false`, or leave out some types with `egradx.events.replay.exclude-types`. See [replay events to a handler](/docs/recipes/replay-events-to-a-handler) and [HTTP: events replay](/docs/reference/http/events).
 
 ## Dead letters
 
-There is no replay tool yet. By hand:
+Replay runs a handler on events that were delivered. Dead letters, which never reached a handler, are moved back by hand:
 
 - **Outbox (in-process):** `UPDATE egradx_event_outbox SET dead_at = NULL, attempts = 0, last_error = NULL, next_attempt_at = clock_timestamp() WHERE id = '…'` — find them with `WHERE dead_at IS NOT NULL`; `last_error` says why.
 - **RabbitMQ:** move messages from `<queue>.dead` back to exchange `egradx.events` with the routing key = the event's type, dropping the `x-egradx-deliveries` header.
@@ -139,6 +207,9 @@ The inbox makes handling a replayed event safe.
 | Keep sent, keep handled | `relay.keep-sent`, `relay.keep-handled` | `keepSentMs`, `keepHandledMs` / `keep_sent`, `keep_handled` | 7 days, 30 days |
 | RabbitMQ deliveries, delay | `rabbitmq.delivery-limit`, `rabbitmq.retry-delay` | `rabbitmq: {…}` | 10, 5 s |
 | Kafka deliveries | `kafka.max-deliveries` | `kafka: {…}` | 10 |
+| Order per key | `relay.ordered`, `rabbitmq.partitions` | — | on, 0 |
+| Kafka TLS and SASL | `kafka.security-protocol`, `kafka.ssl.*`, `kafka.sasl.*`, `kafka.properties.*` | — | PLAINTEXT |
+| Replay | `replay.enabled`, `replay.retention`, `replay.store-received`, `replay.exclude-types`, `replay.default-limit`, `replay.max-limit` | — | on, 7 days, on, none, 500, 5000 |
 | Turn off | `enabled: false` | — | on |
 
 ## Guarantees and limits
@@ -146,7 +217,7 @@ The inbox makes handling a replayed event safe.
 - **At least once, handled once per handler and database.** A handler must cope with seeing an event late.
 - **Trace and request continue:** a handler's log lines carry the publishing request's id, and with tracing on its span is a child of the publish.
 - **Multiple instances:** every instance runs a relay; leases keep them from sending the same event at once; Java, Node and Python can share one outbox.
-- **Not yet:** TLS and SASL settings for Kafka; a replay tool; metrics for dead events (watch `dead_at`, `<queue>.dead`, `.DLT`).
+- **Not yet:** ordering keys, Kafka TLS and SASL, and replay in Node and Python; replaying dead letters; metrics for dead events (watch `dead_at`, `<queue>.dead`, `.DLT`).
 
 ## In OIM
 
@@ -154,5 +225,5 @@ OIM doesn't publish events: it is one service. Its low-stock alert uses the same
 
 ## See also
 
-- [Recipe: publish and handle an event](/docs/recipes/publish-an-event) · [move from in-process to RabbitMQ](/docs/recipes/move-to-rabbitmq)
+- [Recipe: publish and handle an event](/docs/recipes/publish-an-event) · [move from in-process to RabbitMQ](/docs/recipes/move-to-rabbitmq) · [keep events in order per key](/docs/recipes/keep-events-in-order-per-key) · [replay events to a handler](/docs/recipes/replay-events-to-a-handler)
 - [Events reference](/docs/reference/events): the envelope and every type.

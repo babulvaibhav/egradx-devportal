@@ -1,0 +1,51 @@
+---
+title: Keep events in order per key
+description: Java. A device's readings, or an order's created, paid and shipped events, handled in the order they were published — with the ordering key, the ordered relay and RabbitMQ partitions.
+---
+
+<Parity id="events.ordering" />
+
+By default events arrive in no promised order. In Java (since 2026-12-22, arriving with the next republish), events that share an **ordering key** are handled in the order they were published. See [ordering](/docs/guides/events#ordering) for what each transport keeps.
+
+## 1. Choose the key
+
+The key is the aggregate whose events must stay in order: an order's id, a device's id. It defaults to the event's subject, so events about one order with the order's id as subject are already keyed:
+
+```java title="OrderService.java"
+events.publish("shop.order.paid.v1", order.id().toString(), organizationId, new OrderPaid(order.id(), amount));
+```
+
+When the subject is something else, give the key:
+
+```java title="ReadingService.java"
+events.publish("iot.reading.recorded.v1", reading.id().toString(), organizationId,
+    device.id().toString(), new ReadingRecorded(device.id(), reading.value(), reading.at()));
+```
+
+Publish in the transaction that changes the aggregate, and lock its row there (`SELECT … FOR UPDATE`, or a JPA version): the order events are written in is the order they leave in.
+
+## 2. Keep the relay ordered
+
+`egradx.events.relay.ordered` is `true` by default: the outbox sends one key's events one at a time, in the order they were written, across every instance. A failing event holds back its key until it is sent or marked dead. Turn it off only for raw throughput where order doesn't matter.
+
+## 3. Choose the transport's setting
+
+**Kafka** keeps one key's events in order within one type: nothing to set. Events of one key but different types go to different topics and may be handled in any order between them.
+
+**RabbitMQ** needs partitions on the **consuming** service:
+
+```yaml title="application.yml"
+egradx:
+  events:
+    transport: rabbitmq
+    rabbitmq:
+      partitions: 8        # 1 to 64; 0 (the default) keeps one unordered queue
+```
+
+The service's queue becomes `<queue>.p0` to `<queue>.p7`, each with a single active consumer and prefetch 1, and a failing event is retried in place. Turning partitions on changes the broker's queues: deploy it on its own and let the old queue drain. Partitions spread work over threads; other instances stand by. For ordered work over many instances, use Kafka.
+
+## Rules
+
+- Order holds per publishing service and per key; there is no order between services.
+- A handler must still cope with seeing an event twice.
+- Node and Python publishers don't write the shard header yet: their events reach partition 0 of an ordered Java consumer, still in order, on one partition.

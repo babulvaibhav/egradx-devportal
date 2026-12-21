@@ -1,6 +1,6 @@
 ---
 title: Java-only modules
-description: The Java SDK's older and partial modules — WebFlux security, the WebService base class, the request-context interceptor — what each does, and what to use instead.
+description: The Java SDK's modules and features that Node and Python don't have yet, and its older and partial modules — WebFlux security, the WebService base class, the request-context interceptor — with what to use instead.
 ---
 
 <Parity id="java.webservice" />
@@ -20,6 +20,20 @@ description: The Java SDK's older and partial modules — WebFlux security, the 
 | `egradx-autoconfigure` | annotations only | vestigial | nothing |
 | `egradx-tenancy` | PostgreSQL row-level security: the organization on every connection, `EgradxOrgScope` for jobs, `EgradxRls` for migrations ([row-level security](/docs/guides/multi-tenancy#row-level-security-java)) | ✓ (in the repository; arrives with the next republish) | in Node and Python, filter every query yourself |
 | `egradx-tenancy-test` | `@EgradxRlsTest` and `EgradxRlsTester`, to prove a service's tables stay with their organization | ✓ (in the repository; arrives with the next republish) | — |
+| `egradx-scheduler` | jobs on one replica at a time, cron in a zone, missed runs, a run per organization, run history, leader election, `/egradx/scheduler` ([scheduled jobs](/docs/guides/scheduler)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, a timer of your own, made safe to run on every instance |
+| `egradx-api` | cursor pages, ETags and `If-Match`, deprecation headers, an OpenAPI breaking-change check ([public API conventions](/docs/guides/public-api)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, follow `contracts/api/README.md` by hand |
+| `egradx-secrets` | a data key per organization wrapped by Vault or a local master key, and a credential store ([secrets](/docs/guides/secrets)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, [sealed secrets](/docs/recipes/store-a-secret) |
+
+**Java-only features of shared modules**, added 2026-12-22 and arriving with the next republish; Node and Python follow the same contracts later:
+
+| Feature | Module | Guide |
+|---|---|---|
+| Ordering keys, Kafka TLS and SASL, replaying events to a handler | `egradx-platform-events` | [events](/docs/guides/events#ordering) |
+| Organization licences | `egradx-licensing` | [licensing](/docs/guides/licensing#organization-licences-java) |
+| App manifests, app roles, the authority API | egradx-auth | [apps on one identity service](/docs/guides/app-services) |
+| Client mode (`egradx.security.client-mode.*`), servlet only | `egradx-web-security` | [apps on one identity service](/docs/guides/app-services#run-the-app-service-in-client-mode) |
+| Two-factor recovery codes | egradx-auth | [two-factor](/docs/guides/two-factor#recovery-codes-java) |
+| A service account's allowed networks | egradx-auth | [service accounts](/docs/guides/service-accounts#allowed-networks-java) |
 
 ## What doesn't work
 

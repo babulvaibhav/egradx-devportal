@@ -11,6 +11,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 |---|---|
 | [Protect an endpoint with a permission](/docs/recipes/protect-an-endpoint) | 401, 403, and the check on each endpoint |
 | [Add a permission and give it to a role](/docs/recipes/add-a-permission) | your authorities in the catalog, on every new organization's roles |
+| [Register an app's roles](/docs/recipes/register-an-apps-roles) | Java: a manifest of permissions and default roles, a role per app for each member |
 | [Let people act only on their own records](/docs/recipes/act-only-on-own-records) | the owner rule: `order.cancel` for yours, `.any` for anyone's |
 | [Write a rule of your own for a record type](/docs/recipes/write-an-access-rule) | an access policy: allow, deny, or leave it to the permission |
 | [Delegate managing people](/docs/recipes/delegate-managing-people) | a team lead who manages Staff and can't make an Admin |
@@ -25,6 +26,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) | the settings card, and the second step at sign-in |
 | [Require two-factor for an organization](/docs/recipes/require-two-factor) | the administrator's switches, and what members see |
 | [Reset a member's two-factor](/docs/recipes/reset-two-factor) | for someone who lost their phone |
+| [Give users recovery codes](/docs/recipes/give-users-recovery-codes) | Java: single-use codes, shown once, for a lost phone |
 | [Build a password-reset screen](/docs/recipes/password-reset) | "forgot your password?" and the reset page |
 | [Switch organization in the UI](/docs/recipes/switch-organization) | at sign-in, and from a menu |
 | [Handle SESSION_REVOKED in the frontend](/docs/recipes/handle-session-revoked) | when a session ends elsewhere |
@@ -33,6 +35,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Call an API with a service account key](/docs/recipes/call-with-a-service-account) | an API key, or client credentials |
 | [Run a scheduled job as a system caller](/docs/recipes/run-a-job-as-a-system-caller) | permission checks and audit for jobs, with no key |
 | [Verify tokens from another service with the JWKS](/docs/recipes/verify-tokens-with-the-jwks) | no shared keys folder or database |
+| [Run an app service in client mode](/docs/recipes/run-an-app-service-in-client-mode) | Java: the identity service's sign-in and live permissions, no sign-in of its own |
 | [Rotate the signing keys](/docs/recipes/rotate-signing-keys) | on a schedule, now, or after a leak |
 
 ## Audit
@@ -66,6 +69,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Publish an event and handle it](/docs/recipes/publish-an-event) | in the change's transaction, once per handler |
 | [Move from in-process events to RabbitMQ](/docs/recipes/move-to-rabbitmq) | the same code on a broker |
 | [Read dead letters and replay them](/docs/recipes/dead-letters) | outbox, RabbitMQ, Kafka |
+| [Keep events in order per key](/docs/recipes/keep-events-in-order-per-key) | Java: the ordering key, the ordered relay, RabbitMQ partitions |
+| [Replay events to a handler](/docs/recipes/replay-events-to-a-handler) | Java: a dry run, then pages, with one-time side effects skipped |
 | [Ship logs](/docs/recipes/ship-logs) | every line as an event |
 | [Add request ids to your own log format](/docs/recipes/request-ids-in-logs) | Logback, pino, Python logging |
 
@@ -130,6 +135,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Activate an app with a code from the licensing portal](/docs/recipes/activate-an-app-with-a-code) | issue in the portal, paste on the Licence page, see it check in |
 | [License an offline server with files](/docs/recipes/license-an-offline-server) | activation request out, licence file in, usage reports and command files |
 | [Declare a licence feature and a limit](/docs/recipes/declare-a-licence-feature-and-limit) | routes under features, a counted limit checked before a route, `@EgradxFeature` |
+| [Gate an app on organization licences](/docs/recipes/gate-an-app-on-organization-licences) | Java: each organization's licence beside the deployment's; grace, read-only, blocked |
 | [Run a development licensing portal](/docs/recipes/run-a-development-licensing-portal) | the portal with the TEST keys, OIM without its development licence, end to end |
 
 ## Data
@@ -141,6 +147,16 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Keep organizations apart with row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) | Java: a policy on your table, the right role, a test that proves it |
 | [Run a job for every organization](/docs/recipes/run-a-job-for-every-organization) | Java: `forEachOrg`, one transaction each, failures reported together |
 | [Store a secret field encrypted](/docs/recipes/store-a-secret) | sealed, readable in every language |
+| [Encrypt a secret per organization](/docs/recipes/encrypt-a-secret-per-organization) | Java: each organization's own data key, wrapped by Vault or a local master key |
+| [Store a device credential](/docs/recipes/store-a-device-credential) | Java: SNMP passwords sealed, host and protocol in clear for screens |
+
+## APIs and jobs
+
+| Recipe | |
+|---|---|
+| [Schedule a job](/docs/recipes/schedule-a-job) | Java: one replica at a time, a time zone, missed runs, run now from the admin API |
+| [Page a list with cursors](/docs/recipes/page-a-list-with-cursors) | Java: `{items, nextCursor}` from a keyset query |
+| [Protect an update with If-Match](/docs/recipes/protect-an-update-with-if-match) | Java: 412 instead of a lost update, 428 without the header |
 
 ## Testing and running
 

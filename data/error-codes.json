@@ -125,6 +125,17 @@
     "LICENSE_FEATURE_NOT_INCLUDED": [403, "The route's feature is not in the licence (details.feature), or the route maps to no feature (details.feature null)."],
     "LICENSE_LIMIT_REACHED": [403, "One more would pass a licence limit (details.limit, used, max)."],
     "LICENSE_INVALID": [400, "A licence file refused when installing it; details.reason says why (signature, deployment, seq and others)."],
-    "LICENSE_ACTIVATION_FAILED": [400, "Connecting with an activation code failed; details.reason says why (code_used, code_expired, portal_unreachable, wrong_portal and others)."]
+    "LICENSE_ACTIVATION_FAILED": [400, "Connecting with an activation code failed; details.reason says why (code_used, code_expired, portal_unreachable, wrong_portal and others)."],
+    "LICENSE_ORG_UNAVAILABLE": [503, "Organization licences are on and no licence for the caller's organization is held yet, nor could one be pulled. Try again shortly."],
+    "LICENSE_ORG_READ_ONLY": [403, "The organization's licence is past its grace: reads work, writes are refused."],
+    "LICENSE_ORG_BLOCKED": [403, "The organization's licence has ended, after its read-only period: nothing works until it is renewed."],
+    "LICENSE_ORG_APP_UNAVAILABLE": [403, "The app is not in the organization's licence, or is on hold, suspended or past its trial; details.app and details.reason say which."],
+    "PRECONDITION_FAILED": [412, "If-Match names a version that is no longer current: read the record again and retry. Nothing was changed."],
+    "PRECONDITION_REQUIRED": [428, "This route needs an If-Match header with the ETag you read."],
+    "SECRET_TOKEN_INVALID": [400, "Not a sealed secret, or one that was altered or relabelled."],
+    "SECRET_WRONG_ORGANIZATION": [403, "The sealed secret belongs to another organization."],
+    "SECRET_KEY_VERSION_UNKNOWN": [400, "The organization has no data key of the version the sealed secret names."],
+    "SECRET_PROVIDER_UNAVAILABLE": [503, "The key provider (Vault) could not be reached, refused, or is not built."],
+    "SECRET_PROVIDER_MISMATCH": [500, "The data key was wrapped by another key provider or master key than the one configured."]
   }
 }

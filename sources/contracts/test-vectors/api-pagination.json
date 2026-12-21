@@ -1,0 +1,213 @@
+{
+  "description": "egradx-api pagination (contracts/api/README.md, 'Pagination' and 'Cursor'). encode: the cursor for 'values' is exactly 'cursor' (compact JSON array, UTF-8, base64url without padding). decode: 'cursor' gives back 'values'. invalidCursors: each is refused with 400 INVALID_REQUEST, details.parameter 'cursor'. limits: query 'limit' (null = absent) with defaultLimit 50 and maxLimit 200 gives 'limit', or 'error' 400 INVALID_REQUEST with details.parameter 'limit'. pages: rows read with LIMIT limit+1, sort keys taken from 'sortKeys' of each row, give exactly 'page' (the envelope as JSON).",
+  "cursors": [
+    {
+      "values": [
+        "2027-01-05T10:00:00Z",
+        "0b0c1e9e-7f43-4f7a-9d63-2b1f4a5c6d7e"
+      ],
+      "cursor": "WyIyMDI3LTAxLTA1VDEwOjAwOjAwWiIsIjBiMGMxZTllLTdmNDMtNGY3YS05ZDYzLTJiMWY0YTVjNmQ3ZSJd"
+    },
+    {
+      "values": [
+        42
+      ],
+      "cursor": "WzQyXQ"
+    },
+    {
+      "values": [
+        "café",
+        true,
+        null,
+        -7
+      ],
+      "cursor": "WyJjYWbDqSIsdHJ1ZSxudWxsLC03XQ"
+    },
+    {
+      "values": [
+        "a\"b\\c"
+      ],
+      "cursor": "WyJhXCJiXFxjIl0"
+    }
+  ],
+  "invalidCursors": [
+    {
+      "why": "empty",
+      "cursor": ""
+    },
+    {
+      "why": "padding is not used",
+      "cursor": "WzQyXQ=="
+    },
+    {
+      "why": "standard base64 alphabet",
+      "cursor": "WzQy+/"
+    },
+    {
+      "why": "not JSON",
+      "cursor": "bm90IGpzb24"
+    },
+    {
+      "why": "truncated JSON",
+      "cursor": "WzE"
+    },
+    {
+      "why": "an object, not an array",
+      "cursor": "eyJhIjoxfQ"
+    },
+    {
+      "why": "an empty array",
+      "cursor": "W10"
+    },
+    {
+      "why": "a fraction",
+      "cursor": "WzEuNV0"
+    },
+    {
+      "why": "a nested array",
+      "cursor": "W1sxXV0"
+    },
+    {
+      "why": "a nested object",
+      "cursor": "W3siYSI6MX1d"
+    },
+    {
+      "why": "beyond a signed 64-bit integer",
+      "cursor": "WzkyMjMzNzIwMzY4NTQ3NzU4MDhd"
+    },
+    {
+      "why": "longer than 1024 characters",
+      "cursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+  ],
+  "limits": {
+    "defaultLimit": 50,
+    "maxLimit": 200,
+    "cases": [
+      {
+        "limit": null,
+        "expected": 50
+      },
+      {
+        "limit": "",
+        "expected": 50
+      },
+      {
+        "limit": "1",
+        "expected": 1
+      },
+      {
+        "limit": "200",
+        "expected": 200
+      },
+      {
+        "limit": "007",
+        "expected": 7
+      },
+      {
+        "limit": "0",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "201",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "-1",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "+5",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": " 5",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "1.5",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "ten",
+        "error": "INVALID_REQUEST"
+      },
+      {
+        "limit": "99999999999",
+        "error": "INVALID_REQUEST"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "why": "more rows than the limit: a next cursor from the last row kept",
+      "limit": 2,
+      "sortKeys": [
+        "createdAt",
+        "id"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "createdAt": "2027-01-05T10:00:00Z"
+        },
+        {
+          "id": 3,
+          "createdAt": "2027-01-05T10:00:00Z"
+        },
+        {
+          "id": 2,
+          "createdAt": "2027-01-06T08:00:00Z"
+        }
+      ],
+      "page": {
+        "items": [
+          {
+            "id": 1,
+            "createdAt": "2027-01-05T10:00:00Z"
+          },
+          {
+            "id": 3,
+            "createdAt": "2027-01-05T10:00:00Z"
+          }
+        ],
+        "nextCursor": "WyIyMDI3LTAxLTA1VDEwOjAwOjAwWiIsM10"
+      }
+    },
+    {
+      "why": "the last page: nextCursor is null, never left out",
+      "limit": 2,
+      "sortKeys": [
+        "createdAt",
+        "id"
+      ],
+      "rows": [
+        {
+          "id": 2,
+          "createdAt": "2027-01-06T08:00:00Z"
+        }
+      ],
+      "page": {
+        "items": [
+          {
+            "id": 2,
+            "createdAt": "2027-01-06T08:00:00Z"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "why": "no rows",
+      "limit": 50,
+      "sortKeys": [
+        "id"
+      ],
+      "rows": [],
+      "page": {
+        "items": [],
+        "nextCursor": null
+      }
+    }
+  ]
+}

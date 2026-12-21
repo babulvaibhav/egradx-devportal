@@ -1,0 +1,66 @@
+---
+title: Run an app service in client mode
+description: Java. A product service that trusts the platform's identity service — tokens verified by its keys, permissions read live from it, sessions ended there refused here within a minute.
+---
+
+<Parity id="identity.client-mode" />
+
+An app service on a platform doesn't run its own sign-in. In client mode it verifies the identity service's tokens and asks it what each caller may do in this app. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, arriving with the next republish.
+
+## 1. Settings
+
+The service has `egradx-sdk` (which brings `egradx-web-security`), without egradx-auth's sign-in turned on in it.
+
+```yaml title="application.yml"
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${IDENTITY_ISSUER}          # the identity service's egradx.auth.issuer-uri
+egradx:
+  security:
+    client-mode:
+      enabled: true
+      app: omniserve
+```
+
+The issuer must be the identity service's public URL, context path included, so its discovery document and keys are found under it.
+
+## 2. Protect endpoints as usual
+
+```java title="TicketController.java"
+@PreAuthorize("hasAuthority('omniserve.ticket.read')")
+@GetMapping("/tickets")
+List<Ticket> list(@AuthenticationPrincipal EgradxClientCaller caller) {
+  return tickets.forOrganization(caller.organizationId());
+}
+```
+
+`EgradxClientCaller` carries `userId()`, `organizationId()`, `sessionId()`, `userType()` and `authorities()`.
+
+## 3. A security chain of your own (optional)
+
+Without one, client mode's chain applies: `/actuator/health`, `/actuator/health/**` and `/error` are open, everything else needs a caller. To open more paths, list them in `egradx.security.client-mode.public-paths`. To write your own:
+
+```java title="SecurityConfig.java"
+@Bean
+SecurityFilterChain api(HttpSecurity http, EgradxClientModeSecurity clientMode) throws Exception {
+  clientMode.apply(http);
+  http.authorizeHttpRequests(a -> a.requestMatchers("/public/**").permitAll().anyRequest().authenticated());
+  return http.build();
+}
+```
+
+## 4. What callers and operators see
+
+- A session ended at the identity service is refused here within `cache-ttl` (60 seconds), as 401 `SESSION_EXPIRED`.
+- A role changed there applies here within the same time. Call `evictRole`, `evictUser` or `evictSession` on `EgradxClientAuthorities` to apply it at once.
+- While the identity service can't be reached, calls answer **503** with `Retry-After: 5`. Put its health in your monitoring.
+- Service accounts get a token from the identity service (`/egradx/auth/oauth/token`, client credentials) and call with it. API keys (`egx_…`) are refused by app services.
+
+## Rules
+
+- Never copy users, roles or sessions into the app service's database; read the caller from `EgradxClientCaller`.
+- Keep `cache-ttl` short: it is how long a removed permission may still be honoured.
+- Register the app's permissions as [register an app's roles](/docs/recipes/register-an-apps-roles) shows.

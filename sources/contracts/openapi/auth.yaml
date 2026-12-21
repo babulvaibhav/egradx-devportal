@@ -34,6 +34,9 @@ tags:
     \ of that organization, or a platform session; export and erase need `egradx.organization.manage`,\
     \ since they span every organization the person belongs to."
   name: Member profiles (platform)
+- description: "The role a member holds in each app, beside their organization role.\
+    \ Reading needs `egradx.user.read`, changing `egradx.user.manage`."
+  name: "Your organization: app roles"
 - description: "Any organization by id: the organizations themselves, and their users,\
     \ roles and invitations. The organization routes need `egradx.organization.read`\
     \ or `egradx.organization.manage`, which only a role in the platform organization\
@@ -51,6 +54,9 @@ tags:
     \ are those that apply everywhere plus those scoped to the organization the session\
     \ is in."
   name: Your profile
+- description: "What the caller may do now, for an app service to check against: the\
+    \ organization role's permissions and the caller's role's in one app."
+  name: Authorities
 - description: "What a sign-in page can offer, signing up with a new organization,\
     \ signing in with an emailed code, and signing in with Google, Zoho or another\
     \ OpenID Connect provider. All public."
@@ -58,6 +64,9 @@ tags:
 - description: "Machine callers of the organization: service accounts holding a role,\
     \ and their keys, used as API keys or as client-credentials secrets. Needs `egradx.service-account.manage`."
   name: Service accounts
+- description: "The apps this identity service serves: each registers its permissions\
+    \ and default roles by a manifest, and every organization gets the default roles."
+  name: Apps
 - description: "Register, sign in, renew and end a session, read the signed-in user,\
     \ and see which account flows this deployment offers. Public: none of these needs\
     \ a session, except reading the signed-in user, which reads the bearer token."
@@ -129,6 +138,98 @@ paths:
       summary: Get which account flows this deployment offers
       tags:
       - Sign-in and sessions
+  /egradx/auth/apps:
+    get:
+      description: Every registered app with its permissions and default roles. Needs
+        a signed-in session.
+      operationId: list_3
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxAppDto"
+          description: OK
+      summary: List the apps
+      tags:
+      - Apps
+  /egradx/auth/apps/{key}:
+    get:
+      description: Its permissions and default roles. `NOT_FOUND` (404) for an app
+        that is not registered. Needs a signed-in session.
+      operationId: get_3
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAppDto"
+          description: OK
+      summary: Get an app
+      tags:
+      - Apps
+    put:
+      description: "Adds the manifest's permissions (named `<key>.<resource>.<action>`)\
+        \ to the catalogue under the app, and makes its default roles in every organization;\
+        \ registering again adds what is new and takes nothing away. Needs `egradx.app.register`,\
+        \ which only a role in the platform organization can hold. Refuses an invalid\
+        \ manifest, or a permission of another app, with `INVALID_REQUEST` (400)."
+      operationId: register
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxAppManifest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAppDto"
+          description: OK
+      summary: Register an app
+      tags:
+      - Apps
+  /egradx/auth/authorities:
+    get:
+      description: "Read fresh on every call, with the caller's own token: `401` once\
+        \ the session has ended. With `app`, the caller's role's permissions in that\
+        \ app are added; `NOT_FOUND` (404) for an app that is not registered. `roleIds`\
+        \ are the roles the answer comes from, and `maxAgeSeconds` how long it may\
+        \ be kept: a service caches it for that long at most, and drops it at once\
+        \ when one of those roles changes."
+      operationId: authorities
+      parameters:
+      - in: query
+        name: app
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxCallerAuthoritiesDto"
+          description: OK
+      summary: Get your live permissions
+      tags:
+      - Authorities
   /egradx/auth/email-code:
     post:
       description: "Sends a six-digit code to the account at the address, if there\
@@ -847,8 +948,16 @@ paths:
     get:
       description: "Each role with the permissions it grants. Needs `egradx.role.read`\
         \ or `egradx.user.manage`: assigning someone a role means first seeing which\
-        \ roles exist."
+        \ roles exist. Without `app`, the organization's own roles; with `app`, that\
+        \ app's roles (docs/auth/app-roles.md), `NOT_FOUND` (404) for an app that\
+        \ is not registered."
       operationId: listRoles_1
+      parameters:
+      - in: query
+        name: app
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -865,9 +974,10 @@ paths:
       description: "Needs `egradx.role.manage`. Refuses a name already used in the\
         \ organization with `CONFLICT` (409), an unknown permission with `NOT_FOUND`\
         \ (404), and a permission only the platform organization may grant with `INVALID_REQUEST`\
-        \ (400). Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions\
-        \ in `details.missing`) when the caller is not within the permissions involved\
-        \ (docs/auth/access-control.md)."
+        \ (400). With `app`, a role of that app, holding only its permissions; an\
+        \ organization role holds no app's permissions (`INVALID_REQUEST`, 400; docs/auth/app-roles.md).\
+        \ Refuses with `PERMISSION_NOT_HELD` (403, the missing permissions in `details.missing`)\
+        \ when the caller is not within the permissions involved (docs/auth/access-control.md)."
       operationId: createRole_1
       requestBody:
         content:
@@ -1278,6 +1388,37 @@ paths:
       summary: Start setting up codes to an address
       tags:
       - Two-factor settings
+  /egradx/auth/my/two-factor/recovery-codes:
+    get:
+      description: "How many unused recovery codes you have, and when the set was\
+        \ made; the codes themselves are only shown when made."
+      operationId: recoveryCodes
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRecoveryCodesStatusDto"
+          description: OK
+      summary: Get your recovery codes' count
+      tags:
+      - Two-factor settings
+    post:
+      description: "A new set of single-use codes, each accepted once in place of\
+        \ a second-factor code at sign-in (`methodId: \"recovery\"`). This answer\
+        \ is the only time they are shown; the old set stops working. Refuses with\
+        \ `TWO_FACTOR_METHOD_UNAVAILABLE` (400) for someone without a second factor."
+      operationId: generateRecoveryCodes
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRecoveryCodesDto"
+          description: Created
+      summary: Make new recovery codes
+      tags:
+      - Two-factor settings
   /egradx/auth/my/two-factor/totp:
     post:
       description: "Answers the secret and the `otpauth://` link to show as a QR code,\
@@ -1308,7 +1449,7 @@ paths:
     delete:
       description: Refuses with `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) for the
         last one while an organization you belong to requires two-factor.
-      operationId: remove
+      operationId: remove_1
       parameters:
       - in: path
         name: methodId
@@ -1469,6 +1610,89 @@ paths:
       summary: Update a person in your organization
       tags:
       - "Your organization: users"
+  /egradx/auth/my/users/{userId}/app-roles:
+    get:
+      description: Their role in each app; `implied` when they have it as the organization's
+        administrator rather than by a role of their own. `NOT_FOUND` (404) for someone
+        not in the organization. Needs `egradx.user.read`.
+      operationId: list_2
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxAppRoleGrantDto"
+          description: OK
+      summary: List a member's app roles
+      tags:
+      - "Your organization: app roles"
+  /egradx/auth/my/users/{userId}/app-roles/{app}:
+    delete:
+      description: A no-op if they had none of their own; an administrator keeps the
+        app's administrators' role. Needs `egradx.user.manage`.
+      operationId: remove
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: app
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      summary: Take away a member's role in an app
+      tags:
+      - "Your organization: app roles"
+    put:
+      description: "Replaces their role in that app. `NOT_FOUND` (404) for someone\
+        \ not in the organization, an app that is not registered, or a role that is\
+        \ not the app's. Needs `egradx.user.manage`. Refuses with `PERMISSION_NOT_HELD`\
+        \ (403, the missing permissions in `details.missing`) when the caller is not\
+        \ within the permissions involved (docs/auth/access-control.md)."
+      operationId: set
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: app
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSetAppRoleRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAppRoleGrantDto"
+          description: OK
+      summary: Give a member a role in an app
+      tags:
+      - "Your organization: app roles"
   /egradx/auth/my/users/{userId}/profile:
     get:
       description: "Their details, and the contact addresses visible from your organization.\
@@ -2899,8 +3123,15 @@ paths:
   /egradx/auth/permissions:
     get:
       description: "Every permission that exists, for a role editor's checkboxes;\
-        \ it says nothing about who holds them. Needs a signed-in session."
+        \ it says nothing about who holds them. With `app`, only that app's (docs/auth/app-roles.md).\
+        \ Needs a signed-in session."
       operationId: listPermissions
+      parameters:
+      - in: query
+        name: app
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -3013,7 +3244,7 @@ paths:
         \ and only with `egradx.auth.signup.legacy-register: true`, else `SIGNUP_DISABLED`\
         \ (403). Refuses a password outside the length rule with `PASSWORD_INVALID`\
         \ (400), and a username or email already in use with `CONFLICT` (409)."
-      operationId: register
+      operationId: register_1
       requestBody:
         content:
           application/json:
@@ -3215,6 +3446,27 @@ components:
       - email
       - name
       - password
+    Authority:
+      type: object
+      properties:
+        category:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        description:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        name:
+          type: string
+          maxLength: 255
+          minLength: 0
+      required:
+      - name
     Channel:
       type: object
       properties:
@@ -3278,6 +3530,95 @@ components:
           type:
           - string
           - "null"
+    EgradxAppDto:
+      type: object
+      properties:
+        authorities:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxAuthorityDto"
+        description:
+          type:
+          - string
+          - "null"
+        key:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        registeredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        roles:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Role"
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxAppManifest:
+      type: object
+      properties:
+        authorities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Authority"
+        description:
+          type:
+          - string
+          - "null"
+          maxLength: 500
+          minLength: 0
+        key:
+          type:
+          - string
+          - "null"
+          maxLength: 64
+          minLength: 0
+        name:
+          type: string
+          maxLength: 255
+          minLength: 0
+        roles:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Role"
+      required:
+      - authorities
+      - name
+    EgradxAppRoleGrantDto:
+      type: object
+      properties:
+        app:
+          type:
+          - string
+          - "null"
+        implied:
+          type:
+          - boolean
+          - "null"
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        roleName:
+          type:
+          - string
+          - "null"
     EgradxAuthResult:
       type: object
       properties:
@@ -3338,6 +3679,10 @@ components:
     EgradxAuthorityDto:
       type: object
       properties:
+        app:
+          type:
+          - string
+          - "null"
         category:
           type:
           - string
@@ -3362,6 +3707,50 @@ components:
           type:
           - string
           - "null"
+    EgradxCallerAuthoritiesDto:
+      type: object
+      properties:
+        app:
+          type:
+          - string
+          - "null"
+        authorities:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        maxAgeSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        platformSession:
+          type:
+          - boolean
+          - "null"
+        roleIds:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            format: uuid
+        sessionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
     EgradxChangePasswordRequest:
       type: object
       properties:
@@ -3618,6 +4007,12 @@ components:
     EgradxCreateRoleRequest:
       type: object
       properties:
+        app:
+          type:
+          - string
+          - "null"
+          maxLength: 64
+          minLength: 0
         authorityNames:
           type:
           - array
@@ -3637,6 +4032,14 @@ components:
     EgradxCreateServiceAccountRequest:
       type: object
       properties:
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          maxItems: 50
+          minItems: 0
         description:
           type:
           - string
@@ -4093,6 +4496,33 @@ components:
           - integer
           - "null"
           format: int64
+    EgradxRecoveryCodesDto:
+      type: object
+      properties:
+        codes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        generatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxRecoveryCodesStatusDto:
+      type: object
+      properties:
+        generatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        remaining:
+          type:
+          - integer
+          - "null"
+          format: int64
     EgradxRefreshTokenRequest:
       type: object
       properties:
@@ -4148,6 +4578,10 @@ components:
     EgradxRoleDto:
       type: object
       properties:
+        app:
+          type:
+          - string
+          - "null"
         description:
           type:
           - string
@@ -4183,6 +4617,12 @@ components:
           type:
           - boolean
           - "null"
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
         createdAt:
           type:
           - string
@@ -4309,6 +4749,14 @@ components:
           type:
           - string
           - "null"
+    EgradxSetAppRoleRequest:
+      type: object
+      properties:
+        roleId:
+          type: string
+          format: uuid
+      required:
+      - roleId
     EgradxSignInMethodsDto:
       type: object
       properties:
@@ -4543,6 +4991,11 @@ components:
           - "null"
           items:
             $ref: "#/components/schemas/EgradxTwoFactorMethodDto"
+        recoveryCodes:
+          type:
+          - integer
+          - "null"
+          format: int64
         requiredBy:
           type:
           - array
@@ -4704,6 +5157,14 @@ components:
           type:
           - boolean
           - "null"
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          maxItems: 50
+          minItems: 0
         description:
           type:
           - string
@@ -5109,6 +5570,32 @@ components:
           type:
           - string
           - "null"
+    Role:
+      type: object
+      properties:
+        authorities:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          uniqueItems: true
+        description:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        name:
+          type: string
+          maxLength: 255
+          minLength: 0
+        organizationAdmin:
+          type:
+          - boolean
+          - "null"
+      required:
+      - name
     RotateRequest:
       type: object
       properties:
