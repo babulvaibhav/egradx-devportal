@@ -1,0 +1,168 @@
+---
+title: CSV and Excel imports
+description: Java. egradx-import brings your application's own records in from CSV and XLSX files or JSON rows — a template per kind, column mapping, a preview of what each row will do, a dry run, a commit of the valid rows or of all or nothing, an errors CSV, and large files in the background with progress.
+---
+
+<Parity id="blocks.import" />
+
+## What it is
+
+Assets, sites, people, price lists: every application is asked to "load this spreadsheet". `egradx-import` runs the whole job; your code says only what a row means:
+
+- **Kinds you declare.** An `EgradxImportKind` bean names its columns, the required ones, example rows, a row **check** and a row **apply**. The library does the rest: reading, mapping, the preview, the commit, the report.
+- **CSV (UTF-8) and XLSX** (the first sheet), recognised by their bytes, not their names; or **JSON rows** from a script.
+- **A template** per kind, as CSV or XLSX, with the columns and your example rows.
+- **Column mapping:** columns named as the kind's map by themselves ("Site Code" and `site-code` both match `site_code`); a file missing a required column waits in `MAPPING` so a person maps it, without uploading again.
+- **A preview** of every row: `new`, `update`, `same` or `error`, with the problems per column.
+- **A dry run** that applies every row and rolls back, so database constraints and triggers speak before anything is kept.
+- **Commit** the valid rows in chunks (the default), or all or nothing.
+- **An errors CSV** with the rows to fix and why, ready to correct and upload again.
+- **Large files in the background,** on any replica, with progress as server-sent events; a commit stopped half way resumes, and re-importing the same file finds `same` rows, so nothing is applied twice.
+
+It is a Java module of its own, `egradx-import`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/import/README.md`, with `contracts/test-vectors/import-tabular.json` for Node and Python to follow; they are not built yet. This is for your application's records; people and organizations moving onto egradx-auth go through the [admin import](/docs/guides/importing-users).
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-import</artifactId>
+</dependency>
+<!-- for XLSX; without it an XLSX file answers IMPORT_UNREADABLE, "save as CSV UTF-8" -->
+<dependency>
+  <groupId>org.apache.poi</groupId>
+  <artifactId>poi-ooxml</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  import:
+    enabled: true          # off by default
+```
+
+Its tables (`egradx_import_job`, `egradx_import_row`) are migrated before yours, with the history table `egradx_import_schema_history`. It needs a `DataSource`; egradx-auth for the HTTP API and its permission; [egradx-file-storage](/docs/guides/files) to keep the uploaded file and the errors CSV; egradx-tenancy when your tables use [row-level security](/docs/guides/multi-tenancy#row-level-security-java) (the kind's work then runs inside `EgradxOrgScope.runAs`); egradx-scheduler for the sweep.
+
+## A kind
+
+```java title="AssetImport.java"
+@Component
+class AssetImport implements EgradxImportKind {
+  private final AssetRepository assets;
+  private final SiteRepository sites;
+
+  public String name() { return "omniserve.assets"; }                       // <app>.<records>
+  public List<String> columns() { return List.of("asset_code", "name", "site_code", "serial"); }
+  public List<String> required() { return List.of("asset_code", "name", "site_code"); }   // the first is the key
+  public List<List<String>> examples() { return List.of(List.of("P-12", "Pump 12", "BLR-1", "SN-0042")); }
+  public String authority() { return "omniserve.import.run"; }               // null: egradx.import.run
+
+  public RowCheck check(EgradxImportContext ctx, Map<String, String> row) {
+    String code = row.get("asset_code");
+    if (!sites.exists(ctx.organizationId(), row.get("site_code"))) {
+      return RowCheck.error(code, "site_code", "is not a site of this organization");
+    }
+    return assets.find(ctx.organizationId(), code)
+        .map(a -> a.matches(row) ? RowCheck.same(code) : RowCheck.update(code, row))
+        .orElseGet(() -> RowCheck.create(code, row));
+  }
+
+  public void apply(EgradxImportContext ctx, Map<String, String> row, RowCheck check) {
+    assets.upsert(ctx.organizationId(), row, ctx.userId());
+  }
+}
+```
+
+- **`check`** reads the organization's data as it is now and changes nothing. It runs for the preview, and again for each row at the dry run and the commit, since the data may have changed.
+- **`apply`** runs for `new` and `update` rows only, in the commit's transaction. Throw `EgradxImportRowException(column, message)` for something the person can fix in the file; any other exception becomes "The row could not be applied" (logged; no SQL reaches the person).
+- **The library checks first:** a blank required column is `is required` and your check is not asked; a key seen on an earlier line is `<key> appears more than once in this import`.
+- **`defaultMode()`** is `VALID_ROWS`; return `ALL_OR_NOTHING` for kinds that must arrive whole.
+- **`completed(ctx, job)`** runs in the commit's last transaction: publish your own event there (the library publishes none).
+
+## The flow
+
+```http
+POST /api/egradx/import/kinds/omniserve.assets/jobs
+Content-Type: multipart/form-data; boundary=…
+
+file=assets.xlsx
+```
+
+| Status | What it means | Next |
+|---|---|---|
+| `MAPPING` | a required column is unmapped (files only) | `PUT /jobs/{id}/mapping` `{"mapping": {"Asset No": "asset_code", "Notes": null}}` |
+| `VALIDATING` | over `background-above` rows: checking in the background (the upload answered 202) | follow `/jobs/{id}/events` |
+| `PREVIEWED` | every row checked; totals `rows`, `new`, `update`, `same`, `error` | `GET /jobs/{id}/rows?action=error`, `GET /jobs/{id}/errors` |
+| `DRY_RUNNING` | applying and rolling back | back to `PREVIEWED`, with the database's errors on the rows |
+| `COMMITTING` → `COMMITTED` | applying | the errors CSV is kept when rows failed |
+| `DISCARDED`, `FAILED` | given up by a person or the sweep, or an unexpected error | upload again |
+
+- **Commit** with `POST /jobs/{id}/commit` `{"mode": "VALID_ROWS"}` or `{"mode": "ALL_OR_NOTHING"}`. Valid rows go in chunks of `chunk-size`, each its own transaction, each row in a savepoint, so one bad row never ends the chunk. All or nothing is refused while the preview has errors (`IMPORT_HAS_ERRORS`), and rolls everything back if any row fails.
+- **Progress:** the job's `processed` of `rowCount`, and `GET /jobs/{id}/events`, a server-sent events stream: `progress` each second while working, then `done`. It reads the database, so it works on any replica.
+- **Scripts** send `{"rows": [...], "mapping": {...}}` as JSON to the same path with a service account: rows lacking a required column are refused with `IMPORT_COLUMNS_MISSING` instead of waiting in `MAPPING`, and no file is kept.
+- **Reading rules:** a leading `'` before `= + - @` is removed, so an [egradx-render](/docs/guides/render) CSV export imports unchanged; written CSV (template, errors report) follows render's rules (BOM, CRLF, formula guard). Non-UTF-8 CSV is refused with a plain message rather than guessed.
+- **The sweep** (`egradx.import.sweep`, every `sweep-every`) takes over work nobody holds, discards imports left in `MAPPING` or `PREVIEWED` after `preview-ttl`, and removes the rows of imports finished `keep-rows-for` ago; the job record and the kept errors file stay.
+
+Every endpoint is on [HTTP: imports](/docs/reference/http/import).
+
+## Who may do what
+
+- **`egradx.import.run`** runs imports of every kind that names no permission of its own; it is on every organization's Admin role. A kind may name its own (`omniserve.import.run`).
+- Seeing an import needs its kind's permission in the import's organization; anyone else gets 404.
+- Service accounts may import (scripted imports): no user, audited as the system, the file not kept.
+- The routes belong to the licence feature `egradx.import`.
+
+**Audit** (entity `import`, its id, label `<kind> <file name>`):
+
+| Action | When |
+|---|---|
+| `import.uploaded` | a file or rows were sent |
+| `import.mapped` | the column mapping changed |
+| `import.dry_run` | a dry run (applied, then rolled back) |
+| `import.committed` | a commit; denied with `IMPORT_HAS_ERRORS` when refused |
+| `import.discarded` | a person discarded it, or the sweep did (detail `expired`) |
+| `import.failed` | background work failed |
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `IMPORT_KIND_UNKNOWN` | 404 | no kind of that name (`details.kind`) |
+| `IMPORT_TOO_LARGE` | 413 | over `max-file-size` or `max-rows` |
+| `IMPORT_UNREADABLE` | 400 | neither UTF-8 CSV nor XLSX |
+| `IMPORT_EMPTY` | 422 | no header row, or no rows |
+| `IMPORT_COLUMNS_MISSING` | 422 | JSON rows without a required column (`details.missing`, `required`) |
+| `IMPORT_MAPPING_INVALID` | 400 | a mapping names a column the file or the kind lacks, or maps two columns to one (`details.column`) |
+| `IMPORT_STATE` | 409 | the import's status does not allow the action (`details.status`) |
+| `IMPORT_HAS_ERRORS` | 409 | an all-or-nothing commit while rows are in error (`details.errors`) |
+
+A row's own problems are not codes: they are in its `problems` and in the errors CSV.
+
+## Configuration
+
+| Key (`egradx.import.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `max-file-size`, `max-rows` | `20MB`, `100000` | the largest file and the most rows |
+| `background-above` | `2000` | more rows than this run in the background (202) |
+| `chunk-size` | `500` | rows per transaction when checking and committing |
+| `workers` | `2` | background threads per instance |
+| `preview-ttl` | `7d` | imports left in `MAPPING` or `PREVIEWED` are discarded after this |
+| `keep-rows-for` | `90d` | rows of finished imports are removed after this |
+| `stale-after`, `sweep-every` | `5m`, `1m` | when quiet work may be taken over, and how often the sweep runs |
+| `schema.migrate` | `true` | apply the tables at start |
+
+All keys are on [configuration](/docs/reference/configuration#imports-egradx-import).
+
+## Guarantees and limits
+
+- **Same rules in every language:** reading, normalising, mapping and row rules are pinned by `contracts/test-vectors/import-tabular.json`.
+- **Organizations apart:** every statement names the organization; an import of another organization answers 404.
+- **Idempotent re-runs:** committed rows are skipped by a resumed commit, and unchanged rows are `same`, never applied twice. There is no idempotency-key table.
+- XLSX booleans read as `TRUE` and `FALSE`: compare without case in your check.
+- **Not yet:** ODS files; an SDK event when an import completes (use `completed`); exports (use [egradx-render](/docs/guides/render)); Node and Python.
+
+## See also
+
+- [Recipe: import assets from a spreadsheet](/docs/recipes/import-assets-from-a-spreadsheet)
+- [Importing users](/docs/guides/importing-users) · [Files](/docs/guides/files) · [HTTP: imports](/docs/reference/http/import) · [Configuration](/docs/reference/configuration#imports-egradx-import)

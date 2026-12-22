@@ -9,9 +9,11 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Sign-in & identity" href="/docs/guides/identity">Users, organizations, roles, sessions, invitations, password reset, profiles.</Card>
   <Card title="Sign-up & sign-in methods" href="/docs/guides/sign-in-methods">Sign-up with a new organization, emailed codes, Google, Zoho and other OpenID Connect providers, accounts without a password.</Card>
   <Card title="Two-factor sign-in" href="/docs/guides/two-factor">Authenticator apps and codes by email, SMS or WhatsApp; the organization's rule, remembered devices, the administrator's reset.</Card>
+  <Card title="Single sign-on per organization" href="/docs/guides/single-sign-on">Java: each organization signs in with its own OIDC or SAML provider, chosen by verified email domain, optionally required, with accounts on first sign-in and groups mapped to roles.</Card>
   <Card title="Service accounts & system callers" href="/docs/guides/service-accounts">API keys and client credentials for other services; your own jobs as named system callers.</Card>
   <Card title="Apps on one identity service" href="/docs/guides/app-services">Java: app manifests, a role per app, the authority API, and app services in client mode.</Card>
   <Card title="Importing users" href="/docs/guides/importing-users">Java: organizations, roles and people from another system in bulk — matched by external id, a dry run, set-password emails.</Card>
+  <Card title="SCIM provisioning" href="/docs/guides/scim">Java: an organization's Entra ID, Okta or Google creates and deprovisions its users and groups; groups give roles; leavers deactivated, never erased.</Card>
   <Card title="Authorization" href="/docs/guides/authorization">Your permissions, the roles that hold them, and protecting an endpoint.</Card>
   <Card title="Access control within an organization" href="/docs/guides/access-control">No escalation for roles and members; record rules per kind of record, with the owner rule.</Card>
   <Card title="Multi-tenancy" href="/docs/guides/multi-tenancy">What the SDK knows about the caller's organization, and what your queries must do with it.</Card>
@@ -19,6 +21,8 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Notifications" href="/docs/guides/notifications">The bell, email and the other channels, templates, preferences.</Card>
   <Card title="Events" href="/docs/guides/events">Telling other services what happened: outbox, handlers, RabbitMQ, Kafka.</Card>
   <Card title="Files" href="/docs/guides/files">Uploads attached to your records and profile photos, on local disk or S3, with your access check; in Java, staging, encryption per organization and record locks.</Card>
+  <Card title="CSV and Excel imports" href="/docs/guides/importing-records">Java: imports of your own records — templates, column mapping, a preview per row, dry runs, commits of the valid rows, an errors CSV, progress.</Card>
+  <Card title="Data retention" href="/docs/guides/data-retention">Java: retention policies per data type and organization, a nightly purge that deletes or anonymises, legal holds, dry-run reports.</Card>
   <Card title="Approvals" href="/docs/guides/approvals">Java: approval flows on your records — ordered steps, approvers by person, role or permission, amount bands, four-eyes, delegation and escalation.</Card>
   <Card title="Webhooks" href="/docs/guides/webhooks">Java: organizations subscribe endpoints to your events, signed and retried, with an address guard; verifying webhooks you receive.</Card>
   <Card title="Live updates" href="/docs/guides/realtime">Java: server-sent events to browsers by topic, with declared rules, fan-out across instances and resume.</Card>
@@ -29,12 +33,15 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Core utilities" href="/docs/guides/core-utilities">Sealed secrets, ids, random strings, gzip, lifecycle.</Card>
   <Card title="Scheduled jobs" href="/docs/guides/scheduler">Java: jobs on one replica at a time, cron in a zone, missed runs, a run per organization, run history, leader election.</Card>
   <Card title="Secrets" href="/docs/guides/secrets">Java: a data key per organization, wrapped by Vault or a local master key, and a sealed credential store.</Card>
+  <Card title="Rate limits and quotas" href="/docs/guides/rate-limits">Java: limits per IP, user, organization or API key with the standard headers and 429, shared through Redis when present; quotas and plan tiers.</Card>
   <Card title="Serve gRPC" href="/docs/guides/grpc">A gRPC server beside REST: the same callers, permission checks, request ids and error codes, with TLS.</Card>
   <Card title="Public API conventions" href="/docs/guides/public-api">Java: cursor pages, ETags and If-Match, deprecation headers, a breaking-change check for your OpenAPI.</Card>
   <Card title="Search" href="/docs/guides/search">Java: one search API over PostgreSQL full text, with access lists, filters, facets, highlights and reindexing.</Card>
   <Card title="Translations" href="/docs/guides/i18n">Java: one set of JSON bundles for the server and i18next, ICU messages, the person's language, right to left.</Card>
   <Card title="Documents and exports" href="/docs/guides/render">Java: PDFs from HTML templates, DOCX, Office to PDF, CSV and XLSX, branding, stamping, signed manifests.</Card>
   <Card title="Connectors" href="/docs/guides/connectors">Java: integrations with outside systems — connections per organization, sealed secrets, scheduled syncs, retries, health.</Card>
+  <Card title="Time series" href="/docs/guides/timeseries">Java: sensor and meter readings on TimescaleDB (plain PostgreSQL as a fallback) — rollups, downsampled charts, last values, retention, Kafka ingestion.</Card>
+  <Card title="MQTT devices" href="/docs/guides/mqtt">Java: devices on EMQX — credentials per organization, the sign-in and topic hooks, a bridge to Kafka or your handlers, acknowledged commands.</Card>
   <Card title="Probe service" href="/docs/guides/probes">Programs in your customers' networks that connect over gRPC: clusters, enrolment, one session per probe, end-to-end encryption, an admin API.</Card>
   <Card title="Sending work to probes" href="/docs/guides/probe-work">Scripts and their versions, work sent to a cluster or a probe, schedules, sealed secrets, cancelling, and each run.</Card>
   <Card title="Probe results" href="/docs/guides/probe-results">Each run's results handed to your handler, in order, retried then parked; work that keeps running offline; files scripts upload; run logs.</Card>
@@ -44,9 +51,18 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Writing probe scripts" href="/docs/guides/probe-scripts">What a script sees on the probe — the names older scripts use — results in JavaScript and Python, host access, offline running.</Card>
   <Card title="Probe helpers" href="/docs/guides/probe-helpers">Helper classes for scripts: SNMP, SSH, WMI and Windows scripts over WinRM, browsers, ping, Java Access Bridge, AutoItX, extension servers.</Card>
   <Card title="Capability packs" href="/docs/guides/capability-packs">Signed packs that give probes everything beyond JavaScript and ping: the EGRADX packs, the light probe, signing and trust.</Card>
+  <Card title="Listener ports and relay mode" href="/docs/guides/listener-ports-and-relay">Ports a probe opens for its packs, set per probe in the app; a probe in a DMZ carrying the calls of probes that can't reach the hub, unable to read them.</Card>
   <Card title="Discover your network" href="/docs/guides/network-discovery">The discovery pack: sweeps of allowed ranges, Linux host inventory over SSH, secrets masked on the probe.</Card>
   <Card title="Receive syslog and NetFlow" href="/docs/guides/syslog-and-netflow">The NetFlow and syslog pack: a probe as the collector, flows summed per minute, drained every minute.</Card>
   <Card title="Track firewall rules" href="/docs/guides/firewall-rules">The firewall pack: rules read through the device's API, normalised, with changes since the last read.</Card>
+  <Card title="Read and control BACnet devices" href="/docs/guides/bacnet">The BACnet pack: Who-Is discovery, ReadPropertyMultiple polls and COV on allowed networks; writes only through a guarded command path with a watchdog.</Card>
+  <Card title="Read and control Modbus devices" href="/docs/guides/modbus">The Modbus pack: point maps over Modbus TCP and RTU over TCP, typed and scaled; guarded writes with read-back and a watchdog.</Card>
+  <Card title="Receive LoRaWAN uplinks" href="/docs/guides/lorawan">The LoRaWAN pack: ChirpStack MQTT and HTTP integrations, device profiles' codecs in a sandbox on the probe, a drain every minute, downlinks when allowed.</Card>
+  <Card title="Video at the edge" href="/docs/guides/video-edge">The video edge pack: ONVIF cameras, stream health, snapshots and clips uploaded as evidence, camera events; detection and recording through SPIs.</Card>
+  <Card title="Alert on-call when a site loses the app" href="/docs/guides/fallback-alerting">The fallback alerting pack: rules kept on the probe, email, SMS or a siren while the app can't be reached, replayed when it returns.</Card>
+  <Card title="The assistant" href="/docs/guides/assistant">The in-app assistant: answers and confirmed actions as the signed-in person, tools from your operations, providers, keys and budgets per organization.</Card>
+  <Card title="Assistant knowledge (RAG)" href="/docs/guides/assistant-knowledge">Java: the assistant answers from your help pages, records and files, full text and pgvector, every chunk checked against the person's live access, with citations.</Card>
+  <Card title="Assistant MCP server" href="/docs/guides/assistant-mcp">Java: the assistant's read tools for outside agents over MCP, as the caller, off until the app and the organization turn it on.</Card>
   <Card title="Web" href="/docs/guides/web">The browser client, React hooks, the Next.js backend-for-frontend, copy-in screens, live updates, and a shell with micro-frontends.</Card>
   <Card title="Testing your application" href="/docs/guides/testing">Signing in, and checking records, mail and events in tests.</Card>
   <Card title="Java-only modules" href="/docs/guides/java-only">WebFlux and the older request-context modules.</Card>

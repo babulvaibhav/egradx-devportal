@@ -1,0 +1,179 @@
+{
+  "description": "egradx-audit's SIEM export (contracts/audit/README.md, section 5). records: the stored records, by id, as in audit-chain.json. exported: the exported record (canonical fields plus seq, canonical JSON). syslog: the RFC 5424 message (BOM = U+FEFF before the JSON), and framed with RFC 6587 octet counting (the length is of the UTF-8 bytes). hec: one Splunk HEC event object (index left out when null). https: the body for a batch of both records. retry: the wait before the next attempt after the n-th failed attempt, for the default retry-delays. Computed independently (Python) and checked by the Java SDK.",
+  "records": [
+    {
+      "id": "0190f3a2-7c1d-7e55-8a10-000000000001",
+      "seq": 41,
+      "occurredAt": "2026-12-22T09:15:30.123456Z",
+      "recordedAt": "2026-12-22T09:15:30.125001Z",
+      "organizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+      "category": "acme",
+      "action": "acme.product.updated",
+      "outcome": "SUCCESS",
+      "reason": null,
+      "actorType": "USER",
+      "actorId": "0190f3a2-7c1d-7e55-8a10-0000000000aa",
+      "actorOrganizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+      "actorLabel": null,
+      "actorVia": null,
+      "actorViaRef": null,
+      "entityType": "product",
+      "entityId": "SKU-1/ä",
+      "entityLabel": "Café \"Grande\" \\ Mug",
+      "before": {
+        "name": "Mug",
+        "price": 12.5,
+        "qty": 3,
+        "tags": [
+          "a",
+          "b"
+        ],
+        "active": true,
+        "note": null
+      },
+      "after": {
+        "name": "Mug\tXL\n",
+        "price": 13,
+        "qty": 3,
+        "ratio": 1e-06,
+        "tiny": 1.5e-07,
+        "big": 1e+21,
+        "neg": -0.5,
+        "ctl": "\u0001\u001f",
+        "euro": "€😀",
+        "": "private use",
+        "😀": "emoji",
+        "a": "first"
+      },
+      "changedFields": [
+        "name",
+        "price"
+      ],
+      "details": {
+        "source": "import",
+        "line": 7
+      },
+      "clientAddress": "203.0.113.9",
+      "userAgent": "Mozilla/5.0",
+      "requestId": "req-1",
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+    },
+    {
+      "id": "0190f3a2-7c1d-7e55-8a10-000000000002",
+      "seq": 42,
+      "occurredAt": "2026-12-22T09:15:31.000000Z",
+      "recordedAt": "2026-12-22T09:15:31.000100Z",
+      "organizationId": null,
+      "category": "auth",
+      "action": "auth.login.failed",
+      "outcome": "FAILURE",
+      "reason": "BAD_CREDENTIALS",
+      "actorType": "ANONYMOUS",
+      "actorId": null,
+      "actorOrganizationId": null,
+      "actorLabel": "someone@example.com",
+      "actorVia": null,
+      "actorViaRef": null,
+      "entityType": null,
+      "entityId": null,
+      "entityLabel": null,
+      "before": null,
+      "after": null,
+      "changedFields": null,
+      "details": null,
+      "clientAddress": "198.51.100.7",
+      "userAgent": null,
+      "requestId": null,
+      "traceId": null
+    }
+  ],
+  "exported": [
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000001",
+      "json": "{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"seq\":41,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1}"
+    },
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000002",
+      "json": "{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"seq\":42,\"v\":1}"
+    }
+  ],
+  "syslog": [
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000001",
+      "facility": 13,
+      "hostname": "app-1.example.net",
+      "appName": "omniserve",
+      "message": "<110>1 2026-12-22T09:15:30.123456Z app-1.example.net omniserve - acme.product.updated [egradx@32473 id=\"0190f3a2-7c1d-7e55-8a10-000000000001\" seq=\"41\" category=\"acme\" outcome=\"SUCCESS\" org=\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\"] ﻿{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"seq\":41,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1}",
+      "framed": "1186 <110>1 2026-12-22T09:15:30.123456Z app-1.example.net omniserve - acme.product.updated [egradx@32473 id=\"0190f3a2-7c1d-7e55-8a10-000000000001\" seq=\"41\" category=\"acme\" outcome=\"SUCCESS\" org=\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\"] ﻿{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"seq\":41,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1}"
+    },
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000002",
+      "facility": 10,
+      "hostname": "host with space",
+      "appName": "egradx",
+      "message": "<84>1 2026-12-22T09:15:31.000000Z host_with_space egradx - auth.login.failed [egradx@32473 id=\"0190f3a2-7c1d-7e55-8a10-000000000002\" seq=\"42\" category=\"auth\" outcome=\"FAILURE\"] ﻿{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"seq\":42,\"v\":1}",
+      "framed": "510 <84>1 2026-12-22T09:15:31.000000Z host_with_space egradx - auth.login.failed [egradx@32473 id=\"0190f3a2-7c1d-7e55-8a10-000000000002\" seq=\"42\" category=\"auth\" outcome=\"FAILURE\"] ﻿{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"seq\":42,\"v\":1}"
+    }
+  ],
+  "hec": [
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000001",
+      "host": "app-1.example.net",
+      "source": "omniserve",
+      "sourcetype": "egradx:audit",
+      "index": "audit",
+      "event": "{\"event\":{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"seq\":41,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1},\"host\":\"app-1.example.net\",\"index\":\"audit\",\"source\":\"omniserve\",\"sourcetype\":\"egradx:audit\",\"time\":1797930930.123}"
+    },
+    {
+      "record": "0190f3a2-7c1d-7e55-8a10-000000000002",
+      "host": "app-1.example.net",
+      "source": "omniserve",
+      "sourcetype": "egradx:audit",
+      "index": null,
+      "event": "{\"event\":{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"seq\":42,\"v\":1},\"host\":\"app-1.example.net\",\"source\":\"omniserve\",\"sourcetype\":\"egradx:audit\",\"time\":1797930931}"
+    }
+  ],
+  "https": {
+    "records": [
+      "0190f3a2-7c1d-7e55-8a10-000000000001",
+      "0190f3a2-7c1d-7e55-8a10-000000000002"
+    ],
+    "body": "[{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"seq\":41,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1},{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"seq\":42,\"v\":1}]"
+  },
+  "retry": {
+    "delays": [
+      "PT5S",
+      "PT30S",
+      "PT2M",
+      "PT10M",
+      "PT30M",
+      "PT1H"
+    ],
+    "cases": [
+      {
+        "failedAttempts": 1,
+        "wait": "PT5S"
+      },
+      {
+        "failedAttempts": 2,
+        "wait": "PT30S"
+      },
+      {
+        "failedAttempts": 3,
+        "wait": "PT2M"
+      },
+      {
+        "failedAttempts": 6,
+        "wait": "PT1H"
+      },
+      {
+        "failedAttempts": 7,
+        "wait": "PT1H"
+      },
+      {
+        "failedAttempts": 50,
+        "wait": "PT1H"
+      }
+    ]
+  }
+}

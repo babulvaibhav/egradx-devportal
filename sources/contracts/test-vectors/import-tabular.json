@@ -1,0 +1,132 @@
+{
+  "description": "egradx-import rules every SDK applies the same way (contracts/import/README.md, section 2). 'columns': a header name as imports compare it. 'cells': a cell's text after cleaning (null: blank). 'csv': text read as CSV with maxRows; 'columns' and 'rows' ([line, {column: value}]) expected, or 'error' (unreadable | tooLarge). 'mapping': header, the kind's columns and required ones and an explicit mapping, giving the mapping, the ignored and the missing columns, or 'error' (the IMPORT_MAPPING_INVALID case). 'duplicates': the positions whose key appeared before. 'totals': counts of row actions (null: not checked). 'write': CSV written for templates and errors reports, byte for byte (\\ufeff is the byte-order mark). 'errors': each code's HTTP status.",
+  "columns": [
+    { "in": "Site Code", "out": "site_code" },
+    { "in": "  site-code ", "out": "site_code" },
+    { "in": "NAME", "out": "name" },
+    { "in": "", "out": "" },
+    { "in": null, "out": "" }
+  ],
+  "cells": [
+    { "in": "  Pump A ", "out": "Pump A" },
+    { "in": "   ", "out": null },
+    { "in": "'=SUM(A1)", "out": "=SUM(A1)" },
+    { "in": "'-3", "out": "-3" },
+    { "in": "'quoted", "out": "'quoted" },
+    { "in": "'", "out": "'" },
+    { "in": null, "out": null }
+  ],
+  "csv": [
+    {
+      "name": "comma, CRLF, byte-order mark",
+      "text": "﻿Site Code,Name\r\nS1,Main\r\nS2,Annex\r\n", "maxRows": 10,
+      "columns": ["site_code", "name"],
+      "rows": [[2, { "site_code": "S1", "name": "Main" }], [3, { "site_code": "S2", "name": "Annex" }]]
+    },
+    {
+      "name": "semicolons, as Excel writes in many European locales",
+      "text": "code;name;city\nS1;Main;Pune\n", "maxRows": 10,
+      "columns": ["code", "name", "city"],
+      "rows": [[2, { "code": "S1", "name": "Main", "city": "Pune" }]]
+    },
+    {
+      "name": "tabs",
+      "text": "code\tname\nS1\tMain\n", "maxRows": 10,
+      "columns": ["code", "name"],
+      "rows": [[2, { "code": "S1", "name": "Main" }]]
+    },
+    {
+      "name": "quotes, doubled quotes, a line break and a comma inside a field",
+      "text": "code,note\nS1,\"say \"\"hi\"\", then\nleave\"\n", "maxRows": 10,
+      "columns": ["code", "note"],
+      "rows": [[2, { "code": "S1", "note": "say \"hi\", then\nleave" }]]
+    },
+    {
+      "name": "blank rows and blank cells are left out; lines keep their numbers",
+      "text": "code,name\n\nS1,\n,,\nS2,Annex", "maxRows": 10,
+      "columns": ["code", "name"],
+      "rows": [[3, { "code": "S1" }], [5, { "code": "S2", "name": "Annex" }]]
+    },
+    {
+      "name": "a blank header name drops its column",
+      "text": "code,,name\nS1,x,Main\n", "maxRows": 10,
+      "columns": ["code", "name"],
+      "rows": [[2, { "code": "S1", "name": "Main" }]]
+    },
+    {
+      "name": "a separator inside quotes in the header is not counted",
+      "text": "\"a;b\",c\n1,2\n", "maxRows": 10,
+      "columns": ["a;b", "c"],
+      "rows": [[2, { "a;b": "1", "c": "2" }]]
+    },
+    { "name": "a quote never closed", "text": "code,name\nS1,\"Main\n", "maxRows": 10, "error": "unreadable" },
+    { "name": "one row more than maxRows", "text": "code\nA\nB\nC\n", "maxRows": 2, "error": "tooLarge" },
+    { "name": "empty", "text": "", "maxRows": 10, "columns": [], "rows": [] }
+  ],
+  "mapping": [
+    {
+      "name": "same names map themselves; others are ignored",
+      "header": ["site_code", "name", "notes"], "kind": ["site_code", "name", "city"], "required": ["site_code", "name"],
+      "explicit": {},
+      "mapping": { "site_code": "site_code", "name": "name" }, "ignored": ["notes"], "missing": []
+    },
+    {
+      "name": "an explicit entry maps a column, normalising both names",
+      "header": ["code", "title"], "kind": ["site_code", "name"], "required": ["site_code", "name"],
+      "explicit": { "Code": "Site Code", "title": "name" },
+      "mapping": { "code": "site_code", "title": "name" }, "ignored": [], "missing": []
+    },
+    {
+      "name": "a blank target ignores a column that would map itself",
+      "header": ["site_code", "name"], "kind": ["site_code", "name"], "required": ["site_code"],
+      "explicit": { "name": "" },
+      "mapping": { "site_code": "site_code" }, "ignored": ["name"], "missing": []
+    },
+    {
+      "name": "required columns left unmapped are missing",
+      "header": ["code", "title"], "kind": ["site_code", "name"], "required": ["site_code", "name"],
+      "explicit": { "code": "site_code" },
+      "mapping": { "code": "site_code" }, "ignored": ["title"], "missing": ["name"]
+    },
+    {
+      "name": "two columns on one target",
+      "header": ["code", "site_code"], "kind": ["site_code"], "required": [],
+      "explicit": { "code": "site_code" }, "error": true
+    },
+    {
+      "name": "a target the kind does not have",
+      "header": ["code"], "kind": ["site_code"], "required": [],
+      "explicit": { "code": "building" }, "error": true
+    },
+    {
+      "name": "a source the file does not have",
+      "header": ["code"], "kind": ["site_code"], "required": [],
+      "explicit": { "ref": "site_code" }, "error": true
+    }
+  ],
+  "duplicates": [
+    { "keys": ["S1", "S2", "S1", null, null, "S2", "S1"], "positions": [2, 5, 6] },
+    { "keys": [], "positions": [] }
+  ],
+  "totals": [
+    { "actions": ["new", "update", "same", "error", "new", null], "totals": { "rows": 6, "new": 2, "update": 1, "same": 1, "error": 1 } },
+    { "actions": [], "totals": { "rows": 0, "new": 0, "update": 0, "same": 0, "error": 0 } }
+  ],
+  "write": [
+    {
+      "columns": ["line", "site_code", "name", "errors"],
+      "rows": [["3", "S1", null, "name: is required"], ["4", "=X", " padded", "site_code: S1 appears more than once, \"twice\""]],
+      "csv": "﻿line,site_code,name,errors\r\n3,S1,,name: is required\r\n4,'=X,\" padded\",\"site_code: S1 appears more than once, \"\"twice\"\"\"\r\n"
+    }
+  ],
+  "errors": {
+    "IMPORT_KIND_UNKNOWN": 404,
+    "IMPORT_TOO_LARGE": 413,
+    "IMPORT_UNREADABLE": 400,
+    "IMPORT_EMPTY": 422,
+    "IMPORT_COLUMNS_MISSING": 422,
+    "IMPORT_MAPPING_INVALID": 400,
+    "IMPORT_STATE": 409,
+    "IMPORT_HAS_ERRORS": 409
+  }
+}

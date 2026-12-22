@@ -3,7 +3,7 @@ title: HTTP API
 description: The endpoints every application on the SDK serves under /egradx/**, the same in Java, Node and Python.
 ---
 
-An application on the SDK serves these endpoints itself, under its own base path (OIM's is `/api`, so its sign-in is `/api/egradx/auth/login`). Java, Node and Python serve the same paths, take the same bodies and answer the same JSON — the conformance suite checks it — so a frontend works with any of them. Events replay, scheduled jobs, approvals, translations, webhooks, connectors, live updates and search are served by Java only for now.
+An application on the SDK serves these endpoints itself, under its own base path (OIM's is `/api`, so its sign-in is `/api/egradx/auth/login`). Java, Node and Python serve the same paths, take the same bodies and answer the same JSON — the conformance suite checks it — so a frontend works with any of them. Events replay, scheduled jobs, approvals, translations, webhooks, connectors, live updates, search, imports, retention and the MQTT hooks are served by Java only for now. SCIM provisioning (`/egradx/scim/v2/**`, Java) follows the SCIM 2.0 standard rather than an OpenAPI contract: see [SCIM provisioning](/docs/guides/scim).
 
 <Cards>
   <Card title="Sign-in & identity" href="/docs/reference/http/auth">`/egradx/auth/**`: sign-in, sessions, accounts, organizations, users, roles, invitations, profiles.</Card>
@@ -20,6 +20,9 @@ An application on the SDK serves these endpoints itself, under its own base path
   <Card title="Connectors (Java)" href="/docs/reference/http/connectors">`/egradx/connectors/**`: an organization's connections to outside systems, tests, syncs and runs.</Card>
   <Card title="Live updates (Java)" href="/docs/reference/http/realtime">`/egradx/realtime/stream`: one server-sent events stream per tab, by topic, resumable.</Card>
   <Card title="Search (Java)" href="/docs/reference/http/search">`/egradx/search/**`: searching the caller's types, and reindexing a type.</Card>
+  <Card title="Imports (Java)" href="/docs/reference/http/import">`/egradx/import/**`: import kinds and templates, uploads, column mapping, dry runs, commits, progress and the errors CSV.</Card>
+  <Card title="Retention (Java)" href="/docs/reference/http/retention">`/egradx/retention/**`: data types and policies, dry runs, purges and their reports, legal holds.</Card>
+  <Card title="MQTT hooks (Java)" href="/docs/reference/http/mqtt">`/egradx/mqtt/hooks/**`: the EMQX authentication and authorisation hooks, called by the broker.</Card>
 </Cards>
 
 ## For every endpoint
@@ -30,4 +33,4 @@ An application on the SDK serves these endpoints itself, under its own base path
 - **Lists** page with `page` and `size` (sign-in and notifications) or with an opaque `cursor` (the audit trail). Your own new list endpoints use [egradx-api's cursor pages](/docs/guides/public-api#cursor-pages) in Java. A record's files come in one list of at most 200.
 - **Uploads** are `multipart/form-data`, with the file in the `file` part.
 
-The contracts behind these pages are `contracts/openapi/auth.yaml`, `audit.yaml`, `notification.yaml`, `files.yaml`, `probe.yaml`, `license.yaml`, `events.yaml`, `scheduler.yaml`, `approvals.yaml`, `i18n.yaml`, `webhooks.yaml`, `connectors.yaml`, `realtime.yaml` and `search.yaml` in the SDK's repository; the [browser client](/docs/guides/web) has typed calls generated from the first six.
+The contracts behind these pages are `contracts/openapi/auth.yaml`, `audit.yaml`, `notification.yaml`, `files.yaml`, `probe.yaml`, `license.yaml`, `events.yaml`, `scheduler.yaml`, `approvals.yaml`, `i18n.yaml`, `webhooks.yaml`, `connectors.yaml`, `realtime.yaml`, `search.yaml`, `import.yaml`, `retention.yaml` and `mqtt.yaml` in the SDK's repository; the [browser client](/docs/guides/web) has typed calls generated from the first six.

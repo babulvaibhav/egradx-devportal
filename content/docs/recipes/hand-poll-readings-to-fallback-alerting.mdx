@@ -1,0 +1,69 @@
+---
+title: Push a site's rules and hand over readings
+description: Give a site's probe its critical alarm rules, have every poll script hand its readings to fallback alerting, test the channels, and schedule the replay that brings what was sent offline back to the app.
+---
+
+<Parity id="probe.fallback-alerting" />
+
+When the site loses its internet, the chilled-water temperature and the server room door must still reach on-call. The [fallback alerting pack](/docs/guides/fallback-alerting) checks a few rules on the probe while it can't reach the app; your app pushes the rules and your poll scripts feed it.
+
+## 1. Set a channel and test it
+
+On the pack's settings, set at least one channel, such as email through the site's relay (`smtpHost`, `mailFrom`, `mailTo`) or SMS through the site's GSM gateway (`smsUrl` with `{to}` and `{text}`, `smsTo`). Then run `pack.egradx.fallback-alerting.send-test-alert`: each channel gets a test message, and the run's log says what failed and what to check.
+
+## 2. Push the site's rules
+
+Your app picks the site's critical alarm rules and sends them, kept on disk on the probe:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.fallback-alerting.set-rules", "probeId": "'"$PROBE_ID"'",
+        "parameters": { "rules": "[{\"id\":\"chw-high\",\"name\":\"Chilled water too warm\",\"point\":\"ahu1.chw-temp\",\"condition\":\">\",\"value\":12,\"forSeconds\":300,\"severity\":\"critical\"},{\"id\":\"ups-silent\",\"name\":\"UPS not reporting\",\"point\":\"ups*\",\"condition\":\"stale\",\"staleSeconds\":600}]" },
+        "correlation": "site-7/fallback-rules" }'
+```
+
+`rules` replaces the app's earlier list (at most 200). Send it again whenever the site's rules change. Keep the list short: these are the alarms someone must get out of bed for.
+
+## 3. Hand the readings over in every poll
+
+Add one call to each poll script, after it reads its points. Point ids must match the rules' `point`:
+
+```js title="poll-ahu.js"
+// needs: ["bacnet", "fallback-alerting"]
+let points = serviceParameters.get('points');
+if (typeof points === 'string') points = JSON.parse(points);
+const result = bacnet.poll({ device: String(serviceParameters.get('device')), points: points });
+const readings = [];
+const list = result.get('readings');
+for (let i = 0; i < list.size(); i++) {
+  const r = list.get(i);
+  if (r.get('quality') === 'good') readings.push({ id: String(r.get('id')), value: r.get('value') });
+}
+fallbackAlerting.record(readings);
+result
+```
+
+The same works after `modbus.poll`, an SNMP read or a LoRaWAN drain. The probe keeps the latest value and the last 60 readings of each point, so `forSeconds` counts time that passed before the outage too. Keep the poll's work `runOffline: true`, so readings keep arriving while the app is away.
+
+## 4. Schedule the replay
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.fallback-alerting.replay-on-reconnect", "probeId": "'"$PROBE_ID"'",
+        "kind": "standard", "runOffline": false, "runTimeoutSeconds": 50,
+        "schedule": { "type": "cron", "cron": "10 * * * * ?" } }'
+```
+
+**`runOffline: false`** is the point: the script doesn't run while the probe is offline, so its first run after the link returns sends the record. Each alert (`egradx-fallback-alerting/1`) has `kind` (`raised`, `repeat`, `cleared` or `test`), `sentWhileOffline`, `linkDownSince` and one outcome per channel; store them in your alarm history so people see what was sent while the app was away.
+
+## 5. Check it
+
+Run **Try it** (`alerting-status`) on the probe: it lists the channels, the rules, the link and `wouldFire`. For a real test, set `mode` to `always` for a few minutes, or take the probe's machine off the internet (not the LAN) for more than two minutes.
+
+## Rules
+
+- Rules come from your app; the pack's **Rules** setting is for administrators' additions.
+- Hand over only good readings, with the same point ids your rules use.
+- Never send alerts from your own probe script: the pack deduplicates, caps the hour and keeps the record.

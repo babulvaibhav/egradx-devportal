@@ -30,6 +30,14 @@ description: The Java SDK's modules and features that Node and Python don't have
 | `egradx-realtime` | server-sent events to browsers by topic, with rules, fan-out and resume, `/egradx/realtime/stream` ([live updates](/docs/guides/realtime)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, reload or poll for now |
 | `egradx-render` | PDFs from HTML templates, DOCX, Office to PDF, CSV and XLSX, stamping, signed manifests ([documents and exports](/docs/guides/render)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, a library of your choice, following `contracts/render/README.md` for CSV |
 | `egradx-search` | one search API over PostgreSQL full text, access lists, facets, reindex, `/egradx/search` ([search](/docs/guides/search)) | ✓ (added 2026-12-22; arrives with the next republish) | in Node and Python, PostgreSQL full text in your own queries |
+| `egradx-timeseries` | readings per organization on TimescaleDB or plain PostgreSQL: rollups, downsampling, last values, retention, Kafka ingestion ([time series](/docs/guides/timeseries)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, follow `contracts/timeseries/README.md` (the same tables and SQL) |
+| `egradx-mqtt` | devices on EMQX: credentials, the auth and ACL hooks, a bridge to Kafka or handlers, acknowledged commands, `/egradx/mqtt/hooks` ([MQTT devices](/docs/guides/mqtt)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, follow `contracts/mqtt/README.md` |
+| `egradx-import` | CSV and XLSX imports of your own records: kinds, mapping, preview, dry run, commit, errors CSV, `/egradx/import` ([CSV and Excel imports](/docs/guides/importing-records)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, follow `contracts/import/README.md` |
+| `egradx-retention` | retention policies per data type and organization, a nightly purge, legal holds, reports, `/egradx/retention` ([data retention](/docs/guides/data-retention)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, a scheduled delete of your own following `contracts/retention/README.md` |
+| `egradx-scim` | a SCIM 2.0 server on egradx-auth: users, groups to roles, deprovisioning, `/egradx/scim/v2` ([SCIM provisioning](/docs/guides/scim)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, invitations and the admin import |
+| `egradx-ratelimit` | rate limits per IP, user, organization or API key, the RateLimit headers, Redis or local, quotas, plan tiers ([rate limits and quotas](/docs/guides/rate-limits)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, limit at the proxy (nginx `limit_req`) for now |
+| `egradx-assistant-knowledge` | the assistant answers from help pages, records and files: chunks in PostgreSQL, full text and pgvector, a retrieval gate on live access, citations, `/egradx/assistant/knowledge` ([assistant knowledge](/docs/guides/assistant-knowledge)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, tools only; the chunker and gate are reference code in their tests |
+| `egradx-assistant-mcp` | the assistant's read tools for outside agents over MCP, as the caller, `/egradx/assistant/mcp` ([assistant MCP server](/docs/guides/assistant-mcp)) | ✓ (added 2026-12-23; arrives with the next republish) | in Node and Python, none yet |
 
 **Java-only features of shared modules**, added 2026-12-22 and arriving with the next republish; Node and Python follow the same contracts later:
 
@@ -43,6 +51,16 @@ description: The Java SDK's modules and features that Node and Python don't have
 | A service account's allowed networks | egradx-auth | [service accounts](/docs/guides/service-accounts#allowed-networks-java) |
 | The admin import of organizations, roles and users, with set-password emails | egradx-auth | [importing users](/docs/guides/importing-users) |
 | Staging then promote, encryption per organization, retention and legal hold | `egradx-file-storage` | [files](/docs/guides/files#staging-then-promote-java) |
+
+**Java-only features of shared modules added 2026-12-23**, arriving with the next republish; Node and Python follow the same contracts later:
+
+| Feature | Module | Guide |
+|---|---|---|
+| Single sign-on per organization (OIDC and SAML 2.0, verified domains, enforcement, JIT, group mapping) | egradx-auth | [single sign-on](/docs/guides/single-sign-on) |
+| Quiet hours and digests, on-call schedules and escalation, India DLT on SMS, the voice channel | `egradx-notification` | [notifications](/docs/guides/notifications#quiet-hours-and-digests-java) |
+| The audit hash chain with signed daily anchors, and SIEM export (syslog, HTTPS, Splunk HEC) | `egradx-audit` | [audit](/docs/guides/audit#tamper-evidence-the-hash-chain-java) |
+| Built-in OpenAI, Azure OpenAI, local (Ollama) and gateway providers, endpoints per organization | `egradx-assistant` | [the assistant](/docs/guides/assistant#providers) |
+| Listener ports for packs, relay mode for DMZ probes | `egradx-probe-service` | [listener ports and relay mode](/docs/guides/listener-ports-and-relay) |
 
 ## What doesn't work
 

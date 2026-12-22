@@ -64,11 +64,16 @@
         "capability": "licensing"
       },
       {
-        "name": "egradx-assistant",
-        "coordinate": "com.egradx:egradx-assistant",
-        "description": "The in-app assistant.",
-        "docs": "/docs/guides/assistant",
-        "capability": "assistant"
+        "name": "egradx-assistant-knowledge",
+        "coordinate": "com.egradx:egradx-assistant-knowledge",
+        "description": "Knowledge for the in-app assistant.",
+        "docs": "/docs/guides/assistant-knowledge"
+      },
+      {
+        "name": "egradx-assistant-mcp",
+        "coordinate": "com.egradx:egradx-assistant-mcp",
+        "description": "The in-app assistant's tools for outside agents over the Model Context Protocol.",
+        "docs": "/docs/guides/assistant-mcp"
       },
       {
         "name": "egradx-tenancy",
@@ -80,7 +85,7 @@
         "name": "egradx-tenancy-test",
         "coordinate": "com.egradx:egradx-tenancy-test",
         "description": "EGRADX tenancy test kit.",
-        "docs": "/docs/guides/java-only"
+        "docs": "/docs/guides/multi-tenancy"
       },
       {
         "name": "egradx-scheduler",
@@ -141,6 +146,42 @@
         "coordinate": "com.egradx:egradx-search",
         "description": "EGRADX search (ADR-012).",
         "docs": "/docs/guides/search"
+      },
+      {
+        "name": "egradx-timeseries",
+        "coordinate": "com.egradx:egradx-timeseries",
+        "description": "EGRADX time series.",
+        "docs": "/docs/guides/timeseries"
+      },
+      {
+        "name": "egradx-mqtt",
+        "coordinate": "com.egradx:egradx-mqtt",
+        "description": "EGRADX MQTT.",
+        "docs": "/docs/guides/mqtt"
+      },
+      {
+        "name": "egradx-import",
+        "coordinate": "com.egradx:egradx-import",
+        "description": "EGRADX import.",
+        "docs": "/docs/guides/importing-records"
+      },
+      {
+        "name": "egradx-retention",
+        "coordinate": "com.egradx:egradx-retention",
+        "description": "EGRADX retention.",
+        "docs": "/docs/guides/data-retention"
+      },
+      {
+        "name": "egradx-scim",
+        "coordinate": "com.egradx:egradx-scim",
+        "description": "EGRADX SCIM 2.0 (RFC 7643/7644) server.",
+        "docs": "/docs/guides/scim"
+      },
+      {
+        "name": "egradx-ratelimit",
+        "coordinate": "com.egradx:egradx-ratelimit",
+        "description": "EGRADX rate limits and quotas.",
+        "docs": "/docs/guides/rate-limits"
       }
     ],
     "node": [

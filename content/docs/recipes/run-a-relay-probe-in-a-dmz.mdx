@@ -1,0 +1,52 @@
+---
+title: Run a relay probe in a DMZ
+description: Probes on a plant network that can't reach the hub connect through a probe in the DMZ, which carries their calls over its own outbound connection — without being able to read them.
+---
+
+<Parity id="probe.relay" />
+
+A factory's control network may reach the DMZ but never the internet, so its probes can't reach your hub. A probe in the DMZ can: turn [relay mode](/docs/guides/listener-ports-and-relay#relay-mode) on for it and point the inner probes at it. Added 2026-12-23, in Java's probe service and the probe program, built in the repository.
+
+## 1. Set up the relay probe
+
+[Install and enrol a probe](/docs/recipes/set-up-a-probe-on-a-machine) on a machine in the DMZ, as usual. It connects out to the hub; nothing else is needed on it.
+
+## 2. Turn relay mode on for it
+
+```bash
+curl -X PUT https://ops.example.com/api/egradx/probe/probes/$RELAY_ID/relay \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"enabled": true, "port": 7443, "allowedSources": ["10.30.0.0/16"], "maxProbes": 50}'
+```
+
+It needs `egradx.probe.manage`. The probe opens port 7443 within seconds; `GET .../probes/$RELAY_ID/network` shows the relay `open`.
+
+## 3. Open the firewall, inbound from the plant only
+
+Allow TCP 7443 **from the plant network to the relay**, and nothing else new. The relay keeps connecting out to the hub as before.
+
+## 4. Enrol the inner probes through the relay
+
+Create an enrolment token for the plant's cluster, then on each plant machine:
+
+```sh
+egradx-probe enrol --hub http://relay-dmz.example.local:7443 --token egpe_<token>
+```
+
+The inner probe signs in with its own keys and pins the hub's keys from the token, so the relay can't read, change or pose as anything. `GET .../probes/$RELAY_ID/network` lists the probes connected through it; each inner probe's own network view names the relay it came `via`.
+
+## 5. Check it
+
+On the relay, `egradx-probe doctor`:
+
+```text
+OK    Relay          TCP 7443 on 0.0.0.0: open, 3 probes connected through it
+```
+
+On an inner probe, `status` says `Connected to http://relay-dmz.example.local:7443 — healthy`. If it says **Needs attention** with `PROBE_RELAY_REFUSED`, relay mode is off, the relay is offline or disabled, or the probe belongs to another organization; with `PROBE_RELAY_SOURCE_REFUSED`, its address isn't in `allowedSources`.
+
+## Rules
+
+- One hop only: never chain relays.
+- Keep `allowedSources` to the inner networks, and the firewall the same.
+- For TLS on the relay hop, give the relay a key store ([the probe program](/docs/guides/probe-program#running-a-relay-in-the-dmz)) and use `https://` on the inner probes.

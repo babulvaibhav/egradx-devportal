@@ -1,0 +1,93 @@
+---
+title: Store and chart sensor readings
+description: Java. Write a building's sensor readings in batches, chart a week of them in at most 500 points, show each point's current value, and backfill old readings — on TimescaleDB, or plain PostgreSQL on a laptop.
+---
+
+<Parity id="blocks.timeseries" />
+
+The facilities app receives temperature readings from air-handling units and needs a chart per point and a "now" column on the points list. [egradx-timeseries](/docs/guides/timeseries) keeps the readings and answers both. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-timeseries</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  timeseries:
+    enabled: true
+    engine: auto            # TimescaleDB in production; plain PostgreSQL on a laptop, with a warning
+```
+
+On a server with TimescaleDB, ask the DBA to `CREATE EXTENSION timescaledb` in the application's database once, or set `create-extension: true` if the application's user may.
+
+## 2. Write readings as they come
+
+```java title="PointHistory.java"
+@Service
+class PointHistory {
+  private final EgradxTimeseries ts;
+
+  PointHistory(EgradxTimeseries ts) { this.ts = ts; }
+
+  void store(UUID orgId, List<Reading> batch) {
+    EgradxWriteResult r = ts.write(orgId, batch.stream()
+        .map(x -> EgradxPoint.of(x.pointId(), x.at(), x.value()))
+        .toList());
+    if (r.rejected() > 0) log.warn("{} readings skipped: {}", r.rejected(), r.problems());
+  }
+}
+```
+
+The point id is your own (the point's UUID). A bad reading is skipped, not the batch; the same batch sent twice stores each reading once. If your series have names rather than ids, use `EgradxSeries.id(orgId, "ahu-3/supply-temp")`.
+
+## 3. Chart a range
+
+```java title="PointHistory.java"
+EgradxRollup chart(UUID orgId, UUID pointId, Instant from, Instant to) {
+  return ts.rollup(orgId, EgradxSeriesQuery.range(pointId, from, to).maxPoints(500));
+}
+```
+
+```java title="PointController.java"
+@GetMapping("/points/{id}/chart")
+@PreAuthorize("hasAuthority('facilities.point.read')")
+List<EgradxBucket> chart(@PathVariable UUID id, @RequestParam Instant from, @RequestParam Instant to) {
+  UUID orgId = currentTenant.organizationId();
+  points.requireVisible(orgId, id);                       // your own rule: may this person see this point?
+  return history.chart(orgId, id, from, to).series().get(id);
+}
+```
+
+- Each bucket has `start`, `avg`, `min`, `max`, `sum` and `count`; draw `avg` and shade `min` to `max`.
+- A week in 500 points is hourly buckets, read from the hourly rollup: cheap, and still there after raw readings expire (90 days by default).
+- The library serves no endpoint: the permission and the point check are yours.
+
+## 4. The current value of each point
+
+```java title="PointHistory.java"
+Map<UUID, EgradxPoint> now(UUID orgId, List<UUID> pointIds) {
+  return ts.last(orgId, pointIds);   // a point that never reported is absent
+}
+```
+
+The newest reading is found however old it is, so a sensor silent for a week still shows its last value; compare its `ts()` with now to mark it stale.
+
+## 5. Backfill old readings
+
+```java title="Backfill.java"
+ts.write(orgId, oldPoints);                                        // any age; duplicates are ignored
+ts.refreshRollup(Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-12-01T00:00:00Z"));
+```
+
+Recompute the hourly buckets of the range you loaded, so charts over it read the new readings.
+
+## Rules
+
+- Never keep readings in a table of your own: write them with `EgradxTimeseries.write`, which skips bad points and ignores duplicates.
+- Always pass the caller's organization, and check which points the caller may see before you answer.
+- Chart with `maxPoints` or a bucket, never by loading every reading; `TIMESERIES_TOO_MANY_POINTS` means ask for less.

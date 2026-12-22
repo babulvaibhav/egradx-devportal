@@ -16,6 +16,7 @@ The same sliding window as the in-memory limiter, counted in Redis:
 |---|---|---|
 | `<prefix>auth:attempts:key:<key>\|<address>` | sorted set | one member per failure of `<key>` (`login:<identifier>` or `password:<user id>`) from `<address>` (`-` when there is none) |
 | `<prefix>auth:attempts:address:<address>` | sorted set | one member per failure from `<address>`, whatever the key |
+| `<prefix>ratelimit:<rule>:<key>` | hash | egradx-ratelimit's bucket or window state for one rule and key, updated by one Lua script per request (contracts/ratelimit/README.md) |
 
 - A member is `<epoch ms>-<random>`, its score the epoch milliseconds of the failure.
 - **Before reading**, members older than the window are removed (`ZREMRANGEBYSCORE key -inf <now - window>`).
@@ -66,6 +67,7 @@ Nothing fails because Redis does. Each SDK logs the failure (at most once a minu
 | | carries on as |
 |---|---|
 | attempt limits | not counted: sign-in is allowed, and failures are not recorded |
+| rate limits | enforced in process per replica (each replica allows its share of the limit); failures counted on `egradx.redis.failures{operation=ratelimit}` |
 | role-authorities changes | each other instance's cache expires the entry within its TTL (60 s by default) |
 | in-app notifications | pushed to this instance's live streams only; the others see them on their next load |
 | probe nudges | the instance holding the probe's stream finds the work at its next poll (every 5 s by default) |

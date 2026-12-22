@@ -1,0 +1,85 @@
+---
+title: Prove your audit trail to an auditor
+description: Java. Turn on the audit hash chain with a signing key, send every record and each day's signed anchor to Splunk, and let an auditor check the chain with the public key, from the API or the command line.
+---
+
+<Parity id="audit.chain" />
+
+An auditor asks: "how do we know nobody with database access changed this trail?" With the [hash chain](/docs/guides/audit#tamper-evidence-the-hash-chain-java) every record is linked to the one before, each day's head is signed, and a copy of each signature leaves the database for your SIEM. It is in `egradx-audit` (Java, added 2026-12-23).
+
+## 1. Make a signing key
+
+```bash
+openssl genpkey -algorithm ed25519 -out audit-anchor.pem
+openssl pkey -in audit-anchor.pem -pubout -out audit-anchor.pub.pem   # for the auditor
+```
+
+Keep the private key out of the database and out of the repository: an environment variable, or an [egradx-secrets](/docs/guides/secrets) credential with the entry `privateKey`.
+
+## 2. Turn on the chain and the export
+
+```yaml title="application.yml"
+egradx:
+  audit:
+    chain:
+      enabled: true
+      anchor:
+        private-key: ${EGRADX_AUDIT_ANCHOR_KEY}    # or credential: audit-anchor
+        key-id: 2026-12
+    siem:
+      destinations:
+        splunk:
+          type: splunk-hec
+          url: https://splunk.example.net:8088
+          token: ${SPLUNK_HEC_TOKEN}
+          index: audit
+```
+
+From the next start every new record is chained (records from before are not). At the end of each day (UTC, or `chain.anchor.zone`) each organization's chain head is signed and recorded as `audit.chain.anchored`; that record, like every other, is sent to Splunk in its own transaction's queue and retried until Splunk takes it.
+
+## 3. Check it yourself
+
+```bash
+curl https://ops.example.com/api/egradx/audit/chain/verify -H "Authorization: Bearer $TOKEN"
+# {"status": "INTACT", ...}   or "BROKEN" with the first break: kind and position
+curl https://ops.example.com/api/egradx/audit/chain/key -H "Authorization: Bearer $TOKEN"
+# {"algorithm": "Ed25519", "keyId": "2026-12", "publicKey": "-----BEGIN PUBLIC KEY-----..."}
+```
+
+Both need `egradx.audit.read` and check the caller's organization; a platform administrator uses `/egradx/audit/platform/chain/verify?organizationId=…`. Long chains are checked in parts: follow `nextPosition`. After each daily anchor the library also checks the new links itself, and alerts through `egradx.audit.chain.broken` (the default alert `EgradxAuditChainBroken`).
+
+## 4. Let the auditor check without your application
+
+The auditor gets read-only database access, the public key and your retention periods, and runs the check from the application's libraries:
+
+```bash
+export EGRADX_AUDIT_DB_PASSWORD=…
+java -cp "app/lib/*" com.egradx.audit.chain.EgradxAuditChainCli \
+  --url jdbc:postgresql://db.example.net:5432/ops --user auditor \
+  --organization 0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70 \
+  --key 2026-12=audit-anchor.pub.pem --retention 7y
+echo $?   # 0 intact or empty, 1 broken, 2 error
+```
+
+Then they compare the anchors the check reports with the `audit.chain.anchored` events Splunk received on those days: someone able to rewrite the database could rebuild a chain, but not the anchors Splunk already holds, nor sign new ones without the key.
+
+## 5. Rotating the key
+
+Give the new key a new `key-id` and keep the old public key so older anchors still verify:
+
+```yaml
+egradx:
+  audit:
+    chain:
+      anchor:
+        private-key: ${EGRADX_AUDIT_ANCHOR_KEY_2027}
+        key-id: 2027-06
+        public-keys:
+          2026-12: ${EGRADX_AUDIT_ANCHOR_PUB_2026}
+```
+
+## Rules
+
+- Never update or delete audit rows by hand, even to fix one: the chain will report it, and should.
+- Keep the anchor key outside the database, and anchors outside it too (a SIEM, or a copy of each day's `audit.chain.anchored`).
+- A record removed by retention is counted, not a break; give the checker the same retention periods.

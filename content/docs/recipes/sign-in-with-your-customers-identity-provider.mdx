@@ -1,0 +1,98 @@
+---
+title: Sign in with your customer's identity provider
+description: Java. A customer's people sign in with their company's Microsoft Entra ID — an OIDC connection for their organization, their email domain proved by DNS, groups mapped to roles, and SSO required.
+---
+
+<Parity id="identity.sso" />
+
+Example Ltd uses Microsoft Entra ID and wants every `@example.com` person to sign in to your application with it, landing in the right role, and nobody to use a password any more. [Single sign-on per organization](/docs/guides/single-sign-on) does it, set up by Example Ltd's own administrator. It is in `egradx-auth` (Java, added 2026-12-23).
+
+## 1. Turn it on, once for the application
+
+```yaml title="application.yml"
+egradx:
+  auth:
+    sso:
+      enabled: true
+    oidc:
+      callback-base-url: https://ops.example.com/api
+    links:
+      base-url: https://ops.example.com
+```
+
+The keys passphrase (`egradx.security.crypto.passphrase`) must be set too; it seals the client secrets when [egradx-secrets](/docs/guides/secrets) is not in the application.
+
+## 2. The organization's administrator adds the connection
+
+In Entra ID, register an application (a web app, with a client secret). Then, signed in as an administrator of Example Ltd (`egradx.security.manage`):
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/auth/my/sso/connections -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{
+    "name": "Example Entra ID", "protocol": "OIDC",
+    "oidcIssuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+    "oidcClientId": "<application id>", "oidcClientSecret": "<secret>",
+    "enabled": true, "jitEnabled": true, "jitRoleId": "<Staff role id>" }'
+```
+
+The answer's `oidc.redirectUri` (`https://ops.example.com/api/egradx/auth/sso/<id>/oidc/callback`) goes into Entra ID as the app's redirect URI. The secret is sealed and never answered again (`clientSecretSet: true`).
+
+## 3. Prove the domain
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/auth/my/sso/domains -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"domain": "example.com"}'
+# → dnsRecordName "_egradx-verification.example.com", dnsRecordValue "egradx-domain-verification=…"
+```
+
+Publish that TXT record at Example Ltd's DNS, then verify and point the domain at the connection:
+
+```bash
+curl -X POST  https://ops.example.com/api/egradx/auth/my/sso/domains/$DOMAIN/verify -H "Authorization: Bearer $TOKEN"
+curl -X PATCH https://ops.example.com/api/egradx/auth/my/sso/domains/$DOMAIN -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d "{\"connectionId\": \"$CONNECTION\"}"
+```
+
+A record not found yet is `SSO_DOMAIN_VERIFICATION_FAILED`: DNS can take a while; try again.
+
+## 4. Map groups to roles
+
+Entra ID sends group names in the `groups` claim when the app is set to emit them. Map `Engineering` to your Developer role:
+
+```bash
+curl -X PUT https://ops.example.com/api/egradx/auth/my/sso/connections/$CONNECTION/group-mappings \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"mappings": [ {"group": "Engineering", "roleId": "<Developer role id>", "priority": 10} ]}'
+```
+
+At every sign-in the lowest-priority match sets the role; no match gives the JIT role. The administrator can only map roles whose permissions they hold.
+
+## 5. Send people to their provider from the sign-in page
+
+```ts title="signIn.ts"
+export async function continueWithEmail(email: string) {
+  const res = await fetch('/api/egradx/auth/sso/discover', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, returnTo: '/dashboard' }),
+  });
+  const found = await res.json();
+  if (found.sso) {
+    window.location.href = `/api${found.startPath}`;   // to Entra ID and back
+    return;
+  }
+  showPasswordField();                                 // no connection for this domain
+}
+```
+
+The provider returns to your frontend callback page with a one-time `code`, which the [web packages](/docs/guides/web) exchange at `POST /egradx/auth/oidc/exchange` as for any provider. Treat a password sign-in answered with `SSO_REQUIRED` the same way: follow `details.startPath`.
+
+## 6. Require it
+
+When everyone has signed in once, set `"enforced": true` on the connection (`PUT /egradx/auth/my/sso/connections/{id}`, sending the other fields again; leaving out the secret keeps it). From then on `@example.com` people get `SSO_REQUIRED` for a password, an emailed code or another provider. Example Ltd's Admins keep password access while `egradx.auth.sso.admin-bypass` is on, so a broken provider cannot lock them out; guests on other domains sign in as before.
+
+## Rules
+
+- Never build an SSO table, a SAML parser or a per-customer OIDC client of your own: connections, domains and mappings live in egradx-auth.
+- Trust a provider's email only through a verified domain; the SDK refuses others (`SSO_DOMAIN_NOT_VERIFIED`).
+- Keep an Admin able to get in when you turn on `enforced`.

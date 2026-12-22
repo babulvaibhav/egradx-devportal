@@ -1,0 +1,143 @@
+---
+title: Rate limits and quotas
+description: Java. egradx-ratelimit limits requests per IP, user, organization, API key or route — token bucket, fixed or sliding window, the standard RateLimit headers and 429 — in process by default, shared through Redis when you have it, never broken by Redis being down; plus quotas per hour, day or month, and plan tiers from the licence.
+---
+
+<Parity id="blocks.ratelimit" />
+
+## What it is
+
+A sign-in endpoint hammered from one address, a customer's script calling a report every second, a free plan that should export 100 times a month: `egradx-ratelimit` answers all three the same way:
+
+- **Limits by key:** the client address, the user, the organization, the API key (a service account), everyone at once, or a combination (`org+ip`).
+- **Three algorithms:** token bucket (the default), fixed window and sliding window.
+- **Rules in configuration** for paths, and `@EgradxRateLimit` on a handler; configuration overrides an annotation of the same name, so limits change without a release.
+- **The standard answer:** `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` on every response a rule covers; 429 `RATE_LIMITED` with `Retry-After` when spent.
+- **All or nothing:** a request under several limits draws from all of them, or from none when any is spent.
+- **In process by default,** with a share per replica; **shared through Redis** with `store: redis`, falling back to the local share while Redis is down. Redis is never required.
+- **Quotas:** units per calendar hour, day, week, month or year, counted exactly in PostgreSQL; 429 `QUOTA_EXCEEDED`.
+- **Plan tiers** from the organization's licence: a rule takes its limit from a licence limit.
+
+It is a Java module of its own, `egradx-ratelimit`, added 2026-12-23; it arrives with the next republish. It serves no endpoint of its own. The rules are `contracts/ratelimit/README.md`, with `contracts/test-vectors/ratelimit-algorithms.json` for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-ratelimit</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  ratelimit:
+    enabled: true                  # off by default
+    trusted-proxies: [10.0.0.0/8]  # whose X-Forwarded-For is believed
+    rules:
+      anonymous:
+        paths: [/api/**]
+        key: ip
+        limit: 20                  # per period, PT1M by default
+      signed-in:
+        paths: [/api/**]
+        key: user
+        limit: 600
+```
+
+The quota table `egradx_ratelimit_quota` is migrated with the history table `egradx_ratelimit_schema_history` when there is a `DataSource` (`quota.store: auto`); without one, quotas count in memory.
+
+## Rules
+
+```java title="ReportController.java"
+@EgradxRateLimit(key = "user", limit = 600, per = "PT1M")
+@GetMapping("/api/reports")
+List<Report> reports() { … }
+
+@EgradxRateLimit(name = "exports", key = "org", limit = 10, per = "PT1H", licenseLimit = "exports.per-hour")
+@PostMapping("/api/exports")
+Export export(…) { … }
+```
+
+| Rule key (`rules.<name>.*`) | Default | What it does |
+|---|---|---|
+| `paths`, `methods` | none, all | path patterns and HTTP methods; a rule without paths overrides the annotation of that name |
+| `key` | `user` | who is counted: `ip`, `user`, `org`, `api-key`, `global`, joined with `+` |
+| `limit`, `period` | none, `PT1M` | units per period |
+| `algorithm` | `token-bucket` | or `fixed-window`, `sliding-window` |
+| `license-limit` | none | a licence limit giving the plan tier |
+| `enabled` | `true` | turn a rule off |
+
+- **Who is counted:** `user` is the signed-in user or service account, and the client address when signed out; `org` and `api-key` rules don't apply to requests without one.
+- **The client address** is the connection's. Only when that is a trusted proxy is `X-Forwarded-For` read, from the right, skipping trusted proxies; a client can never choose its own key. Behind nginx, list it in `trusted-proxies`, or let Spring resolve the address (`server.request.header.forwarded.strategy: framework`).
+- **Order:** the filter runs after Spring Security (`filter-order` -90), so the caller is known.
+- **Several rules on one request:** the headers describe the tightest.
+- **Plan tiers:** with `license-limit`, a positive licence value replaces the rule's limit, unlimited skips the rule, 0 or not listed keeps the rule's. The organization's licence is read, else the deployment's ([licensing](/docs/guides/licensing)).
+
+## Algorithms
+
+| Algorithm | Counts | Good for |
+|---|---|---|
+| `token_bucket` | a bucket of `limit` tokens refilled at `limit` per `period`, starting full | bursts allowed, a steady average (APIs) |
+| `fixed_window` | a count per window aligned to the epoch | simple caps ("20 a minute") |
+| `sliding_window` | this window plus the last weighted by its overlap | smooth caps without a burst at window edges |
+
+The decision's `reset` and `retryAfter` follow `contracts/ratelimit/README.md` exactly; header values are whole seconds, rounded up.
+
+## Several instances
+
+- **`store: local`** (default): each replica keeps its own counts in a bounded cache (`max-keys`). With `replicas: n` each enforces its share, ceil(limit ÷ n), so together they stay near the limit with nothing shared.
+- **`store: redis`**: one Lua script draws from every limit at once, atomically, under `<egradx.redis.key-prefix>ratelimit:<key>`; instances sharing the prefix share limits. See [several instances](/docs/recipes/two-instances).
+- **Redis down:** the request is decided by the local share, the failure counted on `egradx.redis.failures` (`operation=ratelimit`) and logged at most once a minute. Nothing is copied back when Redis returns.
+
+## Limits from code, and quotas
+
+```java title="Exports.java"
+// gRPC, jobs, anything that isn't an HTTP route: throws RATE_LIMITED when spent
+limiter.require(List.of(EgradxRateLimiter.Limit.perMinute("sync|org:" + orgId, 30)));
+
+// 100 exports a month per organization: throws QUOTA_EXCEEDED when used up
+quotas.require("exports:" + orgId, EgradxQuotaPeriod.MONTH, 100, 1);
+EgradxQuotas.Usage usage = quotas.usage("exports:" + orgId, EgradxQuotaPeriod.MONTH, 100);   // used, remaining, resetsAt
+```
+
+- **Quotas** count per calendar period (`HOUR`, `DAY`, `WEEK` from Monday, `MONTH`, `YEAR`) in `quota.zone`. A refused consumption changes nothing; with a database the count is exact across replicas and survives restarts.
+- **Old periods** are removed only when you call `quotas.purge(before)`, from a [scheduled job](/docs/guides/scheduler) of yours.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `RATE_LIMITED` | 429 | a limit is spent (`details.limit`, `retryAfter`); `Retry-After` in seconds |
+| `QUOTA_EXCEEDED` | 429 | a quota is used up for the period (`details.period`, `limit`, `used`, `resetsAt`); `Retry-After` counts to the next period |
+
+Both are the [error envelope](/docs/reference/errors). The module adds no permissions, audit actions or licence feature; plan tiers read licence limits only.
+
+## Configuration
+
+| Key (`egradx.ratelimit.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the module on |
+| `store` | `local` | `local` or `redis` |
+| `replicas` | `1` | replicas sharing a limit with the local store |
+| `max-keys` | `100000` | keys the local store remembers |
+| `trusted-proxies` | none | proxies (addresses or CIDR ranges) whose `X-Forwarded-For` is believed |
+| `filter-order` | `-90` | the servlet filter's order, after Spring Security |
+| `rules.<name>.*` | none | the rules above |
+| `quota.store`, `quota.zone` | `auto`, `UTC` | `auto` (the database when there is one), `jdbc` or `memory`; the zone periods start in |
+| `schema.migrate` | `true` | apply the quota table at start |
+
+All keys are on [configuration](/docs/reference/configuration#rate-limits-and-quotas-egradx-ratelimit). Metrics: `egradx.ratelimit.decisions` (`rule`, `outcome`), `egradx.ratelimit.quota.decisions` (`quota`, `outcome`).
+
+## Guarantees and limits
+
+- **Same answer in every language:** algorithms, the replica share and all-or-nothing are pinned by `contracts/test-vectors/ratelimit-algorithms.json`.
+- **Client clock:** times are the instance's clock, with Redis too; keep replicas on NTP.
+- **While Redis is down** a client spread over n replicas gets about the limit with `replicas: n`, or up to n times it with `replicas: 1`.
+- Service accounts are limited only by rules that count them (`api-key`, or `user` by their id); exempting them is a rule choice.
+- **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge; Node and Python.
+
+## See also
+
+- [Recipe: limit an API by plan](/docs/recipes/limit-an-api-by-plan)
+- [Licensing](/docs/guides/licensing) · [Several instances](/docs/recipes/two-instances) · [Configuration](/docs/reference/configuration#rate-limits-and-quotas-egradx-ratelimit)

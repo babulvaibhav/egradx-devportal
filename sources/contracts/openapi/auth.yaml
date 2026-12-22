@@ -28,6 +28,10 @@ tags:
     \ comes from the token, not the URL. Reading needs `egradx.user.read`, changing\
     \ needs `egradx.user.manage`."
   name: "Your organization: users"
+- description: "The organization's own identity providers (OpenID Connect or SAML\
+    \ 2.0), the provider groups that give roles, and the email domains it has proved.\
+    \ Needs `egradx.security.manage`."
+  name: "Your organization: single sign-on"
 - description: "The member profile routes with the organization in the URL, for an\
     \ administrator acting on an organization other than their session's: in practice\
     \ the platform administrator. Each needs the usual user authority plus membership\
@@ -84,6 +88,11 @@ tags:
 - description: "The permission vocabulary roles are built from: global, the same for\
     \ every organization."
   name: Permissions
+- description: "Signing in through an organization's own identity provider, over OpenID\
+    \ Connect or SAML 2.0: finding it from an email, the round trip, and the SAML\
+    \ service provider's metadata. All public. The round trip ends like a provider\
+    \ sign-in: exchange the code at `POST /egradx/auth/oidc/exchange`."
+  name: Single sign-on
 - description: "Organizations, their roles and their users from another system, for\
     \ the scripts that move an existing account across once. Needs `egradx.organization.import`,\
     \ which only a role in the platform organization can hold."
@@ -1408,6 +1417,261 @@ paths:
       summary: Link a provider
       tags:
       - Your account
+  /egradx/auth/my/sso/connections:
+    get:
+      operationId: listSsoConnections
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxSsoConnectionDto"
+          description: OK
+      summary: List the organization's SSO connections
+      tags:
+      - "Your organization: single sign-on"
+    post:
+      description: "`protocol` `OIDC` (issuer, client id and secret) or `SAML` (the\
+        \ provider's entity id, single sign-on URL and signing certificates). The\
+        \ answer carries the redirect URI, or the entity id, assertion consumer service\
+        \ URL and metadata URL, to give the provider. Refuses with `SSO_SAML_UNAVAILABLE`,\
+        \ `ROLE_NOT_FOUND` (400) and `PERMISSION_NOT_HELD` (403)."
+      operationId: createSsoConnection
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSsoConnectionRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoConnectionDto"
+          description: Created
+      summary: Connect an identity provider
+      tags:
+      - "Your organization: single sign-on"
+  /egradx/auth/my/sso/connections/{connectionId}:
+    delete:
+      description: "With its group mappings and the sign-ins linked through it. Its\
+        \ domains stay verified, sent to no connection."
+      operationId: deleteSsoConnection
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Remove an SSO connection
+      tags:
+      - "Your organization: single sign-on"
+    get:
+      operationId: getSsoConnection
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoConnectionDto"
+          description: OK
+      summary: Get an SSO connection
+      tags:
+      - "Your organization: single sign-on"
+    put:
+      description: Every setting; `oidcClientSecret` left out keeps the stored one.
+        The protocol cannot change.
+      operationId: updateSsoConnection
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSsoConnectionRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoConnectionDto"
+          description: OK
+      summary: Replace an SSO connection's settings
+      tags:
+      - "Your organization: single sign-on"
+  /egradx/auth/my/sso/connections/{connectionId}/group-mappings:
+    get:
+      operationId: listSsoGroupMappings
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxSsoGroupMappingDto"
+          description: OK
+      summary: List a connection's group mappings
+      tags:
+      - "Your organization: single sign-on"
+    put:
+      description: "Each provider group gives one role: an organization role or an\
+        \ app role. Applied at each sign-in. Refuses with `ROLE_NOT_FOUND` (400) and\
+        \ `PERMISSION_NOT_HELD` (403) for a role with permissions the caller does\
+        \ not hold."
+      operationId: replaceSsoGroupMappings
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxReplaceSsoGroupMappingsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxSsoGroupMappingDto"
+          description: OK
+      summary: Replace a connection's group mappings
+      tags:
+      - "Your organization: single sign-on"
+  /egradx/auth/my/sso/domains:
+    get:
+      operationId: listSsoDomains
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxSsoDomainDto"
+          description: OK
+      summary: List the organization's email domains
+      tags:
+      - "Your organization: single sign-on"
+    post:
+      description: The answer names the DNS TXT record that proves it. Refuses with
+        `SSO_DOMAIN_BLOCKED` (400) and `SSO_DOMAIN_IN_USE` (409).
+      operationId: addSsoDomain
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxAddSsoDomainRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoDomainDto"
+          description: Created
+      summary: Claim an email domain
+      tags:
+      - "Your organization: single sign-on"
+  /egradx/auth/my/sso/domains/{domainId}:
+    delete:
+      operationId: removeSsoDomain
+      parameters:
+      - in: path
+        name: domainId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Remove a domain
+      tags:
+      - "Your organization: single sign-on"
+    patch:
+      description: "Sign-in by email for the domain goes to that connection; `connectionId:\
+        \ null` for none."
+      operationId: updateSsoDomain
+      parameters:
+      - in: path
+        name: domainId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxUpdateSsoDomainRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoDomainDto"
+          description: OK
+      summary: Send a domain to a connection
+      tags:
+      - "Your organization: single sign-on"
+  /egradx/auth/my/sso/domains/{domainId}/verify:
+    post:
+      description: Looks up the DNS TXT record. Refuses with `SSO_DOMAIN_VERIFICATION_FAILED`
+        (400) and `SSO_DOMAIN_IN_USE` (409).
+      operationId: verifySsoDomain
+      parameters:
+      - in: path
+        name: domainId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoDomainDto"
+          description: OK
+      summary: Verify a domain
+      tags:
+      - "Your organization: single sign-on"
   /egradx/auth/my/two-factor:
     get:
       description: "Your methods, how many remembered devices skip the second factor,\
@@ -2572,6 +2836,36 @@ paths:
       summary: Replace a role's permissions in an organization
       tags:
       - Organizations (platform)
+  /egradx/auth/organizations/{organizationId}/sso/domains/{domainId}/verify:
+    post:
+      description: "For a platform administrator, without DNS: a self-hosted install,\
+        \ or a domain proved another way. Needs `egradx.organization.manage`. Refuses\
+        \ with `SSO_DOMAIN_IN_USE` (409)."
+      operationId: verifySsoDomainByPlatform
+      parameters:
+      - in: path
+        name: organizationId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: domainId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoDomainDto"
+          description: OK
+      summary: Mark an organization's domain verified
+      tags:
+      - Organizations (platform)
+      - "Your organization: single sign-on"
   /egradx/auth/organizations/{organizationId}/users:
     get:
       description: "A page of the organization's members, each with their role, sortable\
@@ -3381,6 +3675,133 @@ paths:
       summary: Complete a sign-up
       tags:
       - Sign-up and other sign-in methods
+  /egradx/auth/sso/discover:
+    post:
+      description: "Whether the email's domain is verified by an organization and\
+        \ sent to one of its connections; if so, `startPath` is where to send the\
+        \ browser and `required` says the organization requires it. Says nothing about\
+        \ whether an account exists."
+      operationId: ssoDiscover
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSsoDiscoverRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSsoDiscoveryDto"
+          description: OK
+      summary: Find the identity provider for an email
+      tags:
+      - Single sign-on
+  /egradx/auth/sso/{connectionId}/oidc/callback:
+    get:
+      description: "Where an OIDC connection's provider sends the browser back. Redirects\
+        \ (302) to the frontend's callback page with `code` to exchange, or `error`\
+        \ (`OIDC_CANCELLED`, `OIDC_STATE_INVALID`, `OIDC_FAILED`), and `returnTo`."
+      operationId: ssoOidcCallback
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: parameters
+        required: true
+        schema:
+          type: object
+          additionalProperties:
+            type: string
+      responses:
+        "302":
+          description: Found
+      summary: The OpenID Connect provider's callback
+      tags:
+      - Single sign-on
+  /egradx/auth/sso/{connectionId}/saml/acs:
+    post:
+      description: "Where a SAML connection's provider posts its response (HTTP-POST\
+        \ binding). The assertion must be signed. Redirects (302) to the frontend's\
+        \ callback page with `code` to exchange, or `error` (`OIDC_STATE_INVALID`,\
+        \ `OIDC_FAILED`), and `returnTo`."
+      operationId: ssoSamlAcs
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                RelayState:
+                  type: string
+                SAMLResponse:
+                  type: string
+      responses:
+        "302":
+          description: Found
+      summary: The SAML assertion consumer service
+      tags:
+      - Single sign-on
+  /egradx/auth/sso/{connectionId}/saml/metadata:
+    get:
+      description: "This server's entity id and assertion consumer service for a SAML\
+        \ connection, to give the organization's identity provider. Refuses with `SSO_CONNECTION_NOT_FOUND`\
+        \ (404) and `SSO_SAML_UNAVAILABLE` (400)."
+      operationId: ssoSamlMetadata
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/samlmetadata+xml:
+              schema:
+                type: string
+          description: OK
+      summary: The SAML service provider's metadata
+      tags:
+      - Single sign-on
+  /egradx/auth/sso/{connectionId}/start:
+    get:
+      description: "For the browser to navigate to: redirects (302) to the provider.\
+        \ `returnTo` is a path on the frontend handed back afterwards. Refuses with\
+        \ `SSO_CONNECTION_NOT_FOUND` (404), `OIDC_FAILED` (400) when the provider\
+        \ cannot be reached, and `SSO_SAML_UNAVAILABLE` (400)."
+      operationId: ssoStart
+      parameters:
+      - in: path
+        name: connectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: returnTo
+        required: false
+        schema:
+          type: string
+      responses:
+        "302":
+          description: Found
+      summary: Start signing in with an organization's provider
+      tags:
+      - Single sign-on
   /egradx/auth/two-factor/send:
     post:
       description: "Sends a 6-digit code to one of the challenge's email, SMS or WhatsApp\
@@ -3524,6 +3945,22 @@ components:
           minLength: 0
       required:
       - name
+    Certificate:
+      type: object
+      properties:
+        notAfter:
+          type:
+          - string
+          - "null"
+          format: date-time
+        sha256:
+          type:
+          - string
+          - "null"
+        subject:
+          type:
+          - string
+          - "null"
     Channel:
       type: object
       properties:
@@ -3575,6 +4012,20 @@ components:
           type:
           - boolean
           - "null"
+    EgradxAddSsoDomainRequest:
+      type: object
+      properties:
+        connectionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        domain:
+          type: string
+          maxLength: 253
+          minLength: 0
+      required:
+      - domain
     EgradxAddTwoFactorContactRequest:
       type: object
       properties:
@@ -4658,6 +5109,17 @@ components:
           uniqueItems: true
       required:
       - permissionIds
+    EgradxReplaceSsoGroupMappingsRequest:
+      type: object
+      properties:
+        mappings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Mapping"
+          maxItems: 200
+          minItems: 0
+      required:
+      - mappings
     EgradxResetPasswordRequest:
       type: object
       properties:
@@ -4974,6 +5436,286 @@ components:
           - string
           - "null"
           format: date-time
+    EgradxSsoConnectionDto:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        emailAttribute:
+          type:
+          - string
+          - "null"
+        enabled:
+          type:
+          - boolean
+          - "null"
+        enforced:
+          type:
+          - boolean
+          - "null"
+        groupsAttribute:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        jitEnabled:
+          type:
+          - boolean
+          - "null"
+        jitRoleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type:
+          - string
+          - "null"
+        nameAttribute:
+          type:
+          - string
+          - "null"
+        oidc:
+          anyOf:
+          - $ref: "#/components/schemas/Oidc"
+          - type: "null"
+        protocol:
+          type:
+          - string
+          - "null"
+        saml:
+          anyOf:
+          - $ref: "#/components/schemas/Saml"
+          - type: "null"
+        startPath:
+          type:
+          - string
+          - "null"
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxSsoConnectionRequest:
+      type: object
+      properties:
+        emailAttribute:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        enabled:
+          type:
+          - boolean
+          - "null"
+        enforced:
+          type:
+          - boolean
+          - "null"
+        groupsAttribute:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        jitEnabled:
+          type:
+          - boolean
+          - "null"
+        jitRoleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type: string
+          maxLength: 255
+          minLength: 0
+        nameAttribute:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        oidcClientId:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        oidcClientSecret:
+          type:
+          - string
+          - "null"
+          maxLength: 4096
+          minLength: 0
+        oidcIssuer:
+          type:
+          - string
+          - "null"
+          maxLength: 512
+          minLength: 0
+        oidcScopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        protocol:
+          type: string
+          maxLength: 8
+          minLength: 0
+        samlIdpCertificates:
+          type:
+          - string
+          - "null"
+          maxLength: 65536
+          minLength: 0
+        samlIdpEntityId:
+          type:
+          - string
+          - "null"
+          maxLength: 512
+          minLength: 0
+        samlIdpSsoUrl:
+          type:
+          - string
+          - "null"
+          maxLength: 1024
+          minLength: 0
+      required:
+      - name
+      - protocol
+    EgradxSsoDiscoverRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        returnTo:
+          type:
+          - string
+          - "null"
+          maxLength: 1024
+          minLength: 0
+      required:
+      - email
+    EgradxSsoDiscoveryDto:
+      type: object
+      properties:
+        connectionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        connectionName:
+          type:
+          - string
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        protocol:
+          type:
+          - string
+          - "null"
+        required:
+          type:
+          - boolean
+          - "null"
+        sso:
+          type:
+          - boolean
+          - "null"
+        startPath:
+          type:
+          - string
+          - "null"
+    EgradxSsoDomainDto:
+      type: object
+      properties:
+        connectionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        dnsRecordName:
+          type:
+          - string
+          - "null"
+        dnsRecordValue:
+          type:
+          - string
+          - "null"
+        domain:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        verified:
+          type:
+          - boolean
+          - "null"
+        verifiedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        verifiedBy:
+          type:
+          - string
+          - "null"
+    EgradxSsoGroupMappingDto:
+      type: object
+      properties:
+        app:
+          type:
+          - string
+          - "null"
+        group:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        priority:
+          type:
+          - integer
+          - "null"
+          format: int32
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        roleName:
+          type:
+          - string
+          - "null"
     EgradxStartEmailChangeRequest:
       type: object
       properties:
@@ -5326,6 +6068,14 @@ components:
           - string
           - "null"
           format: uuid
+    EgradxUpdateSsoDomainRequest:
+      type: object
+      properties:
+        connectionId:
+          type:
+          - string
+          - "null"
+          format: uuid
     EgradxUserDto:
       type: object
       properties:
@@ -5514,6 +6264,24 @@ components:
           - string
           - "null"
           format: date-time
+    Mapping:
+      type: object
+      properties:
+        group:
+          type: string
+          maxLength: 255
+          minLength: 0
+        priority:
+          type:
+          - integer
+          - "null"
+          format: int32
+        roleId:
+          type: string
+          format: uuid
+      required:
+      - group
+      - roleId
     Membership:
       type: object
       properties:
@@ -5535,6 +6303,31 @@ components:
           type:
           - string
           - "null"
+    Oidc:
+      type: object
+      properties:
+        clientId:
+          type:
+          - string
+          - "null"
+        clientSecretSet:
+          type:
+          - boolean
+          - "null"
+        issuer:
+          type:
+          - string
+          - "null"
+        redirectUri:
+          type:
+          - string
+          - "null"
+        scopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
     Organization:
       type: object
       properties:
@@ -5829,6 +6622,35 @@ components:
           - "null"
           items:
             type: string
+    Saml:
+      type: object
+      properties:
+        acsUrl:
+          type:
+          - string
+          - "null"
+        certificates:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Certificate"
+        idpEntityId:
+          type:
+          - string
+          - "null"
+        idpSsoUrl:
+          type:
+          - string
+          - "null"
+        metadataUrl:
+          type:
+          - string
+          - "null"
+        spEntityId:
+          type:
+          - string
+          - "null"
     SortObject:
       type: object
       properties:

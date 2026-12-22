@@ -9,6 +9,7 @@
     ],
     "openai": [],
     "azure-openai": [],
-    "ollama": []
+    "ollama": [],
+    "ione-ai-gateway": []
   }
 }

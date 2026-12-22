@@ -1,0 +1,85 @@
+---
+title: Limit an API by plan
+description: Java. 20 requests a minute for anonymous callers, 600 for signed-in users, a public API's limit taken from each organization's licence, a monthly export quota — with the standard headers and 429, shared across replicas through Redis when you have it.
+---
+
+<Parity id="blocks.ratelimit" />
+
+The public API must allow 60, 600 or 3,000 requests a minute depending on the customer's plan, anonymous callers far fewer, and the free plan 100 exports a month. [egradx-ratelimit](/docs/guides/rate-limits) does all of it with configuration and one annotation. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it and set the base limits
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-ratelimit</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  ratelimit:
+    enabled: true
+    trusted-proxies: [10.0.0.0/8]     # nginx in front: believe its X-Forwarded-For
+    rules:
+      anonymous:
+        paths: [/api/**]
+        key: ip
+        limit: 20
+      signed-in:
+        paths: [/api/**]
+        key: user
+        limit: 600
+```
+
+## 2. The public API by plan
+
+```java title="PublicApiController.java"
+@EgradxRateLimit(name = "public-api", key = "api-key", limit = 60, per = "PT1M", licenseLimit = "api.requests-per-minute")
+@GetMapping("/api/public/v1/assets")
+Page<AssetView> assets(EgradxPageRequest page) { … }
+```
+
+Each organization's licence states `api.requests-per-minute` (60, 600 or 3,000); a licence without it keeps 60, and an unlimited one skips the rule. Change a limit without a release with `egradx.ratelimit.rules.public-api.limit`.
+
+## 3. A monthly quota
+
+```java title="Exports.java"
+public Export start(UUID orgId, ExportRequest request) {
+  quotas.require("exports:" + orgId, EgradxQuotaPeriod.MONTH, plan.exportsPerMonth(orgId), 1);   // 429 QUOTA_EXCEEDED
+  return exports.start(orgId, request);
+}
+```
+
+The count is exact across replicas (PostgreSQL) and starts again on the first of the month in `egradx.ratelimit.quota.zone`. Remove old months from a job of yours with `quotas.purge(before)`.
+
+## 4. Share limits across replicas
+
+```yaml title="application.yml"
+egradx:
+  ratelimit:
+    store: redis       # one count for every replica
+    replicas: 3        # used only while Redis is down: each replica then allows a third
+```
+
+If Redis stops answering, each replica decides alone with its share and logs it once a minute; requests are never refused because Redis is down.
+
+## 5. What the client sees
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 20
+RateLimit-Limit: 60
+RateLimit-Remaining: 0
+RateLimit-Reset: 20
+
+{"success": false, "error": {"code": "RATE_LIMITED", "message": "Too many requests; try again in 20 seconds", "details": {"limit": 60, "retryAfter": 20}}}
+```
+
+Clients wait `Retry-After` seconds; well-behaved ones watch `RateLimit-Remaining` and slow down before.
+
+## Rules
+
+- Limit with `egradx-ratelimit` rules or `@EgradxRateLimit`: never a counter table, a Bucket4j filter or a Redis `INCR` of your own.
+- Set `trusted-proxies` behind a proxy, or every caller shares the proxy's limit.
+- Read plan limits from the licence (`license-limit`), not from your own plan table.

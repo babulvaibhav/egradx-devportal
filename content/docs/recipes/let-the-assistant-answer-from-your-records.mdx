@@ -1,0 +1,85 @@
+---
+title: Let the assistant answer from your records
+description: Java. Knowledge-base articles the assistant can quote — indexed per organization, kept current from events, retrieved only for people who may read each article, with a citation linking back to it.
+---
+
+<Parity id="assistant.knowledge" />
+
+People ask the assistant "how do I reset a pump controller?" and the answer is in your knowledge-base articles. [Assistant knowledge](/docs/guides/assistant-knowledge) indexes them and gives the assistant the sections that fit, only from articles the person may open. It is in the repository (added 2026-12-23) and arrives with the next republish (2026-12-23).
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-assistant-knowledge</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  assistant:
+    knowledge:
+      enabled: true
+      embedding:                         # leave out for full text only
+        provider: openai
+        model: text-embedding-3-small    # an example
+        dimensions: 1536
+```
+
+With pgvector on the database server, questions are also matched by meaning; without it, by words. The log says which at start.
+
+## 2. Say where articles come from
+
+```java title="ArticleKnowledge.java"
+@Bean
+EgradxKnowledgeSource articles(ArticleRepository repo) {
+  return new EgradxKnowledgeSource() {
+    public String kind() { return "record"; }
+    public Set<String> types() { return Set.of("kb_article"); }
+    public Optional<EgradxKnowledgeDocument> load(UUID org, String type, String id) {
+      return repo.find(org, UUID.fromString(id)).map(a -> EgradxKnowledgeDocument.of(a.title(), a.markdown()));
+    }
+    public List<String> ids(UUID org, String type) {
+      return repo.ids(org).stream().map(UUID::toString).toList();
+    }
+    public String href(String type, String id) { return "/kb/" + id; }
+  };
+}
+```
+
+Who may read an article is your access rule for `kb_article`: the gate asks `can("kb_article", id, "read")` for the person, live, on every turn. Answer `readable(type, ids)` yourself when your rule isn't an access policy.
+
+## 3. Keep the index current
+
+```java title="Articles.java"
+@Transactional
+public Article save(Article article) {
+  Article saved = repository.save(article);
+  EgradxKnowledgeEvents.recordChanged(events, saved.organizationId(), "kb_article", saved.id().toString(), Instant.now());
+  return saved;
+}
+
+@Transactional
+public void delete(Article article) {
+  repository.delete(article);
+  EgradxKnowledgeEvents.recordDeleted(events, article.organizationId(), "kb_article", article.id().toString(), Instant.now());
+}
+```
+
+The events go out after commit through the outbox; the module re-loads the article through your source. Articles already there are indexed at start, or on request:
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/assistant/knowledge/reindex -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"scope": "records"}'     # 202; GET .../knowledge/status for progress
+```
+
+## 4. Let the organization use it
+
+The organization's administrator turns retrieval on in its assistant settings (`retrievalEnabled: true`, and `retrievalSources: ["help", "record"]` to choose sources), with `egradx.assistant.manage`. The panel then shows a citation under answers that used an article, linking to `/kb/{id}`.
+
+## Rules
+
+- Never paste records into a prompt or a system message yourself: give the assistant a knowledge source, so every chunk passes the gate.
+- Publish `recordChanged` / `recordDeleted` in the record's transaction; never write the chunk table.
+- `href` is your own route and starts with `/`.

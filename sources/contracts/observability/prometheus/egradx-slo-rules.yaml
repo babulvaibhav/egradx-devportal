@@ -1,0 +1,1470 @@
+groups:
+  - name: "egradx-slo-error-ratio-5m"
+    rules:
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[5m])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[5m])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[5m]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[5m]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[5m]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[5m]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[5m]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[5m])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[5m])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[5m])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[5m])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[5m])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[5m])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[5m])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[5m])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate5m"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[5m])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[5m])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[5m]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-30m"
+    rules:
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[30m])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30m])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30m]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[30m]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30m]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[30m]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30m]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30m])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30m])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30m])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30m])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30m])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30m])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30m])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[30m])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate30m"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[30m])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[30m])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[30m]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-1h"
+    rules:
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[1h])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1h])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1h]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[1h]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1h]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[1h]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1h]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1h])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1h])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1h])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[1h])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate1h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[1h])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[1h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[1h]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-2h"
+    rules:
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[2h])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[2h])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[2h]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[2h]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[2h]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[2h]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[2h]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[2h])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[2h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[2h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[2h])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[2h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[2h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[2h])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[2h])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate2h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[2h])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[2h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[2h]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-6h"
+    rules:
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[6h])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[6h])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[6h]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[6h]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[6h]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[6h]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[6h]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[6h])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[6h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[6h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[6h])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[6h])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[6h])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[6h])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[6h])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate6h"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[6h])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[6h])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[6h]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-1d"
+    rules:
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[1d])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1d])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1d]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[1d]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[1d]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[1d]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[1d]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1d])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1d])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[1d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[1d])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[1d])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate1d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[1d])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[1d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[1d]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-3d"
+    rules:
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[3d])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[3d])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[3d]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[3d]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[3d]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[3d]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[3d]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[3d])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[3d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[3d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[3d])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[3d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[3d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[3d])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[3d])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate3d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[3d])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[3d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[3d]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-error-ratio-30d"
+    interval: "5m"
+    rules:
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*", status=~"5.."}[30d])) or sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30d])) * 0)
+          /
+          sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30d]))
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(http_server_requests_seconds_bucket{job=~".+", uri!~"/actuator.*", le="0.5"}[30d]))
+            /
+            sum by (job) (rate(http_server_requests_seconds_count{job=~".+", uri!~"/actuator.*"}[30d]))
+          )
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          1 - (
+            sum by (job) (rate(egradx_auth_login_seconds_bucket{job=~".+", le="0.5"}[30d]))
+            /
+            sum by (job) (rate(egradx_auth_login_seconds_count{job=~".+"}[30d]))
+          )
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_auth_refresh_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30d])) or (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30d])) * 0)) * 0)
+          /
+          (sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30d])) + (sum by (job) (rate(egradx_audit_write_failed_total{job=~".+"}[30d])) or sum by (job) (rate(egradx_audit_recorded_total{job=~".+"}[30d])) * 0))
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_submit_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+", egradx_outcome=~"error|timeout"}[30d])) or sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_notification_delivery_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_publish_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_events_handle_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_upload_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_ratio:rate30d"
+        expr: |-
+          (sum by (job) (rate(egradx_files_download_seconds_count{job=~".+", egradx_outcome=~"error"}[30d])) or sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[30d])) * 0)
+          /
+          sum by (job) (rate(egradx_files_download_seconds_count{job=~".+"}[30d]))
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-budget"
+    rules:
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="http-availability"} / 0.001
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="http-availability"} / 0.001
+        labels:
+          slo: "http-availability"
+          capability: "service"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="http-latency"} / 0.01
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="http-latency"} / 0.01
+        labels:
+          slo: "http-latency"
+          capability: "service"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="auth-login-availability"} / 0.001
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="auth-login-availability"} / 0.001
+        labels:
+          slo: "auth-login-availability"
+          capability: "auth"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="auth-login-latency"} / 0.01
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="auth-login-latency"} / 0.01
+        labels:
+          slo: "auth-login-latency"
+          capability: "auth"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="auth-refresh-availability"} / 0.001
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="auth-refresh-availability"} / 0.001
+        labels:
+          slo: "auth-refresh-availability"
+          capability: "auth"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="audit-durability"} / 0.0001
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="audit-durability"} / 0.0001
+        labels:
+          slo: "audit-durability"
+          capability: "audit"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="notification-submit-availability"} / 0.001
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="notification-submit-availability"} / 0.001
+        labels:
+          slo: "notification-submit-availability"
+          capability: "notification"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="notification-delivery-success"} / 0.01
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="notification-delivery-success"} / 0.01
+        labels:
+          slo: "notification-delivery-success"
+          capability: "notification"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="events-publish-availability"} / 0.001
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="events-publish-availability"} / 0.001
+        labels:
+          slo: "events-publish-availability"
+          capability: "events"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="events-handle-availability"} / 0.001
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="events-handle-availability"} / 0.001
+        labels:
+          slo: "events-handle-availability"
+          capability: "events"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="files-upload-availability"} / 0.001
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="files-upload-availability"} / 0.001
+        labels:
+          slo: "files-upload-availability"
+          capability: "files"
+      - record: "egradx_slo:burn_rate:rate1h"
+        expr: |-
+          egradx_slo:error_ratio:rate1h{slo="files-download-availability"} / 0.001
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+      - record: "egradx_slo:error_budget_remaining:ratio30d"
+        expr: |-
+          1 - egradx_slo:error_ratio:rate30d{slo="files-download-availability"} / 0.001
+        labels:
+          slo: "files-download-availability"
+          capability: "files"
+  - name: "egradx-slo-burn"
+    rules:
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="http-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="http-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="http-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="http-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "http-availability"
+          capability: "service"
+        annotations:
+          summary: "HTTP requests without a server error: error budget burning fast on {{ $labels.job }}"
+          description: "Requests answered with anything but a 5xx, actuator endpoints left out. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="http-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="http-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="http-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="http-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "http-availability"
+          capability: "service"
+        annotations:
+          summary: "HTTP requests without a server error: error budget burning steadily on {{ $labels.job }}"
+          description: "Requests answered with anything but a 5xx, actuator endpoints left out. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="http-latency"} > 0.144
+            and
+            egradx_slo:error_ratio:rate5m{slo="http-latency"} > 0.144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="http-latency"} > 0.06
+            and
+            egradx_slo:error_ratio:rate30m{slo="http-latency"} > 0.06
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "http-latency"
+          capability: "service"
+        annotations:
+          summary: "HTTP requests answered within 0.5 s: error budget burning fast on {{ $labels.job }}"
+          description: "Requests answered within 0.5 seconds, actuator endpoints left out. Objective 99% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="http-latency"} > 0.03
+            and
+            egradx_slo:error_ratio:rate2h{slo="http-latency"} > 0.03
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="http-latency"} > 0.01
+            and
+            egradx_slo:error_ratio:rate6h{slo="http-latency"} > 0.01
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "http-latency"
+          capability: "service"
+        annotations:
+          summary: "HTTP requests answered within 0.5 s: error budget burning steadily on {{ $labels.job }}"
+          description: "Requests answered within 0.5 seconds, actuator endpoints left out. Objective 99% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="auth-login-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="auth-login-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="auth-login-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="auth-login-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "auth-login-availability"
+          capability: "auth"
+        annotations:
+          summary: "Sign-ins without a server error: error budget burning fast on {{ $labels.job }}"
+          description: "Sign-in attempts that did not fail on the server's side (a wrong password is a good event). Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="auth-login-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="auth-login-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="auth-login-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="auth-login-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "auth-login-availability"
+          capability: "auth"
+        annotations:
+          summary: "Sign-ins without a server error: error budget burning steadily on {{ $labels.job }}"
+          description: "Sign-in attempts that did not fail on the server's side (a wrong password is a good event). Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="auth-login-latency"} > 0.144
+            and
+            egradx_slo:error_ratio:rate5m{slo="auth-login-latency"} > 0.144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="auth-login-latency"} > 0.06
+            and
+            egradx_slo:error_ratio:rate30m{slo="auth-login-latency"} > 0.06
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "auth-login-latency"
+          capability: "auth"
+        annotations:
+          summary: "Sign-ins within 0.5 s: error budget burning fast on {{ $labels.job }}"
+          description: "Sign-in attempts answered within 0.5 seconds. Objective 99% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="auth-login-latency"} > 0.03
+            and
+            egradx_slo:error_ratio:rate2h{slo="auth-login-latency"} > 0.03
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="auth-login-latency"} > 0.01
+            and
+            egradx_slo:error_ratio:rate6h{slo="auth-login-latency"} > 0.01
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "auth-login-latency"
+          capability: "auth"
+        annotations:
+          summary: "Sign-ins within 0.5 s: error budget burning steadily on {{ $labels.job }}"
+          description: "Sign-in attempts answered within 0.5 seconds. Objective 99% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="auth-refresh-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="auth-refresh-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="auth-refresh-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="auth-refresh-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "auth-refresh-availability"
+          capability: "auth"
+        annotations:
+          summary: "Token refreshes without a server error: error budget burning fast on {{ $labels.job }}"
+          description: "Refreshes that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="auth-refresh-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="auth-refresh-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="auth-refresh-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="auth-refresh-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "auth-refresh-availability"
+          capability: "auth"
+        annotations:
+          summary: "Token refreshes without a server error: error budget burning steadily on {{ $labels.job }}"
+          description: "Refreshes that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="audit-durability"} > 0.00144
+            and
+            egradx_slo:error_ratio:rate5m{slo="audit-durability"} > 0.00144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="audit-durability"} > 0.0006
+            and
+            egradx_slo:error_ratio:rate30m{slo="audit-durability"} > 0.0006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "audit-durability"
+          capability: "audit"
+        annotations:
+          summary: "Audit records stored: error budget burning fast on {{ $labels.job }}"
+          description: "Audit records stored, of all the service tried to store. Objective 99.99% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="audit-durability"} > 0.0003
+            and
+            egradx_slo:error_ratio:rate2h{slo="audit-durability"} > 0.0003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="audit-durability"} > 0.0001
+            and
+            egradx_slo:error_ratio:rate6h{slo="audit-durability"} > 0.0001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "audit-durability"
+          capability: "audit"
+        annotations:
+          summary: "Audit records stored: error budget burning steadily on {{ $labels.job }}"
+          description: "Audit records stored, of all the service tried to store. Objective 99.99% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="notification-submit-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="notification-submit-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="notification-submit-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="notification-submit-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "notification-submit-availability"
+          capability: "notification"
+        annotations:
+          summary: "Notifications queued: error budget burning fast on {{ $labels.job }}"
+          description: "Submissions that reached the outbox (a refusal by rule is good). Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="notification-submit-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="notification-submit-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="notification-submit-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="notification-submit-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "notification-submit-availability"
+          capability: "notification"
+        annotations:
+          summary: "Notifications queued: error budget burning steadily on {{ $labels.job }}"
+          description: "Submissions that reached the outbox (a refusal by rule is good). Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="notification-delivery-success"} > 0.144
+            and
+            egradx_slo:error_ratio:rate5m{slo="notification-delivery-success"} > 0.144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="notification-delivery-success"} > 0.06
+            and
+            egradx_slo:error_ratio:rate30m{slo="notification-delivery-success"} > 0.06
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "notification-delivery-success"
+          capability: "notification"
+        annotations:
+          summary: "Delivery attempts without a server failure: error budget burning fast on {{ $labels.job }}"
+          description: "Delivery attempts that did not end in an error or a timeout on our side. Objective 99% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="notification-delivery-success"} > 0.03
+            and
+            egradx_slo:error_ratio:rate2h{slo="notification-delivery-success"} > 0.03
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="notification-delivery-success"} > 0.01
+            and
+            egradx_slo:error_ratio:rate6h{slo="notification-delivery-success"} > 0.01
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "notification-delivery-success"
+          capability: "notification"
+        annotations:
+          summary: "Delivery attempts without a server failure: error budget burning steadily on {{ $labels.job }}"
+          description: "Delivery attempts that did not end in an error or a timeout on our side. Objective 99% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="events-publish-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="events-publish-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="events-publish-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="events-publish-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "events-publish-availability"
+          capability: "events"
+        annotations:
+          summary: "Events published: error budget burning fast on {{ $labels.job }}"
+          description: "Events written to the outbox. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="events-publish-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="events-publish-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="events-publish-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="events-publish-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "events-publish-availability"
+          capability: "events"
+        annotations:
+          summary: "Events published: error budget burning steadily on {{ $labels.job }}"
+          description: "Events written to the outbox. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="events-handle-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="events-handle-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="events-handle-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="events-handle-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "events-handle-availability"
+          capability: "events"
+        annotations:
+          summary: "Events handled: error budget burning fast on {{ $labels.job }}"
+          description: "Events whose handler did not throw. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="events-handle-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="events-handle-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="events-handle-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="events-handle-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "events-handle-availability"
+          capability: "events"
+        annotations:
+          summary: "Events handled: error budget burning steadily on {{ $labels.job }}"
+          description: "Events whose handler did not throw. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="files-upload-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="files-upload-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="files-upload-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="files-upload-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "files-upload-availability"
+          capability: "files"
+        annotations:
+          summary: "Uploads without a server error: error budget burning fast on {{ $labels.job }}"
+          description: "Uploads that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="files-upload-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="files-upload-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="files-upload-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="files-upload-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "files-upload-availability"
+          capability: "files"
+        annotations:
+          summary: "Uploads without a server error: error budget burning steadily on {{ $labels.job }}"
+          description: "Uploads that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."
+      - alert: "EgradxSloFastBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1h{slo="files-download-availability"} > 0.0144
+            and
+            egradx_slo:error_ratio:rate5m{slo="files-download-availability"} > 0.0144
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate6h{slo="files-download-availability"} > 0.006
+            and
+            egradx_slo:error_ratio:rate30m{slo="files-download-availability"} > 0.006
+          )
+        for: "2m"
+        labels:
+          severity: "critical"
+          slo: "files-download-availability"
+          capability: "files"
+        annotations:
+          summary: "Downloads without a server error: error budget burning fast on {{ $labels.job }}"
+          description: "Downloads that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 2 to 5 days."
+      - alert: "EgradxSloSlowBurn"
+        expr: |-
+          (
+            egradx_slo:error_ratio:rate1d{slo="files-download-availability"} > 0.003
+            and
+            egradx_slo:error_ratio:rate2h{slo="files-download-availability"} > 0.003
+          )
+          or
+          (
+            egradx_slo:error_ratio:rate3d{slo="files-download-availability"} > 0.001
+            and
+            egradx_slo:error_ratio:rate6h{slo="files-download-availability"} > 0.001
+          )
+        for: "15m"
+        labels:
+          severity: "warning"
+          slo: "files-download-availability"
+          capability: "files"
+        annotations:
+          summary: "Downloads without a server error: error budget burning steadily on {{ $labels.job }}"
+          description: "Downloads that did not fail on the server's side. Objective 99.9% over 30 days; at this rate the budget is gone in 10 to 30 days."

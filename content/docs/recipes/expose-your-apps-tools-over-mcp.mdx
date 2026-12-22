@@ -1,0 +1,57 @@
+---
+title: Expose your app's tools over MCP
+description: Java. Let an outside agent (Claude Desktop, an IDE, an operations bot) read from your application with the assistant's read tools over MCP — as a person or a service account, with your permissions and audit.
+---
+
+<Parity id="assistant.mcp" />
+
+An operations team wants its agent to look up orders and stock levels in your application. The [assistant MCP server](/docs/guides/assistant-mcp) serves the same read tools the in-app panel has, to an MCP client, as the caller. It is in the repository (added 2026-12-23) and arrives with the next republish (2026-12-23).
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-assistant-mcp</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  assistant:
+    mcp:
+      enabled: true
+```
+
+Your operations are already tools if they are marked for the [assistant](/docs/guides/assistant#mark-your-operations); MCP offers the reads among them, never a tool that needs a confirmation.
+
+## 2. Let the organization use it
+
+The organization's administrator sets `mcpEnabled: true` in its assistant settings, `PUT /egradx/assistant/organizations/{orgId}/settings`, with `egradx.assistant.manage` ([HTTP: assistant](/docs/reference/http/assistant)). The settings are sent whole, so keep the other values as `GET` on the same path gives them. The copy-in `assistant-settings` screen has no switch for it yet: add one beside its others.
+
+## 3. Give the agent a credential
+
+For a person's agent, their own access token; for a shared bot, a [service account](/docs/recipes/call-with-a-service-account) whose roles allow only what the bot should read, and `egradx.assistant.use`:
+
+```json title="The MCP client's settings"
+{ "mcpServers": { "ops": {
+    "type": "http",
+    "url": "https://ops.example.com/api/egradx/assistant/mcp",
+    "headers": { "Authorization": "Bearer egx_…" } } } }
+```
+
+## 4. Check it
+
+```bash
+curl -s https://ops.example.com/api/egradx/assistant/mcp -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
+```
+
+The answer lists the read tools this caller sees. A 403 with `ASSISTANT_DISABLED` means the assistant or `mcpEnabled` is off for the organization; `ACCESS_DENIED`, that the caller lacks `egradx.assistant.use`. Every call is in the audit trail as `assistant.tool.invoked` with `channel: "mcp"`.
+
+## Rules
+
+- Give a bot a service account with the least it needs; its tools are exactly what that account may read.
+- Never build an MCP server of your own over your API, or hand an agent a database connection.
+- MCP is read-only: writes stay in the app, confirmed by a person.

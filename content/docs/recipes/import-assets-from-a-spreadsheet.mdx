@@ -1,0 +1,115 @@
+---
+title: Import assets from a spreadsheet
+description: Java. An asset register in Excel becomes your assets — a template to fill, a mapping screen for files named their own way, a preview of what each row will do, a dry run, a commit of the valid rows with progress, and an errors file to fix and send again.
+---
+
+<Parity id="blocks.import" />
+
+A customer sends a 20,000-row asset register in Excel. [egradx-import](/docs/guides/importing-records) reads it, shows what each row will do and applies the good rows, without a parser or job table of your own. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-import</artifactId>
+</dependency>
+<dependency>
+  <groupId>org.apache.poi</groupId>
+  <artifactId>poi-ooxml</artifactId>   <!-- XLSX -->
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  import:
+    enabled: true
+```
+
+## 2. Declare the kind
+
+```java title="AssetImport.java"
+@Component
+class AssetImport implements EgradxImportKind {
+  private final AssetRepository assets;
+  private final SiteRepository sites;
+
+  public String name() { return "omniserve.assets"; }
+  public List<String> columns() { return List.of("asset_code", "name", "site_code", "serial"); }
+  public List<String> required() { return List.of("asset_code", "name", "site_code"); }
+  public List<List<String>> examples() { return List.of(List.of("P-12", "Pump 12", "BLR-1", "SN-0042")); }
+  public String authority() { return "omniserve.import.run"; }
+
+  public RowCheck check(EgradxImportContext ctx, Map<String, String> row) {
+    String code = row.get("asset_code");
+    if (!sites.exists(ctx.organizationId(), row.get("site_code"))) {
+      return RowCheck.error(code, "site_code", "is not a site of this organization");
+    }
+    return assets.find(ctx.organizationId(), code)
+        .map(a -> a.matches(row) ? RowCheck.same(code) : RowCheck.update(code, row))
+        .orElseGet(() -> RowCheck.create(code, row));
+  }
+
+  public void apply(EgradxImportContext ctx, Map<String, String> row, RowCheck check) {
+    if (row.containsKey("serial") && assets.serialTaken(ctx.organizationId(), row.get("serial"))) {
+      throw new EgradxImportRowException("serial", "belongs to another asset");
+    }
+    assets.upsert(ctx.organizationId(), row, ctx.userId());
+  }
+
+  public void completed(EgradxImportContext ctx, EgradxImportJob job) {
+    // in the commit's last transaction: publish your own event here (omniserve.assets.imported.v1), see the events guide
+  }
+}
+```
+
+## 3. The page
+
+```ts title="assetImport.ts"
+const base = '/api/egradx/import';
+const call = (path: string, init?: RequestInit) => fetch(base + path, { credentials: 'include', ...init }).then((r) => r.json());
+
+// The template button: GET {base}/kinds/omniserve.assets/template?format=xlsx
+
+export async function upload(file: File) {
+  const body = new FormData();
+  body.append('file', file);
+  return call('/kinds/omniserve.assets/jobs', { method: 'POST', body });   // PREVIEWED, MAPPING or VALIDATING
+}
+
+export const remap = (id: string, mapping: Record<string, string | null>) =>
+  call(`/jobs/${id}/mapping`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mapping }) });
+
+export const errorRows = (id: string, after = 0) => call(`/jobs/${id}/rows?action=error&after=${after}&limit=50`);
+export const dryRun = (id: string) => call(`/jobs/${id}/dry-run`, { method: 'POST' });
+export const commit = (id: string) =>
+  call(`/jobs/${id}/commit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'VALID_ROWS' }) });
+
+export function watch(id: string, onProgress: (job: { processed: number; rowCount: number }) => void, onDone: () => void) {
+  const stream = new EventSource(`${base}/jobs/${id}/events`, { withCredentials: true });
+  stream.addEventListener('progress', (e) => onProgress(JSON.parse((e as MessageEvent).data)));
+  stream.addEventListener('done', () => { stream.close(); onDone(); });
+}
+```
+
+- **`MAPPING`:** show the file's `header` and the kind's columns side by side; send the choices to `remap`. A column mapped to `null` is ignored.
+- **`PREVIEWED`:** show the totals (`new`, `update`, `same`, `error`) and the error rows with their `problems`; offer the errors CSV (`GET {base}/jobs/{id}/errors`) to fix and upload again.
+- **Large files** answer 202 in `VALIDATING` or `COMMITTING`; follow `watch` until `done`, then reload the job.
+- **Dry run** before a commit when the database has constraints your check doesn't know.
+
+## 4. A migration script
+
+The same kind takes JSON rows from a service account, with no file kept:
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/import/kinds/omniserve.assets/jobs \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"rows": [{"asset_code": "P-12", "name": "Pump 12", "site_code": "BLR-1"}]}'
+# then POST /jobs/{id}/commit; rows missing a required column are refused with IMPORT_COLUMNS_MISSING
+```
+
+## Rules
+
+- Declare an `EgradxImportKind` per record type: never a CSV parser, an import table or an upload endpoint of your own.
+- Keep `check` free of changes; put them in `apply`, and throw `EgradxImportRowException` for what the person can fix.
+- Publish your own event from `completed`, not after the commit call.

@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/lorawan-uplinks.schema.json",
+  "title": "LoRaWAN batch (egradx-lorawan/1)",
+  "description": "What the LoRaWAN pack's lorawan.drain() and status() give, and so the result (or a part) of a run of its drain-every-minute sample (probes/packs/egradx-pack-lorawan/src/pack/README.md). Uplinks come from the network server (ChirpStack v4 MQTT or HTTP integration) and are decoded on the probe by their device profile's codec. Counters count since the pack started; every drop has one. Also defines lorawan.downlink()'s answer.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-lorawan/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost"] },
+    "uplinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["receivedAt", "via", "devEui", "fPort", "data"],
+        "properties": {
+          "receivedAt": { "type": "string", "format": "date-time" },
+          "via": { "enum": ["mqtt", "http"] },
+          "devEui": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "deviceName": { "type": "string" },
+          "applicationId": { "type": "string" },
+          "applicationName": { "type": "string" },
+          "deviceProfile": { "type": "string", "description": "The device-profile id." },
+          "deviceProfileName": { "type": "string" },
+          "devAddr": { "type": "string" },
+          "fCnt": { "type": "integer" },
+          "fPort": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "data": { "type": "string", "description": "The payload, base64." },
+          "decoded": { "description": "The codec's data (or the network server's object)." },
+          "decodedBy": { "enum": ["probe", "network-server"] },
+          "decodeError": { "type": "string", "description": "Why the probe's codec gave nothing; the uplink is kept undecoded." },
+          "decodeWarnings": { "type": "array" },
+          "rssi": { "type": "integer", "description": "The best gateway's." },
+          "snr": { "type": "number", "description": "The best gateway's." },
+          "gateways": { "type": "array", "items": { "type": "string" } },
+          "frequency": { "type": "integer" },
+          "spreadingFactor": { "type": "integer" },
+          "time": { "type": "string", "description": "As the network server wrote it." },
+          "deduplicationId": { "type": "string", "description": "The network server's; the app drops repeats by it." },
+          "tags": { "type": "object" }
+        }
+      }
+    },
+    "acks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["receivedAt", "via", "kind"],
+        "properties": {
+          "receivedAt": { "type": "string", "format": "date-time" },
+          "via": { "enum": ["mqtt", "http"] },
+          "kind": { "enum": ["ack", "txack"], "description": "txack: the network server sent a downlink; ack: the device confirmed one." },
+          "devEui": { "type": "string" },
+          "applicationId": { "type": "string" },
+          "queueItemId": { "type": "string" },
+          "acknowledged": { "type": "boolean" },
+          "fCntDown": { "type": "integer" },
+          "time": { "type": "string" }
+        }
+      }
+    },
+    "more": { "type": "boolean", "description": "Uplinks are left for another drain." },
+    "buffered": {
+      "type": "object",
+      "properties": { "uplinks": { "type": "integer" }, "acks": { "type": "integer" }, "bytes": { "type": "integer" } }
+    },
+    "counters": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 },
+      "properties": {
+        "uplinksReceived": { "type": "integer" },
+        "uplinksDecoded": { "type": "integer" },
+        "decodeErrors": { "type": "integer" },
+        "uplinksUnreadable": { "type": "integer" },
+        "uplinksDroppedBufferFull": { "type": "integer" },
+        "acksReceived": { "type": "integer" },
+        "acksDroppedBufferFull": { "type": "integer" },
+        "httpPostsRefused": { "type": "integer" },
+        "mqttConnects": { "type": "integer" },
+        "mqttConnectionsLost": { "type": "integer" },
+        "downlinksSent": { "type": "integer" },
+        "downlinksRefused": { "type": "integer" }
+      }
+    },
+    "connection": {
+      "type": "object",
+      "properties": {
+        "mqtt": {
+          "type": "object",
+          "required": ["state"],
+          "properties": {
+            "state": { "enum": ["off", "connecting", "connected", "failed"] },
+            "url": { "type": "string", "description": "Never with credentials." },
+            "applications": { "type": "array", "items": { "type": "string" } },
+            "since": { "type": "string", "format": "date-time" },
+            "error": { "type": "string" }
+          }
+        },
+        "http": {
+          "type": "object",
+          "required": ["state"],
+          "properties": {
+            "state": { "enum": ["off", "listening", "failed"] },
+            "port": { "type": "integer" },
+            "bindAddress": { "type": "string" },
+            "error": { "type": "string" }
+          }
+        }
+      }
+    },
+    "codecs": {
+      "type": "array",
+      "description": "status() only: the codecs kept.",
+      "items": { "type": "object", "required": ["profile", "bytes", "sha256"] }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "downlink": {
+      "type": "object",
+      "description": "lorawan.downlink()'s answer, the result of the send-downlink sample.",
+      "required": ["at", "state"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time" },
+        "state": { "enum": ["sent", "refused"] },
+        "code": { "enum": ["downlinks_off", "not_allowed", "bad_request", "no_codec", "codec_error", "not_connected"] },
+        "message": { "type": "string" },
+        "devEui": { "type": ["string", "null"] },
+        "applicationId": { "type": "string" },
+        "fPort": { "type": "integer" },
+        "confirmed": { "type": "boolean" },
+        "data": { "type": "string" },
+        "topic": { "type": "string" }
+      }
+    }
+  }
+}

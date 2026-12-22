@@ -1,0 +1,102 @@
+{
+  "description": "egradx-mqtt bridge records and command payloads (contracts/mqtt/README.md, sections 6 and 7), byte for byte. records: a message received on 'topic' (payload in base64 here) gives this Kafka key and value. commands: the payload a device receives.",
+  "records": [
+    {
+      "name": "JSON object kept as sent",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "eyJ0IjoyMS41MCwgInJoIjo0MH0=",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payload\":{\"t\":21.50, \"rh\":40}}"
+    },
+    {
+      "name": "JSON with white space around",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/ai/1",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "CiAgWzEsIDIuMF0NCg==",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"ai/1\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/ai/1\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payload\":[1, 2.0]}"
+    },
+    {
+      "name": "a bare number",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "MjEuNQ==",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payload\":21.5}"
+    },
+    {
+      "name": "not JSON",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "MjEuNSBD",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"MjEuNSBD\"}"
+    },
+    {
+      "name": "two JSON values",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "e30ge30=",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"e30ge30=\"}"
+    },
+    {
+      "name": "binary",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "AAEC/w==",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"AAEC/w==\"}"
+    },
+    {
+      "name": "invalid UTF-8 in a string",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "IsMoIg==",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"IsMoIg==\"}"
+    },
+    {
+      "name": "empty",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"\"}"
+    },
+    {
+      "name": "single quotes are not JSON",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "qos": 1,
+      "receivedAt": "2027-03-01T10:00:00.250Z",
+      "payloadBase64": "eydhJzoxfQ==",
+      "key": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "value": "{\"orgId\":\"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\",\"deviceId\":\"meter-17\",\"channel\":\"telemetry\",\"path\":\"\",\"topic\":\"t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry\",\"qos\":1,\"receivedAt\":\"2027-03-01T10:00:00.250Z\",\"payloadBase64\":\"eydhJzoxfQ==\"}"
+    }
+  ],
+  "commands": [
+    {
+      "id": "5d0c1a3e-1b2c-4d5e-8f90-123456789abc",
+      "name": "setpoint",
+      "expiresAt": "2027-03-01T10:00:30Z",
+      "args": "{\"value\":21.5}",
+      "payload": "{\"id\":\"5d0c1a3e-1b2c-4d5e-8f90-123456789abc\",\"name\":\"setpoint\",\"expiresAt\":\"2027-03-01T10:00:30.000Z\",\"args\":{\"value\":21.5}}"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "reboot",
+      "expiresAt": "2027-03-01T10:00:30.5Z",
+      "args": "{}",
+      "payload": "{\"id\":\"00000000-0000-4000-8000-000000000001\",\"name\":\"reboot\",\"expiresAt\":\"2027-03-01T10:00:30.500Z\",\"args\":{}}"
+    }
+  ]
+}

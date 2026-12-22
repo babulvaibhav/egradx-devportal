@@ -1,0 +1,147 @@
+groups:
+  - name: "egradx-capabilities"
+    rules:
+      - alert: "EgradxServiceDown"
+        expr: |-
+          up{job=~".+"} == 0
+        for: "2m"
+        labels:
+          severity: "critical"
+          capability: "service"
+        annotations:
+          summary: "{{ $labels.instance }} of {{ $labels.job }} cannot be scraped"
+          description: "Prometheus has not reached the instance for 2 minutes: it is down or its metrics endpoint is."
+      - alert: "EgradxDatabasePoolExhausted"
+        expr: |-
+          max by (job, instance, pool) (hikaricp_connections_pending{job=~".+"}) > 0
+        for: "5m"
+        labels:
+          severity: "warning"
+          capability: "service"
+        annotations:
+          summary: "Requests wait for a database connection on {{ $labels.instance }}"
+          description: "Threads have waited for a connection from pool {{ $labels.pool }} for 5 minutes: raise the pool size or find the slow queries."
+      - alert: "EgradxAuditWriteFailed"
+        expr: |-
+          sum by (job) (increase(egradx_audit_write_failed_total{job=~".+"}[5m])) > 0
+        for: "0m"
+        labels:
+          severity: "critical"
+          capability: "audit"
+        annotations:
+          summary: "Audit records were lost on {{ $labels.job }}"
+          description: "The service could not store audit records in the last 5 minutes. They are not retried: check the database and the service log."
+      - alert: "EgradxAuditChainBroken"
+        expr: |-
+          sum by (job, egradx_kind) (increase(egradx_audit_chain_broken_total{job=~".+"}[1h])) > 0
+        for: "0m"
+        labels:
+          severity: "critical"
+          capability: "audit"
+        annotations:
+          summary: "The audit hash chain is broken on {{ $labels.job }}"
+          description: "The daily check found a {{ $labels.egradx_kind }} break: audit rows were changed or removed. Run the chain verification for the organization and keep the database as it is."
+      - alert: "EgradxAuditChainStalled"
+        expr: |-
+          sum by (job) (increase(egradx_audit_chain_failed_total{job=~".+"}[15m])) > 3
+        for: "15m"
+        labels:
+          severity: "warning"
+          capability: "audit"
+        annotations:
+          summary: "Audit chaining keeps failing on {{ $labels.job }}"
+          description: "The chainer or the daily anchor failed again and again in the last 15 minutes: records are stored but not linked. See the service log."
+      - alert: "EgradxAuditSiemFailing"
+        expr: |-
+          sum by (job, egradx_destination) (increase(egradx_audit_siem_failed_total{job=~".+"}[15m])) > 0
+          unless
+          sum by (job, egradx_destination) (increase(egradx_audit_siem_sent_total{job=~".+"}[15m])) > 0
+        for: "30m"
+        labels:
+          severity: "warning"
+          capability: "audit"
+        annotations:
+          summary: "SIEM destination {{ $labels.egradx_destination }} has taken nothing for 30 minutes"
+          description: "Audit export to the destination fails and is retried; records wait in the outbox. Check the address, the token and the destination's own health."
+      - alert: "EgradxNotificationDeadLetters"
+        expr: |-
+          sum by (job, egradx_channel, egradx_cause) (increase(egradx_notification_delivery_dead_total{job=~".+"}[1h])) > 0
+        for: "0m"
+        labels:
+          severity: "warning"
+          capability: "notification"
+        annotations:
+          summary: "{{ $labels.egradx_channel }} deliveries were given up on {{ $labels.job }}"
+          description: "Deliveries reached the dead state ({{ $labels.egradx_cause }}) in the last hour: they will not arrive unless requeued from the admin API."
+      - alert: "EgradxNotificationBacklogGrowing"
+        expr: |-
+          sum by (job) (egradx_notification_delivery_backlog{job=~".+", egradx_state="due"}) > 1000
+          and
+          sum by (job) (deriv(egradx_notification_delivery_backlog{job=~".+", egradx_state="due"}[15m])) > 0
+        for: "15m"
+        labels:
+          severity: "warning"
+          capability: "notification"
+        annotations:
+          summary: "Notification deliveries are piling up on {{ $labels.job }}"
+          description: "More than 1000 deliveries are due and the number keeps rising: the workers or a provider cannot keep up."
+      - alert: "EgradxLicenceExpiringSoon"
+        expr: |-
+          min by (job) (egradx_license_days_left{job=~".+"}) < 14
+        for: "1h"
+        labels:
+          severity: "warning"
+          capability: "licensing"
+        annotations:
+          summary: "The licence of {{ $labels.job }} ends in {{ $value }} days"
+          description: "Renew the licence in the licensing portal; without one the service stops serving licensed features."
+      - alert: "EgradxLicenceExpiring"
+        expr: |-
+          min by (job) (egradx_license_days_left{job=~".+"}) < 3
+        for: "10m"
+        labels:
+          severity: "critical"
+          capability: "licensing"
+        annotations:
+          summary: "The licence of {{ $labels.job }} ends in {{ $value }} days"
+          description: "Renew the licence now; without one the service stops serving licensed features."
+      - alert: "EgradxLicenceRefusals"
+        expr: |-
+          sum by (job, code) (increase(egradx_license_refused_total{job=~".+"}[15m])) > 0
+        for: "0m"
+        labels:
+          severity: "warning"
+          capability: "licensing"
+        annotations:
+          summary: "Calls refused by licensing on {{ $labels.job }} ({{ $labels.code }})"
+          description: "Users were turned away because a licence is missing, expired or over a limit."
+      - alert: "EgradxOrganizationLicenceStale"
+        expr: |-
+          max by (job) (egradx_license_org_stale_seconds{job=~".+"}) > 86400
+        for: "1h"
+        labels:
+          severity: "warning"
+          capability: "licensing"
+        annotations:
+          summary: "An organization licence on {{ $labels.job }} is more than a day past its validUntil"
+          description: "The service could not refresh an organization licence from the portal: check the check-in."
+      - alert: "EgradxRedisFailing"
+        expr: |-
+          sum by (job, operation) (rate(egradx_redis_failures_total{job=~".+"}[5m])) > 0
+        for: "10m"
+        labels:
+          severity: "warning"
+          capability: "platform"
+        annotations:
+          summary: "Redis {{ $labels.operation }} fails on {{ $labels.job }}"
+          description: "Each instance carries on alone (caches in process); cross-instance eviction and shared limits are off until Redis is back."
+      - alert: "EgradxRealtimeOverflows"
+        expr: |-
+          sum by (job) (increase(egradx_realtime_overflows_total{job=~".+"}[15m])) > 10
+        for: "0m"
+        labels:
+          severity: "warning"
+          capability: "realtime"
+        annotations:
+          summary: "Realtime streams are closed for falling behind on {{ $labels.job }}"
+          description: "More than 10 streams fell behind in 15 minutes: clients are slow or the instance is overloaded."

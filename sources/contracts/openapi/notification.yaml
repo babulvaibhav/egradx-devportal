@@ -3,12 +3,24 @@ info:
   title: EGRADX notification API
   version: 1.0.0
 tags:
+- description: "On-call schedules with their overrides, escalation policies, and the\
+    \ escalations running them, for the organization your session is in. Looking needs\
+    \ `egradx.notification.read`; changing, acknowledging or resolving needs `egradx.notification.manage`.\
+    \ Anything belonging to another organization answers `NOT_FOUND` (404)."
+  name: On-call and escalation administration
 - description: "Notification administration for the organization your session is in:\
     \ templates, channel settings, the delivery log, and sends to its members. Looking\
     \ needs `egradx.notification.read`; changing or sending needs `egradx.notification.manage`,\
     \ which implies read. Anything belonging to another organization answers `NOT_FOUND`\
     \ (404)."
   name: Notification administration
+- description: "The organization's default quiet hours, time zone and digest choices,\
+    \ for members who have not chosen their own. Looking needs `egradx.notification.read`;\
+    \ changing needs `egradx.notification.manage`."
+  name: Delivery settings administration
+- description: "Your own quiet hours, time zone and digest choices in the organization\
+    \ your session is in. Fields you leave out come from the organization's defaults."
+  name: Delivery settings
 - description: "The signed-in person's own in-app notifications. Needs only a signed-in\
     \ session (`NOT_AUTHENTICATED`, 401, without one): every route acts on the caller's\
     \ own notifications, never on an id passed in."
@@ -16,6 +28,9 @@ tags:
 - description: What a notification settings screen offers. The choices themselves
     are stored on the person's profile by egradx-auth (`PUT /egradx/auth/my/profile/preferences`).
   name: Notification preferences
+- description: "An escalation that told you, and acknowledging it. Anyone it did not\
+    \ tell gets `NOT_FOUND` (404)."
+  name: Escalations
 - description: "The notification administration routes for what belongs to no single\
     \ organization: templates and channel settings that apply to every organization\
     \ without their own, the log of platform-level messages, in-app notices to every\
@@ -312,6 +327,232 @@ paths:
       summary: Requeue a dead delivery
       tags:
       - Notification administration
+  /egradx/notifications/admin/delivery-settings:
+    delete:
+      description: Members without their own settings then get the platform's defaults.
+        Needs `egradx.notification.manage`. Answers 204.
+      operationId: clear_1
+      responses:
+        "200":
+          description: OK
+      summary: Clear the organization's default delivery settings
+      tags:
+      - Delivery settings administration
+    get:
+      description: "What is stored, and what applies after the platform's defaults.\
+        \ Needs `egradx.notification.read` or `egradx.notification.manage`."
+      operationId: get_1
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeliverySettingsView"
+          description: OK
+      summary: Get the organization's default delivery settings
+      tags:
+      - Delivery settings administration
+    put:
+      description: "Replaces them. Needs `egradx.notification.manage`. An unknown\
+        \ time zone, a time that is not HH:mm, an unknown frequency or two rules for\
+        \ one type and channel is `INVALID_REQUEST` (400)."
+      operationId: save_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliverySettingsBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeliverySettingsView"
+          description: OK
+      summary: Save the organization's default delivery settings
+      tags:
+      - Delivery settings administration
+  /egradx/notifications/admin/escalation-policies:
+    get:
+      description: Needs `egradx.notification.read` or `egradx.notification.manage`.
+      operationId: policies
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PolicyView"
+          description: OK
+      summary: List the escalation policies
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/escalation-policies/{key}:
+    delete:
+      description: Running escalations keep their copy. Needs `egradx.notification.manage`;
+        `NOT_FOUND` (404) when there is none.
+      operationId: deletePolicy
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      summary: Delete an escalation policy
+      tags:
+      - On-call and escalation administration
+    get:
+      description: Needs `egradx.notification.read` or `egradx.notification.manage`;
+        `NOT_FOUND` (404) when there is none.
+      operationId: policy
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PolicyView"
+          description: OK
+      summary: Get an escalation policy
+      tags:
+      - On-call and escalation administration
+    put:
+      description: "Creates or replaces the policy under this key. Running escalations\
+        \ keep the levels they started with. Needs `egradx.notification.manage`. One\
+        \ to ten levels, each with one to twenty targets, one to five channels and\
+        \ a timeout from PT1M to P1D; repeat 0 to 10. Anything else is `INVALID_REQUEST`\
+        \ (400)."
+      operationId: savePolicy
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PolicyBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PolicyView"
+          description: OK
+      summary: Save an escalation policy
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/escalations:
+    get:
+      description: "Newest first, optionally only those with `status` (TRIGGERED,\
+        \ ACKNOWLEDGED, EXHAUSTED or RESOLVED); `limit` 1 to 200, default 50. Needs\
+        \ `egradx.notification.read` or `egradx.notification.manage`."
+      operationId: escalations
+      parameters:
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: List escalations
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/escalations/{id}:
+    get:
+      description: With everyone it told. Needs `egradx.notification.read` or `egradx.notification.manage`;
+        `NOT_FOUND` (404) when there is none.
+      operationId: escalation
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: Get an escalation
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/escalations/{id}/acknowledge:
+    post:
+      description: Stops it telling further levels. Needs `egradx.notification.manage`.
+        A resolved escalation answers `ESCALATION_CLOSED` (409); acknowledging again
+        changes nothing.
+      operationId: acknowledge_1
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: Acknowledge an escalation
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/escalations/{id}/resolve:
+    post:
+      description: Closes it. Needs `egradx.notification.manage`; resolving again
+        changes nothing.
+      operationId: resolve
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: Resolve an escalation
+      tags:
+      - On-call and escalation administration
   /egradx/notifications/admin/in-app:
     post:
       description: "To one person (`audience` USER), the organization (ORGANIZATION),\
@@ -336,6 +577,210 @@ paths:
       summary: Publish an in-app notification
       tags:
       - Notification administration
+  /egradx/notifications/admin/oncall/schedules:
+    get:
+      description: With who is on call for each now. Needs `egradx.notification.read`
+        or `egradx.notification.manage`.
+      operationId: schedules
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScheduleView"
+          description: OK
+      summary: List the on-call schedules
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/oncall/schedules/{key}:
+    delete:
+      description: With its overrides. Needs `egradx.notification.manage`; `NOT_FOUND`
+        (404) when there is none. Policies naming it then find nobody on call for
+        it.
+      operationId: deleteSchedule
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      summary: Delete an on-call schedule
+      tags:
+      - On-call and escalation administration
+    get:
+      description: With who is on call now. Needs `egradx.notification.read` or `egradx.notification.manage`;
+        `NOT_FOUND` (404) when there is none.
+      operationId: schedule
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ScheduleView"
+          description: OK
+      summary: Get an on-call schedule
+      tags:
+      - On-call and escalation administration
+    put:
+      description: "Creates or replaces the schedule under this key; its overrides\
+        \ are kept. Needs `egradx.notification.manage`. A participant listed twice,\
+        \ a shift that is not whole hours from PT1H to P90D, or an unknown time zone\
+        \ is `INVALID_REQUEST` (400)."
+      operationId: saveSchedule
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ScheduleView"
+          description: OK
+      summary: Save an on-call schedule
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/oncall/schedules/{key}/overrides:
+    get:
+      description: "Those overlapping `from` to `to` (ISO-8601 instants, at most 92\
+        \ days apart). Needs `egradx.notification.read` or `egradx.notification.manage`."
+      operationId: overrides
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: to
+        required: true
+        schema:
+          type: string
+          format: date-time
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OverrideView"
+          description: OK
+      summary: List a schedule's overrides
+      tags:
+      - On-call and escalation administration
+    post:
+      description: "Puts `userId` on call from `startsAt` until `endsAt`, whoever\
+        \ the rotation says; the latest added wins where overrides overlap. Needs\
+        \ `egradx.notification.manage`. Answers 201."
+      operationId: addOverride
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OverrideBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OverrideView"
+          description: OK
+      summary: Add an override
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/oncall/schedules/{key}/overrides/{overrideId}:
+    delete:
+      description: Needs `egradx.notification.manage`; `NOT_FOUND` (404) when the
+        schedule has no such override.
+      operationId: removeOverride
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: overrideId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+      summary: Remove an override
+      tags:
+      - On-call and escalation administration
+  /egradx/notifications/admin/oncall/schedules/{key}/shifts:
+    get:
+      description: "Consecutive periods of one person each, overrides applied, between\
+        \ `from` and `to` (ISO-8601 instants, at most 92 days apart). Needs `egradx.notification.read`\
+        \ or `egradx.notification.manage`."
+      operationId: shifts
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: to
+        required: true
+        schema:
+          type: string
+          format: date-time
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ShiftView"
+          description: OK
+      summary: List who is on call over a period
+      tags:
+      - On-call and escalation administration
   /egradx/notifications/admin/platform/bulk-sends:
     post:
       description: "Sends on one channel to every member of your organization, or\
@@ -831,6 +1276,97 @@ paths:
       summary: List the notification types
       tags:
       - Notification administration
+  /egradx/notifications/delivery-settings:
+    delete:
+      description: Your organization's defaults then apply. Answers 204. Needs a signed-in
+        session.
+      operationId: clear
+      responses:
+        "200":
+          description: OK
+      summary: Clear my delivery settings
+      tags:
+      - Delivery settings
+    get:
+      description: "What you chose, and what applies after your organization's and\
+        \ the platform's defaults. Needs a signed-in session."
+      operationId: get
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeliverySettingsView"
+          description: OK
+      summary: Get my delivery settings
+      tags:
+      - Delivery settings
+    put:
+      description: "Replaces what you chose. An unknown time zone, a time that is\
+        \ not HH:mm, an unknown frequency or two rules for one type and channel is\
+        \ `INVALID_REQUEST` (400). Needs a signed-in session."
+      operationId: save
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliverySettingsBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeliverySettingsView"
+          description: OK
+      summary: Save my delivery settings
+      tags:
+      - Delivery settings
+  /egradx/notifications/escalations/{id}:
+    get:
+      description: "Needs a signed-in session in the escalation's organization, as\
+        \ someone it told."
+      operationId: get_2
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: Get an escalation that told me
+      tags:
+      - Escalations
+  /egradx/notifications/escalations/{id}/acknowledge:
+    post:
+      description: Stops it telling anyone further. Acknowledging again changes nothing;
+        a resolved escalation answers `ESCALATION_CLOSED` (409). Needs a signed-in
+        session as someone it told.
+      operationId: acknowledge
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxEscalationView"
+          description: OK
+      summary: Acknowledge an escalation that told me
+      tags:
+      - Escalations
   /egradx/notifications/preference-options:
     get:
       description: "The channels that reach a person and are registered here, and\
@@ -992,6 +1528,53 @@ components:
       type: object
       properties:
         address:
+          type:
+          - string
+          - "null"
+    DeliverySettingsBody:
+      type: object
+      properties:
+        dailyDigestAt:
+          type:
+          - string
+          - "null"
+        digests:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/DigestRuleBody"
+        quietHours:
+          anyOf:
+          - $ref: "#/components/schemas/QuietHoursBody"
+          - type: "null"
+        timeZone:
+          type:
+          - string
+          - "null"
+    DeliverySettingsView:
+      type: object
+      properties:
+        effective:
+          anyOf:
+          - $ref: "#/components/schemas/DeliverySettingsBody"
+          - type: "null"
+        settings:
+          anyOf:
+          - $ref: "#/components/schemas/DeliverySettingsBody"
+          - type: "null"
+    DigestRuleBody:
+      type: object
+      properties:
+        channel:
+          type:
+          - string
+          - "null"
+        frequency:
+          type:
+          - string
+          - "null"
+        type:
           type:
           - string
           - "null"
@@ -1215,6 +1798,90 @@ components:
           - string
           - "null"
           format: date-time
+    EgradxEscalationView:
+      type: object
+      properties:
+        acknowledgedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        acknowledgedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        acknowledgedVia:
+          type:
+          - string
+          - "null"
+        dedupKey:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        level:
+          type:
+          - integer
+          - "null"
+          format: int32
+        nextStepAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        notices:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Notice"
+        notificationKey:
+          type:
+          - string
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        policyKey:
+          type:
+          - string
+          - "null"
+        resolvedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        resolvedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        round:
+          type:
+          - integer
+          - "null"
+          format: int32
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - TRIGGERED
+          - ACKNOWLEDGED
+          - EXHAUSTED
+          - RESOLVED
+        triggeredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
     EgradxInboxItem:
       type: object
       properties:
@@ -1388,6 +2055,65 @@ components:
           - string
           - "null"
           format: uuid
+    LevelBody:
+      type: object
+      properties:
+        channels:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        targets:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/TargetBody"
+        timeout:
+          type:
+          - string
+          - "null"
+    Notice:
+      type: object
+      properties:
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        channel:
+          type:
+          - string
+          - "null"
+        detail:
+          type:
+          - string
+          - "null"
+        level:
+          type:
+          - integer
+          - "null"
+          format: int32
+        messageId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        outcome:
+          type:
+          - string
+          - "null"
+        round:
+          type:
+          - integer
+          - "null"
+          format: int32
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
     Options:
       type: object
       properties:
@@ -1403,6 +2129,105 @@ components:
           - "null"
           items:
             $ref: "#/components/schemas/TypeOption"
+    OverrideBody:
+      type: object
+      properties:
+        endsAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        reason:
+          type:
+          - string
+          - "null"
+        startsAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    OverrideView:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        endsAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        reason:
+          type:
+          - string
+          - "null"
+        startsAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    PolicyBody:
+      type: object
+      properties:
+        levels:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/LevelBody"
+        name:
+          type:
+          - string
+          - "null"
+        repeat:
+          type:
+          - integer
+          - "null"
+          format: int32
+    PolicyView:
+      type: object
+      properties:
+        key:
+          type:
+          - string
+          - "null"
+        levels:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/LevelBody"
+        name:
+          type:
+          - string
+          - "null"
+        repeat:
+          type:
+          - integer
+          - "null"
+          format: int32
     PreviewRequest:
       type: object
       properties:
@@ -1442,6 +2267,78 @@ components:
           - string
           - "null"
           format: uuid
+    QuietHoursBody:
+      type: object
+      properties:
+        end:
+          type:
+          - string
+          - "null"
+        start:
+          type:
+          - string
+          - "null"
+    ScheduleBody:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        participants:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            format: uuid
+        rotationStart:
+          type:
+          - string
+          - "null"
+        shiftLength:
+          type:
+          - string
+          - "null"
+        timeZone:
+          type:
+          - string
+          - "null"
+    ScheduleView:
+      type: object
+      properties:
+        key:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        onCallNow:
+          type:
+          - string
+          - "null"
+          format: uuid
+        participants:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            format: uuid
+        rotationStart:
+          type:
+          - string
+          - "null"
+        shiftLength:
+          type:
+          - string
+          - "null"
+        timeZone:
+          type:
+          - string
+          - "null"
     SendAccepted:
       type: object
       properties:
@@ -1462,6 +2359,24 @@ components:
           - integer
           - "null"
           format: int32
+    ShiftView:
+      type: object
+      properties:
+        end:
+          type:
+          - string
+          - "null"
+          format: date-time
+        start:
+          type:
+          - string
+          - "null"
+          format: date-time
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
     SseEmitter:
       type: object
       properties:
@@ -1470,6 +2385,18 @@ components:
           - integer
           - "null"
           format: int64
+    TargetBody:
+      type: object
+      properties:
+        schedule:
+          type:
+          - string
+          - "null"
+        user:
+          type:
+          - string
+          - "null"
+          format: uuid
     TemplateRequest:
       type: object
       properties:

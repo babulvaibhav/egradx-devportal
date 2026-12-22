@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/fallback-alerting.schema.json",
+  "title": "Fallback alerting record (egradx-fallback-alerting/1)",
+  "description": "What the fallback alerting pack's fallbackAlerting.drain() and status() give, and so the result (or a part) of a run of its replay-on-reconnect sample (probes/packs/egradx-pack-fallback-alerting/src/pack/README.md): the alerts the probe sent on its own through its local channels (email through an SMTP relay, SMS through a gateway, a siren on a Modbus coil), most of them while it couldn't reach its app. drain() hands each alert over once. Counters count since the pack started; every drop has one.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "link", "counters", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-fallback-alerting/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost"] },
+    "alerts": {
+      "type": "array",
+      "description": "drain() only: oldest first; removed from the probe once given.",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "severity", "message", "at", "sentWhileOffline", "channels"],
+        "properties": {
+          "id": { "type": "string", "description": "A UUID; the same alert never comes twice from one probe, so the app can drop repeats." },
+          "ruleId": { "type": "string" },
+          "ruleName": { "type": "string" },
+          "pointId": { "type": "string" },
+          "kind": { "enum": ["raised", "repeat", "cleared", "test"] },
+          "severity": { "enum": ["critical", "major", "minor"] },
+          "message": { "type": "string" },
+          "value": { "description": "The point's reading when sent; null for a stale rule without one." },
+          "at": { "type": "string", "format": "date-time" },
+          "linkDownSince": { "type": ["string", "null"], "format": "date-time", "description": "Since when the probe couldn't reach its app; null when it could." },
+          "sentWhileOffline": { "type": "boolean" },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["channel", "to", "ok"],
+              "properties": {
+                "channel": { "enum": ["email", "sms", "siren"] },
+                "to": { "type": "string", "description": "The addresses, the number, or the siren's device and coil." },
+                "ok": { "type": "boolean" },
+                "error": { "type": "string", "description": "Plain words, with what to check." }
+              }
+            }
+          }
+        }
+      }
+    },
+    "active": { "type": "array", "description": "drain() only: the rules firing now.", "items": { "$ref": "#/$defs/firing" } },
+    "more": { "type": "boolean", "description": "drain() only: whether alerts are left for the next drain." },
+    "link": {
+      "type": "object",
+      "required": ["known", "up"],
+      "properties": {
+        "known": { "type": "boolean", "description": "Whether the probe's link to its app can be watched (its status.json)." },
+        "up": { "type": "boolean" },
+        "downSince": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "counters": {
+      "type": "object",
+      "properties": {
+        "readingsRecorded": { "type": "integer" },
+        "readingsDroppedPointsFull": { "type": "integer" },
+        "readingsRefused": { "type": "integer" },
+        "alertsSent": { "type": "integer" },
+        "alertsSuppressedRateLimit": { "type": "integer" },
+        "channelFailures": { "type": "integer" },
+        "recordsDroppedFull": { "type": "integer" },
+        "recordsHandedOver": { "type": "integer" }
+      }
+    },
+    "channels": { "type": "array", "items": { "enum": ["email", "sms", "siren"] }, "description": "status() only." },
+    "mode": { "enum": ["offline", "always"], "description": "status() only." },
+    "rules": { "type": "array", "description": "status() only: the rules in effect.", "items": { "type": "object" } },
+    "wouldFire": { "type": "array", "description": "status() only: a dry run.", "items": { "$ref": "#/$defs/firing" } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "firing": {
+      "type": "object",
+      "required": ["ruleId", "pointId", "severity", "since", "firing"],
+      "properties": {
+        "ruleId": { "type": "string" },
+        "ruleName": { "type": "string" },
+        "pointId": { "type": "string" },
+        "severity": { "enum": ["critical", "major", "minor"] },
+        "value": {},
+        "since": { "type": "string", "format": "date-time", "description": "Since when the condition holds." },
+        "firing": { "type": "boolean", "description": "Whether it has held for the rule's forSeconds." }
+      }
+    }
+  }
+}

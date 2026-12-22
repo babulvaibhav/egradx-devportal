@@ -17,6 +17,9 @@
     "webhooks",
     "connectors",
     "realtime",
-    "search"
+    "search",
+    "import",
+    "retention",
+    "mqtt"
   ]
 }

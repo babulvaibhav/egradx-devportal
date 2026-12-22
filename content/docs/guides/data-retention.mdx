@@ -1,0 +1,164 @@
+---
+title: Data retention
+description: Java. egradx-retention keeps each kind of record only as long as it should be — retention policies per data type that each organization may tighten or loosen within a minimum, a nightly purge that deletes or anonymises, legal holds that stop it, dry-run reports and an audit record for every purge.
+---
+
+<Parity id="blocks.retention" />
+
+## What it is
+
+Logs for 180 days, flows for 7, visitors' names for a year and then anonymised, invoices never before seven years, nothing at all while a lawsuit runs. `egradx-retention` turns those rules into declarations and runs them:
+
+- **Data types you declare:** a table (`EgradxRetentionTable`), files of [egradx-file-storage](/docs/guides/files) by purpose or attached type (`EgradxRetentionFiles`), or anything else through the `EgradxRetentionType` SPI.
+- **A policy per organization and type,** in whole days or for ever: the organization's own wins over configuration, which wins over the type's default. Never below the type's **minimum**, so a legal minimum cannot be undercut by an organization's administrator.
+- **Delete or anonymise:** anonymising sets the columns you list to SQL expressions and stamps a column, so a row is not anonymised twice. Files are deleted only.
+- **A nightly purge** on egradx-scheduler, in keyset batches with short transactions, capped per run so a large backlog spreads over nights.
+- **Legal holds** on everything, on a type, or on one record, with a reason and a reference; never deleted. Your own holds (documents and folders in a DMS) veto a purge through an `EgradxRetentionHoldCheck` bean.
+- **Reports:** every purge and every dry run is a run with counts and a sample of ids, and an audit record.
+
+It is a Java module of its own, `egradx-retention`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/retention/README.md`, with `contracts/test-vectors/retention-rules.json` for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-retention</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  retention:
+    enabled: true            # off by default
+    schedule: "0 30 2 * * *" # the nightly purge, Spring's six fields
+    zone: Asia/Kolkata
+  scheduler:
+    enabled: true            # without it, only purges started over HTTP or from code
+```
+
+Its tables (`egradx_retention_policy`, `egradx_retention_hold`, `egradx_retention_run`) are migrated before yours, with the history table `egradx_retention_schema_history`. It needs a `DataSource`; egradx-scheduler for the nightly job `egradx.retention.purge` (one replica at a time); egradx-auth for the HTTP API; egradx-file-storage for files types; egradx-tenancy for [row-level security](/docs/guides/multi-tenancy#row-level-security-java) tables and the list of organizations.
+
+## Declaring types
+
+```java title="RetentionTypes.java"
+@Bean
+EgradxRetentionTable flowRecords() {
+  return EgradxRetentionTable.of("netops.flows", "flow_record")
+      .label("Flow records")
+      .timeColumn("received_at")                 // default created_at; id and organization_id likewise
+      .keep(Duration.ofDays(7)).minimum(Duration.ofDays(1))
+      .build();
+}
+
+@Bean
+EgradxRetentionTable visitors() {
+  return EgradxRetentionTable.of("facilitq.visitors", "visitor")
+      .keep(Duration.ofDays(365))
+      .anonymise(Map.of("name", "'removed'", "phone", "NULL"), "anonymised_at")
+      .anonymiseOnly()
+      .build();
+}
+
+@Bean
+EgradxRetentionFiles visitorPhotos() {
+  return EgradxRetentionFiles.purpose("facilitq.visitor-photos", "visitor-photo").keep(Duration.ofDays(90)).build();
+}
+```
+
+- **Names** are `<app>.<records>`. Table and column names are checked identifiers, so declaring is safe.
+- **Retentions are whole days.** A non-day duration fails start-up, and so does configuration an organization could not set either.
+- **Due** means the record's time is before now minus `keepDays` × 86,400 seconds: no time zone, the same everywhere.
+- **Without `keep`** a type is kept for ever until a policy says otherwise.
+- **Files** are due when created before the cutoff, not under file storage's legal hold and with no retention date in the future; each is deleted through file storage, which refuses one locked since.
+
+Configuration changes a type's default without a release: `egradx.retention.types.<name>.keep`, `.keep-forever`, `.action`.
+
+## Policies
+
+`GET /egradx/retention/types` lists the types with the organization's effective policy, its `source` (`ORGANIZATION`, `CONFIGURATION` or `DEFAULT`), the minimum and whether the type is held, so a screen can say why a value applies. `PUT /egradx/retention/policies/{type}` `{"keepDays": 30, "action": "DELETE"}` sets the organization's own (`keepDays` null: for ever); `DELETE` goes back to the level below. Below the minimum is `RETENTION_BELOW_MINIMUM`; an action the type does not allow is `RETENTION_ACTION_UNSUPPORTED`.
+
+## Purges and dry runs
+
+- **The schedule** purges every type of every organization: egradx-tenancy's list of organizations, else those the types and policies name. One failing type does not stop the others.
+- **Now:** `POST /egradx/retention/runs?type=` (every type without `type`); **dry run:** `POST /egradx/retention/dry-run?type=` does the same, purges nothing, and is kept as a report.
+- **One at a time** per organization and type: a second purge while one runs is `RETENTION_RUN_IN_PROGRESS`; a run whose heartbeat is older than `stale-after` is marked failed before a new one starts.
+- **Reports:** `GET /egradx/retention/runs` and `/runs/{id}`: status (`RUNNING`, `SUCCEEDED`, `FAILED`, `HELD`, `KEPT`), `scanned`, `purged` (in a dry run, how many are due), `held`, `failed`, `more` (stopped at `max-per-run`; the next run continues) and the first 20 ids.
+
+## Legal holds
+
+```http
+POST /api/egradx/retention/holds
+Content-Type: application/json
+
+{ "type": "omniserve.tickets", "recordId": "4f1c…", "reason": "Dispute with Acme", "reference": "CASE-2291" }
+```
+
+- **Reach:** no `type` holds everything of the organization; a `type` without `recordId` holds the whole type; both hold one record. Held records are left and counted as `held`; a held type gives a `HELD` run.
+- **Release** with `POST /holds/{id}/release` `{"reason": "…"}`; a hold is never deleted, so the evidence stays. Releasing twice is `RETENTION_HOLD_RELEASED`.
+- **Files:** a record hold on a file also turns on file storage's [legal hold](/docs/guides/files#locking-records-java) (`storageHold` true) when the person may lock files, so even a direct delete is refused. Releasing hands it to another active hold on the file, or lifts it; a legal hold someone set in file storage directly is never lifted here.
+- **Your own holds:** an `EgradxRetentionHoldCheck` bean answers which of the due ids must stay, before every batch: `(org, type, ids) -> "dms.documents".equals(type) ? dms.heldAmong(org, ids) : Set.of()`.
+- **In your own delete path,** ask first: `retention.held(orgId, "omniserve.tickets", id)`.
+
+Every endpoint is on [HTTP: retention](/docs/reference/http/retention).
+
+## Who may do what
+
+| Permission | Allows | In every organization's Admin |
+|---|---|---|
+| `egradx.retention.read` | see types, policies, holds and run reports | yes |
+| `egradx.retention.manage` | set policies, dry-run and run purges | yes |
+| `egradx.retention.hold` | place and release legal holds | yes |
+
+Manage or hold also allow reading. Everything is the caller's organization's; another organization's hold or run answers 404. The routes belong to the licence feature `egradx.retention`.
+
+**Audit:**
+
+| Action | When |
+|---|---|
+| `retention.purged` | every purge, held or failed ones too: run id, action, `keepDays`, cutoff, trigger, counts, the first 100 ids; the system for the schedule |
+| `retention.dry_run` | every dry run |
+| `retention.policy.changed` | a policy set or reset, before and after |
+| `retention.hold.placed` | a hold placed |
+| `retention.hold.released` | a hold released |
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `RETENTION_TYPE_UNKNOWN` | 404 | no type of that name (`details.type`) |
+| `RETENTION_BELOW_MINIMUM` | 400 | the policy keeps records for less than the minimum (`details.minimumDays`) |
+| `RETENTION_ACTION_UNSUPPORTED` | 400 | the type does not allow the action (`details.actions`) |
+| `RETENTION_RUN_IN_PROGRESS` | 409 | a purge of the type is running for the organization (`details.type`) |
+| `RETENTION_HOLD_RELEASED` | 409 | the hold was released already (`details.releasedAt`) |
+
+A hold without a reason, a record hold without a type, or a file id that is not a UUID is 400 `INVALID_REQUEST`.
+
+## Configuration
+
+| Key (`egradx.retention.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `schedule`, `zone` | `0 30 2 * * *`, `UTC` | the nightly purge, in this time zone |
+| `batch-size` | `500` | records per transaction |
+| `max-per-run` | `100000` | records per type per organization per run; `more` says the next continues |
+| `stale-after` | `15m` | a run quiet this long is marked failed |
+| `types.<name>.keep`, `.keep-forever`, `.action` | the type's | a type's default, in whole days |
+| `schema.migrate` | `true` | apply the tables at start |
+
+All keys are on [configuration](/docs/reference/configuration#retention-egradx-retention).
+
+## Guarantees and limits
+
+- **Same rules in every language:** cutoffs, policy levels, refusals and holds are pinned by `contracts/test-vectors/retention-rules.json`.
+- **Holds win:** a held record or type is never purged, and holds are never deleted.
+- **Whole days only;** the shortest retention is one day.
+- Without egradx-tenancy, the organizations to purge are found with `SELECT DISTINCT` on each table's organization column; use egradx-tenancy for large tables.
+- Audit keeps the first 100 ids of a purge, the run report 20; all ids of a large purge are kept nowhere, by design.
+- A hold on a whole files type stops purges but does not set file storage's legal hold on every file.
+- **Not here:** time-series readings ([egradx-timeseries](/docs/guides/timeseries) drops its own old chunks); the audit trail's own retention ([audit](/docs/guides/audit)); Node and Python.
+
+## See also
+
+- [Recipe: keep records only as long as needed](/docs/recipes/keep-records-only-as-long-as-needed)
+- [Files: locking records](/docs/guides/files#locking-records-java) · [Audit](/docs/guides/audit) · [HTTP: retention](/docs/reference/http/retention) · [Configuration](/docs/reference/configuration#retention-egradx-retention)

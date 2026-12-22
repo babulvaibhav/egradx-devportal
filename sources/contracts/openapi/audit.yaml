@@ -6,10 +6,20 @@ tags:
 - description: The audit trail of the organization your session is in. Needs `egradx.audit.read`;
     a record outside your organization answers `NOT_FOUND` (404).
   name: Audit trail
+- description: "Tamper evidence for the audit trail of the organization your session\
+    \ is in: check the hash chain, list its daily signed anchors, get the signing\
+    \ key. Needs `egradx.audit.read`; served only when `egradx.audit.chain.enabled=true`.\
+    \ `organizationId` and `platformOnly` are ignored here."
+  name: Audit chain
 - description: "Every organization's audit trail, and the records that belong to none.\
     \ Needs `egradx.audit.platform.read`. `organizationId` narrows a search to one\
     \ organization, `platformOnly=true` to the records of none."
   name: Audit trail (platform)
+- description: "Tamper evidence for any organization's audit trail, or for the records\
+    \ of none. Needs `egradx.audit.platform.read`; name the chain with `organizationId`,\
+    \ or `platformOnly=true` for the records of no organization (one of the two is\
+    \ required, else `INVALID_REQUEST`). Served only when `egradx.audit.chain.enabled=true`."
+  name: Audit chain (platform)
 paths:
   /egradx/audit/actions:
     get:
@@ -29,6 +39,122 @@ paths:
       summary: List the audit actions
       tags:
       - Audit trail
+  /egradx/audit/chain/anchors:
+    get:
+      description: "The chain's daily signed anchors, newest first, between `from`\
+        \ and `to` (days, inclusive), at most `limit` (31; up to 366). Each has the\
+        \ exact `payload` signed and its base64 `signature`. Needs `egradx.audit.read`\
+        \ on `/egradx/audit`, or `egradx.audit.platform.read` on `/egradx/audit/platform`\
+        \ with `organizationId` or `platformOnly=true`."
+      operationId: anchors_1
+      parameters:
+      - in: query
+        name: organizationId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: platformOnly
+        required: false
+        schema:
+          type: boolean
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 31
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxAuditAnchor"
+          description: OK
+      summary: List the audit chain's anchors
+      tags:
+      - Audit chain
+  /egradx/audit/chain/key:
+    get:
+      description: "The algorithm, key id and public key (PEM) that anchors are signed\
+        \ with now, to check them away from the application; `algorithm` is `none`\
+        \ when anchors are unsigned. Needs `egradx.audit.read` on `/egradx/audit`,\
+        \ or `egradx.audit.platform.read` on `/egradx/audit/platform`."
+      operationId: key_1
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/KeyView"
+          description: OK
+      summary: Get the anchor signing key
+      tags:
+      - Audit chain
+  /egradx/audit/chain/verify:
+    get:
+      description: "Checks the chain from `fromPosition` (1: the start) for at most\
+        \ `maxLinks` links (0: `egradx.audit.chain.verify.max-links`) and reports\
+        \ the first broken link: a removed or altered link, a changed or removed record\
+        \ (one removed by retention is counted, not a break), a head or anchor that\
+        \ does not match, an anchor signature that does not verify, a cut-off end,\
+        \ or a record stored outside the chain. A long chain is checked in parts:\
+        \ continue from `nextPosition`. The check is itself recorded as `audit.chain.verified`.\
+        \ Needs `egradx.audit.read` on `/egradx/audit`, or `egradx.audit.platform.read`\
+        \ on `/egradx/audit/platform` with `organizationId` or `platformOnly=true`."
+      operationId: verify_1
+      parameters:
+      - in: query
+        name: organizationId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: platformOnly
+        required: false
+        schema:
+          type: boolean
+      - in: query
+        name: fromPosition
+        required: false
+        schema:
+          type: integer
+          format: int64
+          default: 1
+      - in: query
+        name: maxLinks
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAuditChainReport"
+          description: OK
+      summary: Check the audit chain
+      tags:
+      - Audit chain
   /egradx/audit/events:
     get:
       description: "Records, newest first, a page at a time by `cursor`; the filters\
@@ -124,6 +250,122 @@ paths:
       summary: List the audit actions
       tags:
       - Audit trail (platform)
+  /egradx/audit/platform/chain/anchors:
+    get:
+      description: "The chain's daily signed anchors, newest first, between `from`\
+        \ and `to` (days, inclusive), at most `limit` (31; up to 366). Each has the\
+        \ exact `payload` signed and its base64 `signature`. Needs `egradx.audit.read`\
+        \ on `/egradx/audit`, or `egradx.audit.platform.read` on `/egradx/audit/platform`\
+        \ with `organizationId` or `platformOnly=true`."
+      operationId: anchors
+      parameters:
+      - in: query
+        name: organizationId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: platformOnly
+        required: false
+        schema:
+          type: boolean
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 31
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxAuditAnchor"
+          description: OK
+      summary: List the audit chain's anchors
+      tags:
+      - Audit chain (platform)
+  /egradx/audit/platform/chain/key:
+    get:
+      description: "The algorithm, key id and public key (PEM) that anchors are signed\
+        \ with now, to check them away from the application; `algorithm` is `none`\
+        \ when anchors are unsigned. Needs `egradx.audit.read` on `/egradx/audit`,\
+        \ or `egradx.audit.platform.read` on `/egradx/audit/platform`."
+      operationId: key
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/KeyView"
+          description: OK
+      summary: Get the anchor signing key
+      tags:
+      - Audit chain (platform)
+  /egradx/audit/platform/chain/verify:
+    get:
+      description: "Checks the chain from `fromPosition` (1: the start) for at most\
+        \ `maxLinks` links (0: `egradx.audit.chain.verify.max-links`) and reports\
+        \ the first broken link: a removed or altered link, a changed or removed record\
+        \ (one removed by retention is counted, not a break), a head or anchor that\
+        \ does not match, an anchor signature that does not verify, a cut-off end,\
+        \ or a record stored outside the chain. A long chain is checked in parts:\
+        \ continue from `nextPosition`. The check is itself recorded as `audit.chain.verified`.\
+        \ Needs `egradx.audit.read` on `/egradx/audit`, or `egradx.audit.platform.read`\
+        \ on `/egradx/audit/platform` with `organizationId` or `platformOnly=true`."
+      operationId: verify
+      parameters:
+      - in: query
+        name: organizationId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: platformOnly
+        required: false
+        schema:
+          type: boolean
+      - in: query
+        name: fromPosition
+        required: false
+        schema:
+          type: integer
+          format: int64
+          default: 1
+      - in: query
+        name: maxLinks
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxAuditChainReport"
+          description: OK
+      summary: Check the audit chain
+      tags:
+      - Audit chain (platform)
   /egradx/audit/platform/events:
     get:
       description: "Records, newest first, a page at a time by `cursor`; the filters\
@@ -338,6 +580,160 @@ components:
           type:
           - string
           - "null"
+    Break:
+      type: object
+      properties:
+        eventId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        kind:
+          type:
+          - string
+          - "null"
+          enum:
+          - LINK_MISSING
+          - LINK_ALTERED
+          - RECORD_ALTERED
+          - RECORD_MISSING
+          - HEAD_MISMATCH
+          - ANCHOR_MISMATCH
+          - ANCHOR_SIGNATURE_INVALID
+          - CHAIN_TRUNCATED
+          - RECORD_UNCHAINED
+        message:
+          type:
+          - string
+          - "null"
+        position:
+          type:
+          - integer
+          - "null"
+          format: int64
+    EgradxAuditAnchor:
+      type: object
+      properties:
+        algorithm:
+          type:
+          - string
+          - "null"
+        anchoredAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        chainHash:
+          type:
+          - string
+          - "null"
+        day:
+          type:
+          - string
+          - "null"
+          format: date
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        keyId:
+          type:
+          - string
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        payload:
+          type:
+          - string
+          - "null"
+        position:
+          type:
+          - integer
+          - "null"
+          format: int64
+        signature:
+          type:
+          - string
+          - "null"
+    EgradxAuditChainReport:
+      type: object
+      properties:
+        anchorsChecked:
+          type:
+          - integer
+          - "null"
+          format: int64
+        checkedLinks:
+          type:
+          - integer
+          - "null"
+          format: int64
+        complete:
+          type:
+          - boolean
+          - "null"
+        firstBreak:
+          anyOf:
+          - $ref: "#/components/schemas/Break"
+          - type: "null"
+        fromPosition:
+          type:
+          - integer
+          - "null"
+          format: int64
+        headHash:
+          type:
+          - string
+          - "null"
+        headPosition:
+          type:
+          - integer
+          - "null"
+          format: int64
+        lastPosition:
+          type:
+          - integer
+          - "null"
+          format: int64
+        nextPosition:
+          type:
+          - integer
+          - "null"
+          format: int64
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        purgedRecords:
+          type:
+          - integer
+          - "null"
+          format: int64
+        status:
+          type:
+          - string
+          - "null"
+        unchainedRecords:
+          type:
+          - integer
+          - "null"
+          format: int64
+        verifiedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        warnings:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
     EgradxAuditFilter:
       type: object
       properties:
@@ -553,3 +949,18 @@ components:
           - string
           - "null"
     JsonNode: {}
+    KeyView:
+      type: object
+      properties:
+        algorithm:
+          type:
+          - string
+          - "null"
+        keyId:
+          type:
+          - string
+          - "null"
+        publicKey:
+          type:
+          - string
+          - "null"

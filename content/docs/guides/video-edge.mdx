@@ -1,0 +1,91 @@
+---
+title: Video at the edge
+description: The video edge pack (egradx.video-edge) — ONVIF cameras found and described on the networks an administrator allows, stream health without pulling video, snapshots and snapshot-burst clips with SHA-256 manifests, camera events by pull point or push, and evidence uploaded through file storage; detection and live view through SPIs.
+---
+
+<Parity id="probe.video-edge" />
+
+## What it is
+
+Security and operations apps need to know which cameras a site has, whether their streams work, and a picture when something happens. The **video edge pack** (`egradx.video-edge`, module `egradx-pack-video-edge` under `probes/packs`) does it from a [probe](/docs/guides/probes) on the cameras' network:
+
+- **Discovery** with WS-Discovery (ONVIF), and each camera's maker, model, firmware, serial number, profiles, stream and snapshot addresses.
+- **Stream health** with RTSP OPTIONS and DESCRIBE: `ok`, `auth_failed`, `unreachable` or `bad_answer`, the latency and the media described. No video is pulled.
+- **Snapshots** and **clips** (a burst of snapshots in one ZIP with a `manifest.json` of each frame's time and SHA-256), uploaded to your app through [file storage](/docs/guides/files) with the run's result.
+- **Camera events** (motion, analytics, tamper, inputs) through an ONVIF pull point, outbound only, or pushed by the camera to an optional port; a snapshot is taken when an event starts.
+- **Safe by default:** nothing is reached until an administrator sets **Allowed networks**, and every address the pack calls (a camera, the addresses it gives back, a stream) must lie in them.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only, built and tested in the SDK's repository on 2026-12-23 against simulated cameras, signed with the development key until a release. It runs in the Java probe program under a Java, Node or Python hub alike. Detection (YOLOX, tracking, zones), live view and RTSP recording are not in it: they plug in through SPIs (below).
+
+## Set it up
+
+1. **A camera account.** On each camera add an ONVIF user (operator level is enough), and give it in the pack's **Camera user** and **Camera password**, or per camera in the list your app sends. Keep cameras' clocks right (NTP): ONVIF sign-in fails when a camera's clock is a few minutes off.
+2. **Allowed networks:** the cameras' networks, such as `10.20.0.0/24`.
+3. **Firewall:** the machine must reach the cameras on 80 or 443 (ONVIF and snapshots) and 554 (RTSP). Discovery sends to UDP 3702 (the multicast group 239.255.255.250) and takes the answers back, so allow UDP 3702 out and its answers in; it finds only cameras on the machine's own segments.
+4. **Pushed events (optional):** for cameras that push events over HTTP, set **Event port** (such as 8090), point the camera's HTTP notification at `http://<this machine>:<port>/events/<camera id>`, and open that port in the machine's firewall for the cameras' addresses. Events from other addresses are refused and counted.
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed networks (`allowedNetworks`) | none: off | `10.20.0.0/24, 10.20.1.15` |
+| Camera user, password (`cameraUser`, `cameraPassword`, secret) | none | used when a camera in the list names none |
+| Event port (`eventPort`) | 0: off | HTTP port for pushed events |
+| Listen on address (`bindAddress`) | `0.0.0.0` | |
+| Snapshot on event (`snapshotOnEvent`) | on | at most one per camera every 10 seconds |
+| Most events held (`maxEvents`) | 5,000 | between drains |
+| Most evidence storage (`maxEvidenceMb`), files (`maxEvidenceFiles`) | 512 MB, 2,000 | new evidence is refused and counted when full |
+| Longest clip (`maxClipSeconds`) | 30 | |
+| Time for each camera call (`httpTimeoutMillis`) | 5,000 | |
+| Check certificates (`verifyTls`) | on | off for lab cameras only; `doctor` warns |
+| Trusted certificates (`trustedCertificates`) | none | a PEM file of the cameras' CA or their own certificates |
+
+A changed setting or camera list applies within 15 seconds. The command line (`doctor`, `packs try`) never subscribes to cameras or opens the event port.
+
+## What scripts call
+
+Scripts get `videoEdge` (declare `"needs": ["video-edge"]`):
+
+| Call | What it does |
+|---|---|
+| `videoEdge.discover({timeoutMillis})` | WS-Discovery (3 s by default): each camera's ONVIF address, name, hardware and scopes; read-only (the **Try it**, `discover-cameras`) |
+| `videoEdge.camera({onvif, user, password})` | device details and profiles, with `streamUri` and `snapshotUri` |
+| `videoEdge.checkStream({rtsp, user, password})` | RTSP OPTIONS and DESCRIBE |
+| `videoEdge.snapshot({cameraId \| snapshotUri, eventId})` | a JPEG or PNG into the evidence folder, with its SHA-256 |
+| `videoEdge.clip({cameraId, seconds, fps})` | a snapshot burst (5 s at 1 frame a second by default, at most 5 a second) as one ZIP with its manifest; `source: 'rtsp'` uses a `ClipRecorder` when one is installed |
+| `videoEdge.setCameras([...])`, `videoEdge.cameras()` | the camera list your app sends: `id`, `name`, `onvif`, `snapshotUri`, `rtsp`, `user`, `password` (from the work's secrets), `events` |
+| `videoEdge.analyse(evidenceId)` | runs every installed `EdgeAnalytics` on a kept snapshot |
+| `videoEdge.drain({maxEvents, maxEvidence})` | events and evidence since the last drain (1,000 and 50 by default); `more` |
+| `videoEdge.status()`, `videoEdge.settings()` | subscriptions, the event port, counters, evidence use, installed extensions; the settings without secrets |
+
+**Credentials** go in the work's secrets, never its parameters; results never carry them, and addresses are given without user or password. The camera list your app sends is kept in `packs-data/egradx.video-edge/cameras.json`, protected by the data folder's rights only.
+
+## Events and evidence
+
+For each camera with `events: true`, the probe subscribes through a pull point (renewed every minute, removed when the camera leaves the list or the probe stops). Each event is `{id, cameraId, topic, kind, state, at, source, data}`, `kind` `motion`, `analytics`, `tamper`, `io` or `other`; when it starts and **Snapshot on event** is on, a snapshot is taken first and named in `evidenceId`. A failing subscription is tried again, waiting longer each time up to 5 minutes.
+
+Schedule `pack.egradx.video-edge.drain-every-minute` on the probe every minute (as the [NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain)): its result carries the events, and the probe uploads the waiting snapshots and clips with it through the run's `uploadFiles` ([files from probe scripts](/docs/recipes/collect-files-from-a-probe-script)). A file is removed from the evidence folder 10 minutes after it was handed over. What doesn't fit the bounded buffers is dropped and counted (`counters`), as are refused pushes, failed snapshots and pull errors.
+
+## Detection, live view and recording: the SPIs
+
+In `com.egradx.probe.helpers.videoedge.spi`, registered with `META-INF/services` by a pack or specialised probe that brings the heavy parts:
+
+- **`EdgeAnalytics`**: `name()` and `analyse(frame, contentType, camera)`, giving detections with `label`, `score` and an optional `box`. Run by `videoEdge.analyse(evidenceId)`.
+- **`ClipRecorder`**: records `seconds` of an RTSP stream, for `clip({source: 'rtsp'})`; the stream's address is checked against the allowed networks first, and what it writes lands in the bounded evidence folder with its SHA-256.
+- **`StreamRelay`**: live view (WebRTC or HLS); the pack only reports its `health()` in `status()` and `doctor`.
+
+See [write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics).
+
+## The result: `egradx-video-edge/1`
+
+Pinned by `contracts/probe/video-edge.schema.json`: `collectedAt`, `collector`, `notes`, and by call `discovered`, `camera`, `stream`, `evidence`, `analysis`, `cameras`, `events`, `subscriptions`, `pushListener`, `counters`, `more`.
+
+## Guarantees and limits
+
+- **Nothing outside the allowed networks** is called; nothing is changed on a camera.
+- **No video leaves the site** except the snapshots and clips your scripts ask for.
+- **Not in this pack yet:** detection models, live view and RTSP recording (SPIs only); per-camera passwords encrypted at rest; camera clock reports.
+- **The capability name** `video-edge` is not yet in `contracts/probe/capabilities.json`.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Probe results](/docs/guides/probe-results) · [Files](/docs/guides/files)
+- [Write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics) · [Handle probe results](/docs/recipes/handle-probe-results)

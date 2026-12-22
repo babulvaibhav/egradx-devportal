@@ -20,16 +20,19 @@ contracts/
 │   ├── connectors.yaml   egradx-connectors' admin API, /egradx/connectors
 │   ├── realtime.yaml     egradx-realtime's stream, /egradx/realtime/stream
 │   ├── search.yaml       egradx-search's API, /egradx/search
+│   ├── mqtt.yaml         egradx-mqtt's EMQX hook API
+│   ├── import.yaml       egradx-import's API, /egradx/import
+│   ├── retention.yaml    egradx-retention's API, /egradx/retention
 │   └── events.yaml       egradx-platform-events' replay API, /egradx/events/replay
 ├── events/
 │   ├── README.md         ordering keys, partitions, Kafka security and replay (what the ports must follow)
 │   ├── asyncapi.yaml     event types, the CloudEvents envelope, and how each transport carries them
 │   └── schemas/          cloudevent.json (the envelope) and <type>.json (each type's data)
 ├── db/postgresql/        the tables each capability owns, as versioned migrations
-│   ├── auth/             V1–V14 (V14: admin import references)
+│   ├── auth/             V1–V15 (V14: admin import references; V15: per-organization SSO)
 │   ├── files/            V1: files; V2: resumable uploads; V3: staging, encryption and record locks
-│   ├── audit/            V1
-│   ├── notification/     V1–V8
+│   ├── audit/            V1: the audit trail; V2: actor via; V3: hash chain, anchors and the export outbox
+│   ├── notification/     V1–V9
 │   ├── events/           V1: the event outbox and inbox; V2: ordering keys and the kept-for-replay table
 │   ├── tenancy/          V1: the function egradx_org_id() (no tables)
 │   ├── scheduler/        V1: jobs, leases and run history
@@ -39,12 +42,26 @@ contracts/
 │   ├── connectors/       V1: connections, runs, record mapping
 │   ├── realtime/         V1: the event table for fanout=database
 │   ├── search/           V1: the document index, its functions, reindex claims
-│   ├── assistant/        V1–V3: conversations, actions, usage, settings, provider keys; the chunk table; optional pgvector
+├── timeseries/          engines (TimescaleDB, plain PostgreSQL), series ids, rollups, queries (timeseries/README.md)
+├── mqtt/                topics, device credentials, EMQX hooks, bridge and commands (mqtt/README.md)
+├── import/              import kinds, jobs, preview, commit modes and the HTTP API (import/README.md)
+├── retention/           policies, holds, purge runs and the HTTP API (retention/README.md)
+├── scim/                SCIM 2.0 users, groups, filters and role mapping (scim/README.md)
+├── ratelimit/           algorithms, keys, headers, Redis script and fallback, quotas (ratelimit/README.md)
+│   ├── timeseries/       V1: readings, series, rollup state
+│   ├── mqtt/             V1: devices and commands
+│   ├── import/           V1: import jobs and rows
+│   ├── retention/        V1: policies, holds and runs
+│   ├── scim/             V1: SCIM groups and links
+│   ├── ratelimit/        V1: quota counters
+│   ├── assistant/        V1–V5: conversations, actions, usage, settings, provider keys; the chunk table; optional pgvector;
+│   │                     the MCP switch; per-organization HNSW indexes and optional row-level security
 │   ├── probe/            V1: probe clusters, probes, tokens, sessions, challenges, the hub's keys;
+│   │                     … V11: listener ports and relay mode
 │   │                     checksum-history.json: earlier checksums of migrations reworded after release
 │   └── licensing/        V1: the licence, the deployment's identity, commands, banners, usage; V2: organisation licences
 ├── notification-templates/  the libraries' own message templates
-│   ├── egradx-notification/       the channel test
+│   ├── egradx-notification/       the channel test, the digest
 │   ├── egradx-notification-auth/  password reset, invitation, email change, contact verification
 │   └── rendering-test-vectors.json  what every SDK's template renderer must produce
 ├── assistant/            the assistant's contract (phase 0, not built): rules, tool manifest, x-egradx-* extensions,
@@ -65,6 +82,8 @@ contracts/
 ├── realtime/             topics, authorisation, SSE frames, Last-Event-ID resume, fan-out (realtime/README.md)
 ├── render/               templates, branding, PDF, DOCX, CSV/XLSX, stamping, signed manifests (render/README.md)
 ├── search/               documents, queries, access, reindex, events and the HTTP API (search/README.md)
+├── audit/                the audit hash chain, daily anchors and SIEM formats (audit/README.md)
+├── observability/        the metric registry, Grafana dashboards and Prometheus SLO and alert rules (observability/README.md)
 ├── test-vectors/         values every SDK must read or produce alike
 │   ├── secret-envelope.json   a sealed secret to open, as an envelope and as text
 │   ├── core-utils.json        gzip to unzip, the random-string alphabet
@@ -83,6 +102,8 @@ contracts/
 │   │                          the P1 additions (Java first; Node and Python follow from these)
 │   ├── approvals-rules.json, i18n-*.json, webhooks-*.json, connectors-*.json, realtime-*.json, render-*.json,
 │   │   search-query.json      the P2 additions (Java first)
+│   ├── timeseries-*.json, mqtt-*.json, import-tabular.json, retention-rules.json, scim-filter.json,
+│   │   ratelimit-algorithms.json   the P3 additions (Java first)
 └── schemas/
     ├── error.json        the error envelope on every non-2xx response
     ├── error-codes.json  known error.code values, per module
@@ -107,6 +128,12 @@ contracts/
 | `licensing/`, `test-vectors/licensing.json` | phase L0: no library yet. `sdks/java/egradx-licensing`'s `EgradxLicensingContractTest` (outside the reactor until L1) writes `licensing/keys.json` and the vectors with `-Degradx.contracts.write=true`, and checks them against a step-by-step reference of `licensing/README.md` and the schemas | each SDK's own licensing library, from L1 (Java) and L2 (Node, Python) |
 | `tenancy/`, `scheduler/`, `api/`, `secrets/` and their vectors | `egradx-tenancy`, `egradx-scheduler`, `egradx-api` and `egradx-secrets` (Java only so far); each module's contract test reads the vectors | each SDK's own port, when built |
 | `approvals/`, `i18n/`, `webhooks/`, `connectors/`, `realtime/`, `render/`, `search/` and their vectors | `egradx-approvals`, `egradx-i18n`, `egradx-webhooks`, `egradx-connectors`, `egradx-realtime`, `egradx-render` and `egradx-search` (Java only so far); each module's contract test reads the vectors, and the HTTP tests check `openapi/<name>.yaml` | each SDK's own port, when built |
+| `timeseries/`, `mqtt/`, `import/`, `retention/`, `scim/`, `ratelimit/` and their vectors | `egradx-timeseries`, `egradx-mqtt`, `egradx-import`, `egradx-retention`, `egradx-scim` and `egradx-ratelimit` (Java only so far); each module's contract test reads the vectors | each SDK's own port, when built |
+| `observability/` | written by `EgradxOperationsAsCode` in `egradx-observability` and copied into its jar at `META-INF/egradx-observability/operations/` | `EgradxOperationsAsCodeTest`: committed files equal the generator's output, every PromQL series is in `metrics.json` |
+| `audit/`, `test-vectors/audit-chain.json`, `audit-siem.json` | `egradx-audit`'s hash chain, anchors and SIEM formats (audit/README.md) | the audit chain and SIEM contract tests |
+| `test-vectors/notification-delivery-timing.json`, `notification-oncall-rotation.json`, `notification-sms-dlt.json` | `egradx-notification`'s quiet hours, digests, rotations and DLT checks | the notification vector tests |
+| `test-vectors/assistant-chunker.json`, `assistant-retrieval-gate.json` | `egradx-assistant` and `egradx-assistant-knowledge`'s `EgradxKnowledgeContractTest` | phase 2 reference code in each SDK's tests |
+| `test-vectors/probe-listeners.json` | `EgradxProbeListenerRules` in `egradx-probe-protocol` (port, source and limit checks for probe listener ports) | `EgradxProbeListenerRulesContractTest` |
 | `schemas/` | written from the code: see the `description` in each file for the Java classes it mirrors | review |
 
 The Java modules find this folder through the `egradx.contracts.dir` property in `sdks/java/pom.xml`.

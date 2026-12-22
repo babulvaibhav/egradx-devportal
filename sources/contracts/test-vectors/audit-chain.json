@@ -1,0 +1,321 @@
+{
+  "description": "egradx-audit's hash chain (contracts/audit/README.md, sections 2 and 3). numbers: a JSON number as text and its canonical form (RFC 8785: ECMAScript's printing of the nearest double). strings: a string and its canonical JSON. records: a stored record by canonical field name (null = column is NULL; seq is not hashed), its canonical text and its record hash (SHA-256 of the UTF-8 bytes, hex). chains: chainHash[i] = SHA-256(bytes of previous chain hash || bytes of recordHash[i]), the first previous being previousHash (64 zeros at a chain's start). anchors: the payload signed for a chain head, and its Ed25519 signature (standard base64) with the TEST key below, which is for these vectors only. Ed25519 signatures are deterministic, so a port must produce exactly these. Computed independently (Python + OpenSSL) and checked by the Java SDK.",
+  "genesis": "0000000000000000000000000000000000000000000000000000000000000000",
+  "numbers": [
+    {
+      "json": "0",
+      "canonical": "0"
+    },
+    {
+      "json": "-0",
+      "canonical": "0"
+    },
+    {
+      "json": "1",
+      "canonical": "1"
+    },
+    {
+      "json": "-1",
+      "canonical": "-1"
+    },
+    {
+      "json": "3",
+      "canonical": "3"
+    },
+    {
+      "json": "12.5",
+      "canonical": "12.5"
+    },
+    {
+      "json": "13.0",
+      "canonical": "13"
+    },
+    {
+      "json": "0.1",
+      "canonical": "0.1"
+    },
+    {
+      "json": "0.000001",
+      "canonical": "0.000001"
+    },
+    {
+      "json": "1e-7",
+      "canonical": "1e-7"
+    },
+    {
+      "json": "1.5e-7",
+      "canonical": "1.5e-7"
+    },
+    {
+      "json": "123456789012345680000",
+      "canonical": "123456789012345680000"
+    },
+    {
+      "json": "1e21",
+      "canonical": "1e+21"
+    },
+    {
+      "json": "1.7976931348623157e308",
+      "canonical": "1.7976931348623157e+308"
+    },
+    {
+      "json": "5e-324",
+      "canonical": "5e-324"
+    },
+    {
+      "json": "9007199254740993",
+      "canonical": "9007199254740992"
+    },
+    {
+      "json": "100",
+      "canonical": "100"
+    },
+    {
+      "json": "1E2",
+      "canonical": "100"
+    },
+    {
+      "json": "0.3333333333333333",
+      "canonical": "0.3333333333333333"
+    },
+    {
+      "json": "-0.5",
+      "canonical": "-0.5"
+    },
+    {
+      "json": "2.5e+25",
+      "canonical": "2.5e+25"
+    }
+  ],
+  "strings": [
+    {
+      "value": "plain",
+      "canonical": "\"plain\""
+    },
+    {
+      "value": "quote \" and backslash \\",
+      "canonical": "\"quote \\\" and backslash \\\\\""
+    },
+    {
+      "value": "tab\tnew\nline\rcr",
+      "canonical": "\"tab\\tnew\\nline\\rcr\""
+    },
+    {
+      "value": "\b\f",
+      "canonical": "\"\\b\\f\""
+    },
+    {
+      "value": "\u0000\u0001\u001f",
+      "canonical": "\"\\u0000\\u0001\\u001f\""
+    },
+    {
+      "value": "é € 😀",
+      "canonical": "\"é € 😀\""
+    },
+    {
+      "value": "</script>",
+      "canonical": "\"</script>\""
+    },
+    {
+      "value": "  ",
+      "canonical": "\"  \""
+    }
+  ],
+  "records": [
+    {
+      "name": "a full record: nested states, numbers, escapes, unicode, members in UTF-16 order",
+      "record": {
+        "id": "0190f3a2-7c1d-7e55-8a10-000000000001",
+        "seq": 41,
+        "occurredAt": "2026-12-22T09:15:30.123456Z",
+        "recordedAt": "2026-12-22T09:15:30.125001Z",
+        "organizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "category": "acme",
+        "action": "acme.product.updated",
+        "outcome": "SUCCESS",
+        "reason": null,
+        "actorType": "USER",
+        "actorId": "0190f3a2-7c1d-7e55-8a10-0000000000aa",
+        "actorOrganizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "actorLabel": null,
+        "actorVia": null,
+        "actorViaRef": null,
+        "entityType": "product",
+        "entityId": "SKU-1/ä",
+        "entityLabel": "Café \"Grande\" \\ Mug",
+        "before": {
+          "name": "Mug",
+          "price": 12.5,
+          "qty": 3,
+          "tags": [
+            "a",
+            "b"
+          ],
+          "active": true,
+          "note": null
+        },
+        "after": {
+          "name": "Mug\tXL\n",
+          "price": 13,
+          "qty": 3,
+          "ratio": 1e-06,
+          "tiny": 1.5e-07,
+          "big": 1e+21,
+          "neg": -0.5,
+          "ctl": "\u0001\u001f",
+          "euro": "€😀",
+          "": "private use",
+          "😀": "emoji",
+          "a": "first"
+        },
+        "changedFields": [
+          "name",
+          "price"
+        ],
+        "details": {
+          "source": "import",
+          "line": 7
+        },
+        "clientAddress": "203.0.113.9",
+        "userAgent": "Mozilla/5.0",
+        "requestId": "req-1",
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+      },
+      "canonical": "{\"action\":\"acme.product.updated\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"after\":{\"a\":\"first\",\"big\":1e+21,\"ctl\":\"\\u0001\\u001f\",\"euro\":\"€😀\",\"name\":\"Mug\\tXL\\n\",\"neg\":-0.5,\"price\":13,\"qty\":3,\"ratio\":0.000001,\"tiny\":1.5e-7,\"😀\":\"emoji\",\"\":\"private use\"},\"before\":{\"active\":true,\"name\":\"Mug\",\"note\":null,\"price\":12.5,\"qty\":3,\"tags\":[\"a\",\"b\"]},\"category\":\"acme\",\"changedFields\":[\"name\",\"price\"],\"clientAddress\":\"203.0.113.9\",\"details\":{\"line\":7,\"source\":\"import\"},\"entityId\":\"SKU-1/ä\",\"entityLabel\":\"Café \\\"Grande\\\" \\\\ Mug\",\"entityType\":\"product\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000001\",\"occurredAt\":\"2026-12-22T09:15:30.123456Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"SUCCESS\",\"recordedAt\":\"2026-12-22T09:15:30.125001Z\",\"requestId\":\"req-1\",\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\"userAgent\":\"Mozilla/5.0\",\"v\":1}",
+      "recordHash": "a10e971d799be78f510f9bcb486ee25d456ea0e392fafd275afbdc2784aa2878"
+    },
+    {
+      "name": "a record of no organization with few fields: nulls are left out",
+      "record": {
+        "id": "0190f3a2-7c1d-7e55-8a10-000000000002",
+        "seq": 42,
+        "occurredAt": "2026-12-22T09:15:31.000000Z",
+        "recordedAt": "2026-12-22T09:15:31.000100Z",
+        "organizationId": null,
+        "category": "auth",
+        "action": "auth.login.failed",
+        "outcome": "FAILURE",
+        "reason": "BAD_CREDENTIALS",
+        "actorType": "ANONYMOUS",
+        "actorId": null,
+        "actorOrganizationId": null,
+        "actorLabel": "someone@example.com",
+        "actorVia": null,
+        "actorViaRef": null,
+        "entityType": null,
+        "entityId": null,
+        "entityLabel": null,
+        "before": null,
+        "after": null,
+        "changedFields": null,
+        "details": null,
+        "clientAddress": "198.51.100.7",
+        "userAgent": null,
+        "requestId": null,
+        "traceId": null
+      },
+      "canonical": "{\"action\":\"auth.login.failed\",\"actorLabel\":\"someone@example.com\",\"actorType\":\"ANONYMOUS\",\"category\":\"auth\",\"clientAddress\":\"198.51.100.7\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000002\",\"occurredAt\":\"2026-12-22T09:15:31.000000Z\",\"outcome\":\"FAILURE\",\"reason\":\"BAD_CREDENTIALS\",\"recordedAt\":\"2026-12-22T09:15:31.000100Z\",\"v\":1}",
+      "recordHash": "f09c7dad56e4a0e901999ddfafe4979ab30c196cafd5fa0b6040dcb697154fb9"
+    },
+    {
+      "name": "an action taken through the assistant",
+      "record": {
+        "id": "0190f3a2-7c1d-7e55-8a10-000000000003",
+        "seq": 43,
+        "occurredAt": "2026-12-22T23:59:59.999999Z",
+        "recordedAt": "2026-12-23T00:00:00.000001Z",
+        "organizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "category": "acme",
+        "action": "acme.order.cancelled",
+        "outcome": "DENIED",
+        "reason": "NOT_ALLOWED",
+        "actorType": "USER",
+        "actorId": "0190f3a2-7c1d-7e55-8a10-0000000000aa",
+        "actorOrganizationId": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "actorLabel": null,
+        "actorVia": "assistant",
+        "actorViaRef": "conv-9",
+        "entityType": "order",
+        "entityId": "1001",
+        "entityLabel": null,
+        "before": null,
+        "after": null,
+        "changedFields": [],
+        "details": {},
+        "clientAddress": null,
+        "userAgent": null,
+        "requestId": null,
+        "traceId": null
+      },
+      "canonical": "{\"action\":\"acme.order.cancelled\",\"actorId\":\"0190f3a2-7c1d-7e55-8a10-0000000000aa\",\"actorOrganizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"actorType\":\"USER\",\"actorVia\":\"assistant\",\"actorViaRef\":\"conv-9\",\"category\":\"acme\",\"changedFields\":[],\"details\":{},\"entityId\":\"1001\",\"entityType\":\"order\",\"id\":\"0190f3a2-7c1d-7e55-8a10-000000000003\",\"occurredAt\":\"2026-12-22T23:59:59.999999Z\",\"organizationId\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"outcome\":\"DENIED\",\"reason\":\"NOT_ALLOWED\",\"recordedAt\":\"2026-12-23T00:00:00.000001Z\",\"v\":1}",
+      "recordHash": "5c68bd6cba90f512470527c7cf7d2f02ac62e6383fab9e46510d935690dc807a"
+    }
+  ],
+  "chains": [
+    {
+      "name": "the three records above, linked in order from the start of a chain",
+      "previousHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "recordHashes": [
+        "a10e971d799be78f510f9bcb486ee25d456ea0e392fafd275afbdc2784aa2878",
+        "f09c7dad56e4a0e901999ddfafe4979ab30c196cafd5fa0b6040dcb697154fb9",
+        "5c68bd6cba90f512470527c7cf7d2f02ac62e6383fab9e46510d935690dc807a"
+      ],
+      "chainHashes": [
+        "3e0d10d21bda7c80e71222a662e20e073786b0932bc3387a27fbf42828d0dd52",
+        "205ee7949be267a328d5685f3fa156ce54be04508aadc41db791e68f0d097518",
+        "fef6bc4ef731cf1d4dad901c1e5f928da7407464b7f04c8f34b4554ea50303a2"
+      ]
+    },
+    {
+      "name": "continuing a chain from a given previous hash",
+      "previousHash": "3e0d10d21bda7c80e71222a662e20e073786b0932bc3387a27fbf42828d0dd52",
+      "recordHashes": [
+        "f09c7dad56e4a0e901999ddfafe4979ab30c196cafd5fa0b6040dcb697154fb9",
+        "5c68bd6cba90f512470527c7cf7d2f02ac62e6383fab9e46510d935690dc807a"
+      ],
+      "chainHashes": [
+        "205ee7949be267a328d5685f3fa156ce54be04508aadc41db791e68f0d097518",
+        "fef6bc4ef731cf1d4dad901c1e5f928da7407464b7f04c8f34b4554ea50303a2"
+      ]
+    }
+  ],
+  "anchors": {
+    "testPrivateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEILrxXFSyGGPyjp5M8WirGEhwd/8oSeWjuUqLVgqJ9pyj\n-----END PRIVATE KEY-----\n",
+    "testPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAKDDT+GDDvifSAOGryw53Vh3mi6eckTsXCtmDajdQDGk=\n-----END PUBLIC KEY-----\n",
+    "cases": [
+      {
+        "name": "an organization's chain, signed",
+        "chainKey": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "day": "2026-12-22",
+        "position": 3,
+        "chainHash": "fef6bc4ef731cf1d4dad901c1e5f928da7407464b7f04c8f34b4554ea50303a2",
+        "anchoredAt": "2026-12-23T00:10:00.000000Z",
+        "keyId": "test-2026",
+        "payload": "{\"anchoredAt\":\"2026-12-23T00:10:00.000000Z\",\"chainHash\":\"fef6bc4ef731cf1d4dad901c1e5f928da7407464b7f04c8f34b4554ea50303a2\",\"chainKey\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"day\":\"2026-12-22\",\"keyId\":\"test-2026\",\"position\":3,\"type\":\"egradx.audit.anchor\",\"v\":1}",
+        "signature": "BbR9SRrOjUN3GdpUODlWhDiWnOaftUxUsoW+ChncWvjDARL0dAcbya5+KniE6NCbN56ZQuNScIEkCGIZhNY8Bg=="
+      },
+      {
+        "name": "the chain of no organization, signed",
+        "chainKey": "00000000-0000-0000-0000-000000000000",
+        "day": "2026-12-22",
+        "position": 1,
+        "chainHash": "3e0d10d21bda7c80e71222a662e20e073786b0932bc3387a27fbf42828d0dd52",
+        "anchoredAt": "2026-12-23T00:10:00.500000Z",
+        "keyId": "test-2026",
+        "payload": "{\"anchoredAt\":\"2026-12-23T00:10:00.500000Z\",\"chainHash\":\"3e0d10d21bda7c80e71222a662e20e073786b0932bc3387a27fbf42828d0dd52\",\"chainKey\":\"00000000-0000-0000-0000-000000000000\",\"day\":\"2026-12-22\",\"keyId\":\"test-2026\",\"position\":1,\"type\":\"egradx.audit.anchor\",\"v\":1}",
+        "signature": "tRfnEtz7ntcsGk5rHmY0pGJVTZT+uMe3avkik79KK4JQUXVtYrOyRipSVxCJsanDxz458wI5BxHZbN2l+XLyCQ=="
+      },
+      {
+        "name": "unsigned (no key configured): keyId left out, no signature",
+        "chainKey": "0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70",
+        "day": "2026-12-21",
+        "position": 2,
+        "chainHash": "205ee7949be267a328d5685f3fa156ce54be04508aadc41db791e68f0d097518",
+        "anchoredAt": "2026-12-22T00:10:00.000000Z",
+        "keyId": null,
+        "payload": "{\"anchoredAt\":\"2026-12-22T00:10:00.000000Z\",\"chainHash\":\"205ee7949be267a328d5685f3fa156ce54be04508aadc41db791e68f0d097518\",\"chainKey\":\"0190f3a2-7c1d-7e55-8a10-3b2c4d5e6f70\",\"day\":\"2026-12-21\",\"position\":2,\"type\":\"egradx.audit.anchor\",\"v\":1}",
+        "signature": null
+      }
+    ]
+  }
+}

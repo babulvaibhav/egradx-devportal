@@ -1,0 +1,173 @@
+---
+title: Single sign-on per organization
+description: Java. Each organization signs its people in with its own identity provider — OpenID Connect or SAML 2.0 — chosen by verified email domain, with optional enforcement, accounts made on first sign-in and group-to-role mapping at every sign-in.
+---
+
+<Parity id="identity.sso" />
+
+## What it is
+
+A customer with Microsoft Entra ID, Okta, Google Workspace or Keycloak wants their people to sign in to your application with it, not with a password you keep. The application-wide providers of [sign-in methods](/docs/guides/sign-in-methods) are set once for everybody; **single sign-on per organization** lets each organization bring its own:
+
+- **Connections per organization:** OpenID Connect (any standard issuer) or SAML 2.0, added by the organization's own administrator.
+- **Chosen by email domain:** the organization proves it owns `example.com` with a DNS TXT record; people typing an `@example.com` address are sent to its provider.
+- **Optional enforcement:** an organization can require it, so its people cannot come in by password, another provider, an emailed code or by switching organization.
+- **Accounts made on first sign-in** (just-in-time), with a role you choose.
+- **Group to role mapping** at every sign-in, from the groups the provider sends.
+
+It is part of `egradx-auth` (Java), added 2026-12-23 and arriving with the next republish. Node and Python follow the same behaviour later. The design and its reasons are in the SDK repository's `docs/auth/sso.md`; the tables are auth migration `V15__auth_sso.sql`.
+
+## Turn it on
+
+```yaml title="application.yml"
+egradx:
+  auth:
+    sso:
+      enabled: true                                  # off by default
+    oidc:
+      callback-base-url: https://ops.example.com/api # the public API base the providers call back
+    links:
+      base-url: https://ops.example.com              # where the browser lands afterwards
+  security:
+    crypto:
+      passphrase: ${EGRADX_SECURITY_CRYPTO_PASSPHRASE}
+```
+
+With `sso.enabled` on, the application does not start without `egradx.auth.oidc.callback-base-url`, `egradx.auth.links.base-url` and `egradx.security.crypto.passphrase`.
+
+**SAML** needs `org.springframework.security:spring-security-saml2-service-provider` in the application, and the Shibboleth Maven repository (`https://build.shibboleth.net/maven/releases/`) for OpenSAML. Without it OIDC connections work and SAML ones are refused with `SSO_SAML_UNAVAILABLE`.
+
+## Connections
+
+An organization administrator (`egradx.security.manage`) adds connections at `/egradx/auth/my/sso/connections`:
+
+```http
+POST /api/egradx/auth/my/sso/connections
+Content-Type: application/json
+
+{ "name": "Example Entra ID", "protocol": "OIDC",
+  "oidcIssuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+  "oidcClientId": "…", "oidcClientSecret": "…",
+  "enabled": true, "enforced": false, "jitEnabled": true, "jitRoleId": "…" }
+```
+
+- **OIDC:** issuer, client id, client secret, scopes (default `openid email profile`). The issuer's discovery document is fetched when the connection is saved. The answer's `oidc.redirectUri` — `{callback-base-url}/egradx/auth/sso/{connectionId}/oidc/callback` — is what you register with the provider.
+- **SAML 2.0** (`"protocol": "SAML"`): the IdP's entity id, its SSO URL (HTTP-Redirect binding) and one or more signing certificates (PEM). The connection answers the service provider's entity id and metadata URL (`…/saml/metadata`) and the assertion consumer service (`…/saml/acs`, HTTP-POST).
+- **Attributes:** `emailAttribute`, `nameAttribute`, `groupsAttribute` (defaults `email`, `name`, `groups`; for SAML any attribute name).
+- **Switches:** `enabled`, `enforced` (the organization requires SSO), `jitEnabled` and `jitRoleId`.
+- **The client secret is sealed** before it is stored — with the organization's data key when [egradx-secrets](/docs/guides/secrets) is in the application, otherwise with the keys passphrase — and never answered: the connection says only `clientSecretSet: true`. Leaving it out of an update keeps it.
+- **Issuers must be `https://` on public addresses,** so a connection cannot be used to reach the server's own network (`allow-http` and `allow-private-networks` are for tests and local providers).
+
+## Domains
+
+1. `POST /egradx/auth/my/sso/domains` `{"domain": "example.com"}`. The answer has `dnsRecordName` (`_egradx-verification.example.com`) and `dnsRecordValue` (`egradx-domain-verification=<token>`).
+2. Publish that TXT record, then `POST /egradx/auth/my/sso/domains/{id}/verify`. On success the domain is verified (`verifiedBy: "DNS"`); otherwise `SSO_DOMAIN_VERIFICATION_FAILED`.
+3. Point it at a connection: `PATCH /egradx/auth/my/sso/domains/{id}` `{"connectionId": "…"}`.
+
+A platform operator (`egradx.organization.manage`) may verify instead, with `POST /egradx/auth/organizations/{organizationId}/sso/domains/{domainId}/verify` (`verifiedBy: "PLATFORM"`). A domain belongs to one organization only (`SSO_DOMAIN_IN_USE`); public email domains such as gmail.com are refused (`SSO_DOMAIN_BLOCKED`, the list in `egradx.auth.sso.blocked-domains`).
+
+## Signing in
+
+1. The sign-in page asks `POST /egradx/auth/sso/discover` `{"email": "asha@example.com"}`. When the domain is verified and points at an enabled connection, the answer has `sso: true`, the connection and `startPath`, and `required: true` when the organization requires SSO. It never says whether an account exists.
+2. The browser goes to `startPath` (`GET /egradx/auth/sso/{connectionId}/start?returnTo=/path`) and on to the provider: the code flow with PKCE and a nonce for OIDC, an AuthnRequest for SAML.
+3. The provider comes back to the callback or the ACS, which checks the answer: for OIDC the ID token's signature, issuer, audience, expiry and nonce; for SAML the destination, `InResponseTo`, issuer, audience, time window and **a signature on the assertion itself**. IdP-initiated SAML is refused.
+4. The browser lands on your frontend callback page with a one-time `code`, exactly as for the application-wide providers, and exchanges it at `POST /egradx/auth/oidc/exchange`. The answer is the usual sign-in result: a session, or a two-factor challenge. The session records `ssoConnectionId`.
+
+The [web packages](/docs/guides/web) already handle step 4; your sign-in page adds the discover call and the redirect.
+
+### Who is signed in
+
+- The provider's identity is kept **per connection**, so one organization's provider can never sign in as someone linked through another.
+- The email is trusted **only inside the organization's verified domains;** another is refused with `SSO_DOMAIN_NOT_VERIFIED`.
+- An existing account with that email is linked on first use (`auth.identity.linked`, `linkedBy: "sso"`).
+- No account: with `jitEnabled` one is made (no password) and joins with `jitRoleId` (`auth.sso.user_provisioned`); without, `AUTH_NO_ACCOUNT`. An account not yet a member joins with `jitRoleId`, or is refused with `ORG_ACCESS_DENIED`.
+- The sign-in is audited as `auth.login` with `method: "sso"`, and counts as a provider sign-in for [two-factor](/docs/guides/two-factor) rules.
+
+### Groups to roles
+
+`PUT /egradx/auth/my/sso/connections/{id}/group-mappings` replaces the list of `{ group, roleId, priority }`; a role is an organization role or an app role of this organization, and groups match without regard to case. At every sign-in:
+
+- **Organization role:** the matching mapping with the lowest `priority` wins; no match gives `jitRoleId` when set, else no change. Without organization-role mappings the role is never touched.
+- **App roles:** for each app a mapping names, the lowest-priority match is granted and an explicit grant no group matches any more is removed. Apps no mapping names are left alone.
+- The last Admin is never moved off the role. Changes are audited as `auth.sso.roles_mapped`.
+- Only roles whose permissions the administrator saving the mapping holds may be used (`PERMISSION_NOT_HELD`).
+
+The same rules as [SCIM provisioning](/docs/guides/scim), so the two agree when a provider does both.
+
+## Requiring SSO
+
+With an enabled connection marked `enforced: true`, people whose email is in one of the organization's verified domains cannot enter it by password, by an application-wide provider, by an emailed code or by switching organization: they get `SSO_REQUIRED` (403) with `details.connectionId`, `connectionName` and `startPath`, which your sign-in page follows. Exceptions:
+
+- holders of the organization's Admin role while `egradx.auth.sso.admin-bypass` is on (the default), so a broken provider cannot lock everybody out;
+- people outside the verified domains (guests, contractors);
+- sessions already open, which are not ended when enforcement is turned on.
+
+## Endpoints
+
+| Method and path | Who |
+|---|---|
+| `POST /egradx/auth/sso/discover` | public |
+| `GET /egradx/auth/sso/{connectionId}/start` | public (the browser) |
+| `GET /egradx/auth/sso/{connectionId}/oidc/callback` | public (the provider) |
+| `POST /egradx/auth/sso/{connectionId}/saml/acs` | public (the provider) |
+| `GET /egradx/auth/sso/{connectionId}/saml/metadata` | public |
+| `GET`, `POST /egradx/auth/my/sso/connections` | `egradx.security.manage` |
+| `GET`, `PUT`, `DELETE /egradx/auth/my/sso/connections/{id}` | `egradx.security.manage` |
+| `GET`, `PUT /egradx/auth/my/sso/connections/{id}/group-mappings` | `egradx.security.manage` |
+| `GET`, `POST /egradx/auth/my/sso/domains` | `egradx.security.manage` |
+| `PATCH`, `DELETE /egradx/auth/my/sso/domains/{id}` | `egradx.security.manage` |
+| `POST /egradx/auth/my/sso/domains/{id}/verify` | `egradx.security.manage` |
+| `POST /egradx/auth/organizations/{organizationId}/sso/domains/{domainId}/verify` | `egradx.organization.manage` |
+
+No new permission. Deleting a connection deletes its mappings and the identities linked through it; its domains stay verified and point at no connection. Every body and answer is on [HTTP: sign-in & identity](/docs/reference/http/auth). With [licensing](/docs/guides/licensing) on, these routes belong to the feature `egradx.auth.sso`, the sign-in routes included.
+
+## Audit actions
+
+| Action | When |
+|---|---|
+| `auth.sso.connection_created`, `auth.sso.connection_updated`, `auth.sso.connection_deleted` | a connection changed |
+| `auth.sso.group_mappings_replaced` | the group mappings were replaced |
+| `auth.sso.domain_added`, `auth.sso.domain_verified`, `auth.sso.domain_updated`, `auth.sso.domain_removed` | a domain changed |
+| `auth.sso.user_provisioned` | an account was made on first sign-in |
+| `auth.sso.roles_mapped` | a sign-in changed someone's roles from their groups |
+| `auth.login` with `method: "sso"` | a sign-in through a connection |
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `SSO_CONNECTION_NOT_FOUND` | 404 | no connection of that id in the organization |
+| `SSO_REQUIRED` | 403 | the organization requires SSO for this email (`details.startPath`) |
+| `SSO_DOMAIN_NOT_VERIFIED` | 403 | the provider's email is outside the verified domains |
+| `SSO_DOMAIN_IN_USE` | 409 | another organization verified the domain |
+| `SSO_DOMAIN_BLOCKED` | 400 | a public email domain |
+| `SSO_DOMAIN_VERIFICATION_FAILED` | 400 | the TXT record was not found or holds another value |
+| `SSO_SAML_UNAVAILABLE` | 400 | a SAML connection without SAML support on the classpath |
+
+Redirect failures are the existing `OIDC_CANCELLED`, `OIDC_STATE_INVALID` and `OIDC_FAILED`, as for the application-wide providers.
+
+## Configuration
+
+| Key (`egradx.auth.sso.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns on the endpoints, the enforcement and the services |
+| `admin-bypass` | `true` | the organization's Admins may still use a password when SSO is required |
+| `dns-record-prefix` | `_egradx-verification` | the TXT name checked when proving a domain |
+| `blocked-domains` | public email domains | domains no organization may claim |
+| `max-connections`, `max-domains` | `5`, `20` | per organization |
+| `allow-http` | `false` | `http://` issuers (tests and local providers only) |
+| `allow-private-networks` | `false` | issuers on private, loopback and link-local addresses |
+
+Reused: `egradx.auth.oidc.callback-base-url`, `egradx.auth.oidc.frontend-callback-path`, `egradx.auth.oidc.flow-ttl` and `egradx.auth.links.base-url`. Every key is on [configuration](/docs/reference/configuration).
+
+## Guarantees and limits
+
+- **One organization per sign-in:** a connection signs people into its own organization only; asking the exchange for another is `ORG_ACCESS_DENIED`.
+- **Separate from the application-wide providers,** which keep working for everyone else.
+- **Not yet:** encrypted SAML assertions, signed AuthnRequests, SAML single logout, IdP-initiated SAML, groups fetched from a provider's API (only those in the token or assertion are read), platform endpoints for another organization's connections, and Node and Python.
+
+## See also
+
+- [Recipe: sign in with your customer's identity provider](/docs/recipes/sign-in-with-your-customers-identity-provider)
+- [Sign-up and sign-in methods](/docs/guides/sign-in-methods) · [Sign-in & identity](/docs/guides/identity) · [SCIM provisioning](/docs/guides/scim)
+- [HTTP: sign-in & identity](/docs/reference/http/auth) · [Error codes](/docs/reference/errors) · [Configuration](/docs/reference/configuration)

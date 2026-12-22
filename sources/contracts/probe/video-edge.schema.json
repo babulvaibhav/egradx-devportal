@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/video-edge.schema.json",
+  "title": "Video edge document (egradx-video-edge/1)",
+  "description": "What the video edge pack's videoEdge calls give, and so the result of a run of its samples (probes/packs/egradx-pack-video-edge/src/pack/README.md): one document shape with a section per call. discover() gives discovered; camera() camera; checkStream() stream; snapshot() and clip() evidence (one record); analyse() analysis; setCameras() cameras; drain() events, evidence, subscriptions, pushListener, counters and more; status() subscriptions, pushListener, counters, eventsHeld, evidenceUse, cameraCount and extensions. No credentials appear anywhere; addresses carry no user or password. Counters count since the pack started; every drop has one.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-video-edge/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "probeHost"],
+      "properties": { "pack": { "type": "string" }, "version": { "type": "string" }, "probeHost": { "type": "string" } }
+    },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "Plain words: why something is off or failed, and what to do." },
+    "discovered": {
+      "type": "object",
+      "required": ["sentTo", "cameras", "outsideAllowedNetworks"],
+      "properties": {
+        "sentTo": { "type": "string" },
+        "outsideAllowedNetworks": { "type": "integer", "minimum": 0, "description": "Answers left out because no address of theirs is in the allowed networks." },
+        "unreadableAnswers": { "type": "integer", "minimum": 0 },
+        "cameras": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["endpoint", "address", "onvif"],
+            "properties": {
+              "endpoint": { "type": "string", "description": "The camera's WS-Discovery endpoint reference, usually urn:uuid:..." },
+              "address": { "type": "string", "description": "The address the answer came from." },
+              "onvif": { "type": "array", "items": { "type": "string", "format": "uri" }, "description": "Its ONVIF device service addresses in the allowed networks." },
+              "types": { "type": "array", "items": { "type": "string" } },
+              "scopes": { "type": "array", "items": { "type": "string" } },
+              "name": { "type": "string" },
+              "hardware": { "type": "string" },
+              "location": { "type": "string" },
+              "type": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "required": ["onvif", "profiles"],
+      "properties": {
+        "onvif": { "type": "string" },
+        "cameraId": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "model": { "type": "string" },
+        "firmwareVersion": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "hardwareId": { "type": "string" },
+        "mediaService": { "type": ["string", "null"] },
+        "eventService": { "type": ["string", "null"] },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["token"],
+            "properties": {
+              "token": { "type": "string" },
+              "name": { "type": ["string", "null"] },
+              "encoding": { "type": ["string", "null"] },
+              "width": { "type": ["integer", "string", "null"] },
+              "height": { "type": ["integer", "string", "null"] },
+              "streamUri": { "type": ["string", "null"] },
+              "snapshotUri": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "stream": {
+      "type": "object",
+      "required": ["rtsp", "status", "message", "latencyMillis"],
+      "properties": {
+        "rtsp": { "type": "string" },
+        "cameraId": { "type": "string" },
+        "status": { "enum": ["ok", "auth_failed", "unreachable", "bad_answer"] },
+        "message": { "type": "string" },
+        "rtspStatus": { "type": "integer" },
+        "server": { "type": "string" },
+        "connectMillis": { "type": "integer", "minimum": 0 },
+        "latencyMillis": { "type": "integer", "minimum": 0 },
+        "media": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string" },
+              "payload": { "type": "string" },
+              "codec": { "type": "string" },
+              "clockRate": { "type": "integer" },
+              "width": { "type": "integer" },
+              "height": { "type": "integer" },
+              "framerate": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } },
+    "analysis": {
+      "type": "object",
+      "required": ["evidenceId", "results"],
+      "properties": {
+        "evidenceId": { "type": "string" },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": { "name": { "type": "string" }, "detections": { "type": "array", "items": { "type": "object" } }, "error": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "cameras": {
+      "type": "array",
+      "description": "The camera list as kept on the probe (setCameras), without passwords.",
+      "items": {
+        "type": "object",
+        "required": ["id", "events", "passwordSet"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "name": { "type": ["string", "null"] },
+          "onvif": { "type": "string" },
+          "snapshotUri": { "type": "string" },
+          "rtsp": { "type": "string" },
+          "user": { "type": ["string", "null"] },
+          "events": { "type": "boolean" },
+          "passwordSet": { "type": "boolean" }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "cameraId", "via", "receivedAt", "at", "topic", "kind", "data"],
+        "properties": {
+          "id": { "type": "string" },
+          "cameraId": { "type": "string" },
+          "via": { "enum": ["pull", "push"] },
+          "receivedAt": { "type": "string", "format": "date-time" },
+          "at": { "type": "string", "description": "When the camera says it happened (its UtcTime), else when it arrived." },
+          "topic": { "type": "string", "description": "The ONVIF topic, such as tns1:RuleEngine/CellMotionDetector/Motion, or the pushed topic." },
+          "kind": { "enum": ["motion", "analytics", "tamper", "io", "other"] },
+          "state": { "type": ["boolean", "null"], "description": "true when it started, false when it ended, null when the event doesn't say." },
+          "operation": { "type": "string", "description": "ONVIF PropertyOperation: Initialized, Changed or Deleted." },
+          "source": { "type": "object" },
+          "data": { "type": "object" },
+          "evidenceId": { "type": "string", "description": "The snapshot taken as it started." },
+          "snapshotError": { "type": "string" }
+        }
+      }
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cameraId", "state", "since", "events"],
+        "properties": {
+          "cameraId": { "type": "string" },
+          "state": { "enum": ["starting", "subscribed", "failed", "stopped"] },
+          "since": { "type": "string", "format": "date-time" },
+          "error": { "type": "string" },
+          "events": { "type": "integer", "minimum": 0 },
+          "lastEventAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "pushListener": {
+      "type": "object",
+      "required": ["state"],
+      "properties": { "state": { "enum": ["off", "listening", "failed"] }, "port": { "type": "integer" }, "error": { "type": "string" } }
+    },
+    "counters": {
+      "type": "object",
+      "required": ["eventsReceived", "eventsDroppedBufferFull", "pushFromRefusedSenders", "pushRejected", "pullErrors", "snapshotsTaken", "snapshotsFailed", "eventSnapshotsSkippedRateLimit", "clipsTaken", "evidenceDroppedStorageFull", "evidenceDeletedAfterUpload"],
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "more": { "type": "boolean" },
+    "eventsHeld": { "type": "integer", "minimum": 0 },
+    "cameraCount": { "type": "integer", "minimum": 0 },
+    "evidenceUse": {
+      "type": "object",
+      "required": ["files", "bytes", "pending", "maxFiles", "maxBytes"],
+      "properties": { "files": { "type": "integer" }, "bytes": { "type": "integer" }, "pending": { "type": "integer" }, "maxFiles": { "type": "integer" }, "maxBytes": { "type": "integer" } }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "The documented interfaces installed by other packs: clip recorders, edge analytics and live-view relays (with their health).",
+      "properties": {
+        "clipRecorders": { "type": "array", "items": { "type": "string" } },
+        "analytics": { "type": "array", "items": { "type": "string" } },
+        "streamRelays": { "type": "array", "items": { "type": "object", "required": ["name", "state"] } }
+      }
+    }
+  },
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "description": "A snapshot or clip kept on the probe; the probe uploads its file (the script's uploadFile or uploadFiles) through the app's file storage, and the app checks it against sha256.",
+      "required": ["id", "kind", "file", "name", "contentType", "bytes", "sha256", "takenAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "cameraId": { "type": ["string", "null"] },
+        "kind": { "enum": ["snapshot", "clip"] },
+        "file": { "type": "string", "description": "Its path on the probe's machine." },
+        "name": { "type": "string" },
+        "contentType": { "type": "string", "description": "image/jpeg or image/png for a snapshot; application/zip for a snapshot-burst clip (frames plus manifest.json), or a recorder's type." },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "takenAt": { "type": "string", "format": "date-time" },
+        "eventId": { "type": ["string", "null"] },
+        "frames": { "type": "integer" },
+        "framesFailed": { "type": "integer" },
+        "recorder": { "type": "string" }
+      }
+    }
+  }
+}

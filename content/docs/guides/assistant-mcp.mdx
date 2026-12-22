@@ -1,0 +1,91 @@
+---
+title: Assistant MCP server
+description: Java. egradx-assistant-mcp serves the assistant's read tools to outside agents over the Model Context Protocol — the same tools, permissions and audit as the in-app panel, as the caller, off until both the application and the organization turn it on.
+---
+
+<Parity id="assistant.mcp" />
+
+## What it is
+
+People increasingly work from an agent of their own (Claude Desktop, an IDE, an operations bot) and want it to read from your application. `egradx-assistant-mcp` serves your [assistant](/docs/guides/assistant)'s tools over the **Model Context Protocol** (MCP), so such an agent can use them:
+
+- **The same tools as the panel,** built per caller from your OpenAPI, the organization's tool lists and the caller's live authorities: an agent sees exactly what the person or service account could already read.
+- **Reads only.** Tools that need a confirmation card (writes) are never offered: an outside agent can't show the card the server builds. Every MCP tool carries `readOnlyHint: true`.
+- **As the caller:** each call is a loopback request to your own API with the caller's own credentials, so your guards, record rules, organization scoping and audit apply.
+- **Streamable HTTP, stateless:** one `POST` path, no session pinned to an instance, so it works behind nginx and on several instances.
+- **Off twice by default:** the application turns the endpoint on, and each organization's administrator decides whether its people may use it.
+
+It is a Java module of its own, `egradx-assistant-mcp` (`com.egradx:egradx-assistant-mcp`), on the official MCP Java SDK; added 2026-12-23, it arrives with the next republish (2026-12-23). The rules are `contracts/assistant/README.md` (section 14) and the `mcp` operation in `contracts/openapi/assistant.yaml`.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-assistant-mcp</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  assistant:
+    mcp:
+      enabled: true            # off by default
+```
+
+Then an organization's administrator turns it on for the organization: `mcpEnabled: true` in `PUT /egradx/assistant/organizations/{orgId}/settings` (`egradx.assistant.manage`; migration V4 adds the column). The copy-in `assistant-settings` screen has no switch for it yet: add one to your settings page, or call the endpoint. The endpoint is `POST /egradx/assistant/mcp` under your base path (OIM: `/api/egradx/assistant/mcp`).
+
+## Who may call it
+
+An MCP client sends the caller's **egradx credentials**, as any API client does:
+
+- a person's access token, `Authorization: Bearer <token>`;
+- a [service account](/docs/guides/service-accounts)'s `egx_` key, or its client-credentials token.
+
+There is no OAuth consent screen: the agent is given a token or key by hand. Before any MCP message the request must be signed in (else 401 with `WWW-Authenticate: Bearer`), belong to an organization, hold `egradx.assistant.use`, and the assistant and `mcpEnabled` must be on for the application and the organization; otherwise 403 with the [error envelope](/docs/reference/errors) (`ASSISTANT_DISABLED` or `ACCESS_DENIED`).
+
+```json title="An MCP client's settings (the shape most clients take)"
+{ "mcpServers": { "ops": {
+    "type": "http",
+    "url": "https://ops.example.com/api/egradx/assistant/mcp",
+    "headers": { "Authorization": "Bearer egx_…" } } } }
+```
+
+## What it answers
+
+| Method | Answer |
+|---|---|
+| `initialize`, `ping` | as MCP says |
+| `tools/list` | the read tools this caller sees now, with their input schemas |
+| `tools/call` | runs one tool by loopback as the caller; the result, trimmed and wrapped as data, as one text content, `isError: true` when your API refused |
+| anything else | JSON-RPC `-32601` |
+
+An unknown, hidden or confirm tool is `-32602`, the same answer for each, so an agent learns nothing about tools it may not use. Input is checked against the tool's full schema first.
+
+## Audit and limits
+
+- Every call is recorded as `assistant.tool.invoked` with `channel: "mcp"` and a call id `mcp_<uuid>`. A person's call carries the signed call marker, so the records your API writes show it **via assistant** (ref `mcp:<uuid>`); a service account's carries none.
+- `egradx.assistant.mcp.calls-per-minute` (60) tool calls per caller per minute, counted in each process (no Redis needed); past it, JSON-RPC `-32029`.
+- Request bodies over `egradx.assistant.mcp.max-request-bytes` (1 MiB) are refused.
+- The routes are under `/egradx/assistant/**`, so the licence feature `egradx.assistant` covers them. No new error codes, permissions or audit actions.
+
+## Configuration
+
+| Key (`egradx.assistant.mcp.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | serves the MCP endpoint |
+| `path` | `/egradx/assistant/mcp` | where (POST, streamable HTTP, stateless) |
+| `calls-per-minute` | `60` | tool calls per caller per minute in this process; `0`: no limit |
+| `max-request-bytes` | `1048576` | the largest request body |
+
+Behind nginx, the endpoint is a plain JSON `POST`: no streaming settings are needed.
+
+## Guarantees and limits
+
+- **Never writes.** A write would need a confirmation that works outside the panel; until then MCP stays read-only.
+- **Not yet:** OAuth with consent for MCP clients; a distinct "via MCP" in the audit trail (it is `via=assistant` with an `mcp:` ref); Node and Python.
+
+## See also
+
+- [Recipe: expose your app's tools over MCP](/docs/recipes/expose-your-apps-tools-over-mcp)
+- [The assistant](/docs/guides/assistant) · [Assistant knowledge](/docs/guides/assistant-knowledge) · [Service accounts](/docs/guides/service-accounts) · [HTTP: assistant](/docs/reference/http/assistant)

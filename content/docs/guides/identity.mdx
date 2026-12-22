@@ -14,6 +14,7 @@ Every application needs people who sign in, the organizations they work for, and
 - A **session** acts in one organization at a time. Switching organization issues new tokens.
 - One organization is special: the **platform organization**, whose administrator manages the others.
 - People sign in with a password, an **emailed code**, or a provider such as **Google or Zoho**; with sign-up open, they make their own account and organization. See [sign-up and sign-in methods](/docs/guides/sign-in-methods).
+- An organization can also bring **its own identity provider** (OpenID Connect or SAML 2.0), chosen by its verified email domain, and require it for its people (Java, added 2026-12-23). See [single sign-on per organization](/docs/guides/single-sign-on).
 - After a password or emailed code, sign-in can ask for a **second factor**: an authenticator app, or a code by email, SMS or WhatsApp. A person turns it on; an organization can require it. See [two-factor sign-in](/docs/guides/two-factor).
 - Callers that are not people — another service, a script, your own scheduled jobs — are **service accounts** with a role and a key, or **system callers**. See [service accounts & system callers](/docs/guides/service-accounts).
 
@@ -174,7 +175,7 @@ Java reads environment variables through Spring (`EGRADX_AUTH_ISSUERURI`…); No
 - **Deactivation is global**: a person deactivated by one organization's administrator can no longer use any organization.
 - **Per instance, without `egradx-redis`:** the sign-in attempt limit counts on each instance separately ([two instances](/docs/recipes/two-instances)).
 - **Refresh tokens rotate**, with reuse detection; a stolen refresh token used after its replacement ends the session it belongs to ([sessions](#sessions)).
-- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML, recovery codes or passkeys for two-factor. Sign-up, emailed codes, application-wide providers and [two-factor sign-in](/docs/guides/two-factor) are built.
+- **Not yet:** passkeys for two-factor; single sign-on per organization and SAML in Node and Python ([built in Java](/docs/guides/single-sign-on), added 2026-12-23). Sign-up, emailed codes, application-wide providers and [two-factor sign-in](/docs/guides/two-factor) are built.
 - **`POST /egradx/auth/register` is deprecated.** It creates an account in no organization, and answers `SIGNUP_DISABLED` unless `signup.legacy-register` is on. Use [sign-up](/docs/recipes/let-people-sign-up).
 - **Several instances, several languages:** they must share the database, the keys passphrase and the issuer. Then a token issued by one is accepted by all — even across Java, Node and Python. The signing keys are in the database and rotate; other services verify tokens through the JWKS. See [keys](/docs/guides/keys).
 
@@ -209,6 +210,7 @@ OIM has no sign-in code at all: both its frontends call the SDK's endpoints dire
 ## See also
 
 - [Sign-up and sign-in methods](/docs/guides/sign-in-methods): sign-up, emailed codes, Google, Zoho and other providers.
+- [Single sign-on per organization](/docs/guides/single-sign-on): each organization's own OIDC or SAML provider, by email domain (Java).
 - [Two-factor sign-in](/docs/guides/two-factor): authenticator apps, codes, the organization's rule.
 - [Service accounts & system callers](/docs/guides/service-accounts): API keys, client credentials, scheduled jobs.
 - [Importing users](/docs/guides/importing-users): organizations, roles and people from another system, in bulk (Java).

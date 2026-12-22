@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<body style="font-family: sans-serif; line-height: 1.5;">
+  <p>You have {{count}} {{#if period}}{{period}} {{/if}}updates.</p>
+  {{#each groups}}
+  <h3 style="margin-bottom: 4px;">{{title}} ({{count}})</h3>
+  <ul style="margin-top: 0;">
+    {{#each items}}<li><span style="color: #666;">{{time}}</span> {{title}}</li>{{/each}}
+  </ul>
+  {{/each}}
+</body>
+</html>

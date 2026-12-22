@@ -1,0 +1,82 @@
+---
+title: Hold notifications in quiet hours and send digests
+description: Java. Alarm-cleared messages wait for the end of each person's quiet hours and arrive as one hourly digest, while critical alarms still go out at once.
+---
+
+<Parity id="notifications.delivery-timing" />
+
+A building-management app sends an SMS for every alarm that clears. At 3 a.m. that wakes people for nothing, and by day it is dozens of texts. Each person should choose quiet hours and a digest; a fire alarm must still get through. [Quiet hours and digests](/docs/guides/notifications#quiet-hours-and-digests-java) in `egradx-notification` (Java, added 2026-12-23) do it.
+
+## 1. Turn it on
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    enabled: true              # the digest job runs every minute (add egradx-scheduler to the POM)
+  notification:
+    delivery-timing:
+      enabled: true
+      default-time-zone: Asia/Kolkata
+      daily-digest-at: "08:00"
+```
+
+## 2. Say which messages may wait
+
+```java title="AlarmNotifications.java"
+@Bean
+EgradxNotificationType alarmCleared() {
+  return EgradxNotificationType.builder("facilitq.alarm.cleared")
+      .description("An alarm cleared")
+      .requires("site", "point")
+      .holdDuringQuietHours()     // waits for the end of quiet hours
+      .allowDigest()              // may be gathered into a digest
+      .build();
+}
+```
+
+Every send of that type now respects the person's settings. For a type that only sometimes may wait, leave it plain and add `.respectDeliverySettings()` to those sends.
+
+## 3. Send as usual, and keep critical alarms urgent
+
+```java title="Alarms.java"
+EgradxSendReceipt receipt = messenger.send(EgradxMessageRequest.on(EgradxChannel.SMS)
+    .organization(orgId)
+    .template("facilitq.alarm.cleared", Map.of("site", site, "point", point))
+    .toUsers(engineerIds)
+    .build());
+// receipt.held(): who gets it when their quiet hours end; receipt.digested(): who gets it in their next digest
+
+messenger.send(EgradxMessageRequest.on(EgradxChannel.SMS)
+    .organization(orgId)
+    .template("facilitq.alarm.raised", Map.of("site", site, "point", point))
+    .toUsers(engineerIds)
+    .priority(EgradxPriority.CRITICAL)        // never held, never digested
+    .build());
+```
+
+Held messages are in the delivery log at once, with their first attempt at the end of quiet hours. Sends to addresses, bulk sends and in-app notices are never held.
+
+## 4. Organization defaults, and each person's choice
+
+The organization's administrator (`egradx.notification.manage`) sets defaults; each person can override them on their settings screen:
+
+```http
+PUT /api/egradx/notifications/admin/delivery-settings
+{ "quietHours": { "start": "22:00", "end": "07:00" },
+  "digests": [ { "type": "facilitq.alarm.cleared", "channel": "sms", "frequency": "HOURLY" } ] }
+
+PUT /api/egradx/notifications/delivery-settings
+{ "timeZone": "Europe/London", "quietHours": { "start": "23:00", "end": "06:30" } }
+```
+
+Both answer `{settings, effective}`: show `effective` so people see what applies. A person's field wins over the organization's; their digest rules are consulted first, and the most specific rule (type and channel, then type, then `*`) decides.
+
+## 5. The digest itself
+
+Each hour (or at the daily time), the job sends one message per person and channel of the type `egradx.notification.digest`, with `count`, `groups` by type (each with `title`, `count` and `items`) and `period`. Its templates ship with the library; override them like any template, by putting `egradx.notification.digest/sms.body.txt` in your template location. A digest due inside quiet hours waits for their end.
+
+## Rules
+
+- Never hold sign-in codes, password resets or anything a person is waiting for: leave those types plain.
+- Use `EgradxPriority.CRITICAL` for what must wake someone, not a second channel.
+- Never queue messages for later in your own table or timer; the library holds them in its outbox.

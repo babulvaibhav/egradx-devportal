@@ -1,0 +1,22 @@
+{
+  "description": "egradx-notification India DLT SMS templates (docs/notification/channels/sms.md, 'India DLT'). fits: whether a rendered SMS matches its registered template text, each {#var#} standing for 0 to 30 characters of anything, runs of whitespace in either counting as one space and both ends trimmed; everything else must match exactly. settings: an SMS configuration's dlt object, valid or refused (entity and template ids 10 to 30 digits, header exactly 6 letters or digits, a template given as its id or as {id, text}).",
+  "fits": [
+    { "registered": "Your OTP is {#var#}. Do not share it.", "text": "Your OTP is 482913. Do not share it.", "expected": true },
+    { "registered": "Your OTP is {#var#}. Do not share it.", "text": "Your  OTP is 482913.\nDo not share it. ", "expected": true },
+    { "registered": "Your OTP is {#var#}. Do not share it.", "text": "Your OTP is 482913. Please do not share it.", "expected": false },
+    { "registered": "Order {#var#} shipped", "text": "Order 1234567890123456789012345678901 shipped", "expected": false },
+    { "registered": "Order {#var#} shipped", "text": "Order 123456789012345678901234567890 shipped", "expected": true },
+    { "registered": "Order {#var#} shipped", "text": "Order AB 12 / 7 shipped", "expected": true },
+    { "registered": "Price (INR) {#var#}+tax? {#var#}", "text": "Price (INR) 99+tax? Yes", "expected": true },
+    { "registered": "Price (INR) {#var#}+tax?", "text": "Price INR 99+tax?", "expected": false }
+  ],
+  "settings": [
+    { "dlt": { "entityId": "1101234567890123456", "header": "ACMEIN", "templates": { "order.shipped": "1107123456789012345" } }, "valid": true },
+    { "dlt": { "entityId": "1101234567890123456", "header": "ACMEIN", "templates": { "order.shipped": { "id": "1107123456789012345", "text": "Order {#var#} shipped" } } }, "valid": true },
+    { "dlt": { "entityId": "1101234567890123456", "header": "ACME", "templates": {} }, "valid": false },
+    { "dlt": { "entityId": "11012345", "header": "ACMEIN", "templates": {} }, "valid": false },
+    { "dlt": { "entityId": "1101234567890123456", "header": "ACMEIN", "templates": { "order.shipped": "TEMPLATE-1" } }, "valid": false },
+    { "dlt": { "header": "ACMEIN", "templates": {} }, "valid": false },
+    { "dlt": { "entityId": "1101234567890123456", "header": "ACMEIN", "templates": {}, "peId": "x" }, "valid": false }
+  ]
+}

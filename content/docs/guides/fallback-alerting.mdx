@@ -1,0 +1,113 @@
+---
+title: Alert on-call when a site loses the app
+description: The fallback alerting pack (egradx.fallback-alerting) — a small set of alarm rules kept on the probe, checked against the readings poll scripts hand over, and sent by email, SMS or a Modbus siren while the probe can't reach its app; deduplicated, capped per hour, and replayed to the app when the link returns.
+---
+
+<Parity id="probe.fallback-alerting" />
+
+## What it is
+
+Normally your app raises alarms and [notifies people](/docs/guides/notifications). If the site's internet or the app goes down, those alerts reach nobody, exactly when a chiller trips or a server room heats up. The **fallback alerting pack** (`egradx.fallback-alerting`, module `egradx-pack-fallback-alerting` under `probes/packs`) keeps a small set of rules on the site's [probe](/docs/guides/probes) and, while the app can't be reached, checks them itself and alerts through the site's own channels:
+
+- **Readings from your poll scripts** ([BACnet](/docs/guides/bacnet), [Modbus](/docs/guides/modbus), [LoRaWAN](/docs/guides/lorawan), SNMP): they hand them over with `fallbackAlerting.record(...)` after reading.
+- **Rules** your app pushes (kept on disk) or an administrator writes in the settings.
+- **Channels:** email through a site SMTP relay, SMS through an HTTP gateway (a GSM gateway on site keeps working without internet), and a siren or beacon on a Modbus TCP I/O module's coil.
+- **Offline only by default**, after 2 minutes without the app; deduplicated per rule and point, repeated every 60 minutes, a cleared message, at most 30 messages an hour.
+- **Replayed:** everything sent is kept and sent to the app once the probe is back, marked `sentWhileOffline`.
+- **Safe by default:** nothing is sent until an administrator sets a channel and rules.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only (its SMTP client and the siren's single Modbus request are its own, so it needs no other pack), built and tested in the SDK's repository on 2026-12-23 against a local mail server, an HTTP gateway and a Modbus simulator, signed with the development key until a release.
+
+## What happens when the app can't be reached
+
+1. The probe watches its link to the app (its `status.json`). After **`offlineAfterSeconds`** (120) without it, local alerting starts. An unknown link (no status file) never starts it.
+2. Every 10 seconds it checks each rule against the latest readings.
+3. A rule that fires is sent once through its channels, repeated every **`repeatMinutes`** (60) while it lasts, and sent as cleared when it ends (`sendClear`). At most **`maxAlertsPerHour`** (30) messages are sent; more are counted, not sent.
+4. When the app is back, local alerting stops, the siren is switched off, and the app's own alerts take over.
+5. Everything sent is kept in `packs-data/egradx.fallback-alerting/record.json` until the `replay-on-reconnect` script sends it.
+
+`mode: always` alerts whenever a rule fires, with the app reachable too: for sites that also want a local siren.
+
+## Channels
+
+| Channel | Settings | Notes |
+|---|---|---|
+| Email | `smtpHost`, `smtpPort` (25), `mailFrom`, `mailTo`; `smtpUser`, `smtpPassword` if the relay signs in | STARTTLS when offered (`smtpStartTls`: `auto`, `required` or `off`); the password only inside TLS unless `smtpAllowPlainAuth` (trusted networks only); certificates checked by host name, a private CA in `trustedCertificates` |
+| SMS | `smsUrl` with `{to}` and `{text}`, `smsTo`; `smsMethod` (POST), `smsBody`, `smsContentType`, `smsHeaderName` and `smsHeaderValue` (the gateway's key) | most SMS providers' HTTP APIs and on-site GSM gateways; one message per number; any 2xx is sent |
+| Siren or relay | `sirenHost`, `sirenPort` (502), `sirenUnit` (1), `sirenCoil`; `sirenSeconds` (0: until cleared), `sirenMinSeverity` (`critical`) | switches a coil of a Modbus TCP I/O module or PLC on and off; the coil address counts from 0 |
+
+Each channel is tried on its own; one failing never stops another, and each outcome is kept with what to check. Ask the site for an SMTP relay that accepts mail from the probe's machine on the LAN, and allow the machine to reach it (25 or 587), the SMS gateway (80 or 443) and the I/O module (502).
+
+| Setting | Default | What |
+|---|---|---|
+| When to alert (`mode`) | `offline` | `offline` or `always` |
+| Alert after the app is unreachable for (`offlineAfterSeconds`) | 120 | 30 to 3,600 |
+| Rules (`rules`) | none | JSON, as below |
+| Repeat every (`repeatMinutes`) | 60 | 0 sends once |
+| Send when cleared (`sendClear`) | on | |
+| Most messages an hour (`maxAlertsPerHour`) | 30 | |
+| Most alerts kept (`maxRecords`) | 2,000 | until sent to the app; the oldest are dropped and counted |
+| Most points kept (`maxPoints`) | 5,000 | the latest value and the last 60 readings of each |
+
+A changed setting applies at the next check. `egradx-probe doctor`'s **Fallback alerting** line says which channels and how many rules are set, or what is missing.
+
+## Rules
+
+```json
+[
+  {"id": "chw-high", "name": "Chilled water too warm", "point": "ahu1.chw-temp", "condition": ">", "value": 12,
+   "forSeconds": 300, "severity": "critical", "channels": ["email", "sms", "siren"]},
+  {"id": "door-open", "name": "Server room door open", "point": "room1.door", "condition": "==", "value": true,
+   "forSeconds": 120, "severity": "major", "message": "{name}: {point} is open"},
+  {"id": "ups-silent", "name": "UPS not reporting", "point": "ups*", "condition": "stale", "staleSeconds": 600}
+]
+```
+
+| Field | What |
+|---|---|
+| `id`, `name` | the rule's id (letters, digits, `_ . : -`) and what people read |
+| `point` | a point id, or a pattern with `*` (`ups*`, `*.temp`) |
+| `condition`, `value` | `>`, `>=`, `<`, `<=` with a number; `==`, `!=` with a number, `true`/`false` or text; or `stale` with `staleSeconds` |
+| `forSeconds` | how long it must hold before it fires, counted from the reading history, so a condition that held before the outage counts |
+| `severity` | `critical`, `major` (default) or `minor` |
+| `message` | optional, with `{name} {point} {value} {unit} {threshold} {severity}` |
+| `channels` | optional: `email`, `sms`, `siren`; every channel set by default; the siren sounds only from `sirenMinSeverity` up |
+
+Your app pushes the site's rules with the `set-rules` sample (`fallbackAlerting.setRules(list)`); an app rule wins over a settings rule with the same id; at most 200. See [push a site's rules and hand over readings](/docs/recipes/hand-poll-readings-to-fallback-alerting).
+
+## Calls
+
+Scripts get `fallbackAlerting` (declare `"needs": ["fallback-alerting"]`):
+
+| Call | What it does |
+|---|---|
+| `fallbackAlerting.record(readings)` | keeps readings `{id, value, at?, name?, unit?}` |
+| `fallbackAlerting.setRules(rules)`, `rules()` | replaces the app's rules (kept on disk); the rules in effect |
+| `fallbackAlerting.drain({max})` | takes up to `max` (500) alerts sent, oldest first; `more` |
+| `fallbackAlerting.status()`, `evaluate()` | channels, rules, points, link, what would fire now; sends nothing |
+| `fallbackAlerting.test({channel})` | a test message through every channel set, or one; the siren pulses for 2 seconds |
+| `fallbackAlerting.settings()` | the settings without secrets |
+
+**Replay:** schedule `pack.egradx.fallback-alerting.replay-on-reconnect` every minute with `runOffline: false`, so it runs only while the probe reaches the app and the record arrives as a normal probe result as soon as the link is back.
+
+## Test it
+
+1. Set a channel and run `send-test-alert`: each channel gets a test message, and the run's log says what failed and what to check.
+2. Push a rule with `set-rules`, hand over a reading that breaks it with `record-readings`, and run **Try it** (`alerting-status`): `wouldFire` lists it.
+3. For the real thing, set `mode` to `always` for a few minutes, or take the probe's machine off the internet (not the LAN) for more than two minutes.
+
+## The result: `egradx-fallback-alerting/1`
+
+Pinned by `contracts/probe/fallback-alerting.schema.json`: `collectedAt`, `collector`, `alerts` (each with `kind` `raised`, `repeat`, `cleared` or `test`, `sentWhileOffline`, `linkDownSince` and one outcome per channel), `active`, `more`, `link`, `counters`, `notes`. Store the alerts beside your app's own alarm history, keyed by the alert's id.
+
+## Guarantees and limits
+
+- **Nothing is sent** until a channel and rules are set, and only while the app is unreachable unless `mode` is `always`.
+- **Bounded:** at most 30 messages an hour, 2,000 kept alerts and 5,000 points; what doesn't fit is counted.
+- **Not in this pack yet:** an "online again" message when the link returns; secrets fetched from the app instead of pack settings.
+- **The capability name** `fallback-alerting` is not yet in `contracts/probe/capabilities.json`.
+
+## See also
+
+- [Notifications](/docs/guides/notifications) · [Read and control BACnet devices](/docs/guides/bacnet) · [Read and control Modbus devices](/docs/guides/modbus) · [Receive LoRaWAN uplinks](/docs/guides/lorawan)
+- [Push a site's rules and hand over readings](/docs/recipes/hand-poll-readings-to-fallback-alerting) · [Run a probe script on a schedule](/docs/recipes/run-a-probe-script-on-a-schedule)

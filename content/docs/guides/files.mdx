@@ -608,6 +608,8 @@ files.legalHold(caller, fileId, false);
 EgradxFileLockDto lock = files.lockOf(caller, fileId);   // fileId, mode, retainUntil, legalHold, storageEnforced
 ```
 
+For retention by policy (delete after a time, per organization) and legal holds over files and records alike, see [data retention](/docs/guides/data-retention).
+
 - **Who:** the permission `egradx.file.lock`, on every organization's Admin role. Locking is a records decision, not an uploader's. Audit `files.file.locked` and `files.file.legal_hold`.
 - **Retention only extends,** and `COMPLIANCE` never goes back to `GOVERNANCE`. Profile photos can't be locked.
 - **A locked file can't be deleted** while its retention hasn't passed or its legal hold is on: `DELETE /egradx/files/{id}` and `EgradxFileService.delete` answer `FILE_LOCKED` (409, `details.retainUntil`, `details.legalHold`).

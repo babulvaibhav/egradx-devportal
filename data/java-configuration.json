@@ -3262,6 +3262,1110 @@
       "module": "egradx-webhooks",
       "defaultValue": "15s",
       "description": "Connect timeout, and the longest wait for response bytes."
+    },
+    {
+      "name": "egradx.assistant.app.help-dir",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "A folder of Markdown help pages shipped with the application, which egradx-assistant-knowledge indexes as the {@code help} source (front matter {@code title:} and {@code authority:}). Not set: no help pages."
+    },
+    {
+      "name": "egradx.assistant.knowledge.candidates",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": 40,
+      "description": "Chunks taken from each of full text and vector search before fusion and the retrieval gate."
+    },
+    {
+      "name": "egradx.assistant.knowledge.chunk.max-chars",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": 1200,
+      "description": "A chunk's largest size in characters (the chunker's {@code maxChars})."
+    },
+    {
+      "name": "egradx.assistant.knowledge.devportal-dir",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "description": "A folder of the developer portal's Markdown pages to index app-wide (source kind devportal); none by default."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": 32,
+      "description": "Texts per embedding call."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.dimensions",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "description": "The vectors' length; required with a model."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.model",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "description": "The model id (for Azure OpenAI, the deployment name); none by default."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.provider",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "description": "{@code openai}, {@code azure-openai}, {@code ollama} or {@code ione-ai-gateway}; none by default (full text only)."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.send-dimensions",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": false,
+      "description": "Asks the model for {@link #dimensions} (models that can shorten their vectors); off: the model's own length."
+    },
+    {
+      "name": "egradx.assistant.knowledge.embedding.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": "60s",
+      "description": "How long one embedding call may take."
+    },
+    {
+      "name": "egradx.assistant.knowledge.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": false,
+      "description": "Indexes and retrieves knowledge. Off by default: the assistant then works from tools alone."
+    },
+    {
+      "name": "egradx.assistant.knowledge.links.devportal",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "description": "A portal page's route; none by default (the portal is another site, and citations only link within the app)."
+    },
+    {
+      "name": "egradx.assistant.knowledge.links.help",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": "/help/{id}",
+      "description": "A help page's route in the application."
+    },
+    {
+      "name": "egradx.assistant.knowledge.reindex-on-startup",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": true,
+      "description": "Indexes help and portal pages, and every organization's opted-in records and files, at startup."
+    },
+    {
+      "name": "egradx.assistant.knowledge.row-level-security.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": false
+    },
+    {
+      "name": "egradx.assistant.knowledge.row-level-security.setting-name",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": "app.org_id",
+      "description": "The session setting the policy reads: egradx-tenancy's."
+    },
+    {
+      "name": "egradx.assistant.knowledge.vector.ef-search",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": 100,
+      "description": "HNSW's search breadth for a query (pgvector's hnsw.ef_search)."
+    },
+    {
+      "name": "egradx.assistant.knowledge.vector.organization-index-at",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-knowledge",
+      "defaultValue": 5000,
+      "description": "An organization gets an HNSW index of its own once it holds this many embedded chunks (V5's egradx_assistant_organization_index); 0 never makes one."
+    },
+    {
+      "name": "egradx.assistant.limits.retrieved-chunks",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant",
+      "defaultValue": 6,
+      "description": "Knowledge chunks given to the model on a turn, when the organization uses retrieval (egradx-assistant-knowledge)."
+    },
+    {
+      "name": "egradx.assistant.mcp.calls-per-minute",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-mcp",
+      "defaultValue": 60,
+      "description": "Tool calls one caller may make in a minute, in this process; 0: no limit."
+    },
+    {
+      "name": "egradx.assistant.mcp.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-assistant-mcp",
+      "defaultValue": false,
+      "description": "Serves the MCP endpoint."
+    },
+    {
+      "name": "egradx.assistant.mcp.max-request-bytes",
+      "type": "java.lang.Integer",
+      "module": "egradx-assistant-mcp",
+      "defaultValue": 1048576,
+      "description": "The largest request body, in bytes."
+    },
+    {
+      "name": "egradx.assistant.mcp.path",
+      "type": "java.lang.String",
+      "module": "egradx-assistant-mcp",
+      "defaultValue": "/egradx/assistant/mcp",
+      "description": "Where: one path, POST for requests (streamable HTTP, stateless)."
+    },
+    {
+      "name": "egradx.assistant.providers.anthropic.api-style",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "openai",
+      "description": "ione-ai-gateway only: {@code openai} (its OpenAI-compatible API, through Spring AI) or {@code anthropic} (its Anthropic-compatible API, through the official Anthropic SDK)."
+    },
+    {
+      "name": "egradx.assistant.providers.anthropic.api-version",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Azure OpenAI only: the API version (such as {@code 2024-10-21}); not set: the SDK's own default."
+    },
+    {
+      "name": "egradx.assistant.providers.anthropic.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationEndpoint>",
+      "module": "egradx-assistant",
+      "description": "The operator's endpoint for one organization, by its id ({@code organizations.<orgId>.endpoint}): a customer's own Azure resource, local server or gateway route. Configuration only; it replaces {@code endpoint} for that organization."
+    },
+    {
+      "name": "egradx.assistant.providers.azure-openai.api-style",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "openai",
+      "description": "ione-ai-gateway only: {@code openai} (its OpenAI-compatible API, through Spring AI) or {@code anthropic} (its Anthropic-compatible API, through the official Anthropic SDK)."
+    },
+    {
+      "name": "egradx.assistant.providers.azure-openai.api-version",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Azure OpenAI only: the API version (such as {@code 2024-10-21}); not set: the SDK's own default."
+    },
+    {
+      "name": "egradx.assistant.providers.azure-openai.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationEndpoint>",
+      "module": "egradx-assistant",
+      "description": "The operator's endpoint for one organization, by its id ({@code organizations.<orgId>.endpoint}): a customer's own Azure resource, local server or gateway route. Configuration only; it replaces {@code endpoint} for that organization."
+    },
+    {
+      "name": "egradx.assistant.providers.ione-ai-gateway.api-key",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "The application's own key for this provider, optional. Never logged, never returned."
+    },
+    {
+      "name": "egradx.assistant.providers.ione-ai-gateway.api-style",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "openai",
+      "description": "ione-ai-gateway only: {@code openai} (its OpenAI-compatible API, through Spring AI) or {@code anthropic} (its Anthropic-compatible API, through the official Anthropic SDK)."
+    },
+    {
+      "name": "egradx.assistant.providers.ione-ai-gateway.api-version",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Azure OpenAI only: the API version (such as {@code 2024-10-21}); not set: the SDK's own default."
+    },
+    {
+      "name": "egradx.assistant.providers.ione-ai-gateway.endpoint",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "An endpoint: an Ollama or other OpenAI-compatible base URL (with its {@code /v1}), an Azure OpenAI resource ({@code https://<resource>.openai.azure.com}), ione-ai-gateway's base URL, or another base URL for Anthropic or OpenAI. Application level only: an organization never sets one."
+    },
+    {
+      "name": "egradx.assistant.providers.ione-ai-gateway.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationEndpoint>",
+      "module": "egradx-assistant",
+      "description": "The operator's endpoint for one organization, by its id ({@code organizations.<orgId>.endpoint}): a customer's own Azure resource, local server or gateway route. Configuration only; it replaces {@code endpoint} for that organization."
+    },
+    {
+      "name": "egradx.assistant.providers.ollama.api-style",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "openai",
+      "description": "ione-ai-gateway only: {@code openai} (its OpenAI-compatible API, through Spring AI) or {@code anthropic} (its Anthropic-compatible API, through the official Anthropic SDK)."
+    },
+    {
+      "name": "egradx.assistant.providers.ollama.api-version",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Azure OpenAI only: the API version (such as {@code 2024-10-21}); not set: the SDK's own default."
+    },
+    {
+      "name": "egradx.assistant.providers.ollama.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationEndpoint>",
+      "module": "egradx-assistant",
+      "description": "The operator's endpoint for one organization, by its id ({@code organizations.<orgId>.endpoint}): a customer's own Azure resource, local server or gateway route. Configuration only; it replaces {@code endpoint} for that organization."
+    },
+    {
+      "name": "egradx.assistant.providers.openai.api-style",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "defaultValue": "openai",
+      "description": "ione-ai-gateway only: {@code openai} (its OpenAI-compatible API, through Spring AI) or {@code anthropic} (its Anthropic-compatible API, through the official Anthropic SDK)."
+    },
+    {
+      "name": "egradx.assistant.providers.openai.api-version",
+      "type": "java.lang.String",
+      "module": "egradx-assistant",
+      "description": "Azure OpenAI only: the API version (such as {@code 2024-10-21}); not set: the SDK's own default."
+    },
+    {
+      "name": "egradx.assistant.providers.openai.organizations",
+      "type": "java.util.Map<java.lang.String,com.egradx.assistant.config.EgradxAssistantProperties$OrganizationEndpoint>",
+      "module": "egradx-assistant",
+      "description": "The operator's endpoint for one organization, by its id ({@code organizations.<orgId>.endpoint}): a customer's own Azure resource, local server or gateway route. Configuration only; it replaces {@code endpoint} for that organization."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.check-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-audit",
+      "defaultValue": "10m",
+      "description": "How often to look for chains whose anchor for the day that ended is missing."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.credential",
+      "type": "java.lang.String",
+      "module": "egradx-audit",
+      "description": "Or: the name of an egradx-secrets credential of the platform holding the key as {@code privateKey}."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-audit",
+      "defaultValue": true,
+      "description": "Off: no anchors; the chain alone still shows altered or removed records, but not a cut-off end."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.key-id",
+      "type": "java.lang.String",
+      "module": "egradx-audit",
+      "defaultValue": "default",
+      "description": "Names the key in each anchor, so that anchors signed before a rotation still verify."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.private-key",
+      "type": "java.lang.String",
+      "module": "egradx-audit",
+      "description": "The Ed25519 private key that signs anchors, PKCS#8 PEM ({@code openssl genpkey -algorithm ed25519}) or bare base64; usually {@code ${EGRADX_AUDIT_ANCHOR_KEY}}. Unset, and no {@link #credential}: anchors are unsigned."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.public-keys",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "module": "egradx-audit",
+      "description": "Public keys (X.509 PEM) of earlier signing keys, by key id, to verify older anchors."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.verify",
+      "type": "java.lang.Boolean",
+      "module": "egradx-audit",
+      "defaultValue": true,
+      "description": "After anchoring a chain, check its links since the previous anchor; a break is logged and recorded."
+    },
+    {
+      "name": "egradx.audit.chain.anchor.zone",
+      "type": "java.time.ZoneId",
+      "module": "egradx-audit",
+      "description": "The day an anchor is for ends at midnight here."
+    },
+    {
+      "name": "egradx.audit.chain.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-audit",
+      "defaultValue": 500,
+      "description": "Records linked per transaction."
+    },
+    {
+      "name": "egradx.audit.chain.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-audit",
+      "defaultValue": false,
+      "description": "On: records stored from now on are chained; earlier ones are not."
+    },
+    {
+      "name": "egradx.audit.chain.interval",
+      "type": "java.time.Duration",
+      "module": "egradx-audit",
+      "defaultValue": "2s",
+      "description": "How often stored records are linked into their chain."
+    },
+    {
+      "name": "egradx.audit.chain.verify.max-links",
+      "type": "java.lang.Integer",
+      "module": "egradx-audit",
+      "defaultValue": 100000,
+      "description": "Links checked in one call; a longer chain is checked in parts (the report gives the next position)."
+    },
+    {
+      "name": "egradx.audit.chain.worker",
+      "type": "java.lang.Boolean",
+      "module": "egradx-audit",
+      "defaultValue": true,
+      "description": "Off on this instance: another instance links and anchors. Records are still queued for it."
+    },
+    {
+      "name": "egradx.audit.siem.destinations",
+      "type": "java.util.Map<java.lang.String,com.egradx.audit.config.EgradxAuditProperties$Destination>",
+      "module": "egradx-audit",
+      "description": "By name: lower-case letters, digits and {@code -}, at most 64 characters."
+    },
+    {
+      "name": "egradx.audit.siem.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-audit",
+      "defaultValue": "2s",
+      "description": "How often each destination looks for records to send."
+    },
+    {
+      "name": "egradx.audit.siem.worker",
+      "type": "java.lang.Boolean",
+      "module": "egradx-audit",
+      "defaultValue": true,
+      "description": "Off on this instance: another instance sends. Records are still queued for it."
+    },
+    {
+      "name": "egradx.auth.sso.admin-bypass",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": true,
+      "description": "Members holding the organization's administrator role (the {@code default-admin-role-name} role) may still sign in with a password or code when the organization requires its provider: the way back in when the provider is misconfigured or down."
+    },
+    {
+      "name": "egradx.auth.sso.allow-http",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": false,
+      "description": "Allow {@code http://} issuers for organizations' OpenID Connect providers. Off: {@code https} only. For tests and development."
+    },
+    {
+      "name": "egradx.auth.sso.allow-private-networks",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": false,
+      "description": "Allow organizations' OpenID Connect issuers on loopback, private and link-local addresses. Off, an issuer whose host resolves to one is refused, so an organization administrator cannot make this server call into its own network. Turn on for a self-hosted install whose provider (ADFS, Keycloak) is on the local network."
+    },
+    {
+      "name": "egradx.auth.sso.blocked-domains",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-auth",
+      "defaultValue": [
+        "gmail.com",
+        "googlemail.com",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "msn.com",
+        "yahoo.com",
+        "icloud.com",
+        "me.com",
+        "aol.com",
+        "proton.me",
+        "protonmail.com",
+        "zoho.com",
+        "zohomail.com",
+        "gmx.com",
+        "mail.com",
+        "yandex.com",
+        "rediffmail.com"
+      ],
+      "description": "Public email domains no organization may claim."
+    },
+    {
+      "name": "egradx.auth.sso.dns-record-prefix",
+      "type": "java.lang.String",
+      "module": "egradx-auth",
+      "defaultValue": "_egradx-verification",
+      "description": "The DNS name that proves a domain: a TXT record at {@code <prefix>.<domain>} holding the token."
+    },
+    {
+      "name": "egradx.auth.sso.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-auth",
+      "defaultValue": false,
+      "description": "Offer per-organization SSO: the endpoints, the sign-in by email discovery and the required-provider rule."
+    },
+    {
+      "name": "egradx.auth.sso.max-connections",
+      "type": "java.lang.Integer",
+      "module": "egradx-auth",
+      "defaultValue": 5,
+      "description": "Connections per organization."
+    },
+    {
+      "name": "egradx.auth.sso.max-domains",
+      "type": "java.lang.Integer",
+      "module": "egradx-auth",
+      "defaultValue": 20,
+      "description": "Domains per organization."
+    },
+    {
+      "name": "egradx.import.background-above",
+      "type": "java.lang.Integer",
+      "module": "egradx-import",
+      "defaultValue": 2000,
+      "description": "Imports with more rows than this are validated, dry-run and committed in the background."
+    },
+    {
+      "name": "egradx.import.chunk-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-import",
+      "defaultValue": 500,
+      "description": "Rows per transaction of a commit of the valid rows, and per progress step."
+    },
+    {
+      "name": "egradx.import.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-import",
+      "defaultValue": false,
+      "description": "On: the tables, the service, the HTTP API and the sweep job. Off by default."
+    },
+    {
+      "name": "egradx.import.keep-rows-for",
+      "type": "java.time.Duration",
+      "module": "egradx-import",
+      "defaultValue": "90d",
+      "description": "A finished import's rows are removed this long after; the job and its kept errors report stay."
+    },
+    {
+      "name": "egradx.import.max-file-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-import",
+      "defaultValue": "20MB",
+      "description": "The largest file accepted."
+    },
+    {
+      "name": "egradx.import.max-rows",
+      "type": "java.lang.Integer",
+      "module": "egradx-import",
+      "defaultValue": 100000,
+      "description": "The most rows one import takes."
+    },
+    {
+      "name": "egradx.import.preview-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-import",
+      "defaultValue": "7d",
+      "description": "An import left in MAPPING or PREVIEWED this long is discarded."
+    },
+    {
+      "name": "egradx.import.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-import",
+      "defaultValue": true,
+      "description": "Apply the import tables at start."
+    },
+    {
+      "name": "egradx.import.stale-after",
+      "type": "java.time.Duration",
+      "module": "egradx-import",
+      "defaultValue": "5m",
+      "description": "Background work whose worker has not reported for this long is taken over by the sweep."
+    },
+    {
+      "name": "egradx.import.sweep-every",
+      "type": "java.time.Duration",
+      "module": "egradx-import",
+      "defaultValue": "1m",
+      "description": "How often the sweep runs, as the egradx-scheduler job egradx.import.sweep."
+    },
+    {
+      "name": "egradx.import.workers",
+      "type": "java.lang.Integer",
+      "module": "egradx-import",
+      "defaultValue": 2,
+      "description": "Worker threads for background imports, per instance."
+    },
+    {
+      "name": "egradx.mqtt.auth-hook-path",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "defaultValue": "/egradx/mqtt/hooks",
+      "description": "Where the EMQX hooks are served: {@code <path>/auth} and {@code <path>/acl}."
+    },
+    {
+      "name": "egradx.mqtt.bridge.channels",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-mqtt",
+      "defaultValue": [
+        "telemetry",
+        "state",
+        "event"
+      ],
+      "description": "The channels bridged: any of telemetry, state, event."
+    },
+    {
+      "name": "egradx.mqtt.bridge.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-mqtt",
+      "defaultValue": false,
+      "description": "Forward device messages (needs a broker URL)."
+    },
+    {
+      "name": "egradx.mqtt.bridge.kafka-topic",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "defaultValue": "telemetry.raw",
+      "description": "The Kafka topic. Empty: deliver to {@code EgradxDeviceMessageHandler} beans instead."
+    },
+    {
+      "name": "egradx.mqtt.bridge.qos",
+      "type": "java.lang.Integer",
+      "module": "egradx-mqtt",
+      "defaultValue": 1
+    },
+    {
+      "name": "egradx.mqtt.bridge.shared-group",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "defaultValue": "egradx-bridge",
+      "description": "The shared-subscription group, so replicas share the load. Empty: a plain subscription (every replica gets every message)."
+    },
+    {
+      "name": "egradx.mqtt.broker-url",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "The broker: {@code ssl://emqx:8883} (TLS) or {@code tcp://emqx:1883}. Empty: no client (the application only serves the hooks)."
+    },
+    {
+      "name": "egradx.mqtt.clean-session",
+      "type": "java.lang.Boolean",
+      "module": "egradx-mqtt",
+      "defaultValue": true,
+      "description": "A clean session on each connect (the shared subscriptions do the load balancing; no session left behind per pod)."
+    },
+    {
+      "name": "egradx.mqtt.client-id",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "The client id. Default: {@code <spring.application.name>-<8 random hex>}, unique per replica."
+    },
+    {
+      "name": "egradx.mqtt.commands.default-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "30s",
+      "description": "How long a command waits for its acknowledgement by default."
+    },
+    {
+      "name": "egradx.mqtt.commands.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-mqtt",
+      "defaultValue": true,
+      "description": "Send commands and settle acknowledgements (needs a broker URL)."
+    },
+    {
+      "name": "egradx.mqtt.commands.history",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "30d",
+      "description": "Settled commands older than this are deleted."
+    },
+    {
+      "name": "egradx.mqtt.commands.shared-group",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "defaultValue": "egradx-commands",
+      "description": "The shared-subscription group for acknowledgements. Empty: a plain subscription."
+    },
+    {
+      "name": "egradx.mqtt.connect-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "10s"
+    },
+    {
+      "name": "egradx.mqtt.credentials.rotation-grace",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "24h",
+      "description": "How long a device's previous secret keeps working after a new one is issued."
+    },
+    {
+      "name": "egradx.mqtt.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-mqtt",
+      "defaultValue": false,
+      "description": "On: device credentials, the hooks (with a hook token), the client (with a broker URL), commands, the bridge. Off by default."
+    },
+    {
+      "name": "egradx.mqtt.hook-token",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "The shared secret EMQX sends in {@code X-Egradx-Hook-Token}. Empty: the hooks are not served."
+    },
+    {
+      "name": "egradx.mqtt.keep-alive",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "egradx.mqtt.max-inflight",
+      "type": "java.lang.Integer",
+      "module": "egradx-mqtt",
+      "defaultValue": 100,
+      "description": "QoS 1/2 messages this client may have unacknowledged at once."
+    },
+    {
+      "name": "egradx.mqtt.password",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt"
+    },
+    {
+      "name": "egradx.mqtt.reconnect.initial-delay",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "1s",
+      "description": "The first wait after a lost or failed connection; it doubles each time, with up to 20 % jitter."
+    },
+    {
+      "name": "egradx.mqtt.reconnect.max-delay",
+      "type": "java.time.Duration",
+      "module": "egradx-mqtt",
+      "defaultValue": "60s",
+      "description": "The longest wait between attempts."
+    },
+    {
+      "name": "egradx.mqtt.tls.key-store",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "This client's certificate and key, for mutual TLS."
+    },
+    {
+      "name": "egradx.mqtt.tls.key-store-password",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt"
+    },
+    {
+      "name": "egradx.mqtt.tls.key-store-type",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt"
+    },
+    {
+      "name": "egradx.mqtt.tls.trust-store",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "The CAs to trust (PKCS12 or JKS file). Default: the JVM's own."
+    },
+    {
+      "name": "egradx.mqtt.tls.trust-store-password",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt"
+    },
+    {
+      "name": "egradx.mqtt.tls.trust-store-type",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "PKCS12 (default) or JKS."
+    },
+    {
+      "name": "egradx.mqtt.tls.verify-hostname",
+      "type": "java.lang.Boolean",
+      "module": "egradx-mqtt",
+      "defaultValue": true,
+      "description": "Check the broker's host name against its certificate."
+    },
+    {
+      "name": "egradx.mqtt.topic-prefix",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "defaultValue": "t",
+      "description": "The first segment of every device topic."
+    },
+    {
+      "name": "egradx.mqtt.username",
+      "type": "java.lang.String",
+      "module": "egradx-mqtt",
+      "description": "The application's own MQTT username; the auth hook lets it in as superuser with {@link #password}."
+    },
+    {
+      "name": "egradx.notification.channels.sms.require-dlt",
+      "type": "java.lang.Boolean",
+      "module": "egradx-notification",
+      "defaultValue": false,
+      "description": "Every organization's SMS configuration must record an India DLT registration ({@code dlt}), and every SMS must be one of its templates. Without it, DLT is enforced only for organizations that record one."
+    },
+    {
+      "name": "egradx.notification.channels.voice.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-notification",
+      "defaultValue": false,
+      "description": "Offer the voice channel."
+    },
+    {
+      "name": "egradx.notification.channels.voice.logging-provider",
+      "type": "java.lang.Boolean",
+      "module": "egradx-notification",
+      "defaultValue": false,
+      "description": "Register the {@code log} voice provider, which calls nobody. For development and tests."
+    },
+    {
+      "name": "egradx.notification.delivery-timing.daily-digest-at",
+      "type": "java.lang.String",
+      "module": "egradx-notification",
+      "defaultValue": "08:00",
+      "description": "When daily digests go out (HH:mm, in the person's zone) for a person whose settings name no time."
+    },
+    {
+      "name": "egradx.notification.delivery-timing.default-time-zone",
+      "type": "java.lang.String",
+      "module": "egradx-notification",
+      "defaultValue": "UTC",
+      "description": "The time zone for a person whose settings, and whose organization's, name none."
+    },
+    {
+      "name": "egradx.notification.delivery-timing.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-notification",
+      "defaultValue": false,
+      "description": "Switch quiet hours and digests on."
+    },
+    {
+      "name": "egradx.notification.delivery-timing.release-batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-notification",
+      "defaultValue": 200,
+      "description": "Digest messages sent per run of the release job, at most."
+    },
+    {
+      "name": "egradx.notification.oncall.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-notification",
+      "defaultValue": 100,
+      "description": "Escalations moved to their next level per run of the job, at most."
+    },
+    {
+      "name": "egradx.notification.oncall.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-notification",
+      "defaultValue": false,
+      "description": "Switch on-call schedules and escalations on."
+    },
+    {
+      "name": "egradx.observability.metrics.slo-buckets",
+      "type": "java.lang.Boolean",
+      "module": "egradx-observability",
+      "defaultValue": true,
+      "description": "Publish histogram buckets (the SDKs' shared TIMER_BUCKETS, 5 ms to 10 s) for egradx timers and {@code http.server.requests}, which the default latency SLOs and dashboards read. Settings the application makes itself for a timer win."
+    },
+    {
+      "name": "egradx.probe.network.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-probe-service",
+      "defaultValue": true,
+      "description": "Listener ports and relay mode: the admin API, plans to probes and relayed calls. Off: no probe is told to open a port, and every call through a relay is refused."
+    },
+    {
+      "name": "egradx.probe.network.max-listeners-per-probe",
+      "type": "java.lang.Integer",
+      "module": "egradx-probe-service",
+      "defaultValue": 16,
+      "description": "The most listener ports one probe may have, its relay included."
+    },
+    {
+      "name": "egradx.probe.network.max-relay-probes",
+      "type": "java.lang.Integer",
+      "module": "egradx-probe-service",
+      "defaultValue": 500,
+      "description": "The highest \"probes at once\" an administrator may give a relay."
+    },
+    {
+      "name": "egradx.ratelimit.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-ratelimit",
+      "defaultValue": false,
+      "description": "Turns the module on."
+    },
+    {
+      "name": "egradx.ratelimit.filter-order",
+      "type": "java.lang.Integer",
+      "module": "egradx-ratelimit",
+      "defaultValue": -90,
+      "description": "Order of the servlet filter for path rules: after Spring Security (-100), before most others."
+    },
+    {
+      "name": "egradx.ratelimit.max-keys",
+      "type": "java.lang.Long",
+      "module": "egradx-ratelimit",
+      "defaultValue": 100000,
+      "description": "Most keys the local store remembers (least recently used ones go first)."
+    },
+    {
+      "name": "egradx.ratelimit.quota.store",
+      "type": "java.lang.String",
+      "module": "egradx-ratelimit",
+      "defaultValue": "auto",
+      "description": "Where quota counters live: {@code auto} (jdbc when there is a DataSource, else memory), jdbc or memory."
+    },
+    {
+      "name": "egradx.ratelimit.quota.zone",
+      "type": "java.lang.String",
+      "module": "egradx-ratelimit",
+      "defaultValue": "UTC",
+      "description": "The time zone periods start in."
+    },
+    {
+      "name": "egradx.ratelimit.replicas",
+      "type": "java.lang.Integer",
+      "module": "egradx-ratelimit",
+      "defaultValue": 1,
+      "description": "Replicas sharing a limit with the local store (or while Redis is down): each enforces ceil(limit / replicas), so the whole stays near the limit. 1 = the full limit per process."
+    },
+    {
+      "name": "egradx.ratelimit.rules",
+      "type": "java.util.Map<java.lang.String,com.egradx.ratelimit.config.EgradxRateLimitProperties$Rule>",
+      "module": "egradx-ratelimit",
+      "description": "Rules by name: with {@code paths} applied by the filter; without, overriding an {@code @EgradxRateLimit} of that name."
+    },
+    {
+      "name": "egradx.ratelimit.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-ratelimit",
+      "defaultValue": true,
+      "description": "Apply the quota table (own Flyway history table) at start."
+    },
+    {
+      "name": "egradx.ratelimit.store",
+      "type": "java.lang.String",
+      "module": "egradx-ratelimit",
+      "defaultValue": "local",
+      "description": "Where rate limit counters live: {@code local} (this process) or {@code redis} (shared; local while Redis is down)."
+    },
+    {
+      "name": "egradx.ratelimit.trusted-proxies",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-ratelimit",
+      "description": "Proxies whose {@code X-Forwarded-For} is believed: addresses or CIDR ranges. Empty = never read the header."
+    },
+    {
+      "name": "egradx.retention.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-retention",
+      "defaultValue": 500,
+      "description": "Records read, and purged, per transaction."
+    },
+    {
+      "name": "egradx.retention.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-retention",
+      "defaultValue": false,
+      "description": "On: the tables, the service, the HTTP API and the daily purge. Off by default."
+    },
+    {
+      "name": "egradx.retention.max-per-run",
+      "type": "java.lang.Integer",
+      "module": "egradx-retention",
+      "defaultValue": 100000,
+      "description": "The most records purged per type and organisation in one run; the rest go in the next run."
+    },
+    {
+      "name": "egradx.retention.schedule",
+      "type": "java.lang.String",
+      "module": "egradx-retention",
+      "defaultValue": "0 30 2 * * *",
+      "description": "When the purge runs: Spring's six-field cron, seconds first, in {@link #zone}."
+    },
+    {
+      "name": "egradx.retention.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-retention",
+      "defaultValue": true,
+      "description": "Apply the retention tables at start."
+    },
+    {
+      "name": "egradx.retention.stale-after",
+      "type": "java.time.Duration",
+      "module": "egradx-retention",
+      "defaultValue": "15m",
+      "description": "A purge whose report has not moved for this long is taken as stopped, so another may start."
+    },
+    {
+      "name": "egradx.retention.types",
+      "type": "java.util.Map<java.lang.String,com.egradx.retention.config.EgradxRetentionProperties$Type>",
+      "module": "egradx-retention",
+      "description": "Per type ({@code egradx.retention.types.observalent.logs.keep=P180D}): this deployment's default."
+    },
+    {
+      "name": "egradx.retention.zone",
+      "type": "java.lang.String",
+      "module": "egradx-retention",
+      "defaultValue": "UTC",
+      "description": "The zone the schedule is read in."
+    },
+    {
+      "name": "egradx.scim.adopt-other-accounts",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scim",
+      "defaultValue": false,
+      "description": "Whether a provisioned user whose email belongs to an account outside the organisation links that account (adding it to the organisation). Off: such a user is refused with 409, so one organisation's provider cannot pull in another organisation's people. Accounts already in the organisation are always linked."
+    },
+    {
+      "name": "egradx.scim.default-count",
+      "type": "java.lang.Integer",
+      "module": "egradx-scim",
+      "defaultValue": 100,
+      "description": "Resources per page when the provider sends no count."
+    },
+    {
+      "name": "egradx.scim.default-role",
+      "type": "java.lang.String",
+      "module": "egradx-scim",
+      "defaultValue": "Member",
+      "description": "The organisation role of SCIM users no mapped group gives one, and of every new SCIM user until it is worked out; made, without permissions, in an organisation that lacks it."
+    },
+    {
+      "name": "egradx.scim.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scim",
+      "defaultValue": false,
+      "description": "Turns the SCIM endpoints on."
+    },
+    {
+      "name": "egradx.scim.map-groups-by-name",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scim",
+      "defaultValue": true,
+      "description": "Whether a new group named like an organisation role (ignoring case) is mapped to that role at once."
+    },
+    {
+      "name": "egradx.scim.max-results",
+      "type": "java.lang.Integer",
+      "module": "egradx-scim",
+      "defaultValue": 200,
+      "description": "The most resources one page returns (ServiceProviderConfig filter.maxResults)."
+    },
+    {
+      "name": "egradx.scim.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-scim",
+      "defaultValue": true,
+      "description": "Apply the SCIM tables at start-up (own history table {@code egradx_scim_schema_history})."
+    },
+    {
+      "name": "egradx.timeseries.chunk-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "1d",
+      "description": "TimescaleDB: the hypertable's chunk width."
+    },
+    {
+      "name": "egradx.timeseries.compress-after",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "7d",
+      "description": "TimescaleDB: compress chunks older than this; 0 turns compression off."
+    },
+    {
+      "name": "egradx.timeseries.create-extension",
+      "type": "java.lang.Boolean",
+      "module": "egradx-timeseries",
+      "defaultValue": false,
+      "description": "Run CREATE EXTENSION timescaledb when it is available to the server but not created in the database (needs the right)."
+    },
+    {
+      "name": "egradx.timeseries.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-timeseries",
+      "defaultValue": false,
+      "description": "On: the tables, the engine set-up and {@code EgradxTimeseries}. Off by default."
+    },
+    {
+      "name": "egradx.timeseries.engine",
+      "type": "com.egradx.timeseries.EgradxTimeseriesSetup$Choice",
+      "module": "egradx-timeseries",
+      "defaultValue": "auto",
+      "description": "{@code auto} (TimescaleDB when installed, else plain PostgreSQL with a warning), {@code timescale} (refuse to start without it) or {@code postgres}."
+    },
+    {
+      "name": "egradx.timeseries.ingest.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-timeseries",
+      "defaultValue": 2000,
+      "description": "Points per INSERT statement, and records per Kafka poll."
+    },
+    {
+      "name": "egradx.timeseries.ingest.max-future",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "5m",
+      "description": "Points stamped later than now plus this are refused (clock-skew guard)."
+    },
+    {
+      "name": "egradx.timeseries.kafka.concurrency",
+      "type": "java.lang.Integer",
+      "module": "egradx-timeseries",
+      "defaultValue": 1,
+      "description": "Consumer threads per instance."
+    },
+    {
+      "name": "egradx.timeseries.kafka.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-timeseries",
+      "defaultValue": false,
+      "description": "Read points messages from Kafka; the connection is egradx-platform-events' ({@code egradx.events.kafka.*})."
+    },
+    {
+      "name": "egradx.timeseries.kafka.group-id",
+      "type": "java.lang.String",
+      "module": "egradx-timeseries",
+      "description": "The consumer group. Default: {@code <spring.application.name>-timeseries}."
+    },
+    {
+      "name": "egradx.timeseries.kafka.topic",
+      "type": "java.lang.String",
+      "module": "egradx-timeseries",
+      "defaultValue": "telemetry.points",
+      "description": "The topic of points messages."
+    },
+    {
+      "name": "egradx.timeseries.query.max-points",
+      "type": "java.lang.Integer",
+      "module": "egradx-timeseries",
+      "defaultValue": 10000,
+      "description": "Readings, or buckets times series, in one answer."
+    },
+    {
+      "name": "egradx.timeseries.query.max-series",
+      "type": "java.lang.Integer",
+      "module": "egradx-timeseries",
+      "defaultValue": 100,
+      "description": "Series in one query."
+    },
+    {
+      "name": "egradx.timeseries.retention.hourly",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "1825d",
+      "description": "Hourly buckets older than this are dropped; 0 keeps them for ever."
+    },
+    {
+      "name": "egradx.timeseries.retention.raw",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "90d",
+      "description": "Readings older than this are dropped; 0 keeps them for ever."
+    },
+    {
+      "name": "egradx.timeseries.rollup.refresh-every",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "30m",
+      "description": "How often the hourly rollup is refreshed."
+    },
+    {
+      "name": "egradx.timeseries.rollup.start-offset",
+      "type": "java.time.Duration",
+      "module": "egradx-timeseries",
+      "defaultValue": "7d",
+      "description": "TimescaleDB: how far back each refresh of the hourly aggregate looks; covers a probe's 7-day outbox."
     }
   ]
 }

@@ -169,6 +169,7 @@ message ProbeMessage {
     PackProgress pack_progress = 13;         // best effort
     PackRequest pack_request = 14;           // acknowledged
     CatalogueRequest catalogue_request = 15;
+    ListenersReport listeners_report = 16;   // acknowledged
   }
 }
 
@@ -183,6 +184,7 @@ message HubMessage {
     PackRequestAnswer pack_request_answer = 7;
     PackCatalogue pack_catalogue = 8;
     RestartRequest restart = 9;
+    NetworkPlan network_plan = 10;           // acknowledged
   }
 }
 
@@ -202,6 +204,9 @@ message Hello {
   repeated string capabilities = 5;
   bool packs_supported = 6;
   repeated string migrated_from = 7;
+  // Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode"): whether the probe
+  // understands NetworkPlan. A hub sends none to a probe without it, and the app says the probe needs updating.
+  bool network_supported = 8;
 }
 
 message Welcome {
@@ -566,4 +571,52 @@ message PackInfo {
 // Drain and restart now (the app's "Restart now").
 message RestartRequest {
   string reason = 1;
+}
+
+// --- Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode") --------------------
+//
+// Kind "network_plan" down, "listeners_report" up; both acknowledged. A probe opens no port the plan doesn't name.
+// A relayed call carries two more metadata entries the relay adds (never a message here): "egradx-relay-authorization"
+// (the relay probe's own access token, "Bearer ...") and "egradx-relay-peer" (the address the call came from).
+
+// The ports the app set up for one probe, all of them, each time anything changes. Sent after Welcome to a probe whose
+// hello said network_supported, and on every change; a plan with a lower revision than one already applied is ignored.
+message NetworkPlan {
+  int64 revision = 1;
+  repeated ListenerPort listeners = 2;
+}
+
+// One port the probe may open. Owner "relay" is the probe's relay for probes that can't reach the hub themselves; any
+// other owner is a capability pack's id, and only that pack may take the port (com.egradx.probe.packs.
+// EgradxProbeListeners). A pack's port opens only once its pack asks for it.
+message ListenerPort {
+  string name = 1;                              // unique on the probe, e.g. "relay" or "syslog-udp"
+  string owner = 2;                             // "relay" or a pack id, e.g. "egradx.netflow-syslog"
+  string protocol = 3;                          // "tcp" or "udp"
+  int32 port = 4;                               // 1 to 65535
+  string bind_address = 5;                      // an IP address of the machine, "0.0.0.0" or "::" for all of them
+  repeated string allowed_sources = 6;          // IPv4/IPv6 addresses or CIDR blocks; empty: any sender
+  int32 max_connections = 7;                    // tcp: connections at once (relay: probes at once); past it, refused
+  int32 max_packets_per_second = 8;             // udp: packets taken per second, the rest dropped; 0: no limit
+}
+
+// What the probe's ports are doing: after each Welcome, and on every change.
+message ListenersReport {
+  int64 plan_revision = 1;                      // the plan this describes
+  repeated ListenerState listeners = 2;
+  bool listeners_allowed = 3;                   // false: the probe's owner turned listener ports off on its machine
+  bool relay_allowed = 4;                       // false: the probe's owner turned relay mode off on its machine
+}
+
+message ListenerState {
+  string name = 1;
+  // "open", "waiting" (its pack hasn't asked for it: the pack isn't installed or doesn't use it yet), "failed" (see
+  // error_code) or "off_here" (turned off by the probe's owner)
+  string state = 2;
+  int32 port = 3;                               // the port open, when open
+  string error_code = 4;                        // "in_use", "needs_rights", "no_such_address", "not_owner" or "other"
+  string message = 5;                           // the probe's words, with the next step
+  int64 connections = 6;                        // tcp: connections open now (relay: probes connected through it now)
+  int64 accepted = 7;                           // connections or packets taken since the port opened
+  int64 refused = 8;                            // from a sender not allowed, past max_connections or the packet limit
 }

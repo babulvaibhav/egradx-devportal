@@ -1,0 +1,100 @@
+---
+title: Connect devices over MQTT and send them a command
+description: Java. Give a device its credentials, let EMQX check them through the application's hooks, receive the device's telemetry without Kafka, and send it a setpoint it acknowledges.
+---
+
+<Parity id="blocks.mqtt" />
+
+An air-handling unit's controller speaks MQTT. It should sign in to the customer's EMQX with its own secret, send its readings, and accept a new setpoint from the app. [egradx-mqtt](/docs/guides/mqtt) does the application's side. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-mqtt</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  mqtt:
+    enabled: true
+    broker-url: ssl://emqx:8883
+    username: facilities-app
+    password: ${MQTT_PASSWORD}
+    hook-token: ${EGRADX_MQTT_HOOK_TOKEN}
+    tls:
+      trust-store: /etc/facilities/broker-ca.p12
+      trust-store-password: ${BROKER_CA_PASSWORD}
+    bridge:
+      enabled: true
+      kafka-topic: ""          # no Kafka here: device messages go to handler beans
+```
+
+## 2. Point EMQX at the hooks
+
+In EMQX, add an HTTP authenticator and an HTTP authorization source, both `POST`, sending the token:
+
+```text title="emqx.conf"
+authentication = [{ mechanism = password_based, backend = http, method = post,
+  url = "http://facilities-api:8080/egradx/mqtt/hooks/auth",
+  headers { "content-type" = "application/json", "X-Egradx-Hook-Token" = "${EGRADX_MQTT_HOOK_TOKEN}" },
+  body { clientid = "${clientid}", username = "${username}", password = "${password}" } }]
+authorization { no_match = deny, sources = [{ type = http, method = post,
+  url = "http://facilities-api:8080/egradx/mqtt/hooks/acl",
+  headers { "content-type" = "application/json", "X-Egradx-Hook-Token" = "${EGRADX_MQTT_HOOK_TOKEN}" },
+  body { username = "${username}", action = "${action}", topic = "${topic}" } }] }
+```
+
+Keep the hook URL on the internal network. The application's own account is let in as superuser by the same hook.
+
+## 3. Give the device its credentials
+
+```java title="DeviceController.java"
+@PostMapping("/devices/{deviceId}/credentials")
+@PreAuthorize("hasAuthority('facilities.device.manage')")
+Map<String, String> credentials(@PathVariable String deviceId) {
+  UUID orgId = currentTenant.organizationId();
+  String secret = devices.issue(orgId, deviceId);       // shown once, never stored in clear
+  return Map.of("username", orgId + ":" + deviceId, "password", secret,
+                "telemetry", "t/" + orgId + "/d/" + deviceId + "/telemetry");
+}
+```
+
+Calling it again rotates the secret; the old one works for 24 hours more, while the device is updated.
+
+## 4. Receive its telemetry
+
+The device publishes `{"value": 18.4}` on `t/<orgId>/d/ahu-3/telemetry/supply-temp`. Without Kafka, a handler bean gets each message:
+
+```java title="DeviceReadings.java"
+@Bean
+EgradxDeviceMessageHandler supplyTemperatures(PointHistory history, ObjectMapper json) {
+  return message -> {
+    if (!message.channel().equals("telemetry")) return;
+    double value = json.readTree(message.payload()).path("value").asDouble();
+    history.store(message.orgId(), message.deviceId(), message.path(), message.receivedAt(), value);
+  };
+}
+```
+
+`orgId` and `deviceId` come from the topic, which the hook ties to the device's credentials: a device cannot speak for another. Messages may come twice; store them idempotently ([egradx-timeseries](/docs/recipes/store-and-chart-sensor-readings) does).
+
+## 5. Send a setpoint and wait for the answer
+
+```java title="Setpoints.java"
+EgradxMqttCommand setpoint(UUID orgId, String deviceId, double value) throws Exception {
+  return commands.send(orgId, deviceId, "setpoint", Map.of("value", value), Duration.ofSeconds(30))
+      .result()
+      .get(35, TimeUnit.SECONDS);   // DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
+}
+```
+
+The device subscribes to `t/<orgId>/d/ahu-3/cmd/#`, receives `{"id": "…", "name": "setpoint", "expiresAt": "…", "args": {"value": 21.0}}`, drops it if expired, and answers on `t/<orgId>/d/ahu-3/ack/<id>` with `{"status": "done", "result": {"applied": 21.0}}`. Any replica may receive the acknowledgement; the sender's future completes within a second.
+
+## Rules
+
+- Devices sign in with secrets from `EgradxMqttDevices.issue`, as `<orgId>:<deviceId>`; never a shared device password or a credentials table of your own.
+- Let EMQX ask the hooks; never open topics to devices beyond their own.
+- Send commands with `EgradxMqttCommands.send` and check read-only device classes first; handle `MQTT_NOT_CONNECTED` and `MQTT_DEVICE_UNKNOWN`.

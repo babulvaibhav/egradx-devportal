@@ -1,0 +1,48 @@
+{
+  "description": "egradx-notification on-call rotations (docs/notification/plan.md, 'On-call and escalation'). A schedule: timeZone, participants in turn order, rotationStart (local date-time in the zone, when the first participant's first turn starts) and shiftLength (whole hours, ISO-8601). Turn k starts at rotationStart + k shifts; a shift of whole days is counted in local calendar days, so turns change at the same wall-clock time across daylight saving changes; any other length is elapsed time. Times before rotationStart count backwards (turn -1 is the last participant's). onCall: who is on call at each instant, overrides aside. shifts: the turns overlapping [from, to).",
+  "schedules": [
+    {
+      "why": "weekly, handing over at 09:00 New York time across the start of daylight saving",
+      "timeZone": "America/New_York",
+      "participants": [ "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b", "00000000-0000-0000-0000-00000000000c" ],
+      "rotationStart": "2026-03-02T09:00:00",
+      "shiftLength": "P7D",
+      "onCall": [
+        { "at": "2026-03-02T14:00:00Z", "user": "00000000-0000-0000-0000-00000000000a" },
+        { "at": "2026-03-09T12:59:59Z", "user": "00000000-0000-0000-0000-00000000000a" },
+        { "at": "2026-03-09T13:00:00Z", "user": "00000000-0000-0000-0000-00000000000b" },
+        { "at": "2026-03-16T13:00:00Z", "user": "00000000-0000-0000-0000-00000000000c" },
+        { "at": "2026-03-23T13:00:00Z", "user": "00000000-0000-0000-0000-00000000000a" },
+        { "at": "2026-03-02T13:59:59Z", "user": "00000000-0000-0000-0000-00000000000c" }
+      ],
+      "shifts": {
+        "from": "2026-03-08T00:00:00Z",
+        "to": "2026-03-10T00:00:00Z",
+        "expected": [
+          { "user": "00000000-0000-0000-0000-00000000000a", "start": "2026-03-02T14:00:00Z", "end": "2026-03-09T13:00:00Z" },
+          { "user": "00000000-0000-0000-0000-00000000000b", "start": "2026-03-09T13:00:00Z", "end": "2026-03-16T13:00:00Z" }
+        ]
+      }
+    },
+    {
+      "why": "twelve-hour shifts are elapsed time",
+      "timeZone": "UTC",
+      "participants": [ "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b" ],
+      "rotationStart": "2026-01-01T00:00:00",
+      "shiftLength": "PT12H",
+      "onCall": [
+        { "at": "2026-01-01T11:59:59Z", "user": "00000000-0000-0000-0000-00000000000a" },
+        { "at": "2026-01-01T12:00:00Z", "user": "00000000-0000-0000-0000-00000000000b" },
+        { "at": "2026-01-02T00:00:00Z", "user": "00000000-0000-0000-0000-00000000000a" }
+      ],
+      "shifts": {
+        "from": "2026-01-01T06:00:00Z",
+        "to": "2026-01-01T12:00:01Z",
+        "expected": [
+          { "user": "00000000-0000-0000-0000-00000000000a", "start": "2026-01-01T00:00:00Z", "end": "2026-01-01T12:00:00Z" },
+          { "user": "00000000-0000-0000-0000-00000000000b", "start": "2026-01-01T12:00:00Z", "end": "2026-01-02T00:00:00Z" }
+        ]
+      }
+    }
+  ]
+}

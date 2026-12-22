@@ -53,6 +53,7 @@ const NOT_PACKAGES = {
   'egradx-wheels': 'the folder the Python wheels go in',
   'egradx-itsm-ci': 'the ITSM pack\'s configuration item shape (contracts/probe/itsm-ci.schema.json)',
   'egradx-itsm-check': 'the ITSM pack\'s check result shape (contracts/probe/itsm-check.schema.json)',
+  'egradx-control-command': 'the BACnet and Modbus packs\' guarded-write answer shape (contracts/probe/control-command.schema.json)',
   'egradx-licensing': 'the licensing library, planned for phase L1 (contracts/licensing; only its contract test exists, outside the reactor)',
 };
 

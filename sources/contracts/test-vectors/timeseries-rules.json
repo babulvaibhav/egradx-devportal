@@ -1,0 +1,211 @@
+{
+  "description": "egradx-timeseries rules (contracts/timeseries/README.md, sections 1, 5 and 6). seriesIds: UUIDv5 in the namespace 9e0b2c4a-3f1d-4c8e-b7a6-5d2f1e0c9b83 of '<orgId>/<key>' (UTF-8). badKeys: refused keys. align: floor and ceil of an instant to a bucket aligned to 2000-01-03T00:00:00Z. downsample: the narrowest ladder step giving at most maxPoints buckets over [from, to). source: the source used for an asked source and bucket (error: INVALID_REQUEST). points: why a point is refused at now=2027-03-01T12:00:00Z with maxFuture PT5M (null: accepted).",
+  "seriesIds": [
+    {
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "key": "device-17/cpu",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714"
+    },
+    {
+      "orgId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "key": "device-17/cpu",
+      "seriesId": "c7b2e91b-00e8-509e-a590-e05ef2a58540"
+    },
+    {
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "key": "ahu-3/supply-temp",
+      "seriesId": "86a9c7f8-7f32-5b18-8358-dcaf8797e1d6"
+    },
+    {
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "key": "Zähler/ü",
+      "seriesId": "477f2acc-e0e9-50a1-bcc8-67f95c460c7c"
+    }
+  ],
+  "badKeys": [
+    "",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "line\nbreak",
+    "tab\there"
+  ],
+  "align": [
+    {
+      "at": "2027-03-01T10:17:42Z",
+      "bucketSeconds": 3600,
+      "floor": "2027-03-01T10:00:00Z",
+      "ceil": "2027-03-01T11:00:00Z"
+    },
+    {
+      "at": "2027-03-01T10:00:00Z",
+      "bucketSeconds": 3600,
+      "floor": "2027-03-01T10:00:00Z",
+      "ceil": "2027-03-01T10:00:00Z"
+    },
+    {
+      "at": "2027-03-01T10:17:42Z",
+      "bucketSeconds": 900,
+      "floor": "2027-03-01T10:15:00Z",
+      "ceil": "2027-03-01T10:30:00Z"
+    },
+    {
+      "at": "2027-03-03T05:00:00Z",
+      "bucketSeconds": 86400,
+      "floor": "2027-03-03T00:00:00Z",
+      "ceil": "2027-03-04T00:00:00Z"
+    },
+    {
+      "at": "2027-03-03T05:00:00Z",
+      "bucketSeconds": 604800,
+      "floor": "2027-03-01T00:00:00Z",
+      "ceil": "2027-03-08T00:00:00Z"
+    },
+    {
+      "at": "1999-12-31T23:59:59Z",
+      "bucketSeconds": 7,
+      "floor": "1999-12-31T23:59:58Z",
+      "ceil": "2000-01-01T00:00:05Z"
+    },
+    {
+      "at": "2027-03-01T10:17:42Z",
+      "bucketSeconds": 10800,
+      "floor": "2027-03-01T09:00:00Z",
+      "ceil": "2027-03-01T12:00:00Z"
+    }
+  ],
+  "downsample": [
+    {
+      "from": "2027-03-01T00:00:00Z",
+      "to": "2027-03-02T00:00:00Z",
+      "maxPoints": 500,
+      "bucketSeconds": 300
+    },
+    {
+      "from": "2027-03-01T00:00:00Z",
+      "to": "2027-03-02T00:00:00Z",
+      "maxPoints": 24,
+      "bucketSeconds": 3600
+    },
+    {
+      "from": "2027-03-01T00:00:00Z",
+      "to": "2027-03-01T00:01:00Z",
+      "maxPoints": 1000,
+      "bucketSeconds": 1
+    },
+    {
+      "from": "2027-03-01T00:00:00Z",
+      "to": "2028-03-01T00:00:00Z",
+      "maxPoints": 400,
+      "bucketSeconds": 86400
+    },
+    {
+      "from": "2017-03-01T00:00:00Z",
+      "to": "2027-03-01T00:00:00Z",
+      "maxPoints": 10,
+      "bucketSeconds": 604800
+    },
+    {
+      "from": "2027-03-01T00:07:00Z",
+      "to": "2027-03-01T01:07:00Z",
+      "maxPoints": 4,
+      "bucketSeconds": 1800
+    }
+  ],
+  "source": [
+    {
+      "asked": "AUTO",
+      "bucketSeconds": 3600,
+      "source": "HOURLY"
+    },
+    {
+      "asked": "AUTO",
+      "bucketSeconds": 86400,
+      "source": "HOURLY"
+    },
+    {
+      "asked": "AUTO",
+      "bucketSeconds": 900,
+      "source": "RAW"
+    },
+    {
+      "asked": "RAW",
+      "bucketSeconds": 3600,
+      "source": "RAW"
+    },
+    {
+      "asked": "HOURLY",
+      "bucketSeconds": 7200,
+      "source": "HOURLY"
+    },
+    {
+      "asked": "HOURLY",
+      "bucketSeconds": 1800,
+      "error": "INVALID_REQUEST"
+    }
+  ],
+  "points": [
+    {
+      "name": "good",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T11:59:00Z",
+      "value": 21.5,
+      "quality": 0,
+      "problem": null
+    },
+    {
+      "name": "null value, bad quality",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T11:59:00Z",
+      "value": null,
+      "quality": 2,
+      "problem": null
+    },
+    {
+      "name": "no series",
+      "seriesId": null,
+      "ts": "2027-03-01T11:59:00Z",
+      "value": 1,
+      "quality": 0,
+      "problem": "no series"
+    },
+    {
+      "name": "no time",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": null,
+      "value": 1,
+      "quality": 0,
+      "problem": "no time"
+    },
+    {
+      "name": "quality 4",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T11:59:00Z",
+      "value": 1,
+      "quality": 4,
+      "problem": "quality is not 0 to 3"
+    },
+    {
+      "name": "five minutes ahead is fine",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T12:05:00Z",
+      "value": 1,
+      "quality": 0,
+      "problem": null
+    },
+    {
+      "name": "too far ahead",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T12:05:01Z",
+      "value": 1,
+      "quality": 0,
+      "problem": "time is more than 300 seconds in the future"
+    },
+    {
+      "name": "not finite",
+      "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+      "ts": "2027-03-01T11:59:00Z",
+      "value": "NaN",
+      "quality": 0,
+      "problem": "value is not a finite number"
+    }
+  ]
+}

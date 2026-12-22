@@ -289,6 +289,10 @@ code in the `egradx-error-code` trailer, the error envelope in `egradx-error-bin
 | `PROBE_PACK_INVALID` | HTTP 422 for an upload (from 7c); on a probe, the pack's install state names the reason ("Packs") |
 | `PROBE_PACK_UNTRUSTED` | HTTP 422 for an upload (from 7c); likewise |
 | `PROBE_PACK_NOT_ALLOWED` | HTTP 403 (from 7c); `PackRequestAnswer.code` for a probe window's request |
+| `PROBE_RELAY_REFUSED` | `PERMISSION_DENIED`: the hub refused a call carried by a relay probe (relay mode off, the relay not connected or disabled, or the caller in another organisation); also `Close.code` on a relayed stream cut when relay mode goes off. The probe waits for a person ("Listener ports and relay mode") |
+| `PROBE_RELAY_SOURCE_REFUSED` | `PERMISSION_DENIED`, from the relay probe itself: the caller's address is not in the relay's allowed sources, or the call came through another relay already |
+| `PROBE_RELAY_FULL` | `RESOURCE_EXHAUSTED`, from the relay probe: it carries as many streams as its limit allows; the probe tries again with backoff |
+| `PROBE_RELAY_OFFLINE` | `UNAVAILABLE`, from the relay probe: it is not connected to the hub just now; the probe tries again with backoff |
 | anything unexpected | `INTERNAL`, with `INTERNAL_ERROR` |
 
 ## Packs
@@ -450,3 +454,80 @@ pinned here:
 
 Their capabilities, `discovery`, `netflow`, `syslog` and `firewall`, are not yet in `capabilities.json` (names outside
 it are allowed); adding them, with the packs' entries, is an owner decision (docs/probe/packs-p2-decisions.md).
+
+## BACnet, Modbus, LoRaWAN, video edge and fallback alerting results
+
+The P3 packs (probes/packs; decisions in docs/probe/packs-p3-decisions.md) give scripts bound objects whose results are
+pinned here:
+
+- **`bacnet.schema.json`**, `egradx-bacnet/1`: the BACnet pack's (`egradx.bacnet`) `bacnet` calls. Devices found by
+  Who-Is (and how many answered from outside Allowed networks), a device's objects, readings per point in the order
+  asked (value, status flags, quality good or bad with the error), change-of-value subscriptions and the changes they
+  brought, counters for everything dropped, the shared UDP socket's state, the points held and the watchdog's failover
+  events, each sent once. Its `bacnet.command()` answers `egradx-control-command/1`.
+- **`control-command.schema.json`**, `egradx-control-command/1`: the answer to a guarded write or relinquish sent
+  through the command path (FacilitQ's `{point, value, priority, envelope, hold, originalValue}`), shared by the BACnet
+  and Modbus packs (`protocol`). `state` done, refused or failed with a `code` (writes off, not allowed, outside the
+  envelope, priority not allowed, link down or unwatched, too many holds, device error, read-back mismatch), the value
+  read before and after, and whether the point is held. `$defs/edgeEvent` is the `failover` event the edge watchdog
+  queues when it releases the holds after losing the app, raised as a major alarm once the probe is back.
+- **`modbus-points.schema.json`**, `egradx-modbus/1`: the Modbus pack's (`egradx.modbus`) `modbus.poll()` and
+  `modbus.read()`. One device, one reading per point in the order asked (value scaled, raw, quality good or bad with
+  the error), and the watchdog's failover events, each sent once. Its `modbus.command()` answers
+  `egradx-control-command/1` (protocol `modbus`).
+- **`lorawan-uplinks.schema.json`**, `egradx-lorawan/1`: the LoRaWAN pack's (`egradx.lorawan`) `lorawan.drain()` and
+  `status()`. Uplinks from the network server (ChirpStack v4 MQTT or HTTP integration) with their payload, radio
+  details and `decoded` data (the probe's codec, or the network server's), downlink acks, counters for everything
+  received and dropped, and the connection's state; `$defs/downlink` is `lorawan.downlink()`'s answer.
+- **`video-edge.schema.json`**, `egradx-video-edge/1`: the video edge pack's (`egradx.video-edge`) `videoEdge` calls.
+  Discovered ONVIF cameras, a camera's details and profiles, a stream's health, evidence (snapshots and snapshot-burst
+  clips with SHA-256, uploaded as run files), camera events (motion, analytics, tamper, io) with their subscriptions,
+  the push port, and counters for everything dropped. No credentials appear.
+- **`fallback-alerting.schema.json`**, `egradx-fallback-alerting/1`: the fallback alerting pack's
+  (`egradx.fallback-alerting`) `fallbackAlerting.drain()` and `status()`. The alerts the probe sent on its own through
+  its local channels (email, SMS, a siren), each with kind (`raised`, `repeat`, `cleared`, `test`),
+  `sentWhileOffline`, `linkDownSince` and one outcome per channel, handed over once. Also the rules firing, the link,
+  and counters for everything dropped or suppressed.
+
+Their capabilities, `bacnet`, `modbus`, `lorawan`, `video-edge` and `fallback-alerting`, are not yet in
+`capabilities.json` (names outside it are allowed); adding them, with the packs' entries, is an owner decision
+(docs/probe/packs-p3-decisions.md).
+
+## Listener ports and relay mode
+
+Some probes take traffic in: syslog and NetFlow sent to them, a camera's push events, a building controller's
+notifications, and, in a DMZ, the calls of other probes that can't reach the hub themselves. The administrator sets
+every such port in the app, per probe (`PUT /egradx/probe/probes/{probeId}/listeners/{name}` and
+`PUT /egradx/probe/probes/{probeId}/relay`); a probe opens no port the app didn't set. Decisions and reasons:
+[docs/probe/relay-listeners-decisions.md](../../docs/probe/relay-listeners-decisions.md).
+
+- **The plan.** A probe whose `Hello.network_supported` is true gets a `NetworkPlan` (kind `network_plan`,
+  acknowledged) after each `Welcome` and whenever the ports change: every enabled port, with a revision that only goes
+  up. The probe keeps it in its data directory (`network-plan.pb`), so its ports open again at start while the hub is
+  away. A plan with a lower revision than the one kept is acknowledged and ignored. A hub never sends a plan to a probe
+  without `network_supported`; the app says the probe needs updating.
+- **Ports.** `ListenerPort.owner` is a pack id or `relay`. A pack's port opens only once that pack claims it by name
+  (`com.egradx.probe.packs.EgradxProbeListeners`, from `PackContext.listeners()`); a claim by another pack, or for the
+  other protocol, is refused. Traffic from an address outside `allowed_sources` is dropped (TCP: the connection is
+  closed at once), as are TCP connections past `max_connections` and UDP packets past `max_packets_per_second`; each
+  is counted as refused. The shared checks (names, owners, ports, bind addresses, CIDR blocks, clashes) are
+  `EgradxProbeListenerRules`, pinned by [test-vectors/probe-listeners.json](../test-vectors/probe-listeners.json).
+- **The report.** The probe sends a `ListenersReport` (kind `listeners_report`, acknowledged) after each `Welcome` and
+  whenever a port's state changes, with new counts at most once a minute, and writes the same to
+  `status/listeners.json` beside `status.json` (schema `egradx-probe-listeners/1`). `listeners_allowed` and
+  `relay_allowed` false mean the machine's owner turned them off (`egradx.probe.client.network.listeners` and
+  `.relay`); the app shows such ports as `off_here`.
+- **Relay mode.** The relay port (owner `relay`, TCP) carries every `egradx.probe.v1.ProbeGateway` call as it is,
+  bytes in and bytes out, over the relay probe's own outbound connection, adding two metadata entries:
+  `egradx-relay-authorization` (`Bearer` and the relay probe's own access token) and `egradx-relay-peer` (the address
+  the call came from). A probe behind the relay needs nothing new: its hub address is the relay's
+  (`http://relay-host:port`, or `https://` when the relay has a TLS key store). The hub checks the relay on every call:
+  a valid access token of a probe with a live session, relay mode on for it, the probe and its cluster active, and the
+  calling probe in the same organisation; otherwise `PROBE_RELAY_REFUSED`. Turning relay mode off closes the streams
+  that came through it with `Close.code` `PROBE_RELAY_REFUSED`. A relay refuses a call that already carries the relay
+  metadata, so relays don't chain.
+- **What a relay can see.** Nothing inside the messages: every envelope is sealed to the hub or to the probe and
+  signed by its sender, and the probe checks the hub's keys against the fingerprint in its enrolment token, so a relay
+  can't pose as the hub. It sees envelope metadata (ids, kinds, sizes, timing), the probes' addresses, and the access
+  tokens of the probes it carries (useless without the probe's keys, which sign every message). It can drop or delay
+  traffic; the probes then reconnect as for any network fault.

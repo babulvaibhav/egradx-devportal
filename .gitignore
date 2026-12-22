@@ -60,6 +60,9 @@ keys/
 /content/docs/reference/http/connectors.mdx
 /content/docs/reference/http/realtime.mdx
 /content/docs/reference/http/search.mdx
+/content/docs/reference/http/import.mdx
+/content/docs/reference/http/retention.mdx
+/content/docs/reference/http/mqtt.mdx
 /content/docs/reference/packages.mdx
 /content/docs/reference/errors.mdx
 /content/docs/reference/headers-and-tokens.mdx

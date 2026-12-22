@@ -1,0 +1,93 @@
+{
+  "description": "SCIM filters (RFC 7644 section 3.4.2.2) as egradx-scim parses and applies them (contracts/scim/README.md, section 4). Each case: a filter, the resource it is tested on, whether it matches. 'invalid' lists filters that must be refused with 400 invalidFilter. 'paths' lists PATCH paths and how they split (attribute and sub in lower case, filter as given); 'invalidPaths' must be refused with 400 invalidPath.",
+  "resources": {
+    "ada": {
+      "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+      "id": "2819c223-7f76-453a-919d-413861904646",
+      "externalId": "Ada-01",
+      "userName": "Ada@Example.com",
+      "name": {"givenName": "Ada", "familyName": "Lovelace"},
+      "displayName": "Ada Lovelace",
+      "emails": [{"value": "ada@example.com", "type": "work", "primary": true}, {"value": "ada@home.example", "type": "home"}],
+      "active": true,
+      "groups": [{"value": "e9e30dba-f08f-4109-8486-d5c6a331660a", "display": "Engineers"}],
+      "meta": {"resourceType": "User", "created": "2026-01-02T10:00:00Z", "lastModified": "2026-03-04T10:00:00Z", "version": "W/\"3\""}
+    },
+    "engineers": {
+      "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      "id": "e9e30dba-f08f-4109-8486-d5c6a331660a",
+      "displayName": "Engineers",
+      "members": [{"value": "2819c223-7f76-453a-919d-413861904646", "display": "Ada@Example.com", "type": "User"}],
+      "meta": {"resourceType": "Group", "created": "2026-01-02T10:00:00Z", "lastModified": "2026-01-02T10:00:00Z", "version": "W/\"1\""}
+    }
+  },
+  "cases": [
+    {"filter": "userName eq \"ada@example.com\"", "resource": "ada", "matches": true},
+    {"filter": "USERNAME EQ \"ADA@EXAMPLE.COM\"", "resource": "ada", "matches": true},
+    {"filter": "urn:ietf:params:scim:schemas:core:2.0:User:userName eq \"ada@example.com\"", "resource": "ada", "matches": true},
+    {"filter": "userName eq \"grace@example.com\"", "resource": "ada", "matches": false},
+    {"filter": "userName ne \"grace@example.com\"", "resource": "ada", "matches": true},
+    {"filter": "userName co \"@example\"", "resource": "ada", "matches": true},
+    {"filter": "userName sw \"ADA\"", "resource": "ada", "matches": true},
+    {"filter": "userName ew \".com\"", "resource": "ada", "matches": true},
+    {"filter": "externalId eq \"Ada-01\"", "resource": "ada", "matches": true},
+    {"filter": "externalId eq \"ada-01\"", "resource": "ada", "matches": false, "why": "externalId is caseExact"},
+    {"filter": "id eq \"2819c223-7f76-453a-919d-413861904646\"", "resource": "ada", "matches": true},
+    {"filter": "name.familyName eq \"lovelace\"", "resource": "ada", "matches": true},
+    {"filter": "emails.value eq \"ada@home.example\"", "resource": "ada", "matches": true, "why": "any value of a multi-valued attribute"},
+    {"filter": "emails eq \"ada@home.example\"", "resource": "ada", "matches": true, "why": "a complex value is compared by its value"},
+    {"filter": "emails[type eq \"work\" and value co \"@example.com\"]", "resource": "ada", "matches": true},
+    {"filter": "emails[type eq \"home\" and value co \"@example.com\"]", "resource": "ada", "matches": false, "why": "both conditions on the same element"},
+    {"filter": "emails[primary eq true]", "resource": "ada", "matches": true},
+    {"filter": "active eq true", "resource": "ada", "matches": true},
+    {"filter": "active eq false", "resource": "ada", "matches": false},
+    {"filter": "title pr", "resource": "ada", "matches": false, "why": "an attribute the resource lacks is absent, not an error"},
+    {"filter": "title eq \"x\"", "resource": "ada", "matches": false},
+    {"filter": "title ne \"x\"", "resource": "ada", "matches": true},
+    {"filter": "displayName pr", "resource": "ada", "matches": true},
+    {"filter": "displayName eq null", "resource": "ada", "matches": false},
+    {"filter": "nickName eq null", "resource": "ada", "matches": true},
+    {"filter": "meta.lastModified gt \"2026-03-01T00:00:00Z\"", "resource": "ada", "matches": true},
+    {"filter": "meta.lastModified lt \"2026-03-01T00:00:00Z\"", "resource": "ada", "matches": false},
+    {"filter": "userName eq \"ada@example.com\" and active eq true", "resource": "ada", "matches": true},
+    {"filter": "userName eq \"nobody\" or name.givenName eq \"ada\"", "resource": "ada", "matches": true},
+    {"filter": "userName eq \"nobody\" or name.givenName eq \"ada\" and active eq false", "resource": "ada", "matches": false, "why": "and binds tighter than or"},
+    {"filter": "(userName eq \"nobody\" or name.givenName eq \"ada\") and active eq true", "resource": "ada", "matches": true},
+    {"filter": "not (userName eq \"ada@example.com\")", "resource": "ada", "matches": false},
+    {"filter": "groups.value eq \"e9e30dba-f08f-4109-8486-d5c6a331660a\"", "resource": "ada", "matches": true},
+    {"filter": "userName eq \"say \\\"hi\\\"\"", "resource": "ada", "matches": false, "why": "escaped quotes inside a string"},
+    {"filter": "displayName eq \"Engineers\"", "resource": "engineers", "matches": true},
+    {"filter": "members[value eq \"2819c223-7f76-453a-919d-413861904646\"]", "resource": "engineers", "matches": true},
+    {"filter": "members[value eq \"2819C223-7F76-453A-919D-413861904646\"]", "resource": "engineers", "matches": false, "why": "members.value is caseExact"},
+    {"filter": "id eq \"e9e30dba-f08f-4109-8486-d5c6a331660a\" and members[value eq \"2819c223-7f76-453a-919d-413861904646\"]", "resource": "engineers", "matches": true}
+  ],
+  "invalid": [
+    "",
+    "userName",
+    "userName eq",
+    "userName xx \"a\"",
+    "userName eq ada",
+    "userName eq \"ada",
+    "(userName eq \"a\"",
+    "userName eq \"a\" and",
+    "emails[type eq \"work\"",
+    "not userName eq \"a\"",
+    "eq \"a\"",
+    "userName eq \"a\" extra"
+  ],
+  "paths": [
+    {"path": "active", "attribute": "active", "sub": null, "filter": null},
+    {"path": "name.givenName", "attribute": "name", "sub": "givenname", "filter": null},
+    {"path": "urn:ietf:params:scim:schemas:core:2.0:User:name.familyName", "attribute": "name", "sub": "familyname", "filter": null},
+    {"path": "emails[type eq \"work\"].value", "attribute": "emails", "sub": "value", "filter": "type eq \"work\""},
+    {"path": "members[value eq \"2819c223-7f76-453a-919d-413861904646\"]", "attribute": "members", "sub": null, "filter": "value eq \"2819c223-7f76-453a-919d-413861904646\""},
+    {"path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department", "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:user:department", "sub": null, "filter": null}
+  ],
+  "invalidPaths": [
+    "",
+    "emails[type eq \"work\"",
+    "emails[type eq]",
+    "emails[type eq \"work\"]value",
+    "name..givenName"
+  ]
+}

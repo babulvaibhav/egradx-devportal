@@ -1,0 +1,88 @@
+---
+title: Receive LoRaWAN uplinks
+description: The LoRaWAN pack (egradx.lorawan) — your sensors' uplinks from ChirpStack v4's MQTT or HTTP integration on a probe, decoded on the probe by the device profiles' own codecs in a closed sandbox, drained to your app every minute, and downlinks only when an administrator allows them.
+---
+
+<Parity id="probe.lorawan" />
+
+## What it is
+
+LoRaWAN sensors (temperature, occupancy, leak, meters) send small uplinks through gateways to a network server on site or in the customer's cloud. The **LoRaWAN pack** (`egradx.lorawan`, module `egradx-pack-lorawan` under `probes/packs`) takes them from the network server on a [probe](/docs/guides/probes) and sends them to your app:
+
+- **ChirpStack v4 integrations**, JSON: **MQTT** (uplinks, acks and downlinks; recommended) and the **HTTP** integration (uplinks only), one or both.
+- **Codecs on the probe:** the JavaScript a device profile already has (ChirpStack v4 and The Things Stack v3 `decodeUplink`/`encodeDownlink`, ChirpStack v3 `Decode`/`Encode`), sent by your app and kept on disk, run in a closed sandbox. Without one, the network server's own decoding is kept.
+- **A drain every minute:** uplinks wait in a bounded buffer until a scheduled script takes them; its result travels through the probe's encrypted outbox while the app can't be reached.
+- **Downlinks** to valves, relays and thermostats, off until an administrator turns them on.
+- **Safe by default:** nothing connects and no port opens until an administrator sets the network server.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-23 (against a local broker and HTTP posts, not yet a real ChirpStack), signed with the development key until a release. It is the only P3 pack that bundles a library: Eclipse Paho MQTT 1.2.5. It runs in the Java probe program under a Java, Node or Python hub alike. For devices that talk MQTT to your own broker instead, see [MQTT devices](/docs/guides/mqtt).
+
+## Connect it to the network server
+
+On the **Capabilities** page, **Assign…** **LoRaWAN** to one probe ([capability packs](/docs/guides/capability-packs#assigning-packs)) and set one way in, or both:
+
+| Way | Settings | In ChirpStack |
+|---|---|---|
+| **MQTT** (uplinks and downlinks) | `mqttUrl` such as `tcp://chirpstack.example:1883` (or `ssl://…:8883` with `trustedCertificates`), `mqttUser`, `mqttPassword`, `applicationIds` | the MQTT integration, on by default; the broker (Mosquitto, EMQX) must let the user read `application/+/device/+/event/#` and write `application/+/device/+/command/down` |
+| **HTTP** (uplinks only) | `httpPort` such as 8090, `httpSecretHeader` and `httpSecret`, `allowedSenders` | Application › Integrations › HTTP: endpoint `http://<this probe>:8090/`, payload encoding JSON, a header with the shared secret |
+
+- **MQTT** connects out: open nothing. Each probe needs its own client id (the default is `egradx-probe-<machine name>`); two probes with one id push each other off the broker. The pack subscribes only to `event/up`, `event/ack` and `event/txack` of the applications in **Applications** (`+` for all).
+- **HTTP:** open the port in the machine's own firewall for the network server's address only, list it in **Allowed senders**, and set the secret: posts without it are refused (constant-time compare; bodies up to 256 KiB). Put nginx in front for TLS.
+
+| Setting | Default | What |
+|---|---|---|
+| MQTT broker (`mqttUrl`), user (`mqttUser`), password (`mqttPassword`, secret) | none | |
+| MQTT client id (`clientId`) | `egradx-probe-<machine>` | unique per probe |
+| Applications (`applicationIds`) | `+` | ChirpStack application ids, comma-separated |
+| Trusted certificates (`trustedCertificates`) | Java's CAs | a PEM file, for `ssl://` |
+| HTTP integration port (`httpPort`) | 0: off | |
+| Listen on address (`bindAddress`) | `0.0.0.0` | for the HTTP port |
+| HTTP secret header and secret (`httpSecretHeader`, `httpSecret`, secret) | `X-Egradx-Secret`, none | |
+| Allowed senders (`allowedSenders`) | any | networks HTTP posts are taken from |
+| Downlinks (`downlinksEnabled`) | off | |
+| Devices downlinks may go to (`allowedDevEuis`) | every device | DevEUIs, comma-separated |
+| Most uplinks held (`maxUplinks`), memory (`maxBufferMb`) | 20,000, 16 MB | between drains |
+| Longest codec run (`codecTimeoutMillis`) | 200 ms | per uplink |
+
+A changed setting applies within 15 seconds. A broker that can't be reached (or refuses the user) and a port that can't be opened are tried again every 15 seconds; `egradx-probe doctor`'s **LoRaWAN** line and `lorawan.status()` say why. The command line never connects or opens the port itself.
+
+## Codecs
+
+Your app sends a device profile's codec to the probe (`lorawan.setCodec(profile, source)`, the `set-codec` sample); it is kept in `packs-data/egradx.lorawan/codecs/` (64 KiB each, 500 at most) and keeps working while the app can't be reached. An uplink is decoded with its device profile's codec, by id, then by name.
+
+**Codecs can't reach the machine.** They run in a closed JavaScript context: no Java classes, files, network, processes, threads, environment or `require`; at most 5 million statements and `codecTimeoutMillis` per uplink; an answer of at most 256 KiB. A codec that fails or runs too long leaves the uplink undecoded with its `decodeError`, counted; the uplink is still sent. `lorawan.tryCodec(profile, data, fPort)` decodes base64 data with a kept codec, to check it. See [send a device profile's codec to the probe](/docs/recipes/send-a-device-profiles-codec-to-the-probe).
+
+## Drain every minute
+
+| Call | What it does |
+|---|---|
+| `lorawan.drain(options)` | takes up to `maxUplinks` (5,000) uplinks and the acks; `more` says whether anything is left |
+| `lorawan.status()` | the connection, counters, what is buffered and the codecs kept, taking nothing (the **Try it**, `lorawan-status`) |
+| `lorawan.downlink({devEui, fPort, data, confirmed, applicationId})` | sends base64 `data`, or `object` with `profile` encoded by that profile's codec |
+| `lorawan.setCodec`, `removeCodec`, `codecs`, `tryCodec`, `settings` | the codecs kept; the settings without secrets |
+
+Schedule `pack.egradx.lorawan.drain-every-minute` on the probe every minute, as the [NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain) is scheduled (`standard` work for that `probeId`, `runOffline: true`, `"cron": "5 * * * * ?"`).
+
+- **Uplinks** carry `devEui`, `deviceName`, `applicationId`, `deviceProfile`, `fCnt`, `fPort`, `data` (base64), `decoded` with `decodedBy` (`probe` or `network-server`) or `decodeError`, the best `rssi` and `snr`, the `gateways`, `time`, `deduplicationId` (drop repeats on it), `receivedAt` and `via` (`mqtt` or `http`).
+- **Acks:** `txack` when the network server sent a downlink, `ack` when a device confirmed one.
+- **Nothing is lost silently:** what doesn't fit the buffer is dropped and counted, as are unreadable uplinks, codec failures, refused posts and lost connections; every drain reports the `counters`. The buffer is in memory, so a probe restart loses up to a minute.
+
+## Downlinks
+
+Downlinks are refused (`state: refused`, with a `code` and why) unless **Downlinks** is on, the device is in **Devices downlinks may go to** (empty: every device), and the probe is connected over MQTT. The application is the one the device was last heard in unless the request names it. LoRaWAN devices act on a downlink by themselves; plant writes with envelopes and the edge watchdog are the [BACnet](/docs/guides/bacnet) and [Modbus](/docs/guides/modbus) packs'. See [send a downlink command](/docs/recipes/send-a-downlink-command).
+
+## The result: `egradx-lorawan/1`
+
+Pinned by `contracts/probe/lorawan-uplinks.schema.json`: `collectedAt`, `collector`, `uplinks`, `acks`, `more`, `buffered`, `counters`, `connection`, `notes`. Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)).
+
+## Guarantees and limits
+
+- **Nothing connects** until a network server is set; **no downlink** until they are turned on.
+- **Codecs are sandboxed** for statements, time and output; their memory is not capped yet.
+- **Not in this pack yet:** network servers other than ChirpStack v4 (The Things Stack, Actility, Kerlink), uplinks kept on disk across a restart.
+- **The capability name** `lorawan` is not yet in `contracts/probe/capabilities.json`.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Alert on-call when a site loses the app](/docs/guides/fallback-alerting) · [MQTT devices](/docs/guides/mqtt)
+- [Send a device profile's codec to the probe](/docs/recipes/send-a-device-profiles-codec-to-the-probe) · [Send a downlink command](/docs/recipes/send-a-downlink-command) · [Handle probe results](/docs/recipes/handle-probe-results)

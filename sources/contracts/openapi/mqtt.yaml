@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: egradx-mqtt EMQX hooks
+  version: 1.0.0
+  description: >-
+    EMQX's HTTP authentication and authorisation hooks (contracts/mqtt/README.md, section 4). Called by EMQX, not by
+    people; served only when egradx.mqtt.hook-token is set. The path prefix is egradx.mqtt.auth-hook-path.
+paths:
+  /egradx/mqtt/hooks/auth:
+    post:
+      operationId: mqttAuthHook
+      summary: May this client sign in?
+      parameters:
+        - $ref: '#/components/parameters/HookToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientid: { type: string }
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: EMQX's answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result, is_superuser]
+                properties:
+                  result: { type: string, enum: [allow, deny, ignore] }
+                  is_superuser: { type: boolean }
+        '401':
+          $ref: '#/components/responses/HookUnauthorized'
+  /egradx/mqtt/hooks/acl:
+    post:
+      operationId: mqttAclHook
+      summary: May this client publish or subscribe on this topic?
+      parameters:
+        - $ref: '#/components/parameters/HookToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                action: { type: string, enum: [publish, subscribe] }
+                topic: { type: string }
+      responses:
+        '200':
+          description: EMQX's answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: { type: string, enum: [allow, deny] }
+        '401':
+          $ref: '#/components/responses/HookUnauthorized'
+components:
+  parameters:
+    HookToken:
+      name: X-Egradx-Hook-Token
+      in: header
+      required: true
+      schema: { type: string }
+  responses:
+    HookUnauthorized:
+      description: MQTT_HOOK_UNAUTHORIZED, the hook token is missing or wrong
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/error.json"

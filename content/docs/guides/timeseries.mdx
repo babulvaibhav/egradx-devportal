@@ -1,0 +1,152 @@
+---
+title: Time series
+description: Java. egradx-timeseries stores readings of many series per organization — TimescaleDB in production with compression, retention and an hourly rollup, plain PostgreSQL as a fallback with the same answers — and reads them back as readings, buckets, downsampled charts or last values, with optional Kafka ingestion.
+---
+
+<Parity id="blocks.timeseries" />
+
+## What it is
+
+Sensors, meters, probes and devices all produce readings: a value at a time, for a series. `egradx-timeseries` gives every application the same store for them:
+
+- **One readings table** the library keeps, `egradx_ts_reading`, keyed by organization, series and time. You write and query; it owns the SQL.
+- **TimescaleDB in production:** a hypertable, compression of older chunks, retention policies and a real-time hourly continuous aggregate. **Plain PostgreSQL as a fallback** for development laptops and small sites, with the same query results.
+- **Queries:** readings over a range, **rollups** into buckets (avg, min, max, sum and count in every bucket), **downsampling** to at most a number of points for a chart, and the **last value** of each series.
+- **Series by id or by name:** your own UUID (a point id), or a key such as `ahu-3/supply-temp` turned into the same UUID in every language; an optional register with tags to find series.
+- **Batched writes** that skip bad points instead of failing the batch, and ignore duplicates, so a redelivered batch is harmless.
+- **Kafka ingestion** of points messages, off by default.
+
+It is a Java module of its own, `egradx-timeseries`, added 2026-12-23; it arrives with the next republish. It serves **no endpoints**: expose your own query routes with your own permissions (who may see which point is your rule). The rules are `contracts/timeseries/README.md`, with vectors for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-timeseries</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  timeseries:
+    enabled: true          # off by default
+    engine: auto           # TimescaleDB when the extension is in the database, else plain PostgreSQL with a warning
+    retention:
+      raw: 90d             # readings
+      hourly: 1825d        # hourly buckets outlive the readings
+```
+
+Its tables (`egradx_ts_reading`, `egradx_ts_series`, `egradx_ts_rollup_state`) are migrated before yours, with the history table `egradx_timeseries_schema_history`; then the engine set-up (`contracts/timeseries/timescale.sql` or `postgres.sql`) runs at every start, under an advisory lock, so changed settings apply after a restart.
+
+## Engines
+
+| `engine` | What happens |
+|---|---|
+| `auto` (default) | TimescaleDB when the `timescaledb` extension is created in the database; else plain PostgreSQL, with a warning that says what is lost |
+| `timescale` | refuse to start without it: `TIMESERIES_TIMESCALE_UNAVAILABLE`, with the fix in the message |
+| `postgres` | plain PostgreSQL, even when TimescaleDB is there |
+
+The library never installs anything. With `create-extension: true` it runs `CREATE EXTENSION IF NOT EXISTS timescaledb` when the server offers the package and the database user may; otherwise ask your DBA. TimescaleDB 2.17 or later.
+
+- **TimescaleDB:** the readings are a hypertable (`chunk-interval`, 1 day), compressed after `compress-after` (7 days) by organization and series, dropped after `retention.raw`; `egradx_ts_hourly` is a continuous aggregate refreshed every `rollup.refresh-every` (30 minutes) over the last `rollup.start-offset` (7 days, a probe's outbox), and real-time, so the current hour shows too.
+- **Plain PostgreSQL:** `egradx_ts_hourly` is a table the library refreshes itself, one replica at a time; late readings mark their hour to redo. Retention deletes in batches every hour. No compression: it is for development and small sites.
+- **Moving from plain to TimescaleDB:** the start refuses while `egradx_ts_hourly` is still the plain table, and says what to do: drop it, start, then `refreshRollup` over the range you keep.
+
+## Writing
+
+```java title="PointHistory.java"
+EgradxWriteResult r = ts.write(orgId, List.of(
+    EgradxPoint.of(pointId, Instant.now(), 21.5),
+    new EgradxPoint(pointId, Instant.now().minusSeconds(60), null, EgradxPoint.BAD)));
+// r.received(), r.inserted(), r.duplicates(), r.rejected(), r.problems()
+```
+
+- **A point** is a series, a time, a finite value or `null`, and a quality: `GOOD` (0), `UNCERTAIN` (1), `BAD` (2) or `STALE` (3).
+- **Bad points are skipped and counted, never the batch:** no series or time, a value that is not finite, a quality outside 0 to 3, or a time later than now plus `ingest.max-future` (5 minutes, a clock-skew guard). `problems()` gives the first ten as `point <index>: <reason>`.
+- **Duplicates are ignored:** the first reading at a time wins, so writing the same batch again is safe.
+- Points go in `ingest.batch-size` (2,000) per statement.
+
+**Names instead of ids:** `EgradxSeries.id(orgId, "device-17/cpu")` is the series' UUID (UUIDv5 of `"<orgId>/<key>"`), the same in every SDK, so you need no lookup table. `ts.register(orgId, key, tags)` records a key with tags (at most 32) and returns the id; `ts.findSeries(orgId, Map.of("site", "north"))` finds series having all the tags given.
+
+## Querying
+
+```java title="PointHistory.java"
+// A chart: at most 500 buckets over the range, the bucket width chosen for you
+EgradxRollup chart = ts.rollup(orgId, EgradxSeriesQuery.range(pointId, from, to).maxPoints(500));
+
+// Fixed buckets
+EgradxRollup hourly = ts.rollup(orgId, EgradxSeriesQuery.range(List.of(a, b), from, to).rollup(Duration.ofHours(1)));
+
+// The readings themselves
+List<EgradxPoint> raw = ts.readings(orgId, EgradxSeriesQuery.range(pointId, from, to));
+
+// The newest reading of each series, however old
+Map<UUID, EgradxPoint> now = ts.last(orgId, List.of(a, b, c));
+```
+
+- **Buckets** (`EgradxBucket`) carry `avg`, `min`, `max`, `sum` and `count` over readings with a value; buckets without readings are absent. `chart.series()` has every series asked for, in the order asked.
+- **Alignment:** buckets are fixed widths in UTC aligned to a Monday (`2000-01-03T00:00:00Z`); the range widens to whole buckets, so charts have no partial edge buckets. No calendar months and no local-time buckets: query hourly buckets and group them in your zone.
+- **Downsampling:** `maxPoints` picks the narrowest step of a fixed ladder (1 second to 7 days) that fits.
+- **Source:** `AUTO` reads the hourly rollup when the bucket is whole hours (cheaper, and it outlives raw retention), else the readings; `.source(EgradxSeriesQuery.Source.RAW)` or `HOURLY` forces one.
+- **Limits:** at most `query.max-series` (100) series, and `query.max-points` (10,000) readings or buckets times series: past that, `TIMESERIES_TOO_MANY_POINTS`. Ask for buckets, fewer series or a shorter range.
+- **After a backfill** of old readings, `ts.refreshRollup(from, to)` recomputes the hourly buckets of that range.
+
+Every call takes the organization. There is **no row-level security** on these tables (TimescaleDB does not support it on compressed chunks): every statement filters by organization instead, and the organization is part of the key, so one organization's writes never touch another's readings.
+
+## From Kafka
+
+```yaml title="application.yml"
+egradx:
+  timeseries:
+    kafka:
+      enabled: true
+      topic: telemetry.points
+  events:
+    kafka:
+      bootstrap-servers: kafka:9092     # the connection is egradx-platform-events' (TLS and SASL too)
+```
+
+Add `spring-kafka`. A consumer group (`kafka.group-id`, `<spring.application.name>-timeseries` by default) reads **points messages**, already normalised:
+
+```json
+{"orgId": "…", "points": [{"seriesId": "…", "ts": "2027-03-01T10:00:00Z", "value": 21.5, "quality": 0},
+                          {"key": "ahu-3/supply-temp", "ts": "2027-03-01T10:00:00Z", "value": null, "quality": 2}]}
+```
+
+Each point has a `seriesId` or a `key`. Unreadable messages and bad points are skipped and logged; offsets are committed after the write; a failing write is retried, the wait doubling to 30 seconds, without end. Raw device messages (for instance from [egradx-mqtt's bridge](/docs/guides/mqtt)) need mapping to points first.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `TIMESERIES_TOO_MANY_POINTS` | 422 | the answer would pass `query.max-points` (`details.points`, `details.max`) |
+| `TIMESERIES_TIMESCALE_UNAVAILABLE` | 503 | `engine: timescale` and TimescaleDB is not in the database (at start) |
+
+A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`. They are raised to your code: an endpoint of yours that lets one through answers with it.
+
+## Configuration
+
+| Key (`egradx.timeseries.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `engine` | `auto` | `auto`, `timescale` or `postgres` |
+| `create-extension` | `false` | create the TimescaleDB extension when the server offers it |
+| `chunk-interval`, `compress-after` | `1d`, `7d` | TimescaleDB chunk width, and compression age (`0` turns it off) |
+| `retention.raw`, `retention.hourly` | `90d`, `1825d` | how long readings and hourly buckets are kept (`0` keeps them) |
+| `rollup.start-offset`, `rollup.refresh-every` | `7d`, `30m` | how far back each hourly refresh looks, and how often it runs |
+| `ingest.batch-size`, `ingest.max-future` | `2000`, `5m` | points per statement, and the clock-skew guard |
+| `query.max-series`, `query.max-points` | `100`, `10000` | query limits |
+| `kafka.enabled`, `kafka.topic` | `false`, `telemetry.points` | Kafka ingestion |
+| `kafka.group-id`, `kafka.concurrency` | `<app>-timeseries`, `1` | the consumer group and its consumers |
+
+## Guarantees and limits
+
+- **Same answers on both engines and in every language:** `contracts/test-vectors/timeseries-queries.json` pins the buckets from readings and from the rollup, before and after a refresh, and as another organization; `timeseries-rules.json` pins series ids, alignment and the downsample ladder; `timeseries-messages.json` the Kafka messages.
+- **Retention is per deployment,** not per organization or plan.
+- **Not yet:** an HTTP query API (on purpose: permissions are yours), deleting one series' data (retention removes it in time), calendar or local-time buckets, Node and Python.
+
+## See also
+
+- [Recipe: store and chart sensor readings](/docs/recipes/store-and-chart-sensor-readings)
+- [MQTT devices](/docs/guides/mqtt) · [Data retention](/docs/guides/data-retention) · [Configuration](/docs/reference/configuration#time-series-egradx-timeseries)

@@ -1,0 +1,55 @@
+{
+  "description": "Listener ports on probes (contracts/probe/README.md, \"Listener ports and relay mode\"). 'listeners': an administrator's settings for one port, and either the settings as the hub keeps them ('clean': defaults filled in, addresses in their usual form, allowed sources as blocks without repeats, host bits cleared) or the field the hub refuses ('problem'). Nulls stand for a field left out. 'sources': whether a sender's address may reach a port with these allowed sources (empty: any sender; an IPv4 address mapped into IPv6 counts as the IPv4 address). 'clashes': whether two clean ports on one probe would take the same socket. Every SDK's hub checks 'listeners' and 'clashes'; every probe checks 'sources'.",
+  "listeners": [
+    {
+      "name": "a pack's UDP port, defaults filled in",
+      "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "UDP", "port": 5514, "bindAddress": null, "allowedSources": null, "maxConnections": null, "maxPacketsPerSecond": null },
+      "clean": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514, "bindAddress": "0.0.0.0", "allowedSources": [], "maxConnections": 0, "maxPacketsPerSecond": 0 }
+    },
+    {
+      "name": "a pack's TCP port with sources",
+      "settings": { "name": "syslog-tcp", "owner": "egradx.netflow-syslog", "protocol": "tcp", "port": 6514, "bindAddress": "10.0.0.5", "allowedSources": ["10.1.2.3/8", "192.168.1.7", "10.0.0.0/8", " "], "maxConnections": null, "maxPacketsPerSecond": 500 },
+      "clean": { "name": "syslog-tcp", "owner": "egradx.netflow-syslog", "protocol": "tcp", "port": 6514, "bindAddress": "10.0.0.5", "allowedSources": ["10.0.0.0/8", "192.168.1.7/32"], "maxConnections": 100, "maxPacketsPerSecond": 0 }
+    },
+    {
+      "name": "the relay, defaults filled in",
+      "settings": { "name": "relay", "owner": "relay", "protocol": null, "port": 7443, "bindAddress": "::", "allowedSources": ["fd00:0:0:0:0:0:0:1/8"], "maxConnections": null, "maxPacketsPerSecond": null },
+      "clean": { "name": "relay", "owner": "relay", "protocol": "tcp", "port": 7443, "bindAddress": "::", "allowedSources": ["fd00::/8"], "maxConnections": 50, "maxPacketsPerSecond": 0 }
+    },
+    { "name": "a name with capitals", "settings": { "name": "Syslog", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514 }, "problem": "name" },
+    { "name": "a pack taking the relay's name", "settings": { "name": "relay", "owner": "egradx.netflow-syslog", "protocol": "tcp", "port": 5514 }, "problem": "name" },
+    { "name": "the relay owner under another name", "settings": { "name": "dmz", "owner": "relay", "protocol": "tcp", "port": 7443 }, "problem": "owner" },
+    { "name": "an owner that isn't a pack id", "settings": { "name": "syslog-udp", "owner": "netflow", "protocol": "udp", "port": 5514 }, "problem": "owner" },
+    { "name": "no owner", "settings": { "name": "syslog-udp", "owner": null, "protocol": "udp", "port": 5514 }, "problem": "owner" },
+    { "name": "an unknown protocol", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "sctp", "port": 5514 }, "problem": "protocol" },
+    { "name": "the relay on UDP", "settings": { "name": "relay", "owner": "relay", "protocol": "udp", "port": 7443 }, "problem": "protocol" },
+    { "name": "port 0", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 0 }, "problem": "port" },
+    { "name": "port too high", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 65536 }, "problem": "port" },
+    { "name": "no port", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": null }, "problem": "port" },
+    { "name": "a host name to bind to", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514, "bindAddress": "probe.example.com" }, "problem": "bindAddress" },
+    { "name": "a source that isn't an address", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514, "allowedSources": ["switches"] }, "problem": "allowedSources" },
+    { "name": "a prefix too long", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514, "allowedSources": ["10.0.0.0/33"] }, "problem": "allowedSources" },
+    { "name": "no connections allowed", "settings": { "name": "syslog-tcp", "owner": "egradx.netflow-syslog", "protocol": "tcp", "port": 6514, "maxConnections": 0 }, "problem": "maxConnections" },
+    { "name": "a negative packet limit", "settings": { "name": "syslog-udp", "owner": "egradx.netflow-syslog", "protocol": "udp", "port": 5514, "maxPacketsPerSecond": -1 }, "problem": "maxPacketsPerSecond" }
+  ],
+  "sources": [
+    { "allowedSources": [], "address": "203.0.113.9", "allows": true },
+    { "allowedSources": ["10.0.0.0/8"], "address": "10.200.1.1", "allows": true },
+    { "allowedSources": ["10.0.0.0/8"], "address": "11.0.0.1", "allows": false },
+    { "allowedSources": ["192.168.1.7/32"], "address": "192.168.1.7", "allows": true },
+    { "allowedSources": ["192.168.1.7/32"], "address": "192.168.1.8", "allows": false },
+    { "allowedSources": ["10.0.0.0/8"], "address": "::ffff:10.9.9.9", "allows": true },
+    { "allowedSources": ["fd00::/8"], "address": "fd12:3456::1", "allows": true },
+    { "allowedSources": ["fd00::/8"], "address": "fe80::1", "allows": false },
+    { "allowedSources": ["fd00::/8"], "address": "10.0.0.1", "allows": false },
+    { "allowedSources": ["0.0.0.0/0"], "address": "198.51.100.1", "allows": true },
+    { "allowedSources": ["172.16.0.0/12", "127.0.0.1/32"], "address": "127.0.0.1", "allows": true }
+  ],
+  "clashes": [
+    { "a": { "protocol": "udp", "port": 5514, "bindAddress": "0.0.0.0" }, "b": { "protocol": "udp", "port": 5514, "bindAddress": "10.0.0.5" }, "clash": true },
+    { "a": { "protocol": "udp", "port": 5514, "bindAddress": "10.0.0.6" }, "b": { "protocol": "udp", "port": 5514, "bindAddress": "10.0.0.5" }, "clash": false },
+    { "a": { "protocol": "udp", "port": 5514, "bindAddress": "0.0.0.0" }, "b": { "protocol": "tcp", "port": 5514, "bindAddress": "0.0.0.0" }, "clash": false },
+    { "a": { "protocol": "tcp", "port": 7443, "bindAddress": "::" }, "b": { "protocol": "tcp", "port": 7443, "bindAddress": "10.0.0.5" }, "clash": true },
+    { "a": { "protocol": "tcp", "port": 7443, "bindAddress": "10.0.0.5" }, "b": { "protocol": "tcp", "port": 7444, "bindAddress": "10.0.0.5" }, "clash": false }
+  ]
+}

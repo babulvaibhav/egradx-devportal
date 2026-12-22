@@ -1,0 +1,44 @@
+---
+title: Send a downlink command
+description: Let one probe send LoRaWAN downlinks to the devices an administrator lists, send a command as raw bytes or encoded by the device profile's codec, and follow it through the network server's txack and the device's ack.
+---
+
+<Parity id="probe.lorawan" />
+
+A facility app closes a LoRaWAN valve, or sets a sensor's reporting interval. Downlinks go through the [LoRaWAN pack](/docs/guides/lorawan#downlinks) on the probe that is connected to the network server over MQTT.
+
+## 1. Allow downlinks, to the devices that may get them
+
+In the pack's settings on that probe:
+
+| Setting | Value |
+|---|---|
+| Downlinks (`downlinksEnabled`) | on |
+| Devices downlinks may go to (`allowedDevEuis`) | `a84041000181c4b2, a84041000181c4b3` (empty means every device) |
+
+The broker must let the pack's user write `application/+/device/+/command/down`. Downlinks go over MQTT only; the HTTP integration carries uplinks.
+
+## 2. Send the command
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.lorawan.send-downlink", "probeId": "'"$PROBE_ID"'",
+        "parameters": { "devEui": "a84041000181c4b2", "fPort": 10, "data": "AQ8=", "confirmed": true },
+        "correlation": "valve-12/close" }'
+```
+
+- **`data`** is base64. To let the profile's codec encode it, call `lorawan.downlink({devEui, profile, object: {intervalMinutes: 15}})` from a script of your own: `encodeDownlink` gives the bytes (and the port).
+- **`applicationId`** is the one the device was last heard in unless you give it.
+- **`confirmed: true`** asks the device to acknowledge.
+
+The run's result is `state: sent`, or `state: refused` with a `code` and why: downlinks off, a device not in the list, or the broker not connected. Show the words to the operator.
+
+## 3. Follow it
+
+The device gets the downlink at its next receive window, which for a class A sensor is after its next uplink. The minute's drain carries the network server's `acks`: `txack` when it sent the downlink to a gateway, `ack` when the device confirmed a confirmed downlink. Match them to your command by `devEui` and time, and show the command as sent, delivered or confirmed.
+
+## Rules
+
+- Keep downlinks off on probes that don't need them, and list the devices that may get them.
+- A downlink is not a guarded write: valves and relays act on it at once. Check the command in your app first; for plant setpoints with envelopes and a watchdog, use [BACnet or Modbus](/docs/recipes/send-a-guarded-write).

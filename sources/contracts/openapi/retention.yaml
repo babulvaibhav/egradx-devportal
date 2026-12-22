@@ -1,0 +1,510 @@
+openapi: 3.1.0
+info:
+  title: EGRADX retention API
+  version: 1.0.0
+tags:
+- description: "Data retention policies per data type, legal holds, dry-run reports\
+    \ and purges"
+  name: Retention
+paths:
+  /egradx/retention/dry-run:
+    post:
+      description: "What a purge would do now, for type or every type: one report\
+        \ per type, recorded. Nothing is purged."
+      operationId: dryRun
+      parameters:
+      - in: query
+        name: type
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxRetentionRun"
+          description: OK
+      summary: Dry run
+      tags:
+      - Retention
+  /egradx/retention/holds:
+    get:
+      description: "Newest first, at most limit (1 to 200, default 50); active (default\
+        \ true) only those in force."
+      operationId: holds
+      parameters:
+      - in: query
+        name: type
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: active
+        required: false
+        schema:
+          type: boolean
+          default: true
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxRetentionHold"
+          description: OK
+      summary: Legal holds
+      tags:
+      - Retention
+    post:
+      description: "On every type, a type or one record; a reason is required. A hold\
+        \ on one file also holds it in file storage when the caller may lock files.\
+        \ Needs egradx.retention.hold."
+      operationId: placeHold
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HoldBody"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRetentionHold"
+          description: Created
+      summary: Place a legal hold
+      tags:
+      - Retention
+  /egradx/retention/holds/{id}/release:
+    post:
+      description: A reason is required; RETENTION_HOLD_RELEASED (409) when released
+        already.
+      operationId: releaseHold
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRetentionHold"
+          description: OK
+      summary: Release a legal hold
+      tags:
+      - Retention
+  /egradx/retention/policies/{type}:
+    delete:
+      description: Removes the organization's own policy for the type.
+      operationId: resetPolicy
+      parameters:
+      - in: path
+        name: type
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRetentionPolicy"
+          description: OK
+      summary: Back to the default policy
+      tags:
+      - Retention
+    put:
+      description: RETENTION_BELOW_MINIMUM or RETENTION_ACTION_UNSUPPORTED (400) when
+        refused. Needs egradx.retention.manage.
+      operationId: setPolicy
+      parameters:
+      - in: path
+        name: type
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PolicyBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRetentionPolicy"
+          description: OK
+      summary: Set the organization's policy
+      tags:
+      - Retention
+  /egradx/retention/runs:
+    get:
+      description: "Purges and dry runs, newest first, at most limit (1 to 200, default\
+        \ 50)."
+      operationId: runs
+      parameters:
+      - in: query
+        name: type
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxRetentionRun"
+          description: OK
+      summary: Run reports
+      tags:
+      - Retention
+    post:
+      description: "Purges type, or every type, of the organization now, at most max-per-run\
+        \ records per type; RETENTION_RUN_IN_PROGRESS (409) while another purge of\
+        \ a type runs."
+      operationId: runNow
+      parameters:
+      - in: query
+        name: type
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxRetentionRun"
+          description: OK
+      summary: Purge now
+      tags:
+      - Retention
+  /egradx/retention/runs/{id}:
+    get:
+      operationId: run
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxRetentionRun"
+          description: OK
+      summary: A run report
+      tags:
+      - Retention
+  /egradx/retention/types:
+    get:
+      description: "Each type with its default, minimum, actions and the policy that\
+        \ applies."
+      operationId: types
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxRetentionTypeView"
+          description: OK
+      summary: Data types
+      tags:
+      - Retention
+components:
+  schemas:
+    EgradxRetentionHold:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        reason:
+          type:
+          - string
+          - "null"
+        recordId:
+          type:
+          - string
+          - "null"
+        reference:
+          type:
+          - string
+          - "null"
+        releaseReason:
+          type:
+          - string
+          - "null"
+        releasedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        releasedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        storageHold:
+          type:
+          - boolean
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxRetentionPolicy:
+      type: object
+      properties:
+        action:
+          type:
+          - string
+          - "null"
+          enum:
+          - DELETE
+          - ANONYMISE
+        keepDays:
+          type:
+          - integer
+          - "null"
+          format: int32
+        source:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxRetentionRun:
+      type: object
+      properties:
+        action:
+          type:
+          - string
+          - "null"
+          enum:
+          - DELETE
+          - ANONYMISE
+        cutoff:
+          type:
+          - string
+          - "null"
+          format: date-time
+        dryRun:
+          type:
+          - boolean
+          - "null"
+        error:
+          type:
+          - string
+          - "null"
+        failed:
+          type:
+          - integer
+          - "null"
+          format: int32
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        held:
+          type:
+          - integer
+          - "null"
+          format: int32
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        keepDays:
+          type:
+          - integer
+          - "null"
+          format: int32
+        more:
+          type:
+          - boolean
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        purged:
+          type:
+          - integer
+          - "null"
+          format: int32
+        requestedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        sample:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        scanned:
+          type:
+          - integer
+          - "null"
+          format: int32
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        status:
+          type:
+          - string
+          - "null"
+        trigger:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxRetentionTypeView:
+      type: object
+      properties:
+        actions:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            enum:
+            - DELETE
+            - ANONYMISE
+        defaultKeepDays:
+          type:
+          - integer
+          - "null"
+          format: int32
+        files:
+          type:
+          - boolean
+          - "null"
+        held:
+          type:
+          - boolean
+          - "null"
+        label:
+          type:
+          - string
+          - "null"
+        minimumKeepDays:
+          type:
+          - integer
+          - "null"
+          format: int32
+        name:
+          type:
+          - string
+          - "null"
+        policy:
+          anyOf:
+          - $ref: "#/components/schemas/EgradxRetentionPolicy"
+          - type: "null"
+    HoldBody:
+      type: object
+      properties:
+        reason:
+          type:
+          - string
+          - "null"
+        recordId:
+          type:
+          - string
+          - "null"
+        reference:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    PolicyBody:
+      type: object
+      properties:
+        action:
+          type:
+          - string
+          - "null"
+        keepDays:
+          type:
+          - integer
+          - "null"
+          format: int32
+    ReleaseBody:
+      type: object
+      properties:
+        reason:
+          type:
+          - string
+          - "null"

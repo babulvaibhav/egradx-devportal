@@ -1,0 +1,53 @@
+---
+title: Open a listener port for a pack
+description: A pack of your own that receives a device's UDP messages — it claims the port by name; the administrator sets its number, sources and limits in the app; the probe opens, filters and reports it.
+---
+
+<Parity id="probe.relay" />
+
+Your pack `acme.collector` receives status messages that devices send over UDP. A pack never opens a socket itself: it claims a [listener port](/docs/guides/listener-ports-and-relay) by name, and the administrator decides in the app where and for whom it opens. Added 2026-12-23, built in the repository.
+
+## 1. Claim the port in the pack
+
+```java title="CollectorPack.java"
+public class CollectorPack implements EgradxProbePack {
+  private final DeviceBuffer buffer = new DeviceBuffer();
+  private EgradxProbeListeners.Handle status;
+
+  @Override
+  public void start(PackContext context) {
+    status = context.listeners().udp("device-status", (from, data) -> buffer.add(from, data));
+  }
+
+  @Override
+  public void stop() {
+    if (status != null) status.close();
+  }
+}
+```
+
+The handler runs on the port's own thread: keep it short and hand the data to your buffer, which a script drains on a schedule. The handle says `waiting` until the app has the port; nothing more to do. Declare `contributes.lifecycle: true` in `pack.json` as for any pack with `start` and `stop` ([writing a pack's Java code](/docs/guides/capability-packs#writing-a-packs-java-code)).
+
+## 2. Set the port in the app
+
+```bash
+curl -X PUT https://ops.example.com/api/egradx/probe/probes/$PROBE_ID/listeners/device-status \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"owner": "acme.collector", "protocol": "udp", "port": 5600, "allowedSources": ["10.40.0.0/16"], "maxPacketsPerSecond": 500}'
+```
+
+The owner is the pack's id; another pack can't claim the port. Changing the sources or the rate later applies without closing the port.
+
+## 3. Check it
+
+```bash
+curl -s https://ops.example.com/api/egradx/probe/probes/$PROBE_ID/network -H "Authorization: Bearer $TOKEN"
+```
+
+The port shows `open` with its `accepted` and `refused` counts, `waiting` until the pack is installed and claims it, or `failed` with an `errorCode` and the next step (`in_use`: another program has the port). On the machine, `egradx-probe doctor` has a `Port device-status` line, and `status` a `Ports` row.
+
+## Rules
+
+- Never open a `ServerSocket` or `DatagramSocket` in a pack: claim a port, so the app sees and controls it.
+- Close the handle in `stop`.
+- Use a port above 1024 unless the probe runs as a service with the right to bind lower.

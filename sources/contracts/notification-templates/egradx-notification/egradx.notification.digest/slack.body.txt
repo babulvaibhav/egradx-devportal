@@ -1,0 +1,3 @@
+*{{count}} {{#if period}}{{period}} {{/if}}updates*{{#each groups}}
+*{{title}}* ({{count}}){{#each items}}
+• {{time}} {{title}}{{/each}}{{/each}}

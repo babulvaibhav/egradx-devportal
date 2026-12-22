@@ -1,0 +1,103 @@
+---
+title: Listener ports and relay mode
+description: Ports a probe opens to take traffic in, set per probe in the app and claimed by capability packs; and relay mode, where a probe in a DMZ carries the calls of probes on inner networks that can't reach the hub — over its own outbound connection, unable to read what it carries.
+---
+
+<Parity id="probe.relay" />
+
+## What it is
+
+Probes connect **out** to the hub and never listen, which keeps them easy to put anywhere. Two kinds of work need traffic coming **in**:
+
+- **Listener ports.** Syslog and NetFlow sent to a probe, a camera's push events, a building controller's notifications. An administrator sets each port in the app, per probe; the probe opens only those, and a [capability pack](/docs/guides/capability-packs) only claims a port by name and handles what arrives.
+- **Relay mode.** A probe on an inner network may have no route to the hub, while a probe in the DMZ does. Turn relay mode on for the DMZ probe and point the inner probes at it: it passes their calls to the hub, unchanged, over its own outbound connection. The hub gets no new inbound port and no new kind of trust.
+
+Both are in [the probe service](/docs/guides/probes) in Java and the probe program, added 2026-12-23 and built in the repository (Node and Python hubs apply the migration but send no plans yet, so their probes see no ports). The wire rules are `contracts/probe/README.md`, "Listener ports and relay mode"; the shared checks (names, owners, ports, addresses, CIDR blocks, clashes) are pinned by `contracts/test-vectors/probe-listeners.json`.
+
+## How it works
+
+1. An administrator sets a port (or the relay) on a probe in the app. The hub stores it (`egradx_probe_listener`, probe migration V11) and sends the probe a **network plan**: every enabled port, with a revision that only goes up.
+2. The probe keeps the plan in its data directory (`network-plan.pb`, not secret), so its ports open again at start even while the hub is away: syslog keeps arriving.
+3. A pack's port opens once **both** the plan names it **and** the pack claims it. Until then it shows `waiting`, with the next step.
+4. The probe reports each port's state and counts back to the app (at most once a minute for counts), and writes the same to `status/listeners.json` for `doctor` and `status`.
+
+**Nothing opens until set.** No port exists until an administrator adds one. A probe too old for plans gets none, and the app says it needs updating (`supported: false`).
+
+## Setting a port
+
+```http
+PUT /api/egradx/probe/probes/{probeId}/listeners/syslog
+Content-Type: application/json
+
+{ "owner": "acme.collector", "protocol": "udp", "port": 5514,
+  "bindAddress": "0.0.0.0", "allowedSources": ["10.20.0.0/16"], "maxPacketsPerSecond": 2000 }
+```
+
+| Field | Default | What |
+|---|---|---|
+| `owner` | required | the pack id that may claim it (`relay` is the relay's: use the relay endpoint) |
+| `protocol`, `port` | required | `tcp` or `udp`, and the number |
+| `bindAddress` | `0.0.0.0` | the address to listen on |
+| `allowedSources` | any | CIDR blocks (IPv4, IPv6), at most 64; others are dropped (TCP: closed at once) and counted as refused |
+| `maxConnections` | `100` | TCP connections at once (at most 10,000) |
+| `maxPacketsPerSecond` | `0` (no limit) | UDP packets per second |
+| `enabled` | `true` | off keeps the settings and closes the port |
+
+Changing the sources or limits applies in place, losing no traffic; changing the port, address, protocol or owner closes and reopens it. `DELETE .../listeners/{name}` removes one (204). Both need `egradx.probe.manage`; `GET /egradx/probe/probes/{probeId}/network` (`egradx.probe.view`) shows every port with its state (`open`, `waiting`, `failed`, `off_here`, `pending`, `disabled`, `unsupported`), counts, the relay and the probes connected through it, and a `note` when something needs a person. A port that can't open is retried every 15 seconds and reported `failed` with an `errorCode` (`in_use`, `needs_rights`, `no_such_address`, `not_owner`, `other`) and words with the next step, such as "pick a port above 1024".
+
+There is no copy-in screen for these endpoints yet: add them to your probe page, or call them.
+
+## Relay mode
+
+```http
+PUT /api/egradx/probe/probes/{relayProbeId}/relay
+Content-Type: application/json
+
+{ "enabled": true, "port": 7443, "allowedSources": ["10.30.0.0/16"], "maxProbes": 50 }
+```
+
+- **The relay probe** must be enrolled; its settings are kept when relay mode is off. `maxProbes` (default 50) is capped by the hub's `egradx.probe.network.max-relay-probes` (500).
+- **The inner probes** need nothing new: their hub address is the relay's, `http://relay-host:7443`, or `https://` when the relay has a TLS key store. Enrol them with that address ([the probe program](/docs/guides/probe-program#running-a-relay-in-the-dmz)).
+- **Every call is checked by the hub:** the relay adds its own access token (`egradx-relay-authorization`) and the caller's address (`egradx-relay-peer`). The relay must have a live session, relay mode on, be active with its cluster, and belong to the same organization as the probe it carries; otherwise `PROBE_RELAY_REFUSED`.
+- **One hop only:** a call that already came through a relay is refused (`PROBE_RELAY_SOURCE_REFUSED`), so relays never chain.
+- **Turning it off** closes the port and the streams through it (`PROBE_RELAY_REFUSED` in `close`) on this hub instance at once, on others at their next delivery round; every new call is refused.
+
+**What a relay can see:** nothing inside the messages. Every envelope is sealed to the hub or the probe and signed by its sender, and each probe checks the hub's keys against the fingerprint it enrolled with, so a relay can't pose as the hub. It sees envelope metadata (ids, kinds, sizes, timing), the probes' addresses, and their access tokens, which are useless without the probes' keys. It can drop or delay traffic; the probes then reconnect as for any network fault.
+
+**Firewall:** open the relay's port inbound from the inner networks only; the relay itself only needs out to the hub, like any probe.
+
+## Errors
+
+| Code | Status | From |
+|---|---|---|
+| `PROBE_RELAY_REFUSED` | `PERMISSION_DENIED` | the hub: the relay's token, relay mode, its state or the organization doesn't allow the call |
+| `PROBE_RELAY_SOURCE_REFUSED` | `PERMISSION_DENIED` | the relay: the caller isn't in its allowed sources, or came through another relay |
+| `PROBE_RELAY_FULL` | `RESOURCE_EXHAUSTED` | the relay: it carries `maxProbes` already |
+| `PROBE_RELAY_OFFLINE` | `UNAVAILABLE` | the relay: it isn't connected to the hub right now |
+
+An inner probe shows the first two as **needs attention** (an administrator must act) and retries the last two with backoff.
+
+## Audit and permissions
+
+`probe.listener.updated`, `probe.listener.removed` and `probe.relay.updated` are recorded on the probe; `probe.signed_in` gains a `relayProbeId` detail when the probe came through a relay. Seeing needs `egradx.probe.view`, changing `egradx.probe.manage`; the licence feature is `egradx.probe`.
+
+## Settings
+
+On the hub (`egradx.probe.network.*`):
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | the API, plans and relayed calls; off refuses every relayed call and sends no plans |
+| `max-listeners-per-probe` | `16` | ports per probe, the relay included |
+| `max-relay-probes` | `500` | the most probes an administrator may let one relay carry |
+
+On the probe, the machine's owner can refuse both ([settings](/docs/guides/probe-program#settings)): `EGRADX_PROBE_CLIENT_NETWORK_LISTENERS=false` keeps every pack port shut and `EGRADX_PROBE_CLIENT_NETWORK_RELAY=false` refuses relay mode; the app then shows them as `off_here`.
+
+## For pack authors
+
+A pack takes traffic in through `context.listeners()`, never by opening sockets itself: see [taking traffic in](/docs/guides/capability-packs#taking-traffic-in).
+
+## See also
+
+- [Recipe: run a relay probe in a DMZ](/docs/recipes/run-a-relay-probe-in-a-dmz) · [Recipe: open a listener port for a pack](/docs/recipes/open-a-listener-port-for-a-pack)
+- [The probe service](/docs/guides/probes) · [Capability packs](/docs/guides/capability-packs) · [The probe's command line](/docs/guides/probe-command-line#doctor) · [HTTP: probes](/docs/reference/http/probe)

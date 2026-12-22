@@ -100,6 +100,9 @@ To try it against OIM on your machine, use `http://localhost:9090`: OIM serves t
 | `EGRADX_PROBE_CLIENT_STATUS_FILE` | Where the [status file](/docs/guides/probe-command-line#the-status-file) goes | `status.json` in the data directory |
 | `EGRADX_PROBE_CLIENT_STATUS_ENABLED` | `false` stops writing the status file | `true` |
 | `EGRADX_PROBE_CLIENT_PACKS_*` | The owner's limits on [capability packs](#capability-packs): `ENABLED`, `ALLOWED`, `REFUSED`, `TRUSTAPPKEYS`, `TRUSTEDKEYS`, `BLOCKEDKEYS`, `LOCALREQUESTS`, `AUTORESTART`, `DRAINTIMEOUT` | below |
+| `EGRADX_PROBE_CLIENT_NETWORK_LISTENERS` | `false` keeps shut every [listener port](/docs/guides/listener-ports-and-relay) the app sets for this probe's packs (the app shows them `off_here`) | `true` |
+| `EGRADX_PROBE_CLIENT_NETWORK_RELAY` | `false` refuses relay mode on this machine, whatever the app says | `true` |
+| `EGRADX_PROBE_CLIENT_NETWORK_RELAYKEYSTORE`, `EGRADX_PROBE_CLIENT_NETWORK_RELAYKEYSTOREPASSWORD` | A PKCS12 key store for TLS on the relay port, and its password; the probes behind it then use `https://` ([relay in the DMZ](#running-a-relay-in-the-dmz)) | none: plain text on the relay port |
 | `EGRADX_PROBE_CONFIG` | A config file (properties or YAML) with any of these settings as `egradx.probe.client.*`, for every command | none |
 | `logging.file.name` | The probe's own log file (10 MB a file, 7 kept) | `logs/probe.log` in the data directory |
 
@@ -223,6 +226,21 @@ EGRADX_PROBE_CLIENT_HUB=https://probes.example.com:8443   # another port
 - **A public certificate** needs nothing more: the probe trusts the system's CAs.
 - **A private CA:** set `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` to a PEM file of its CA certificates.
 - **`http://host:port`** is plain text, for local work only, and needs its port. On top of TLS, every message is also encrypted for its receiver and signed by its sender, so nginx can't read them.
+
+## Running a relay in the DMZ
+
+When probes on inner networks can't reach the hub, a probe in the DMZ can carry their calls ([listener ports and relay mode](/docs/guides/listener-ports-and-relay)):
+
+1. **Install and enrol the relay probe** in the DMZ like any other; it connects out to the hub.
+2. **Turn relay mode on** for it in the app (`PUT /egradx/probe/probes/{probeId}/relay`, with a port such as `7443` and the inner networks as allowed sources).
+3. **Open the relay's port inbound from the inner networks only.** Nothing else changes on the firewall: the relay still only connects out to the hub.
+4. **Enrol each inner probe with the relay as its hub:**
+
+```sh
+egradx-probe enrol --hub http://relay-host:7443 --token egpe_<token>
+```
+
+The inner probes sign in with their own keys and the hub checks every call, so the relay can't read or forge their messages. For TLS on the relay hop as well, give the relay a key store (`EGRADX_PROBE_CLIENT_NETWORK_RELAYKEYSTORE` and its password, read at start), use `https://relay-host:7443`, and give the inner probes the relay certificate's CA in `EGRADX_PROBE_CLIENT_TLS_TRUSTCERTIFICATES` when it is private. On the relay, `egradx-probe doctor` shows a `Relay` line (open, and how many probes are connected through it) and `status` a `Ports` row ([the command line](/docs/guides/probe-command-line#doctor)).
 
 ## What it does by itself
 

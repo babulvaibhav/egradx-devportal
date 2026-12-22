@@ -181,7 +181,8 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "version": "1.0.0",
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/observability"
     },
     {
       "language": "java",
@@ -194,10 +195,12 @@
         "egradx-core",
         "egradx-observability"
       ],
-      "optionalDependsOn": [],
+      "optionalDependsOn": [
+        "egradx-secrets"
+      ],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/guides/licensing"
+      "docs": "/docs/recipes/prove-your-audit-trail-to-an-auditor"
     },
     {
       "language": "java",
@@ -212,7 +215,9 @@
         "egradx-tls-provider",
         "egradx-observability"
       ],
-      "optionalDependsOn": [],
+      "optionalDependsOn": [
+        "egradx-secrets"
+      ],
       "version": "1.0.0",
       "role": "included",
       "docs": "/docs/recipes/run-a-job-for-every-organization"
@@ -228,10 +233,12 @@
         "egradx-core",
         "egradx-observability"
       ],
-      "optionalDependsOn": [],
+      "optionalDependsOn": [
+        "egradx-scheduler"
+      ],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/guides/licensing"
+      "docs": "/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests"
     },
     {
       "language": "java",
@@ -367,8 +374,40 @@
         "egradx-redis"
       ],
       "version": "1.0.0",
-      "role": "add-on",
+      "role": "supporting",
       "docs": "/docs/guides/assistant"
+    },
+    {
+      "language": "java",
+      "name": "egradx-assistant-knowledge",
+      "dir": "sdks/java/egradx-assistant-knowledge",
+      "coordinate": "com.egradx:egradx-assistant-knowledge",
+      "packaging": "jar",
+      "description": "Knowledge for the in-app assistant (docs/assistant/assistant-design-proposal.md, section 8.4; contracts/assistant/README.md, section 10): the EGRADX chunker, the chunk table with per-organization pgvector HNSW indexes and full text, embeddings through Spring AI with each organization's key (no default model), hybrid search merged by reciprocal rank fusion, the retrieval gate that re-checks every chunk against the caller's organization, authorities and live access, re-indexing from platform events, and the knowledge admin endpoints. Retrieval is never required: without pgvector it is full text only.",
+      "dependsOn": [
+        "egradx-assistant"
+      ],
+      "optionalDependsOn": [
+        "egradx-platform-events"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/assistant-knowledge"
+    },
+    {
+      "language": "java",
+      "name": "egradx-assistant-mcp",
+      "dir": "sdks/java/egradx-assistant-mcp",
+      "coordinate": "com.egradx:egradx-assistant-mcp",
+      "packaging": "jar",
+      "description": "The in-app assistant's tools for outside agents over the Model Context Protocol (docs/assistant/assistant-design-proposal.md, section 10; contracts/assistant/README.md, section 14): a stateless streamable-HTTP MCP endpoint at /egradx/assistant/mcp, on the official MCP Java SDK (the version Spring AI's BOM uses), listing and running only the read tools the application's tool manifest exposes and the caller may use now, authenticated with egradx tokens or service-account keys, with the assistant's own guards, loopback and audit. Off until switched on, for the application and for each organization.",
+      "dependsOn": [
+        "egradx-assistant"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/assistant-mcp"
     },
     {
       "language": "java",
@@ -398,7 +437,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "add-on",
-      "docs": "/docs/guides/java-only"
+      "docs": "/docs/guides/multi-tenancy"
     },
     {
       "language": "java",
@@ -579,6 +618,114 @@
       "version": "1.0.0",
       "role": "add-on",
       "docs": "/docs/guides/search"
+    },
+    {
+      "language": "java",
+      "name": "egradx-timeseries",
+      "dir": "sdks/java/egradx-timeseries",
+      "coordinate": "com.egradx:egradx-timeseries",
+      "packaging": "jar",
+      "description": "EGRADX time series: readings on TimescaleDB (hypertables, compression, retention, hourly continuous aggregate) with a plain-PostgreSQL fallback, organisation-scoped write and query (range, rollup, last value, downsample), and batched Kafka ingestion (contracts/timeseries).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-platform-events"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/timeseries"
+    },
+    {
+      "language": "java",
+      "name": "egradx-mqtt",
+      "dir": "sdks/java/egradx-mqtt",
+      "coordinate": "com.egradx:egradx-mqtt",
+      "packaging": "jar",
+      "description": "EGRADX MQTT: EMQX HTTP auth and ACL hooks backed by device credentials, the topic grammar t/{org}/d/{device}/..., a managed client (TLS, reconnect with backoff, health), publish and subscribe, a bridge from shared subscriptions to Kafka, and device commands with acknowledgements (contracts/mqtt).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-platform-events"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/mqtt"
+    },
+    {
+      "language": "java",
+      "name": "egradx-import",
+      "dir": "sdks/java/egradx-import",
+      "coordinate": "com.egradx:egradx-import",
+      "packaging": "jar",
+      "description": "EGRADX import: CSV and XLSX imports for an application's own record kinds: template, column mapping, per-row validation, preview with each row's action (new, update, same, error), dry run, commit of valid rows or all or nothing, an errors CSV, large files in the background with progress, the files kept in egradx-file-storage (contracts/import).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-file-storage",
+        "egradx-tenancy",
+        "egradx-scheduler",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/importing-records"
+    },
+    {
+      "language": "java",
+      "name": "egradx-retention",
+      "dir": "sdks/java/egradx-retention",
+      "coordinate": "com.egradx:egradx-retention",
+      "packaging": "jar",
+      "description": "EGRADX retention: per-organisation retention policies per data type (tables, files in egradx-file-storage, or the application's own), scheduled purge or anonymisation on egradx-scheduler, legal holds that stop purges (mirrored to egradx-file-storage's legal hold), dry-run reports and an audited report of every purge (contracts/retention).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-file-storage",
+        "egradx-tenancy",
+        "egradx-scheduler",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/data-retention"
+    },
+    {
+      "language": "java",
+      "name": "egradx-scim",
+      "dir": "sdks/java/egradx-scim",
+      "coordinate": "com.egradx:egradx-scim",
+      "packaging": "jar",
+      "description": "EGRADX SCIM 2.0 (RFC 7643/7644) server: identity providers (Entra ID, Okta, Google) provision an organisation's users and groups into egradx-auth, groups mapped to roles, deprovisioning by deactivation (contracts/scim).",
+      "dependsOn": [
+        "egradx-core",
+        "egradx-auth"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/scim"
+    },
+    {
+      "language": "java",
+      "name": "egradx-ratelimit",
+      "dir": "sdks/java/egradx-ratelimit",
+      "coordinate": "com.egradx:egradx-ratelimit",
+      "packaging": "jar",
+      "description": "EGRADX rate limits and quotas: token bucket, fixed and sliding windows by IP, user, organisation, API key or route; in-process by default, shared through Redis when present (never required); RateLimit headers and 429 for Spring MVC; per-period quotas (contracts/ratelimit).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-auth",
+        "egradx-licensing"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/rate-limits"
     },
     {
       "language": "java",
@@ -1010,7 +1157,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/guides/licensing"
+      "docs": "/docs/recipes/prove-your-audit-trail-to-an-auditor"
     },
     {
       "language": "python",
@@ -1227,7 +1374,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/guides/licensing"
+      "docs": "/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests"
     },
     {
       "language": "python",
@@ -1264,7 +1411,8 @@
       ],
       "dependsOn": [],
       "optionalDependsOn": [],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/observability"
     },
     {
       "language": "python",
@@ -1481,7 +1629,7 @@
       "dir": "probes/packs",
       "coordinate": "com.egradx:egradx-probe-packs",
       "packaging": "pom",
-      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, and firewall rules, each a jar and a signed .egpack.",
+      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, firewall rules, BACnet, Modbus, LoRaWAN, video at the edge and fallback alerting, each a jar and a signed .egpack.",
       "dependsOn": [
         "egradx-probe-core"
       ],
@@ -1635,6 +1783,71 @@
     },
     {
       "language": "probe",
+      "name": "egradx-pack-bacnet",
+      "dir": "probes/packs/egradx-pack-bacnet",
+      "coordinate": "com.egradx:egradx-pack-bacnet",
+      "packaging": "jar",
+      "description": "The BACnet/IP pack, egradx.bacnet (provides bacnet): Who-Is/I-Am discovery, ReadProperty and ReadPropertyMultiple polls of the points a script names, COV subscriptions, and guarded writes (WriteProperty at a priority, only through bacnet.command with an envelope the probe checks again), with an edge watchdog that relinquishes every hold when the probe loses its app for 120 seconds. JDK only: a minimal BACnet/IP codec of its own. A Maven dependency builds it into a specialised probe; target/egradx.bacnet-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/bacnet"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-modbus",
+      "dir": "probes/packs/egradx-pack-modbus",
+      "coordinate": "com.egradx:egradx-pack-modbus",
+      "packaging": "jar",
+      "description": "The Modbus pack, egradx.modbus (provides modbus): Modbus TCP (and RTU framing over a TCP serial gateway) polls of coils and registers from a point map with types, word order and scaling, and guarded writes (only through modbus.command with an envelope the probe checks again), with an edge watchdog that writes back each held point's original value when the probe loses its app for 120 seconds. JDK only. A Maven dependency builds it into a specialised probe; target/egradx.modbus-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/modbus"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-lorawan",
+      "dir": "probes/packs/egradx-pack-lorawan",
+      "coordinate": "com.egradx:egradx-pack-lorawan",
+      "packaging": "jar",
+      "description": "The LoRaWAN pack, egradx.lorawan (provides lorawan): uplinks from a LoRaWAN network server (ChirpStack v4 MQTT or HTTP integration), decoded on the probe by per-device-profile JavaScript codecs in a closed sandbox, held in a bounded buffer with drop counters until a scheduled script drains them, and downlinks for commands. Eclipse Paho MQTT. A Maven dependency builds it into a specialised probe; target/egradx.lorawan-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/lorawan"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-video-edge",
+      "dir": "probes/packs/egradx-pack-video-edge",
+      "coordinate": "com.egradx:egradx-pack-video-edge",
+      "packaging": "jar",
+      "description": "The video edge pack, egradx.video-edge (provides video-edge): ONVIF camera discovery and device details, RTSP stream health checks, snapshots and snapshot-burst clips with SHA-256 into a bounded local evidence folder, and ONVIF motion and analytics events (pull point, or HTTP push) held in a bounded buffer until a scheduled script drains them upstream. No machine learning and no RTSP relay: both are documented interfaces. JDK only. A Maven dependency builds it into a specialised probe; target/egradx.video-edge-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/video-edge"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-fallback-alerting",
+      "dir": "probes/packs/egradx-pack-fallback-alerting",
+      "coordinate": "com.egradx:egradx-pack-fallback-alerting",
+      "packaging": "jar",
+      "description": "The fallback alerting pack, egradx.fallback-alerting (provides fallback-alerting): when the probe has lost its app, evaluates a small set of local alarm rules on the readings scripts record and alerts on-call through local channels (an SMTP relay, an SMS gateway over HTTP, a siren or relay on a Modbus coil), with dedupe and rate limits, and keeps a sent-while-offline record that a script replays to the app on reconnect. JDK only. A Maven dependency builds it into a specialised probe; target/egradx.fallback-alerting-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/fallback-alerting"
+    },
+    {
+      "language": "probe",
       "name": "egradx-probe-helpers",
       "dir": "probes/egradx-probe-helpers",
       "coordinate": "com.egradx:egradx-probe-helpers",
@@ -1732,26 +1945,34 @@
       "egradx.app",
       "egradx.approvals",
       "egradx.assistant",
+      "egradx.assistant.knowledge",
+      "egradx.assistant.mcp",
       "egradx.audit",
       "egradx.auth",
       "egradx.connectors",
       "egradx.events",
       "egradx.files",
       "egradx.i18n",
+      "egradx.import",
       "egradx.license",
+      "egradx.mqtt",
       "egradx.notification",
       "egradx.observability",
       "egradx.probe",
+      "egradx.ratelimit",
       "egradx.realtime",
       "egradx.redis",
       "egradx.render",
       "egradx.rest-template",
+      "egradx.retention",
       "egradx.scheduler",
+      "egradx.scim",
       "egradx.search",
       "egradx.secrets",
       "egradx.security.client",
       "egradx.security.client-mode",
       "egradx.tenancy",
+      "egradx.timeseries",
       "egradx.webhooks"
     ],
     "probe": [
@@ -1780,6 +2001,8 @@
     "EGRADX_ASSISTANT_SCRIPT",
     "EGRADX_ASSISTANT_SCRIPTED",
     "EGRADX_ASSISTANT_SCRIPTED_PROVIDERS",
+    "EGRADX_AUDIT_ANCHOR_KEY",
+    "EGRADX_AUDIT_DB_PASSWORD",
     "EGRADX_AUTH_PLATFORM_ADMIN_PASSWORD",
     "EGRADX_BLOCKED",
     "EGRADX_CORRELATION",
@@ -1818,6 +2041,7 @@
     "EGRADX_LICENSE_RESET_DEPLOYMENT",
     "EGRADX_LINUX_BUILD_IMAGE",
     "EGRADX_LOG_SHIPPING",
+    "EGRADX_MQTT_HOOK_TOKEN",
     "EGRADX_MULTIPART_MAX_FILE_SIZE",
     "EGRADX_NOTIFICATION_SECRETS_PASSPHRASE",
     "EGRADX_OIDC_CALLBACK_BASE_URL",

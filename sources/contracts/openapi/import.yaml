@@ -1,0 +1,569 @@
+openapi: 3.1.0
+info:
+  title: EGRADX import API
+  version: 1.0.0
+tags:
+- description: "CSV and XLSX imports: templates, upload, column mapping, preview,\
+    \ dry run, commit, errors report and progress"
+  name: Import
+paths:
+  /egradx/import/jobs:
+    get:
+      description: "The organization's imports of the kinds the caller may import\
+        \ (or of kind), newest first, at most limit (1 to 200, default 50)."
+      operationId: list
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Imports
+      tags:
+      - Import
+  /egradx/import/jobs/{id}:
+    get:
+      description: "Its status, mapping, progress (processed of rowCount) and totals."
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Get an import
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/commit:
+    post:
+      description: "For a PREVIEWED import: checks each row again and applies the\
+        \ new and changed ones; mode VALID_ROWS skips rows in error, ALL_OR_NOTHING\
+        \ applies all or none (IMPORT_HAS_ERRORS while any row is in error). 202 while\
+        \ it runs in the background."
+      operationId: commit
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitBody"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Commit
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/discard:
+    post:
+      description: "For an import in MAPPING or PREVIEWED: nothing is applied."
+      operationId: discard
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Discard
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/dry-run:
+    post:
+      description: "For a PREVIEWED import: applies every row and rolls back; the\
+        \ rows then show what applying does. 202 while it runs in the background."
+      operationId: dryRun
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Dry run
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/errors:
+    get:
+      description: "The rows in error: line, the kind's columns, errors. Fix them\
+        \ and import the file again."
+      operationId: errors
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: byte
+          description: OK
+      summary: The errors CSV
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/events:
+    get:
+      description: "Server-sent events: progress (the import) every second while it\
+        \ is VALIDATING, DRY_RUNNING or COMMITTING, then done (the import) and the\
+        \ stream ends."
+      operationId: events
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/SseEmitter"
+          description: OK
+      summary: Progress
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/mapping:
+    put:
+      description: "For an import in MAPPING or PREVIEWED: maps the file's columns\
+        \ anew and checks the rows again."
+      operationId: remap
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Change the mapping
+      tags:
+      - Import
+  /egradx/import/jobs/{id}/rows:
+    get:
+      description: "By line after after (default 0), at most limit (1 to 200, default\
+        \ 50); action filters (new, update, same, error)."
+      operationId: rows
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: action
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: after
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxImportRow"
+          description: OK
+      summary: An import's rows
+      tags:
+      - Import
+  /egradx/import/kinds:
+    get:
+      description: "The kinds the caller may import, with their columns."
+      operationId: kinds
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KindView"
+          description: OK
+      summary: Import kinds
+      tags:
+      - Import
+  /egradx/import/kinds/{kind}/jobs:
+    post:
+      description: JSON rows (column to value) from a script. Every required column
+        must be mapped (IMPORT_COLUMNS_MISSING otherwise). 201 or 202 as for a file.
+      operationId: upload
+      parameters:
+      - in: path
+        name: kind
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: mapping
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RowsBody"
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportJob"
+          description: OK
+      summary: Send rows
+      tags:
+      - Import
+  /egradx/import/kinds/{kind}/template:
+    get:
+      description: Its columns and example rows; format csv (default) or xlsx.
+      operationId: template
+      parameters:
+      - in: path
+        name: kind
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: format
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: byte
+          description: OK
+      summary: A kind's template
+      tags:
+      - Import
+components:
+  schemas:
+    CommitBody:
+      type: object
+      properties:
+        mode:
+          type:
+          - string
+          - "null"
+    EgradxImportJob:
+      type: object
+      properties:
+        committedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        committedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        dryRunAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        errorsFileId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        failure:
+          type:
+          - string
+          - "null"
+        fileId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        fileName:
+          type:
+          - string
+          - "null"
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        header:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        ignoredColumns:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        kind:
+          type:
+          - string
+          - "null"
+        mapping:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+        missingColumns:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        mode:
+          type:
+          - string
+          - "null"
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        processed:
+          type:
+          - integer
+          - "null"
+          format: int32
+        rowCount:
+          type:
+          - integer
+          - "null"
+          format: int32
+        source:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - string
+          - "null"
+        totals:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: integer
+            format: int32
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxImportProblem:
+      type: object
+      properties:
+        column:
+          type:
+          - string
+          - "null"
+        message:
+          type:
+          - string
+          - "null"
+    EgradxImportRow:
+      type: object
+      properties:
+        action:
+          type:
+          - string
+          - "null"
+        errors:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxImportProblem"
+        input:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+        key:
+          type:
+          - string
+          - "null"
+        line:
+          type:
+          - integer
+          - "null"
+          format: int32
+        record:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+    KindView:
+      type: object
+      properties:
+        columns:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        defaultMode:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        required:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+    MappingBody:
+      type: object
+      properties:
+        mapping:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+    RowsBody:
+      type: object
+      properties:
+        mapping:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+        rows:
+          type:
+          - array
+          - "null"
+          items:
+            type: object
+            additionalProperties: {}
+    SseEmitter:
+      type: object
+      properties:
+        timeout:
+          type:
+          - integer
+          - "null"
+          format: int64

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/control-command.schema.json",
+  "title": "Control command result (egradx-control-command/1)",
+  "description": "What the BACnet and Modbus packs' command() gives for a write or a relinquish, and so the result of a run of their write-command sample: the probe's side of FacilitQ's 'command delivery to the probe'. The probe checks the command again (writes on, device allowed, envelope, priority, link watched), records the original value in its held store, writes, reads back and answers. Also defines the edge watchdog's failover event, which the packs' poll results and events() carry until a script has sent it.",
+  "type": "object",
+  "required": ["schema", "commandId", "action", "protocol", "state", "message", "at"],
+  "properties": {
+    "schema": { "const": "egradx-control-command/1" },
+    "commandId": { "type": "string", "description": "The app's command id; a repeated id answers with the first result (duplicate true) and writes nothing." },
+    "action": { "enum": ["write", "relinquish"] },
+    "protocol": { "enum": ["bacnet", "modbus"] },
+    "point": { "type": "object", "description": "The point as the command named it (BACnet: device, object, property, index; Modbus: host, port, unit, table, address, type)." },
+    "state": { "enum": ["done", "refused", "failed"], "description": "done: written and read back as written (or relinquished); refused: the probe's checks stopped it before anything was sent; failed: sent, but the device refused it or read back another value." },
+    "code": {
+      "description": "Why it was refused or failed; absent when done.",
+      "enum": ["writes_off", "not_allowed", "bad_command", "no_envelope", "out_of_envelope", "priority_not_allowed", "link_unwatched", "link_down", "too_many_holds", "not_held", "device_error", "readback_mismatch"]
+    },
+    "message": { "type": "string", "description": "Plain words, with the next step when it wasn't done." },
+    "value": { "description": "The value written (null for a BACnet relinquish)." },
+    "priority": { "type": "integer", "minimum": 1, "maximum": 16, "description": "BACnet only: the priority-array slot." },
+    "hold": { "type": "boolean", "description": "Whether the write is held: kept in the held store until relinquished, or released by the watchdog." },
+    "originalValue": { "description": "As the command gave it." },
+    "readBefore": { "description": "What the probe read from the device before writing." },
+    "readBack": { "description": "What the probe read after writing." },
+    "duplicate": { "type": "boolean" },
+    "holds": { "type": "integer", "minimum": 0, "description": "Holds in the probe's held store after this command." },
+    "at": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "edgeEvent": {
+      "type": "object",
+      "description": "Something the probe did on its own, queued until a script sends it. failover: the app was unreachable for longer than the watchdog allows, so every hold was released (BACnet: relinquished at its priority; Modbus: the original value written back); FacilitQ raises a major alarm on it.",
+      "required": ["type", "at"],
+      "properties": {
+        "type": { "enum": ["failover"] },
+        "at": { "type": "string", "format": "date-time" },
+        "linkLostAt": { "type": "string", "format": "date-time" },
+        "watchdogSeconds": { "type": "integer" },
+        "released": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["commandId", "point", "ok"],
+            "properties": {
+              "commandId": { "type": "string" },
+              "point": { "type": "object" },
+              "priority": { "type": "integer" },
+              "restoredValue": { "description": "Modbus: the value written back." },
+              "ok": { "type": "boolean" },
+              "error": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

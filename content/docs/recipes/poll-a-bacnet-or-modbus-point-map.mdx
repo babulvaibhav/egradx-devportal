@@ -1,0 +1,81 @@
+---
+title: Poll a BACnet or Modbus point map
+description: Assign the BACnet or Modbus pack with the networks it may reach, find a device's points, send the active point map with a scheduled poll, and take the readings, and any watchdog failover, in a result handler.
+---
+
+<Parity id="probe.bacnet" />
+
+The building's air handler (BACnet) and its energy meter (Modbus TCP) should be read every minute, from the probe on the building network. The [BACnet pack](/docs/guides/bacnet) and the [Modbus pack](/docs/guides/modbus) read; your app owns the point map and sends the active points with each poll.
+
+## 1. Assign the pack with its networks
+
+On the **Capabilities** page, **Assign…** **BACnet** (or **Modbus**) to the probe, and set **Allowed networks** to the devices' networks only, such as `192.168.30.0/24`. Leave **Allow writes** off for reading. From code ([capability packs](/docs/guides/capability-packs#in-code)):
+
+```java
+probePacks.assign(organizationId, EgradxProbePacks.Target.probe(probeId), "egradx.bacnet",
+    new EgradxProbePacks.AssignRequest(null, false, false, Map.of("allowedNetworks", "192.168.30.0/24")));
+```
+
+For BACnet, let UDP 47808 through the probe machine's firewall for that network. Then run the pack's **Try it** (`discover-devices`): it lists the devices that answered Who-Is.
+
+## 2. Find the points
+
+Run `pack.egradx.bacnet.list-objects` for a device (its address as `device`): it lists each object with name, units and present value, for an engineer to pick points from. For Modbus, the points come from the device's register map; `pack.egradx.modbus.read-registers` reads raw registers to check an address (remember: register 40001 is holding 0).
+
+## 3. Schedule the poll with the point map
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.bacnet.poll-points", "probeId": "'"$PROBE_ID"'",
+        "kind": "standard", "runOffline": true, "runTimeoutSeconds": 50,
+        "schedule": { "type": "cron", "cron": "0 * * * * ?" },
+        "parameters": {
+          "device": "192.168.30.12",
+          "points": [ { "id": "ahu1.supply-temp", "object": "analog-input:3" },
+                      { "id": "ahu1.fan-status", "object": "binary-input:1" },
+                      { "id": "ahu1.setpoint", "object": "analog-value:7" } ] },
+        "correlation": "site-7/ahu1" }'
+```
+
+For Modbus, the same with `pack.egradx.modbus.poll-points` and `host`, `port`, `unit`, `transport` and points such as `{ "id": "meter1.kwh", "table": "holding", "address": 100, "type": "uint32", "scale": 0.01, "unit": "kWh" }`.
+
+- **`probeId`:** the devices are reached from that probe; send one work per device per probe.
+- **`kind: standard`, `runOffline: true`:** polls keep running while the app can't be reached; their results wait in the probe's encrypted outbox.
+- **At most 2,000 points** a poll. When the point map changes, cancel the work and send it again with the new points ([cancel probe work](/docs/recipes/cancel-probe-work)).
+
+## 4. Take the readings
+
+```java title="BuildingReadings.java"
+@Component
+class BuildingReadings implements EgradxProbeResultHandler {
+
+    @Override
+    public String script() {
+        return "pack.egradx.bacnet.poll-points";
+    }
+
+    @Override
+    public void finished(EgradxProbeResult result) {
+        JsonNode poll = result.result();                       // egradx-bacnet/1
+        for (JsonNode r : poll.path("readings")) {
+            if ("good".equals(r.path("quality").asText())) {
+                store(result.runId(), r.path("id").asText(), r.path("value"));
+            }
+        }
+        for (JsonNode e : poll.path("events")) {
+            if ("failover".equals(e.path("type").asText())) {
+                raiseMajorAlarm(e);                            // the watchdog released the holds while the app was away
+            }
+        }
+    }
+}
+```
+
+A Modbus handler is the same for `pack.egradx.modbus.poll-points` (`egradx-modbus/1`, with `raw` beside each `value`). Store readings keyed by run and point, so a redelivery changes nothing ([handle probe results](/docs/recipes/handle-probe-results)); a [time series](/docs/guides/timeseries) table suits them.
+
+## Rules
+
+- Keep **Allowed networks** to the devices' networks; never a whole site range "to be safe".
+- The point map lives in your app and travels with the poll; never in pack settings.
+- Read `quality` before using a value, and raise an alarm on every `failover` event.

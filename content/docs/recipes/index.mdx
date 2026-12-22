@@ -19,9 +19,11 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Get the current user and organization](/docs/recipes/current-user-and-organization) | in a request, and in work that outlives it |
 | [Invite a user into an organization](/docs/recipes/invite-a-user) | the invite form and the page the link opens |
 | [Import users from another system](/docs/recipes/import-users-from-another-system) | Java: a platform service account, a dry run, the real run, set-password emails |
+| [Provision users from Entra ID or Okta](/docs/recipes/provision-users-from-entra-id-or-okta) | Java: SCIM 2.0 from the customer's identity provider, groups to roles, leavers deactivated |
 | [Let people sign up](/docs/recipes/let-people-sign-up) | an account and an organization of their own, confirmed by code |
 | [Add Sign in with Google and Zoho](/docs/recipes/sign-in-with-google-and-zoho) | the OAuth clients, the redirect URI, the callback page |
 | [Add another sign-in provider](/docs/recipes/add-a-sign-in-provider) | GitHub, or any provider not built in: one class |
+| [Sign in with your customer's identity provider](/docs/recipes/sign-in-with-your-customers-identity-provider) | Java: an organization's Entra ID over OIDC, its domain proved by DNS, groups to roles, SSO required |
 | [Sign in with an emailed code](/docs/recipes/sign-in-with-an-emailed-code) | "email me a code", no password needed |
 | [Link a provider from the profile](/docs/recipes/link-a-provider) | link, unlink, set a first password |
 | [Turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) | the settings card, and the second step at sign-in |
@@ -47,6 +49,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Record a refused or failed attempt](/docs/recipes/record-a-refusal) | kept even when the work rolls back |
 | [Read the audit trail in code](/docs/recipes/read-the-trail) | search without HTTP |
 | [Export the audit trail as CSV](/docs/recipes/export-the-audit-trail) | a download button |
+| [Prove your audit trail to an auditor](/docs/recipes/prove-your-audit-trail-to-an-auditor) | Java: the hash chain with a signing key, export to Splunk, the check from the API and the command line |
 | [Record audit events from a library](/docs/recipes/publish-from-a-library) | without depending on the audit package |
 
 ## Notifications
@@ -62,6 +65,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Send to someone who isn't a user](/docs/recipes/send-to-address) | raw addresses, attachments |
 | [Bulk-send to an organization](/docs/recipes/bulk-send) | everyone, in the background |
 | [Add a custom notification channel](/docs/recipes/custom-channel) | with the outbox's retries and log |
+| [Hold notifications in quiet hours and send digests](/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests) | Java: messages that wait for the end of quiet hours or arrive as an hourly digest; critical ones still go |
+| [Page the on-call person](/docs/recipes/page-the-on-call-person) | Java: an on-call rota, an escalation policy, a call then an SMS then an email until someone acknowledges |
 
 ## Events and logs
 
@@ -74,6 +79,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Replay events to a handler](/docs/recipes/replay-events-to-a-handler) | Java: a dry run, then pages, with one-time side effects skipped |
 | [Ship logs](/docs/recipes/ship-logs) | every line as an event |
 | [Add request ids to your own log format](/docs/recipes/request-ids-in-logs) | Logback, pino, Python logging |
+| [Import the default dashboards and SLO alerts](/docs/recipes/import-the-default-dashboards-and-slo-alerts) | Grafana dashboards per capability, SLO burn-rate rules and capability alerts in Prometheus |
 
 ## Files
 
@@ -131,6 +137,22 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack) | inventory as configuration items, discovery over allowed ranges, checks with a suggested ticket |
 | [Schedule a NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain) | the listeners' ports, the devices pointed at the probe, a drain every minute, a handler per minute |
 | [Write a firewall reader for another vendor](/docs/recipes/write-a-firewall-reader) | a `FirewallReader` in the firewall pack: GET only, the rule model, a fake device, signed with the pack |
+| [Poll a BACnet or Modbus point map](/docs/recipes/poll-a-bacnet-or-modbus-point-map) | the active points sent with a scheduled poll; readings and failover events in a handler |
+| [Send a guarded write](/docs/recipes/send-a-guarded-write) | a setpoint through the command path: envelope, priority, read-back, `egradx-control-command/1`, relinquish |
+| [Subscribe to BACnet changes](/docs/recipes/subscribe-to-bacnet-changes) | COV subscriptions kept by the probe, changes drained every minute |
+| [Send a device profile's codec to the probe](/docs/recipes/send-a-device-profiles-codec-to-the-probe) | a LoRaWAN `decodeUplink` codec kept on the probe, tried on a sample uplink |
+| [Send a downlink command](/docs/recipes/send-a-downlink-command) | downlinks allowed per device, sent over MQTT, followed by txack and ack |
+| [Write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics) | detection or RTSP recording plugged into the video edge pack |
+| [Push a site's rules and hand over readings](/docs/recipes/hand-poll-readings-to-fallback-alerting) | fallback alerting fed by poll scripts, channels tested, the replay scheduled |
+| [Run a relay probe in a DMZ](/docs/recipes/run-a-relay-probe-in-a-dmz) | relay mode on a DMZ probe, the firewall inbound from the plant only, inner probes enrolled through it |
+| [Open a listener port for a pack](/docs/recipes/open-a-listener-port-for-a-pack) | a pack claims a UDP port by name; the administrator sets its number, sources and limits in the app |
+
+## Assistant
+
+| Recipe | |
+|---|---|
+| [Let the assistant answer from your records](/docs/recipes/let-the-assistant-answer-from-your-records) | Java: a knowledge source for articles, events to keep it current, retrieval only for people who may read them, citations |
+| [Expose your app's tools over MCP](/docs/recipes/expose-your-apps-tools-over-mcp) | Java: the read tools for an outside agent, as a person or a service account, audited |
 
 ## Licensing
 
@@ -153,6 +175,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Store a secret field encrypted](/docs/recipes/store-a-secret) | sealed, readable in every language |
 | [Encrypt a secret per organization](/docs/recipes/encrypt-a-secret-per-organization) | Java: each organization's own data key, wrapped by Vault or a local master key |
 | [Store a device credential](/docs/recipes/store-a-device-credential) | Java: SNMP passwords sealed, host and protocol in clear for screens |
+| [Import assets from a spreadsheet](/docs/recipes/import-assets-from-a-spreadsheet) | Java: a template, mapping, preview, dry run, commit of the valid rows and an errors file |
+| [Keep records only as long as needed](/docs/recipes/keep-records-only-as-long-as-needed) | Java: delete or anonymise by policy every night, per organization, with legal holds |
 
 ## APIs and jobs
 
@@ -162,6 +186,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Page a list with cursors](/docs/recipes/page-a-list-with-cursors) | Java: `{items, nextCursor}` from a keyset query |
 | [Protect an update with If-Match](/docs/recipes/protect-an-update-with-if-match) | Java: 412 instead of a lost update, 428 without the header |
 | [Add search to a list](/docs/recipes/add-search-to-a-list) | Java: indexed with the record, access lists, a facet, highlights, cursor pages, a reindex |
+| [Limit an API by plan](/docs/recipes/limit-an-api-by-plan) | Java: rate limits by IP, user and API key, plan tiers from the licence, a monthly quota |
 
 ## Workflow and integration
 
@@ -171,6 +196,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Send signed webhooks](/docs/recipes/send-signed-webhooks) | Java: customers subscribe endpoints; signed, retried, guarded; verified with a Standard Webhooks library |
 | [Sync records from a REST API](/docs/recipes/sync-records-from-a-rest-api) | Java: the http connector, a token per organization, hourly syncs, unchanged records skipped |
 | [Push live updates to a page](/docs/recipes/push-live-updates-to-a-page) | Java: a topic per organization, published after commit, `useTopic` on one stream per tab |
+| [Store and chart sensor readings](/docs/recipes/store-and-chart-sensor-readings) | Java: write readings in batches, chart a range in 500 points, last values, backfill |
+| [Connect devices over MQTT and send them a command](/docs/recipes/connect-devices-over-mqtt) | Java: device credentials, the EMQX hooks, telemetry without Kafka, a setpoint the device acknowledges |
 | [A shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends) | one session and one look across apps loaded as Module Federation remotes; a crashing app contained |
 
 ## Documents and languages

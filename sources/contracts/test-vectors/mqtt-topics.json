@@ -1,0 +1,298 @@
+{
+  "description": "egradx-mqtt topic grammar and device ACL (contracts/mqtt/README.md, sections 2 and 4), prefix 't'. usernames: the device a username names (null: not a device username). parse: a topic taken apart (null: not a device topic). acl: may the device of 'username' do 'action' on 'topic'. everyDevice: the bridge's filter for a channel and shared group.",
+  "prefix": "t",
+  "usernames": [
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17"
+    },
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:a.b_c~d-e",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "a.b_c~d-e"
+    },
+    {
+      "username": "0B5F2C1E-8D4A-4F3B-9C2E-1A7D6E5F4C3B:meter-17",
+      "orgId": null
+    },
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:",
+      "orgId": null
+    },
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:x/y",
+      "orgId": null
+    },
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "orgId": null
+    },
+    {
+      "username": "service-app",
+      "orgId": null
+    },
+    {
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3bmeter-17",
+      "orgId": null
+    },
+    {
+      "username": null,
+      "orgId": null
+    }
+  ],
+  "parse": [
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17",
+      "channel": "telemetry",
+      "path": ""
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/ai/1",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17",
+      "channel": "telemetry",
+      "path": "ai/1"
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/ack/5d0c1a3e-1b2c-4d5e-8f90-123456789abc",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17",
+      "channel": "ack",
+      "path": "5d0c1a3e-1b2c-4d5e-8f90-123456789abc"
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17",
+      "orgId": null
+    },
+    {
+      "topic": "x/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "orgId": null
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/e/meter-17/telemetry",
+      "orgId": null
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/",
+      "orgId": null
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/a b",
+      "orgId": null
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/1/2/3/4/5/6/7/8",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17",
+      "channel": "telemetry",
+      "path": "1/2/3/4/5/6/7/8"
+    },
+    {
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/1/2/3/4/5/6/7/8/9",
+      "orgId": null
+    },
+    {
+      "topic": "t/+/d/+/telemetry/#",
+      "orgId": null
+    }
+  ],
+  "acl": [
+    {
+      "name": "telemetry",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "allowed": true
+    },
+    {
+      "name": "telemetry with path",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/ai/1",
+      "allowed": true
+    },
+    {
+      "name": "state",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/state",
+      "allowed": true
+    },
+    {
+      "name": "event",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/event/alarm",
+      "allowed": true
+    },
+    {
+      "name": "ack",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/ack/5d0c1a3e-1b2c-4d5e-8f90-123456789abc",
+      "allowed": true
+    },
+    {
+      "name": "ack without id",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/ack",
+      "allowed": false
+    },
+    {
+      "name": "ack with more",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/ack/1/2",
+      "allowed": false
+    },
+    {
+      "name": "publish a command",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/1",
+      "allowed": false
+    },
+    {
+      "name": "unknown channel",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/debug",
+      "allowed": false
+    },
+    {
+      "name": "another device",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-18/telemetry",
+      "allowed": false
+    },
+    {
+      "name": "another organisation",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/7c9e6679-7425-40de-944b-e07fc1f90ae7/d/meter-17/telemetry",
+      "allowed": false
+    },
+    {
+      "name": "prefix of the device id",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-1",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "allowed": false
+    },
+    {
+      "name": "wildcard in publish",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/#",
+      "allowed": false
+    },
+    {
+      "name": "unsafe segment",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/a b",
+      "allowed": false
+    },
+    {
+      "name": "empty segment",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry//x",
+      "allowed": false
+    },
+    {
+      "name": "too deep",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry/1/2/3/4/5/6/7/8/9",
+      "allowed": false
+    },
+    {
+      "name": "own commands, all",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/#",
+      "allowed": true
+    },
+    {
+      "name": "own commands, one level",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/+",
+      "allowed": true
+    },
+    {
+      "name": "one command",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/abc",
+      "allowed": true
+    },
+    {
+      "name": "cmd alone",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd",
+      "allowed": false
+    },
+    {
+      "name": "own telemetry",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "allowed": false
+    },
+    {
+      "name": "everything of the device",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/#",
+      "allowed": false
+    },
+    {
+      "name": "other devices' commands",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/+/cmd/#",
+      "allowed": false
+    },
+    {
+      "name": "shared subscription",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "subscribe",
+      "topic": "$share/g/t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/#",
+      "allowed": false
+    },
+    {
+      "name": "unknown action",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "all",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "allowed": false
+    },
+    {
+      "name": "not a device",
+      "username": "someone",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "allowed": false
+    }
+  ],
+  "everyDevice": [
+    {
+      "channel": "telemetry",
+      "sharedGroup": "egradx-bridge",
+      "filter": "$share/egradx-bridge/t/+/d/+/telemetry/#"
+    },
+    {
+      "channel": "ack",
+      "sharedGroup": "",
+      "filter": "t/+/d/+/ack/#"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+---
+title: Write an EdgeAnalytics or a ClipRecorder
+description: "Add detection or RTSP recording to the video edge pack — implement the EdgeAnalytics or ClipRecorder SPI, register it with META-INF/services in the pack or specialised probe that brings the runtime, and call it from scripts with videoEdge.analyse and clip({source: 'rtsp'})."
+---
+
+<Parity id="probe.video-edge" />
+
+The [video edge pack](/docs/guides/video-edge#detection-live-view-and-recording-the-spis) takes snapshots and snapshot-burst clips, and carries no model and no media stack: they are tens to hundreds of megabytes of native code. Detection and recording plug in through two interfaces in `com.egradx.probe.helpers.videoedge.spi`, implemented by a pack (a restart pack, for native code) or a specialised probe that brings the runtime.
+
+## 1. Implement `EdgeAnalytics`
+
+```java title="YoloxAnalytics.java"
+public final class YoloxAnalytics implements EdgeAnalytics {
+
+    private final YoloxModel model = YoloxModel.load("yolox-s.onnx");   // your runtime, in your pack
+
+    @Override
+    public String name() {
+        return "yolox-s";
+    }
+
+    @Override
+    public List<Map<String, Object>> analyse(byte[] frame, String contentType, Map<String, Object> camera) {
+        return model.detect(frame).stream()
+            .filter(d -> d.score() >= 0.5)
+            .map(d -> Map.<String, Object>of("label", d.label(), "score", d.score(),
+                "box", Map.of("x", d.x(), "y", d.y(), "width", d.width(), "height", d.height())))   // 0 to 1
+            .toList();
+    }
+}
+```
+
+Each detection has at least `label` and `score`, and `box` (fractions of the frame) when there is one. Keep it quick: it runs inside a script's run.
+
+## 2. Or a `ClipRecorder`
+
+```java title="RtspRecorder.java"
+public final class RtspRecorder implements ClipRecorder {
+    public String name() { return "rtsp-mp4"; }
+    public boolean canRecord(String rtspUri) { return rtspUri.startsWith("rtsp://") || rtspUri.startsWith("rtsps://"); }
+    public String contentType() { return "video/mp4"; }
+    public String extension() { return "mp4"; }
+
+    public void record(String rtspUri, String user, String password, int seconds, long maxBytes, OutputStream out)
+            throws IOException {
+        // Pull the stream with your media library and write at most maxBytes of MP4; stop after `seconds`.
+    }
+}
+```
+
+The pack checks the stream's address against **Allowed networks** before calling it, and keeps what it writes in the bounded evidence folder with its SHA-256. A third interface, `StreamRelay`, reports a live-view relay's `health()` for `status()` and `doctor`.
+
+## 3. Register it
+
+```text title="src/main/resources/META-INF/services/com.egradx.probe.helpers.videoedge.spi.EdgeAnalytics"
+com.example.vision.YoloxAnalytics
+```
+
+The video edge pack finds implementations with `ServiceLoader`, in its own class loader and the run's. Build and sign your pack as any other ([write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack)), with `"needs": ["video-edge"]` on the scripts that use it. `videoEdge.status()` then lists it under the installed extensions.
+
+## 4. Call it from a script
+
+```js title="analyse-on-motion.js"
+// needs: ["video-edge"]
+const shot = videoEdge.snapshot({ cameraId: String(serviceParameters.get('cameraId')) });
+const evidence = shot.get('evidence').get(0);
+const analysis = videoEdge.analyse(evidence.get('id'));
+variableMap.uploadFile = evidence.get('file');
+analysis
+```
+
+`videoEdge.analyse(evidenceId)` runs every installed `EdgeAnalytics` on a kept snapshot (clips can't be analysed); with none installed it notes that detection runs in the app. With a recorder installed, `videoEdge.clip({cameraId, seconds: 10, source: 'rtsp'})` records the stream instead of a snapshot burst.
+
+## Rules
+
+- Detection on the edge sends labels and boxes, not video: upload only the evidence your app needs.
+- Never reach an address yourself from an extension: take the stream the pack gives you, already checked.
+- Write tests' files under the build folder, never the system temp folder; run on real cameras before release.

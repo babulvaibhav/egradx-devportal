@@ -8,7 +8,10 @@ description: The in-app assistant — answers and confirmed actions as the signe
 <Callout type="info" title="Java, Node and Python (phase 2, 2026-11-29)">
 `egradx-assistant` runs in Java, Node (`@babulvaibhav/egradx-assistant`) and Python (`egradx-assistant`), with the web
 panel, and all three OIM backends use it: the same endpoints, server-sent events, cards and audit, checked by the same
-contract vectors, conformance and parity. Knowledge (searching help pages and files) is phase 3a.
+contract vectors, conformance and parity. Added in Java on 2026-12-23 (P3, in the repository; it arrives with the next republish, 2026-12-23):
+built-in OpenAI, Azure OpenAI, local (Ollama) and gateway providers ([below](#providers)), knowledge from your help
+pages, records and files ([assistant knowledge](/docs/guides/assistant-knowledge)), and the read tools for outside
+agents over MCP ([assistant MCP server](/docs/guides/assistant-mcp)). Node and Python follow later.
 </Callout>
 
 ## What it does
@@ -118,9 +121,42 @@ and body first, so a malformed one is 400 `INVALID_REQUEST` even for a caller wi
 check the permission (403). Ids are read as Java's `UUID.fromString` reads them (short forms such as `1-1-1-1-1` too), and a
 body sent without `Content-Type: application/json` is 415 ([ids and JSON bodies](/docs/guides/errors#ids-and-json-bodies)).
 
-Your own model providers (for `openai`, `azure-openai`, `ollama`) sit alongside the built-in Anthropic one: in Java,
-`EgradxModelProvider` beans; in Node, `modelProviders: [...]`; in Python, `providers=[...]`. A provider of yours with
-the id `anthropic` wins over the built-in one, in every language, and counts even without the Anthropic SDK installed.
+Your own model providers sit alongside the built-in ones: in Java, `EgradxModelProvider` beans; in Node,
+`modelProviders: [...]`; in Python, `providers=[...]`. A provider of yours with the same id as a built-in one wins over
+it, in every language, and `anthropic` counts even without the Anthropic SDK installed.
+
+### Providers
+
+| Id | Java | Node, Python | Needs |
+|---|---|---|---|
+| `anthropic` | built in (`com.anthropic:anthropic-java`) | built in (`@anthropic-ai/sdk`, `egradx-assistant[anthropic]`) | a key |
+| `openai` | built in since 2026-12-23, through Spring AI's OpenAI module | a provider of your own | a key; `endpoint` optional (another OpenAI-compatible base URL) |
+| `azure-openai` | built in since 2026-12-23 | a provider of your own | an `endpoint` (`https://<resource>.openai.azure.com`) and a key; the model is the **deployment name**; `api-version` optional |
+| `ollama` | built in since 2026-12-23: Ollama or any local OpenAI-compatible server | a provider of your own | an `endpoint` (the base URL with its `/v1`); no key |
+| `ione-ai-gateway` | built in since 2026-12-23: the suite's shared AI gateway | a provider of your own | an `endpoint` and a key; `api-style` `openai` (default) or `anthropic` |
+
+In Java, the OpenAI-style providers need Spring AI's OpenAI module on the classpath
+(`org.springframework.ai:spring-ai-openai`, which [assistant knowledge](/docs/guides/assistant-knowledge) brings); the
+assistant still runs the tools itself, the model only streams. **Addresses are the operator's alone:**
+`egradx.assistant.providers.<id>.endpoint`, overridden for one organization by
+`egradx.assistant.providers.<id>.organizations.<orgId>.endpoint` (a customer's own Azure resource or local server); an
+organization never sets one in its settings. Without an endpoint, `azure-openai`, `ollama` and `ione-ai-gateway` answer
+*not configured* (`no-endpoint`). There is still no default model, and reasoning effort is sent to Anthropic only.
+
+```yaml title="application.yml (Java)"
+egradx:
+  assistant:
+    providers:
+      enabled: [anthropic, azure-openai, ollama]
+      azure-openai:
+        endpoint: https://contoso-ai.openai.azure.com
+        api-key: ${AZURE_OPENAI_KEY:}
+        api-version: 2024-10-21
+      ollama:
+        endpoint: http://ollama.internal:11434/v1
+        organizations:
+          3f6c1a2e-0000-4000-8000-000000000001: { endpoint: http://gpu.customer.internal:11434/v1 }
+```
 
 ## Mark your operations
 
@@ -262,3 +298,5 @@ three backends (`apps/egradx-oim/backend/src/main/resources/assistant/scripted-p
 | Tables | `contracts/db/postgresql/assistant/` |
 | Error codes | [the assistant's codes](/docs/reference/errors) |
 | Test vectors, checked by each language's own library code | `contracts/test-vectors/assistant-*.json` |
+| Knowledge: chunker, retrieval gate, per-organization indexes (Java) | section 10; [assistant knowledge](/docs/guides/assistant-knowledge) |
+| MCP for outside agents (Java) | section 14; [assistant MCP server](/docs/guides/assistant-mcp) |

@@ -102,6 +102,8 @@ Run by a user who [can't read the probe's data](#as-a-user-who-cant-read-the-pro
 | `Starting (<name> with <hub>): the Windows service EgradxProbe is running; the probe reports in a few seconds` | 4 | `Wait a moment. If it stays like this, use Check in the probe window or tray, or run: egradx-probe doctor` |
 | `Running as the systemd service egradx-probe` (Linux, without `sudo`) | 4 | `To see whether it is connected, run with sudo: egradx-probe status` |
 
+When the app has set [listener ports or relay mode](/docs/guides/listener-ports-and-relay) for this probe, a `Ports` row lists each with its protocol, number and state, for example `Ports          relay tcp/7443 open, syslog udp/5514 waiting`; none set, no row.
+
 `Scripts` lists the languages the probe runs: `JavaScript and Python` with the [Python scripts pack](/docs/recipes/add-python-scripting-to-a-probe), otherwise as above. When the probe isn't running, it lists what the probe would run.
 
 `--json` prints the status file's fields (below) with `running`, `statusFile` and `enrolled` added (`enrolled` is left out when this user can't tell), and the same exit codes. With `--service <name>`, or a data directory this user can't read, it adds `dataPrivate` and `service` (`name`, `manager`, `state`).
@@ -150,6 +152,8 @@ Problems found. 10 checks: 5 OK, 1 warning, 1 failed. Fix the FAIL lines above, 
 | Probe | Whether it runs, and its verdict |
 | Scripts (`INFO`) | Information only, not counted in the checks: the script languages this probe has, each tried with a test line. With Python (the Python scripts pack, or the old add-on): `JavaScript and Python (each ran a test line)`; with the pack active, "Python comes from the Python scripts pack". A language that is installed but doesn't run is a `WARN` |
 | Packs | The [capability packs](/docs/guides/capability-packs): `OK Packs SSH 1.0.0, SNMP 1.0.0 (2 active)`; `WARN` for a pack waiting for a restart ("Desktop automation is waiting for a restart", with what happens next) or one that failed, was refused or blocked (with its words); `INFO` with no packs or packs turned off. Then **each active pack's own checks**, one line each ("OK Chrome Chrome 131 found (Web browsers)"). Once the app has packs, Python from the old add-on is a `WARN` ("Python comes from the old add-on, which isn't signed") |
+| Listener ports, Relay, Port &lt;name&gt; | The [ports the app set](/docs/guides/listener-ports-and-relay), as the running probe last wrote them to `status/listeners.json`: one line each, `Relay` for the relay and `Port <name>` for a pack's port. `OK` when open (the relay with the probes connected through it, and how many were refused); `WARN` when it couldn't open (with the fix, such as "pick another port in the app") or the machine's owner turned it off; `INFO` while waiting for its pack, and `INFO Listener ports none set in the app for this probe` with none. `SKIP` when this user can't read the file |
+
 
 `doctor` changes nothing and asks the hub only for its public keys. On Windows, **Check** in the [probe window](#the-probe-window) runs it and shows its lines there.
 

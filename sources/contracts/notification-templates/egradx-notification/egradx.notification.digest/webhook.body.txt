@@ -1,0 +1,1 @@
+{{count}} {{#if period}}{{period}} {{/if}}updates.{{#each groups}} {{title}} ({{count}}){{#each items}}{{#if @first}}: {{else}}; {{/if}}{{title}}{{/each}}.{{/each}}

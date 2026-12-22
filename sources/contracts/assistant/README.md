@@ -159,7 +159,8 @@ Pinned by `test-vectors/assistant-resolution.json` (design 7.5). On every turn:
    (`model.provider`, `model.chat`). The light model falls back to the chat model. Neither: `not_configured`
    (`no-model`). A provider not in `providers.enabled`: `not_configured` (`provider-not-enabled`).
 2. **Key:** the organization's own key for that provider, else the app's (`providers.<p>.api-key`). Ollama needs no
-   key but needs its app-level endpoint (`no-endpoint`). Neither key: `not_configured` (`no-key`). On the app's key,
+   key but needs its app-level endpoint (`no-endpoint`); `azure-openai` and `ione-ai-gateway` need an endpoint too and
+   answer `no-endpoint` without one (P3). Neither key: `not_configured` (`no-key`). On the app's key,
    a model outside `app-key.models` (when that list is set): `not_configured` (`model-not-allowed-on-app-key`).
 3. **No fallback:** an organization key whose status is `refused` fails the turn with `ASSISTANT_KEY_REFUSED`, even
    when an app key exists.
@@ -178,6 +179,13 @@ built-in Anthropic provider (only when the official SDK is installed) are keyed 
 - The scripted test provider (`testing.scripted`) comes last and takes the ids it lists.
 - `providers.enabled` listing an id with no provider after this warns once at start ("no adapter"); an application's
   provider for `anthropic` counts, with or without the SDK.
+- **P3 (2026-12-23), Java:** besides Anthropic (official SDK), built-in providers for `openai`, `azure-openai`, `ollama`
+  (any local OpenAI-compatible server) and `ione-ai-gateway` run through Spring AI's OpenAI module when it is on the
+  classpath. `ione-ai-gateway` speaks the OpenAI API (`providers.ione-ai-gateway.api-style=openai`, the default) or the
+  Anthropic API (`anthropic`, through the Anthropic SDK). An endpoint is operator configuration only:
+  `providers.<p>.endpoint`, overridden for one organization by `providers.<p>.organizations.<orgId>.endpoint`; an
+  organization never sets an address. Azure OpenAI takes `providers.azure-openai.api-version`; its model is the
+  deployment name. There is still no default model.
 
 Pinned by each SDK's own tests (Java `EgradxAssistantProvidersTest`, Node `anthropicAvailability.test.ts`, Python
 `test_anthropic_availability.py`).
@@ -234,6 +242,28 @@ kind, the chunk's organization is null or the caller's current organization, the
 access policy to allow the caller to read that file; `record` needs `can(type, id, 'read')`. Then the first `limit`
 are returned. The vector's candidates include chunks a broken pre-filter would let through. **Fusion:** full-text and
 vector rankings merge by reciprocal rank fusion, score `Σ 1/(60 + rank)` (ranks from 1), ties by chunk id.
+
+**Per-organization indexes and isolation (P3, V5).** One vector column serves every organization; its HNSW index
+(V3) is shared. When an organization holds `knowledge.vector.organization-index-at` (5000) embedded chunks, the
+knowledge module calls `egradx_assistant_organization_index(org)` (`created`, `exists`, `unavailable`, `too-wide`),
+which adds a partial HNSW index on that organization's rows. A vector search asks the organization's rows and the
+app-wide rows (`organization_id IS NULL`) as two queries, each ordered by cosine distance, merged by distance: the
+organization as a literal so the planner can use its partial index (with pgvector 0.8+, iterative scans are on).
+Isolation is the bound organization on every statement; `egradx_assistant_chunk_row_security(on, setting)` adds an
+optional PostgreSQL policy (organization null or equal to `current_setting(setting)`, egradx-tenancy's `app.org_id`),
+off by default, and the module sets that setting in every transaction it runs. Full text queries are the question's
+words only (letters and digits), OR-ed, `simple` configuration, ranked by `ts_rank_cd`.
+
+**Embeddings (P3).** The operator chooses one embedding provider, model and dimensions for the application
+(`knowledge.embedding.*`; no default: without them retrieval is full text only). Each organization's text and questions
+are embedded with that organization's own active key for the provider, else the application's. A chunk keeps its
+vector while its `content_hash` and `embedding_model` are unchanged; an unchanged source (same source hash, title,
+authorities and chunk ids) is skipped. Embedding failures leave chunks found by full text until the next re-index.
+
+**Re-indexing.** `reindex.v1` with an organization covers its files and records (`all` is both); without one, the
+help and portal pages and every organization that uses retrieval. `record.changed.v1` re-loads the record through the
+application's knowledge source (gone, or a type not opted in: its chunks are removed); `file.stored.v1` re-indexes a
+file whose purpose a file source answers for.
 
 ## 11. The SPIs (shapes, to be built in phase 1 and 3)
 
@@ -313,4 +343,28 @@ then `mvn -f sdks/java/egradx-assistant/pom.xml clean test`.
 |---|---|---|
 | `assistant-guards.json` | `EgradxGuardContractTest`, with the library's own `EgradxGuardExpressions` and `EgradxGuardReader` | phase 2 (done): `@babulvaibhav/egradx-assistant` and `egradx-assistant`, from their own guard metadata (the extension values) |
 | `assistant-request-order.json` (the endpoints bind a request's path, query and body before the guard: a malformed value is 400 whoever asks, a body not sent as JSON 415, then 403; UUIDs as `uuid-parse.json`) | `EgradxAssistantRequestOrderContractTest`, against the real controller, method security and exception handler | `test/requestOrder.test.ts` and `tests/test_request_order.py`, against each library's own routes |
+| `assistant-chunker.json`, `assistant-retrieval-gate.json` (gate and fusion), from P3 | also `EgradxKnowledgeContractTest` in `sdks/java/egradx-assistant-knowledge`, with the library's own `EgradxChunker`, `EgradxRetrievalGate` and `EgradxRankFusion` | as below |
 | every other `assistant-*.json` | `EgradxAssistantContractTest`, with reference code in the test that phase 1 (catalog, filter, confirmation, marker, resolution, budgets, SSE) and phase 3a (chunker, gate, fusion) move into the libraries | phase 2 (done), each with its own code; the chunker, gate and fusion as reference code in the tests until phase 3a |
+
+## 14. MCP: the assistant's tools for outside agents (P3)
+
+`egradx-assistant-mcp` (Java) serves the Model Context Protocol, streamable HTTP, stateless, at
+`POST /egradx/assistant/mcp` (`egradx.assistant.mcp.path`), on the official MCP Java SDK.
+
+- **Off twice by default:** `egradx.assistant.mcp.enabled=false` for the application, and the organization's
+  `mcpEnabled` setting (`false`; `PUT .../settings`, V4 column `mcp_enabled`).
+- **Who:** the request's own egradx credentials (`Authorization: Bearer` access token, or a service account's
+  `egx_` key or client-credentials token), resolved by egradx-auth's filters. Admission, before any MCP message:
+  signed in (else 401 with `WWW-Authenticate: Bearer`), an organization, `egradx.assistant.use`, the assistant on for
+  the application and organization, and `mcpEnabled` (else 403 `ASSISTANT_DISABLED` / `ACCESS_DENIED`, the error
+  envelope).
+- **Methods:** `initialize`, `ping`, `tools/list`, `tools/call`; others `-32601`.
+- **Which tools:** the ones the caller sees in the panel (section 4: manifest, the organization's lists, live
+  authorities) **without confirm tools**: an outside agent can't show the server-built confirmation card, so every MCP
+  tool reads (`annotations.readOnlyHint: true`). An unknown, confirm or hidden tool is `-32602`, the same answer.
+- **A call** runs as for the panel: input checked against the full schema, loopback as the caller with their own
+  credentials (so the API's guards, record rules and audit apply), the result trimmed and wrapped as data, returned as
+  one text content (`isError` when the API refused). `assistant.tool.invoked` is recorded with `channel: "mcp"`. A
+  person's call carries the signed call marker (`via=assistant`, ref `mcp:<uuid>`); a service account's carries none.
+- **Limit:** `egradx.assistant.mcp.calls-per-minute` (60) tool calls per caller per minute in each process, then
+  `-32029`.

@@ -44,12 +44,12 @@ const written = [];
   const known = JSON.parse(readFileSync(path.join(app, 'data', 'error-codes.json'), 'utf8')).codes;
   const groups = [
     ['GenericErrorCode', 'Generic: every module, every language', 'Answered for the generic cases everywhere — use them for your own endpoints too.'],
-    ['AuthErrorCode', 'Sign-in & identity', 'From `/egradx/auth/**`. `IMPORT_DELIVERY_UNAVAILABLE` comes from the admin import, in Java for now ([importing users](/docs/guides/importing-users)).'],
-    ['NotificationErrorCode', 'Notifications', 'From `/egradx/notifications/**`, and from `send(...)` in your code.'],
+    ['AuthErrorCode', 'Sign-in & identity', 'From `/egradx/auth/**`. `IMPORT_DELIVERY_UNAVAILABLE` comes from the admin import, and the `SSO_*` codes from per-organization single sign-on, in Java for now ([importing users](/docs/guides/importing-users), [single sign-on](/docs/guides/single-sign-on)).'],
+    ['NotificationErrorCode', 'Notifications', 'From `/egradx/notifications/**`, and from `send(...)` in your code. `DLT_TEMPLATE_UNREGISTERED` and `ESCALATION_CLOSED` come from SMS DLT and on-call escalation, in Java for now ([notifications](/docs/guides/notifications)).'],
     ['AuditErrorCode', 'Audit trail', 'The audit trail answers with the generic codes only.'],
     ['FilesErrorCode', 'File storage', 'From `/egradx/files/**` and `/egradx/auth/my/profile/photo`. Also the generic `NOT_FOUND`, `ACCESS_DENIED` and `NOT_AUTHENTICATED`. `FILE_CHECKSUM_MISMATCH`, `FILE_STAGING_NOT_FOUND` and `FILE_LOCK_UNSUPPORTED` are raised to your code by `EgradxFileService` (staging and locks, Java for now; [files](/docs/guides/files#staging-then-promote-java)); `FILE_LOCKED` also answers `DELETE /egradx/files/{id}`.'],
-    ['ProbeErrorCode', 'Probe service', 'What the [probe service](/docs/guides/probes) answers probes with over gRPC. Here **Status** is the gRPC status; the code travels in the `egradx-error-code` trailer, as every gRPC error does ([serve gRPC](/docs/guides/grpc#status-codes)), and in `close` on an open stream. The admin API, `/egradx/probe/**`, answers with the generic codes, and `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work no connected probe can take ([sending work to probes](/docs/guides/probe-work#standard-or-lightweight)). `PROBE_FILE_REFUSED` is a file a script uploaded that the hub will not store ([probe results](/docs/guides/probe-results#refused-files)).'],
-    ['AssistantErrorCode', 'Assistant (contract only)', 'From `/egradx/assistant/**`, which is designed and not built yet: the codes are fixed now so all three languages answer alike when it ships ([the assistant](/docs/guides/assistant)).'],
+    ['ProbeErrorCode', 'Probe service', 'What the [probe service](/docs/guides/probes) answers probes with over gRPC. Here **Status** is the gRPC status; the code travels in the `egradx-error-code` trailer, as every gRPC error does ([serve gRPC](/docs/guides/grpc#status-codes)), and in `close` on an open stream. The admin API, `/egradx/probe/**`, answers with the generic codes, and `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work no connected probe can take ([sending work to probes](/docs/guides/probe-work#standard-or-lightweight)). `PROBE_FILE_REFUSED` is a file a script uploaded that the hub will not store ([probe results](/docs/guides/probe-results#refused-files)). The `PROBE_RELAY_*` codes come from relay mode: `PROBE_RELAY_REFUSED` from the hub, the others from the relay probe itself ([listener ports and relay mode](/docs/guides/listener-ports-and-relay)).'],
+    ['AssistantErrorCode', 'Assistant', 'From `/egradx/assistant/**`, the same in Java, Node and Python ([the assistant](/docs/guides/assistant)).'],
     ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`. The `LICENSE_ORG_*` codes come from organization licences, in Java for now ([organization licences](/docs/guides/licensing#organization-licences-java)).'],
     ['ApiErrorCode', 'Public API conventions (egradx-api)', 'From your own endpoints with `egradx-api` (Java for now; [public API conventions](/docs/guides/public-api)). A bad `cursor` or `limit` is the generic `INVALID_REQUEST` with `details.parameter`.'],
     ['SecretsErrorCode', 'Secrets (egradx-secrets)', 'Raised to your code by `egradx-secrets` (Java for now; [secrets](/docs/guides/secrets)), which serves no endpoint: an endpoint of yours that lets one through answers with it.'],
@@ -59,6 +59,11 @@ const written = [];
     ['RealtimeErrorCode', 'Live updates (egradx-realtime)', 'From `/egradx/realtime/stream` before the stream starts, as JSON even to an `EventSource`; `REALTIME_EVENT_TOO_LARGE` is raised to the code that publishes (Java for now; [live updates](/docs/guides/realtime)). A malformed topic or id is the generic `INVALID_REQUEST` with `details.parameter`.'],
     ['RenderErrorCode', 'Documents (egradx-render)', 'Raised to your code by `egradx-render` (Java for now; [documents and exports](/docs/guides/render)), which serves no endpoint: an endpoint of yours that lets one through answers with it. Bad input is the generic `INVALID_REQUEST`.'],
     ['SearchErrorCode', 'Search (egradx-search)', 'From `/egradx/search/**` (Java for now; [search](/docs/guides/search)). A bad query, filter, facet, sort, cursor or limit is the generic `INVALID_REQUEST` with `details.parameter`.'],
+    ['ImportErrorCode', 'Imports (egradx-import)', 'From `/egradx/import/**` and from `EgradxImports` in your code (Java for now; [CSV and Excel imports](/docs/guides/importing-records)). A row\'s own problems are not codes: they are in the import\'s rows and its errors CSV.'],
+    ['RetentionErrorCode', 'Retention (egradx-retention)', 'From `/egradx/retention/**` and from `EgradxRetention` in your code (Java for now; [data retention](/docs/guides/data-retention)).'],
+    ['TimeseriesErrorCode', 'Time series (egradx-timeseries)', 'Raised to your code by `egradx-timeseries` (Java for now; [time series](/docs/guides/timeseries)), which serves no endpoint: an endpoint of yours that lets one through answers with it. A malformed query, key or tags is the generic `INVALID_REQUEST` with `details.parameter`.'],
+    ['MqttErrorCode', 'MQTT (egradx-mqtt)', '`MQTT_HOOK_UNAUTHORIZED` from the EMQX hooks at `/egradx/mqtt/hooks/**`; the others raised to your code (Java for now; [MQTT devices](/docs/guides/mqtt)). Malformed input is the generic `INVALID_REQUEST` with `details.parameter`.'],
+    ['RateLimitErrorCode', 'Rate limits and quotas (egradx-ratelimit)', 'From any route a limit or quota covers, with a `Retry-After` header in seconds (Java for now; [rate limits and quotas](/docs/guides/rate-limits)).'],
   ];
   const unlisted = Object.keys(contract.$defs).filter((id) => /ErrorCode$/.test(id) && !groups.some(([group]) => group === id));
   if (unlisted.length) {
@@ -142,7 +147,7 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['files', 'File storage', 'egradx_files_schema_history'],
     ['probe', 'Probe service', 'egradx_probe_schema_history'],
     ['licensing', 'Licensing (egradx-licensing)', 'egradx_license_schema_history'],
-    ['assistant', 'Assistant (contract only, not built yet)', 'egradx_assistant_schema_history'],
+    ['assistant', 'Assistant (egradx-assistant; the chunk tables with egradx-assistant-knowledge)', 'egradx_assistant_schema_history'],
     ['tenancy', 'Tenancy (egradx-tenancy): the function egradx_org_id(), no tables', 'egradx_tenancy_schema_history'],
     ['scheduler', 'Scheduled jobs (egradx-scheduler)', 'egradx_scheduler_schema_history'],
     ['secrets', 'Secrets (egradx-secrets)', 'egradx_secrets_schema_history'],
@@ -151,6 +156,12 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['connectors', 'Connectors (egradx-connectors)', 'egradx_connectors_schema_history'],
     ['realtime', 'Live updates (egradx-realtime): the table for `fanout: database`', 'egradx_realtime_schema_history'],
     ['search', 'Search (egradx-search)', 'egradx_search_schema_history'],
+    ['import', 'Imports (egradx-import)', 'egradx_import_schema_history'],
+    ['retention', 'Retention (egradx-retention)', 'egradx_retention_schema_history'],
+    ['scim', 'SCIM provisioning (egradx-scim)', 'egradx_scim_schema_history'],
+    ['ratelimit', 'Rate limits and quotas (egradx-ratelimit): the quota counters', 'egradx_ratelimit_schema_history'],
+    ['timeseries', 'Time series (egradx-timeseries): the plain PostgreSQL tables; with TimescaleDB the same, as hypertables (`contracts/timeseries/timescale.sql`)', 'egradx_timeseries_schema_history'],
+    ['mqtt', 'MQTT (egradx-mqtt)', 'egradx_mqtt_schema_history'],
   ];
   const unlistedDb = readdirSync(root).filter((folder) => statSync(path.join(root, folder)).isDirectory() && !capabilities.some(([listed]) => listed === folder));
   if (unlistedDb.length) {
@@ -278,7 +289,7 @@ function readCatalog() {
     ['probe', 'Probes', '/egradx/probe/**: probe clusters, the probes in them, their enrolment tokens and activation keys, their sessions, the scripts and work sent to them, and their results and run logs, and capability packs ([the probe service](/docs/guides/probes), [capability packs](/docs/guides/capability-packs), [sending work to probes](/docs/guides/probe-work), [probe results](/docs/guides/probe-results)).'],
     ['license', 'Licence', '/egradx/license/**: this deployment\'s licence for the Licence page: its state for every signed-in user, the details, the declared catalogue, installing a licence file, activating with a code, checking in now, and the offline files ([licensing your app](/docs/guides/licensing)). Each endpoint checks its own permission (`egradx.license.read`, `egradx.license.manage`) in its body, so none carries `x-egradx-authorities` and none can be an assistant tool.'],
     ['license-portal', 'Licensing portal', '/portal/v1/**: what a deployment calls on the EGRADX licensing portal: activate, check in, wait for commands, replace its key. Served by the portal, not by your application; every body and answer is a signed JWS ([licensing your app](/docs/guides/licensing); the portal is `apps/egradx-license-portal`).'],
-    ['assistant', 'Assistant (contract only)', '/egradx/assistant/**: designed, not built yet (phase 0). Whether the assistant is set up, conversations and turns streamed as server-sent events, confirming proposed actions, the tools a caller may use, and an organization\'s settings, own provider keys (write-only), budgets, usage and knowledge ([the assistant](/docs/guides/assistant)).'],
+    ['assistant', 'Assistant', '/egradx/assistant/**: whether the assistant is set up, conversations and turns streamed as server-sent events, confirming proposed actions, the tools a caller may use, and an organization\'s settings, own provider keys (write-only), budgets, usage and knowledge, the knowledge status and reindex (Java, [assistant knowledge](/docs/guides/assistant-knowledge)) and the MCP endpoint (Java, [assistant MCP server](/docs/guides/assistant-mcp)) ([the assistant](/docs/guides/assistant)).'],
     ['events', 'Events replay', '/egradx/events/replay/**: the handlers that can be run again, and replaying stored events to one of them ([events](/docs/guides/events#replay-java)). Java only for now; both need the platform-only `egradx.events.replay`.', 'java'],
     ['scheduler', 'Scheduled jobs', '/egradx/scheduler/**: the deployment\'s jobs and leader roles, their runs, and running, pausing and resuming them ([scheduled jobs](/docs/guides/scheduler)). Java only for now; reading needs `egradx.scheduler.read`, the rest `egradx.scheduler.manage`, both platform-only.', 'java'],
     ['approvals', 'Approvals', '/egradx/approvals/**: the caller\'s tasks, a record\'s approval requests, and approving, rejecting, delegating, reassigning and withdrawing ([approvals](/docs/guides/approvals)). Java only for now. Deciding needs no permission (being the approver is the permission); reassigning needs `egradx.approvals.manage`. Requests are started by the application\'s code, never over HTTP.', 'java'],
@@ -287,6 +298,9 @@ function readCatalog() {
     ['connectors', 'Connectors', '/egradx/connectors/**: the connector types, an organization\'s connections, testing and syncing them, and their runs ([connectors](/docs/guides/connectors)). Java only for now; reading needs `egradx.connectors.read`, the rest `egradx.connectors.manage`, both in every organization\'s Admin role.', 'java'],
     ['realtime', 'Live updates', '/egradx/realtime/stream: one server-sent events stream per browser tab, naming the topics it wants, resumed with `Last-Event-ID` ([live updates](/docs/guides/realtime)). Java only for now; who may receive a topic is the application\'s declared rules.', 'java'],
     ['search', 'Search', '/egradx/search/**: searching the types the caller may search, listing them, and reindexing a type (`egradx.search.reindex`) ([search](/docs/guides/search)). Java only for now.', 'java'],
+    ['import', 'Imports', '/egradx/import/**: the import kinds and their templates, sending a CSV, XLSX or JSON rows, mapping columns, the preview of rows, a dry run, committing or discarding, progress as server-sent events, and the errors CSV ([CSV and Excel imports](/docs/guides/importing-records)). Java only for now; each kind names the permission it needs.', 'java'],
+    ['retention', 'Retention', '/egradx/retention/**: the data types and their policies, an organization\'s own policy, dry runs, purging now and run reports, and legal holds ([data retention](/docs/guides/data-retention)). Java only for now.', 'java'],
+    ['mqtt', 'MQTT hooks', '/egradx/mqtt/hooks/**: the EMQX HTTP authentication and authorisation hooks, called by the broker with `X-Egradx-Hook-Token`, never by people ([MQTT devices](/docs/guides/mqtt)). Java only for now; served only when `egradx.mqtt.hook-token` is set.', 'java'],
   ];
   const unlistedApis = readdirSync(path.join(contracts, 'openapi'))
     .filter((file) => file.endsWith('.yaml'))
@@ -421,6 +435,12 @@ function expandParameter(parameter, schemas) {
     ['realtime', 'Live updates (egradx-realtime)', '/docs/guides/realtime'],
     ['render', 'Documents and exports (egradx-render)', '/docs/guides/render'],
     ['search', 'Search (egradx-search)', '/docs/guides/search'],
+    ['import', 'Imports (egradx-import)', '/docs/guides/importing-records'],
+    ['retention', 'Retention (egradx-retention)', '/docs/guides/data-retention'],
+    ['scim', 'SCIM provisioning (egradx-scim)', '/docs/guides/scim'],
+    ['ratelimit', 'Rate limits and quotas (egradx-ratelimit)', '/docs/guides/rate-limits'],
+    ['timeseries', 'Time series (egradx-timeseries)', '/docs/guides/timeseries'],
+    ['mqtt', 'MQTT devices (egradx-mqtt)', '/docs/guides/mqtt'],
   ];
   const areaOf = (name) => name.split('.')[1];
   const envOf = (name) => name.replace(/-/g, '').replace(/\./g, '_').toUpperCase();

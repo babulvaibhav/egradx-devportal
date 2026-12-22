@@ -1,0 +1,153 @@
+---
+title: MQTT devices
+description: Java. egradx-mqtt puts devices on EMQX — device credentials per organization, the HTTP hooks EMQX asks whether a device may sign in and which topics it may use, a fixed topic grammar, a bridge of device messages to Kafka or to your handlers, and commands that devices acknowledge.
+---
+
+<Parity id="blocks.mqtt" />
+
+## What it is
+
+Gateways, controllers and sensors that speak MQTT connect to a broker, not to your application. `egradx-mqtt` makes [EMQX](https://www.emqx.io) 5.8 or later the broker of your devices and keeps your application in charge of them:
+
+- **Device credentials per organization:** a device signs in as `<orgId>:<deviceId>` with a secret you issue once; secrets are rotated with a grace period and revoked.
+- **Two HTTP hooks** EMQX calls: may this client sign in, and may it publish or subscribe on this topic. A device can only use its own topics.
+- **One topic grammar:** `t/<orgId>/d/<deviceId>/{telemetry,state,event}[/…]` up, `…/cmd/<id>` down, `…/ack/<id>` back.
+- **Your application's own client,** reconnecting by itself, with TLS and mutual TLS.
+- **A bridge** of device messages to Kafka (`telemetry.raw`), keyed per device so each device's messages stay in order; without Kafka, to your `EgradxDeviceMessageHandler` beans.
+- **Commands** to a device, stored, published and settled by the device's acknowledgement, on whichever replica it lands.
+
+It is a Java module of its own, `egradx-mqtt`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/mqtt/README.md`, with vectors for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-mqtt</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  mqtt:
+    enabled: true                         # off by default
+    broker-url: ssl://emqx:8883           # none: hooks only, no client
+    username: facilitq-telemetry          # the application's own account on the broker
+    password: ${MQTT_PASSWORD}
+    hook-token: ${EGRADX_MQTT_HOOK_TOKEN} # none: the hooks are not served
+    tls:
+      trust-store: /etc/egradx/broker-ca.p12
+    bridge:
+      enabled: true                       # device messages to Kafka telemetry.raw
+```
+
+Its tables (`egradx_mqtt_device`, `egradx_mqtt_command`) are migrated before yours, with the history table `egradx_mqtt_schema_history`. The bridge to Kafka needs `kafka-clients` and uses egradx-platform-events' connection (`egradx.events.kafka.*`).
+
+## Devices and their credentials
+
+```java title="Devices.java"
+String secret = devices.issue(orgId, "ahu-3");   // show it once; the device signs in as "<orgId>:ahu-3"
+devices.revoke(orgId, "ahu-3");                  // refused at its next sign-in
+```
+
+- **The secret** is 32 random bytes in base64url; the table keeps only its SHA-256. Issuing again **rotates** it: the old secret keeps working for `credentials.rotation-grace` (24 hours), so you can update the device without it dropping off; `endGrace(orgId, deviceId)` ends that early.
+- **The client id** must be the username, or the username followed by `-` and more (a gateway holding several sessions), so no device can take over another's session.
+- **Revoking** does not disconnect a connected device; it is refused when it next connects.
+- Read-only device classes (fire panels) are your rule: check before you send a command.
+
+## The EMQX hooks
+
+`POST /egradx/mqtt/hooks/auth` and `POST /egradx/mqtt/hooks/acl` (the prefix is `auth-hook-path`), served only when `hook-token` is set. EMQX sends the token in `X-Egradx-Hook-Token`; without it, or wrong, the answer is 401 `MQTT_HOOK_UNAUTHORIZED`.
+
+- **Sign-in:** the application's own `username` and `password` is allowed as superuser (its bridge and commands need no rules); a device with its current or previous secret is allowed; a username that is not `<orgId>:<deviceId>` gets `ignore`, so another EMQX authenticator (the dashboard's users) may decide; anything else is denied.
+- **Topics:** a device may publish on its own `telemetry`, `state` and `event` topics and on `ack/<id>`, and subscribe to its own `cmd/…`; everything else, wildcards in a publish and shared subscriptions included, is denied. No database call: the identity was proved at sign-in.
+
+Point EMQX at them (authentication `http` and authorization `http`, both `POST`); the full configuration is in `contracts/mqtt/README.md`, section 4:
+
+```text title="emqx.conf"
+authentication = [{ mechanism = password_based, backend = http, method = post,
+  url = "http://facilitq-api:8080/egradx/mqtt/hooks/auth",
+  headers { "content-type" = "application/json", "X-Egradx-Hook-Token" = "${EGRADX_MQTT_HOOK_TOKEN}" },
+  body { clientid = "${clientid}", username = "${username}", password = "${password}" } }]
+```
+
+The hooks are machine routes: keep the port they are on inside your network. An app service in [client mode](/docs/guides/app-services) lists `/egradx/mqtt/hooks/**` in `egradx.security.client-mode.public-paths`. They belong to the licence feature `egradx.mqtt`, so a lapsed licence makes EMQX refuse devices.
+
+## Device messages
+
+With `bridge.enabled`, each replica takes its share of device messages through shared subscriptions (`$share/egradx-bridge/t/+/d/+/<channel>/#` for `telemetry`, `state` and `event`) and forwards them:
+
+- **To Kafka** `bridge.kafka-topic` (`telemetry.raw`), key `<orgId>:<deviceId>`, value a small envelope with the organization, device, channel, the rest of the topic, the time received and the payload as sent (JSON as is, anything else as `payloadBase64`). The message is acknowledged to the broker only once Kafka has it; Kafka sends are retried for ever.
+- **Without Kafka** (`bridge.kafka-topic` set empty): to your handler beans. One that throws is tried five times, then the message is dropped with an error logged.
+
+```java title="ReadingsFromDevices.java"
+@Bean
+EgradxDeviceMessageHandler readings(EgradxTimeseries ts, ObjectMapper json) {
+  return message -> {
+    if (!message.channel().equals("telemetry")) return;
+    JsonNode body = json.readTree(message.payload());
+    ts.write(message.orgId(), List.of(EgradxPoint.of(
+        EgradxSeries.id(message.orgId(), message.deviceId() + "/" + message.path()),
+        message.receivedAt(), body.path("value").asDouble())));
+  };
+}
+```
+
+Messages arrive at least once: make handlers safe to run twice ([egradx-timeseries](/docs/guides/timeseries) ignores duplicate readings). For your own topics, `mqtt.publish(topic, payload, qos, retained)` and `mqtt.subscribe(filter, qos, handler)` on `EgradxMqtt`; publishing while disconnected fails at once with `MQTT_NOT_CONNECTED`, nothing is buffered.
+
+## Commands
+
+```java title="Setpoints.java"
+EgradxMqttCommands.Sent sent = commands.send(orgId, "ahu-3", "setpoint", Map.of("value", 21.0), Duration.ofSeconds(30));
+EgradxMqttCommand done = sent.result().get();   // DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
+```
+
+1. The device must have credentials (else `MQTT_DEVICE_UNKNOWN`); the name is 1 to 64 of `A-Z a-z 0-9 . _ -`, the arguments a JSON object.
+2. The command is stored `PENDING`, published at QoS 1 on `t/<orgId>/d/<deviceId>/cmd/<id>` as `{"id","name","expiresAt","args"}`, and becomes `SENT` (or `UNDELIVERED` when the broker can't be reached).
+3. The device answers on `…/ack/<id>` with `{"status": "done" | "failed" | "rejected", "result": …, "message": "…"}`. Only that device, in that organization, before expiry, settles it; whichever replica receives it updates the table, and the sender's future completes within a second.
+4. Open commands past `expiresAt` become `EXPIRED`. `commands.get(orgId, id)` and `commands.recent(orgId, deviceId, limit)` read them back; settled ones are deleted after `commands.history` (30 days).
+
+## Health
+
+The `mqtt` health indicator is UP while connected (or when no broker is configured) and DOWN while reconnecting, with the failed tries and the last error. The client connects in the background, so the application starts with the broker down, and reconnects waiting 1 second doubling to 60, re-subscribing each time.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `MQTT_HOOK_UNAUTHORIZED` | 401 | a hook call without the right `X-Egradx-Hook-Token` |
+| `MQTT_NOT_CONNECTED` | 503 | raised to your code: a publish or command while the client is not connected |
+| `MQTT_DEVICE_UNKNOWN` | 404 | raised to your code: a command to a device with no credentials in the organization (`details.deviceId`) |
+
+Malformed input (topic, QoS, command name, arguments) is 400 `INVALID_REQUEST` with `details.parameter`.
+
+## Configuration
+
+| Key (`egradx.mqtt.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `broker-url` | none | `ssl://host:8883` or `tcp://host:1883`; none: hooks only |
+| `client-id` | `<app>-<random>` | the application's client id |
+| `username`, `password` | none | the application's own account, allowed as superuser by the hook |
+| `topic-prefix` | `t` | the first topic segment |
+| `auth-hook-path`, `hook-token` | `/egradx/mqtt/hooks`, none | where the hooks are, and the token EMQX sends (none: not served) |
+| `clean-session`, `keep-alive`, `connect-timeout`, `max-inflight` | `true`, `30s`, `10s`, `100` | the client's session |
+| `reconnect.initial-delay`, `reconnect.max-delay` | `1s`, `60s` | reconnect backoff |
+| `tls.trust-store`, `tls.key-store` (with `-password`, `-type`) | none | the CAs to trust (the JVM's by default), and the client certificate for mutual TLS |
+| `tls.verify-hostname` | `true` | check the broker's host name |
+| `credentials.rotation-grace` | `24h` | how long a rotated secret keeps working |
+| `bridge.enabled`, `bridge.kafka-topic` | `false`, `telemetry.raw` | the bridge, and its topic (empty: handler beans) |
+| `bridge.shared-group`, `bridge.channels`, `bridge.qos` | `egradx-bridge`, `telemetry, state, event`, `1` | what is bridged |
+| `commands.enabled`, `commands.default-timeout` | `true`, `30s` | commands, and their expiry |
+| `commands.shared-group`, `commands.history` | `egradx-commands`, `30d` | acknowledgements, and how long settled commands are kept |
+
+## Guarantees and limits
+
+- **Same bytes in every language:** `contracts/test-vectors/mqtt-topics.json` pins usernames, topics and the ACL, `mqtt-hooks.json` the hook decisions and secret hashes, `mqtt-bridge.json` the Kafka key and value and the command payload, byte for byte.
+- **At least once:** messages are acknowledged after your handlers or Kafka, so a crash means a redelivery.
+- **Not yet:** disconnecting a revoked device through EMQX's API, MQTT 5 features on the application's own connection (3.1.1; EMQX translates for v5 devices), bridging straight into egradx-timeseries (map messages in a handler), Node and Python.
+
+## See also
+
+- [Recipe: connect devices over MQTT and send them a command](/docs/recipes/connect-devices-over-mqtt)
+- [Time series](/docs/guides/timeseries) · [HTTP: MQTT hooks](/docs/reference/http/mqtt) · [Configuration](/docs/reference/configuration#mqtt-devices-egradx-mqtt)

@@ -1,0 +1,96 @@
+---
+title: Read and control Modbus devices
+description: The Modbus pack (egradx.modbus) — point maps over Modbus TCP and RTU over TCP with 0-based addresses, typed values, word and byte order and scaling, merged reads, and writes only through the guarded command path with an envelope, read-back and a watchdog that restores original values when the app is lost.
+---
+
+<Parity id="probe.modbus" />
+
+## What it is
+
+Meters, chillers, drives and PLCs speak Modbus. The **Modbus pack** (`egradx.modbus`, module `egradx-pack-modbus` under `probes/packs`) reads them from a [probe](/docs/guides/probes) on the site's network and writes to them only as your app commands:
+
+- **Point maps** your app sends with each poll: table, 0-based address, type, word and byte order, scale and offset; at most 2,000 points a poll.
+- **Few requests:** neighbouring points of a table (gaps up to 8) are read together, at most 125 registers or 2,000 coils a request; a refused request is re-read point by point, so one wrong address spoils nothing.
+- **A rate limit** across every device (**Requests per second**, 20), for slow serial gateways.
+- **Writes only through `modbus.command(...)`**, the same command path and answer (`egradx-control-command/1`) as the [BACnet pack](/docs/guides/bacnet#write-the-command-path), with read-back on the raw words so float rounding never gives a false mismatch.
+- **A watchdog:** when the probe has lost its app for 120 seconds, every held point gets its original value back.
+- **Safe by default:** nothing is contacted until an administrator sets **Allowed networks**, and nothing is written until **Allow writes** is on.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only (its Modbus codec is the pack's own), built and tested in the SDK's repository on 2026-12-23 against simulators, signed with the development key until a release. It runs in the Java probe program under a Java, Node or Python hub alike.
+
+| Transport | `transport` | Usual port | What it is |
+|---|---|---|---|
+| Modbus TCP | `tcp` (default) | 502 | devices and gateways that speak Modbus TCP |
+| RTU over TCP | `rtu-over-tcp` | the gateway's (often 4001 or 502) | a serial gateway passing RTU frames, with their CRC, over TCP unchanged |
+
+RTU straight from a serial port on the probe's machine isn't supported: use a serial-to-Ethernet gateway. Allow the probe's machine through any firewall between it and the devices (TCP to the port above).
+
+## Assign it
+
+On the **Capabilities** page, **Assign…** **Modbus** to the probe ([capability packs](/docs/guides/capability-packs#assigning-packs)):
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed networks (`allowedNetworks`) | none: off | `192.168.20.0/24, 10.1.5.30` |
+| Allow writes (`writesEnabled`) | off | lets commands write |
+| Watchdog (`watchdogSeconds`) | 120 (30 to 3,600) | |
+| Most holds (`maxHolds`) | 50 | |
+| Answer timeout (`timeoutMillis`) | 3,000 | |
+| Requests per second (`maxRequestsPerSecond`) | 20 | across every device |
+
+A changed setting applies to the next call. `egradx-probe doctor`'s **Modbus** line says whether the pack is off, the networks, whether writes are on, the watchdog and how many points are held.
+
+## Point maps
+
+Scripts get `modbus` (declare `"needs": ["modbus"]`):
+
+| Call | What it does |
+|---|---|
+| `modbus.poll({host, port, unit, transport, points})` | reads a point map |
+| `modbus.read({host, unit, table, address, count})` | up to 125 registers or coils as they are, read-only (the **Try it**, `read-registers`) |
+| `modbus.command(command)` | a write or relinquish (below) |
+| `modbus.holds()`, `modbus.events()`, `modbus.settings()` | what is held, the waiting events, the settings |
+
+A point is `{id, table, address, type, count, wordOrder, byteOrder, scale, offset, unit}`:
+
+- **`table`**: `coil`, `discrete`, `holding` (default) or `input`. **`address` is 0-based:** register 40001 is holding 0, 30001 is input 0.
+- **`type`**: `bool`, `int16`, `uint16` (default), `int32`, `uint32`, `float32`, `int64`, `uint64`, `float64`, or `string` with `count` registers.
+- **`wordOrder`** `big` (default: the first register holds the high word) or `little`; **`byteOrder`** `big` (default) or `little` (bytes swapped in each register).
+- **The value people see** is `raw * scale + offset` (scale 1, offset 0), computed in decimal; `raw` is kept beside it.
+
+```json title="points (a parameter of poll-points)"
+[
+  { "id": "chiller1.supply-temp", "table": "input", "address": 0, "type": "float32", "unit": "°C" },
+  { "id": "meter1.kwh", "table": "holding", "address": 100, "type": "uint32", "wordOrder": "little", "scale": 0.01, "unit": "kWh" },
+  { "id": "pump1.running", "table": "discrete", "address": 3, "type": "bool" }
+]
+```
+
+Every reading has `quality` `good` or `bad`, with the `error` in plain words. See [poll a BACnet or Modbus point map](/docs/recipes/poll-a-bacnet-or-modbus-point-map).
+
+## Write: the command path
+
+```js
+modbus.command({ commandId: 'c-123', action: 'write',
+  point: { host: '192.168.20.15', unit: 1, table: 'holding', address: 10, type: 'int16', scale: 0.1 },
+  value: 14.5, envelope: { min: 12, max: 16 }, hold: true, originalValue: 15.0 });
+```
+
+The checks and codes are the BACnet pack's ([the table](/docs/guides/bacnet#write-the-command-path)), without the priority: `writes_off`, `not_allowed`, `no_envelope`, `out_of_envelope` (in the units people see), `link_down`, `link_unwatched`, `too_many_holds`, then `device_error` or `readback_mismatch`. The probe reads the point, keeps the original value (the command's `originalValue`, else what it read), writes with function 5, 6 or 16, reads back and answers. **`action: 'relinquish'`** writes the original value back and drops the hold: Modbus has no priority array. A repeated `commandId` answers `duplicate: true` and writes nothing. See [send a guarded write](/docs/recipes/send-a-guarded-write).
+
+**The watchdog** works as BACnet's: after **Watchdog** seconds without the app, every held point's original value is written back and a `failover` event is queued; poll results carry it in `events`. The held store, the last 200 results and the waiting events are kept in `packs-data/egradx.modbus/`.
+
+## The result: `egradx-modbus/1`
+
+Pinned by `contracts/probe/modbus-points.schema.json`: `collectedAt`, `collector`, `device`, `readings`, `events`, `notes`. Commands answer `egradx-control-command/1` (`contracts/probe/control-command.schema.json`).
+
+## Guarantees and limits
+
+- **Nothing outside the allowed networks**, and nothing written unless writes are on and the value is inside the command's envelope.
+- **Not in this pack yet:** RTU on a local serial port (use a gateway); a per-point safe value instead of the original value on watchdog release.
+- **The capability name** `modbus` is not yet in `contracts/probe/capabilities.json`.
+
+## See also
+
+- [Read and control BACnet devices](/docs/guides/bacnet) · [Alert on-call when a site loses the app](/docs/guides/fallback-alerting) · [Capability packs](/docs/guides/capability-packs)
+- [Poll a BACnet or Modbus point map](/docs/recipes/poll-a-bacnet-or-modbus-point-map) · [Send a guarded write](/docs/recipes/send-a-guarded-write)

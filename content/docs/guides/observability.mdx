@@ -1,6 +1,6 @@
 ---
 title: Observability
-description: A request id on every request, log line, error and record; traces and metrics through OpenTelemetry or Micrometer; and log shipping as events — with the same names in every language.
+description: A request id on every request, log line, error and record; traces and metrics through OpenTelemetry or Micrometer; log shipping as events; and default Grafana dashboards, SLO recording rules and alerts — with the same names in every language.
 ---
 
 <Parity id="observability.request-ids" />
@@ -116,6 +116,47 @@ Best effort, never in the way: logging only queues the line; a background sender
 | Queue, batch, flush | `queue-capacity`, `batch-size`, `flush-interval` | `queueCapacity`, `batchSize`, `flushIntervalMs` / `queue_capacity`, `batch_size`, `flush_interval` | 10 000, 200, 1 s |
 | Never shipped | `excluded` (logger prefixes) | `excluded` | the transports' own loggers |
 
+## Dashboards and SLOs
+
+<Parity id="observability.dashboards" />
+
+The same operations view for every service, as code (added 2026-12-23). `EgradxOperationsAsCode` in `egradx-observability` (Java) generates it; the files are in the SDK's contracts and inside the jar under `META-INF/egradx-observability/operations/`. Nothing to build: import them.
+
+| File | What it is |
+|---|---|
+| `contracts/observability/metrics.json` | The registry of names: every meter an EGRADX library records, with its type, tags and Prometheus series, plus the platform meters the dashboards read. A dashboard or rule may only read a series listed here |
+| `contracts/observability/grafana/egradx-<capability>.json` | Grafana dashboards (Grafana 10.4 or later): `service` (requests, 5xx, latency, JVM, database pool, every SLO's budget), `auth`, `audit`, `notification`, `events`, `files`, `licensing`, `realtime`, `platform` (Redis and rate limits). Each asks for a Prometheus data source and the services (`job` label) |
+| `contracts/observability/prometheus/egradx-slo-rules.yaml` | SLO recording rules and burn-rate alerts |
+| `contracts/observability/prometheus/egradx-alerts.yaml` | Alerts whatever the traffic: `EgradxServiceDown`, `EgradxDatabasePoolExhausted`, `EgradxAuditWriteFailed`, `EgradxAuditChainBroken`, `EgradxAuditChainStalled`, `EgradxAuditSiemFailing`, `EgradxNotificationDeadLetters`, `EgradxNotificationBacklogGrowing`, `EgradxLicenceExpiringSoon`, `EgradxLicenceExpiring`, `EgradxLicenceRefusals`, `EgradxOrganizationLicenceStale`, `EgradxRedisFailing`, `EgradxRealtimeOverflows` |
+
+**Using them.** Import the dashboards in Grafana (Dashboards, New, Import, or file provisioning) and pick the Prometheus data source. Add both rule files to Prometheus' `rule_files:` (or wrap them in a `PrometheusRule` for the Prometheus Operator). Every rule keeps the `job` label, so one copy covers every service. Route on `severity`: `critical` pages, `warning` makes a ticket. To get the files out of the jar:
+
+```bash
+java -cp egradx-observability-1.0.0.jar com.egradx.observability.ops.EgradxOperationsAsCode out/
+```
+
+**The SLOs** are error ratios per service over 30 days, recorded over 5m, 30m, 1h, 2h, 6h, 1d, 3d and 30d as `egradx_slo:error_ratio:rate<window>{slo, capability}`, with `egradx_slo:burn_rate:rate1h` and `egradx_slo:error_budget_remaining:ratio30d`:
+
+| SLO | Objective | A bad event is |
+|---|---|---|
+| `http-availability` | 99.9% | an HTTP answer with a 5xx status (`/actuator` left out) |
+| `http-latency` | 99% | an HTTP answer slower than 0.5 s |
+| `auth-login-availability`, `auth-refresh-availability` | 99.9% | a server fault (a wrong password is a good event) |
+| `auth-login-latency` | 99% | a sign-in slower than 0.5 s |
+| `audit-durability` | 99.99% | an audit record that could not be stored |
+| `notification-submit-availability` | 99.9% | a submission that failed with an error |
+| `notification-delivery-success` | 99% | a delivery attempt ending in `error` or `timeout` |
+| `events-publish-availability`, `events-handle-availability` | 99.9% | a publish or handler that threw |
+| `files-upload-availability`, `files-download-availability` | 99.9% | an upload or download that failed on the server |
+
+The alerts are the multi-window, multi-burn-rate ones from Google's SRE workbook: `EgradxSloFastBurn` (critical) at 14.4 times the budget rate over 1h and 5m, or 6 times over 6h and 30m; `EgradxSloSlowBurn` (warning) at 3 times over 1d and 2h, or once over 3d and 6h.
+
+**Latency needs buckets.** Micrometer publishes no histogram buckets unless asked. `egradx.observability.metrics.slo-buckets` (default `true`) gives egradx timers and `http.server.requests` the buckets every SDK uses (`EgradxSloBuckets.TIMER_BUCKETS`, 5 ms to 10 s), through the bean `egradxSloBuckets`, which you may replace. Buckets you set yourself (`management.metrics.distribution.slo.*`) win.
+
+**Node and Python services.** Python's exporter names timers as Micrometer does, so the same files work. Node's leaves out the `_seconds` unit, so its timer panels and timer SLOs stay empty for now. The HTTP and JVM panels and the HTTP SLOs read Spring Boot's meters, which Node and Python services do not have.
+
+**Adding a meter** to an EGRADX library means adding it to `EgradxMetricCatalog` in the same change; a test fails on any series a dashboard or rule reads that the registry does not list. See the recipe [import the default dashboards and SLO alerts](/docs/recipes/import-the-default-dashboards-and-slo-alerts).
+
 ## Health checks
 
 The SDK has none of its own yet. Java applications use Actuator's `/actuator/health` (turn off the mail health check: an SMTP outage should only delay email). In Node and Python, serve your own.
@@ -151,5 +192,6 @@ OIM runs Jaeger (`:16686`) and Prometheus (`:9090`) in its compose file; a stock
 
 ## See also
 
+- [Recipe: import the default dashboards and SLO alerts](/docs/recipes/import-the-default-dashboards-and-slo-alerts)
 - [Recipe: ship logs](/docs/recipes/ship-logs) · [request ids in your own log format](/docs/recipes/request-ids-in-logs)
 - [Configuration reference](/docs/reference/configuration)

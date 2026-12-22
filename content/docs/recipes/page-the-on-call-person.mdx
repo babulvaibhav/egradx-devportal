@@ -1,0 +1,107 @@
+---
+title: Page the on-call person
+description: Java. When a device goes down, call whoever is on call this week, then text the team lead if nobody acknowledges within five minutes — with an on-call schedule, an escalation policy and one call in your code.
+---
+
+<Parity id="notifications.oncall" />
+
+A core switch at a customer's data centre stops answering. Whoever is on call for that organization should get a phone call and an SMS now; if they don't acknowledge in five minutes, the team lead gets an email. When the switch comes back, the page closes. [On-call and escalation](/docs/guides/notifications#on-call-and-escalation-java) in `egradx-notification` (Java, added 2026-12-23) does it.
+
+## 1. Turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scheduler</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    enabled: true            # moves escalations on every 30 seconds
+  notification:
+    oncall:
+      enabled: true
+    channels:
+      voice:
+        enabled: true
+        logging-provider: true   # development only: calls go to the log
+```
+
+In production the voice channel needs a calling service: an `EgradxVoiceProvider` bean of yours (Twilio Voice, Exotel, a PBX), named in the organization's voice settings.
+
+## 2. Declare the message
+
+```java title="DeviceNotifications.java"
+@Bean
+EgradxNotificationType deviceDown() {
+  return EgradxNotificationType.builder("observalent.device.down")
+      .description("A device stopped answering")
+      .requires("device", "site")
+      .optional("escalationId")           // filled in, for an acknowledge link
+      .build();
+}
+```
+
+Give it a template per channel you will use (`voice.body.txt`, `sms.body.txt`, `email.subject.txt`, `email.body.html`), as for any [notification type](/docs/guides/notifications#2-write-its-templates).
+
+## 3. The organization sets up its rota and policy
+
+With `egradx.notification.manage`, under `/api/egradx/notifications/admin`:
+
+```http
+PUT /api/egradx/notifications/admin/oncall/schedules/primary
+{ "name": "Primary", "timeZone": "Asia/Kolkata", "participants": ["<asha>", "<ravi>", "<meera>"],
+  "rotationStart": "2026-12-01T09:00:00", "shiftLength": "P7D" }
+
+PUT /api/egradx/notifications/admin/escalation-policies/noc-critical
+{ "name": "NOC critical", "repeat": 1,
+  "levels": [ { "targets": [ { "schedule": "primary" } ], "channels": ["voice", "sms"], "timeout": "PT5M" },
+              { "targets": [ { "user": "<team lead>" } ], "channels": ["email"], "timeout": "PT15M" } ] }
+```
+
+Someone swapping a shift is an override: `POST /oncall/schedules/primary/overrides` `{"userId": "…", "startsAt": "…", "endsAt": "…", "reason": "swap"}`. `GET /oncall/schedules/primary/shifts?from=…&to=…` shows the rota.
+
+## 4. Trigger and resolve from your code
+
+```java title="DeviceAlerts.java"
+@Service
+class DeviceAlerts {
+  private final EgradxEscalationService escalations;
+
+  DeviceAlerts(EgradxEscalationService escalations) { this.escalations = escalations; }
+
+  @Transactional
+  void down(UUID orgId, Device device) {
+    escalations.trigger(EgradxEscalationRequest.policy("noc-critical")
+        .organization(orgId)
+        .template("observalent.device.down", Map.of("device", device.name(), "site", device.site()))
+        .dedupKey("device-down:" + device.id())     // one open page per device
+        .build());
+  }
+
+  @Transactional
+  void up(UUID orgId, Device device) {
+    escalations.resolveByDedupKey(orgId, "device-down:" + device.id(), null);
+  }
+}
+```
+
+- Level 1 is told at once, at `CRITICAL` priority, so nobody's quiet hours hold it back.
+- A second `down` for the same device while the page is open returns the open escalation instead of paging again.
+- Someone with no phone number, or a schedule with nobody on it, is recorded on the escalation (`UNREACHABLE`, `NO_ONE_ON_CALL`); the page carries on to the next level.
+
+## 5. Acknowledge
+
+- **From the message:** the person told opens your page with the `escalationId` and calls `POST /api/egradx/notifications/escalations/{id}/acknowledge`. To anyone not told it is 404.
+- **By keypad:** your voice provider's callback endpoint (which checks the provider's signature) calls `escalations.acknowledgeByKeypad(deliveryId, digits)`; pressing the organization's `acknowledgeDigit` (`1` by default) acknowledges.
+- **From the operations screen:** `POST /api/egradx/notifications/admin/escalations/{id}/acknowledge` or `/resolve`, and `GET /api/egradx/notifications/admin/escalations?status=TRIGGERED` for the open ones.
+
+Acknowledging stops further levels; resolving closes the page. A resolved page answers `ESCALATION_CLOSED` to a late acknowledgement.
+
+## Rules
+
+- Start escalations from your alert rules in code, never from an HTTP body.
+- Always give a dedup key, and resolve by it when the alert clears.
+- Never write your own rota tables or paging loop: the schedule, the policy and the job are in egradx-notification.

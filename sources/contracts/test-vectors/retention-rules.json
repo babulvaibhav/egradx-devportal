@@ -1,0 +1,73 @@
+{
+  "description": "egradx-retention rules every SDK applies the same way (contracts/retention/README.md, section 3). 'days': an ISO-8601 duration as whole days (null: for ever; 'error' when not whole days or negative). 'cutoff': records with a time before it are due. 'effective': the policy from the type's default and actions, the configuration's level and the organisation's level (null: not set; a level's keepSet false leaves the retention to the level below; keepDays null with keepSet true is for ever). 'refusal': why an organisation may not set a policy (null: allowed). 'holds': whether a type's purge, or one record, is held by the active holds (type null: every type; recordId null: the whole type). 'errors': each code's HTTP status.",
+  "days": [
+    { "in": "P180D", "out": 180 },
+    { "in": "PT24H", "out": 1 },
+    { "in": "P0D", "out": 0 },
+    { "in": null, "out": null },
+    { "in": "PT36H", "error": true },
+    { "in": "-P1D", "error": true }
+  ],
+  "cutoff": [
+    { "now": "2026-12-23T02:30:00Z", "keepDays": 180, "cutoff": "2026-06-26T02:30:00Z" },
+    { "now": "2026-03-29T01:30:00Z", "keepDays": 1, "cutoff": "2026-03-28T01:30:00Z" },
+    { "now": "2026-12-23T02:30:00.123456Z", "keepDays": 0, "cutoff": "2026-12-23T02:30:00.123456Z" }
+  ],
+  "effective": [
+    {
+      "name": "the type's default",
+      "defaultKeepDays": 180, "actions": ["DELETE"], "configured": null, "organization": null,
+      "policy": { "keepDays": 180, "action": "DELETE", "source": "DEFAULT" }
+    },
+    {
+      "name": "configuration over the default",
+      "defaultKeepDays": 180, "actions": ["DELETE", "ANONYMISE"], "configured": { "keepSet": true, "keepDays": 90, "action": "ANONYMISE" }, "organization": null,
+      "policy": { "keepDays": 90, "action": "ANONYMISE", "source": "CONFIGURATION" }
+    },
+    {
+      "name": "configuration of the action only keeps the default retention",
+      "defaultKeepDays": 180, "actions": ["DELETE", "ANONYMISE"], "configured": { "keepSet": false, "keepDays": null, "action": "ANONYMISE" }, "organization": null,
+      "policy": { "keepDays": 180, "action": "ANONYMISE", "source": "CONFIGURATION" }
+    },
+    {
+      "name": "the organisation over both",
+      "defaultKeepDays": 180, "actions": ["DELETE"], "configured": { "keepSet": true, "keepDays": 90, "action": null }, "organization": { "keepSet": true, "keepDays": 365, "action": null },
+      "policy": { "keepDays": 365, "action": "DELETE", "source": "ORGANIZATION" }
+    },
+    {
+      "name": "the organisation keeps for ever",
+      "defaultKeepDays": 30, "actions": ["ANONYMISE"], "configured": null, "organization": { "keepSet": true, "keepDays": null, "action": null },
+      "policy": { "keepDays": null, "action": "ANONYMISE", "source": "ORGANIZATION" }
+    },
+    {
+      "name": "no default keeps for ever",
+      "defaultKeepDays": null, "actions": ["DELETE"], "configured": null, "organization": null,
+      "policy": { "keepDays": null, "action": "DELETE", "source": "DEFAULT" }
+    }
+  ],
+  "refusal": [
+    { "keepDays": 400, "action": "DELETE", "minimumDays": 365, "actions": ["DELETE"], "refusal": null },
+    { "keepDays": 365, "action": "DELETE", "minimumDays": 365, "actions": ["DELETE"], "refusal": null },
+    { "keepDays": 364, "action": "DELETE", "minimumDays": 365, "actions": ["DELETE"], "refusal": "RETENTION_BELOW_MINIMUM" },
+    { "keepDays": null, "action": "DELETE", "minimumDays": 365, "actions": ["DELETE"], "refusal": null },
+    { "keepDays": -1, "action": "DELETE", "minimumDays": 0, "actions": ["DELETE"], "refusal": "RETENTION_BELOW_MINIMUM" },
+    { "keepDays": 30, "action": "ANONYMISE", "minimumDays": 0, "actions": ["DELETE"], "refusal": "RETENTION_ACTION_UNSUPPORTED" },
+    { "keepDays": 1, "action": "ANONYMISE", "minimumDays": 30, "actions": ["DELETE"], "refusal": "RETENTION_ACTION_UNSUPPORTED" }
+  ],
+  "holds": [
+    { "holds": [], "type": "app.logs", "recordId": "7", "typeHeld": false, "recordHeld": false },
+    { "holds": [{ "type": null, "recordId": null }], "type": "app.logs", "recordId": "7", "typeHeld": true, "recordHeld": true },
+    { "holds": [{ "type": "app.logs", "recordId": null }], "type": "app.logs", "recordId": "7", "typeHeld": true, "recordHeld": true },
+    { "holds": [{ "type": "app.other", "recordId": null }], "type": "app.logs", "recordId": "7", "typeHeld": false, "recordHeld": false },
+    { "holds": [{ "type": "app.logs", "recordId": "7" }], "type": "app.logs", "recordId": "7", "typeHeld": false, "recordHeld": true },
+    { "holds": [{ "type": "app.logs", "recordId": "8" }], "type": "app.logs", "recordId": "7", "typeHeld": false, "recordHeld": false },
+    { "holds": [{ "type": "app.other", "recordId": "7" }], "type": "app.logs", "recordId": "7", "typeHeld": false, "recordHeld": false }
+  ],
+  "errors": {
+    "RETENTION_TYPE_UNKNOWN": 404,
+    "RETENTION_BELOW_MINIMUM": 400,
+    "RETENTION_ACTION_UNSUPPORTED": 400,
+    "RETENTION_RUN_IN_PROGRESS": 409,
+    "RETENTION_HOLD_RELEASED": 409
+  }
+}

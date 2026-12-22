@@ -1,0 +1,100 @@
+---
+title: Keep records only as long as needed
+description: Java. Flow records deleted after 7 days, visitors anonymised after a year, photos removed after 90 days — each organization able to change its own policy within a minimum, checked with a dry run, and a legal hold that stops it all for a dispute.
+---
+
+<Parity id="blocks.retention" />
+
+Visitor logs must go after a year, flows after a week, and nothing may be deleted while a dispute is open. [egradx-retention](/docs/guides/data-retention) runs the policy every night and records what it did. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it, with the scheduler
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-retention</artifactId>
+</dependency>
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scheduler</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scheduler:
+    enabled: true
+  retention:
+    enabled: true
+    schedule: "0 30 2 * * *"
+    zone: Asia/Kolkata
+```
+
+## 2. Declare what is kept, and for how long
+
+```java title="RetentionTypes.java"
+@Bean
+EgradxRetentionTable flowRecords() {
+  return EgradxRetentionTable.of("netops.flows", "flow_record").label("Flow records")
+      .timeColumn("received_at").keep(Duration.ofDays(7)).minimum(Duration.ofDays(1)).build();
+}
+
+@Bean
+EgradxRetentionTable visitors() {
+  return EgradxRetentionTable.of("facilitq.visitors", "visitor").label("Visitors")
+      .keep(Duration.ofDays(365))
+      .anonymise(Map.of("name", "'removed'", "phone", "NULL"), "anonymised_at").anonymiseOnly()
+      .build();
+}
+
+@Bean
+EgradxRetentionFiles visitorPhotos() {
+  return EgradxRetentionFiles.purpose("facilitq.visitor-photos", "visitor-photo").label("Visitor photos")
+      .keep(Duration.ofDays(90)).build();
+}
+```
+
+## 3. Let each organization choose, and check first
+
+```bash
+# what applies, and why (source: ORGANIZATION, CONFIGURATION or DEFAULT)
+curl https://ops.example.com/api/egradx/retention/types -H "Authorization: Bearer $TOKEN"
+
+# what a 30-day policy would remove, before saving it
+curl -X POST "https://ops.example.com/api/egradx/retention/dry-run?type=facilitq.visitors" -H "Authorization: Bearer $TOKEN"
+
+# keep visitors 30 days in this organization
+curl -X PUT https://ops.example.com/api/egradx/retention/policies/facilitq.visitors -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"keepDays": 30, "action": "ANONYMISE"}'
+```
+
+Below the type's minimum is `RETENTION_BELOW_MINIMUM`; an action the type doesn't allow is `RETENTION_ACTION_UNSUPPORTED`. These need `egradx.retention.read` and `egradx.retention.manage`, on every organization's Admin role.
+
+## 4. Hold everything about a dispute
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/retention/holds -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type": "facilitq.visitors", "recordId": "7d0e…", "reason": "Incident at gate 3", "reference": "LEGAL-118"}'
+# later: POST /api/egradx/retention/holds/{id}/release  {"reason": "Case closed"}
+```
+
+Leave out `recordId` to hold the whole type, and `type` to hold everything. It needs `egradx.retention.hold`.
+
+In your own delete path, ask before deleting:
+
+```java title="Visitors.java"
+if (retention.held(orgId, "facilitq.visitors", visitorId.toString())) {
+  throw new DuplicateResourceException("This visitor is under a legal hold");   // 409 CONFLICT
+}
+```
+
+## 5. Read what happened
+
+`GET /api/egradx/retention/runs?type=facilitq.visitors` lists each night's run: `purged`, `held`, `failed`, and `more` when the run stopped at `max-per-run` and the next continues. Every purge is also in the audit trail as `retention.purged`.
+
+## Rules
+
+- Declare retention types: never a cleanup job or `DELETE … WHERE created_at <` of your own.
+- Give legal minimums as `minimum`, so no organization can go below them.
+- Ask `held` in any delete path of your own, and keep your own document holds in an `EgradxRetentionHoldCheck`.

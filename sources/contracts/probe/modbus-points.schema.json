@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/modbus-points.schema.json",
+  "title": "Modbus readings (egradx-modbus/1)",
+  "description": "What the Modbus pack's modbus.poll() and modbus.read() give, and so the result of a run of its poll-points and read-registers samples (probes/packs/egradx-pack-modbus/src/pack/README.md). One device, one reading per point in the order asked, and the failover events the edge watchdog queued (control-command.schema.json#/$defs/edgeEvent), each sent once.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "device", "readings", "events", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-modbus/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "probeHost"],
+      "properties": { "pack": { "type": "string" }, "version": { "type": "string" }, "probeHost": { "type": "string" } }
+    },
+    "device": {
+      "type": "object",
+      "required": ["host", "port", "unit", "transport"],
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "unit": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "transport": { "enum": ["tcp", "rtu-over-tcp"] }
+      }
+    },
+    "readings": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "required": ["id", "value", "raw", "quality", "at"],
+        "properties": {
+          "id": { "type": "string", "description": "The point's id as given, else table:address." },
+          "value": { "type": ["number", "boolean", "string", "null"], "description": "raw * scale + offset; null when bad." },
+          "raw": { "type": ["number", "boolean", "string", "null"] },
+          "unit": { "type": "string" },
+          "quality": { "enum": ["good", "bad"] },
+          "error": { "type": "string", "description": "Why a bad reading couldn't be read, in plain words." },
+          "at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "events": { "type": "array", "items": { "$ref": "control-command.schema.json#/$defs/edgeEvent" } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}

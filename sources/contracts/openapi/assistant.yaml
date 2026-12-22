@@ -405,6 +405,38 @@ paths:
                   $ref: "#/components/schemas/UsageDay"
       tags:
       - Assistant administration
+  /egradx/assistant/mcp:
+    post:
+      summary: The MCP server for outside agents (egradx-assistant-mcp)
+      description: >-
+        P3. Model Context Protocol over streamable HTTP, stateless (JSON-RPC 2.0 in the body, a JSON answer; contracts/assistant/README.md,
+        section 14). Served only with egradx-assistant-mcp and egradx.assistant.mcp.enabled=true, for organizations whose
+        administrator turned mcpEnabled on. A person signs in with their egradx bearer token, a service account with its
+        API key or client-credentials token; tools/list gives the read tools that caller sees now (the same filter as the
+        panel), and tools/call runs one by loopback as that caller. Confirm tools are never offered here.
+      operationId: mcp
+      x-egradx-authorities: { all: [egradx.assistant.use], any: [] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The JSON-RPC answer
+          content:
+            application/json:
+              schema:
+                type: object
+        "202":
+          description: A notification was accepted
+        "401":
+          description: Not signed in (WWW-Authenticate Bearer)
+        "403":
+          description: ASSISTANT_DISABLED (MCP off for the organization) or ACCESS_DENIED (no egradx.assistant.use)
+      tags:
+      - Assistant
   /egradx/assistant/knowledge/status:
     get:
       summary: Read the knowledge index status
@@ -479,7 +511,10 @@ components:
             type: string
     Provider:
       type: string
-      enum: [anthropic, openai, azure-openai, ollama]
+      description: >-
+        ollama is the local provider (any OpenAI-compatible server the operator points it at); ione-ai-gateway is the
+        suite's AI gateway, in its OpenAI or Anthropic style (egradx.assistant.providers.ione-ai-gateway.api-style).
+      enum: [anthropic, openai, azure-openai, ollama, ione-ai-gateway]
     Setup:
       type: object
       required: [state]
@@ -724,6 +759,11 @@ components:
           $ref: "#/components/schemas/Limits"
         retentionDays:
           type: integer
+        mcpEnabled:
+          description: >-
+            P3: whether outside agents may use this organization's read tools over MCP (egradx-assistant-mcp, with
+            egradx.assistant.mcp.enabled). Off by default.
+          type: boolean
         keyInUse:
           type: string
           enum: [organization, app, none]
@@ -800,6 +840,9 @@ components:
           type: integer
           minimum: 1
           maximum: 3650
+        mcpEnabled:
+          description: P3, optional; left out keeps the current value.
+          type: boolean
     Limits:
       type: object
       additionalProperties: false

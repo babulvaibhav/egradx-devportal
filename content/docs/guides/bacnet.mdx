@@ -1,0 +1,125 @@
+---
+title: Read and control BACnet devices
+description: The BACnet pack (egradx.bacnet) — Who-Is discovery and point lists on the networks an administrator allows, ReadPropertyMultiple polls, change-of-value subscriptions, and writes only through a guarded command path with an envelope, a priority floor, read-back and a watchdog that hands the plant back when the app is lost.
+---
+
+<Parity id="probe.bacnet" />
+
+## What it is
+
+Building apps (air handlers, chillers, VAV boxes, meters, controllers) read BACnet/IP points and, now and then, write a setpoint. The **BACnet pack** (`egradx.bacnet`, module `egradx-pack-bacnet` under `probes/packs`) does both from a [probe](/docs/guides/probes) inside the building's network:
+
+- **Discovery** with Who-Is (broadcast, or unicast to one address), each device's instance, address, vendor, name, model and firmware, and its **object list** with names, units and present values: what an engineer picks points from.
+- **Polls** of the points your app sends, with ReadPropertyMultiple in batches of 20, falling back to one ReadProperty at a time when a device refuses it; at most 2,000 points a poll.
+- **Change of value (COV)** subscriptions the probe keeps, renews and drains into a bounded buffer.
+- **Writes only through `bacnet.command(...)`**: the command your app's command guard already approved is checked again on the probe (writes on, device allowed, priority, envelope, link watched), the original value is kept, the value is written, read back and answered as `egradx-control-command/1`.
+- **A watchdog:** when the probe has lost its app for 120 seconds, it relinquishes every held point so the building's own control takes over, and tells the app when it returns.
+- **Safe by default:** nothing is contacted and no port is opened until an administrator sets **Allowed networks**, and nothing is written until **Allow writes** is on.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only, built and tested in the SDK's repository on 2026-12-23 (against simulators, not yet real controllers), signed with the development key until a release. The pack runs in the Java probe program, so it works under a Java, Node or Python hub alike. Its BACnet/IP codec is the pack's own and covers what the pack uses: BVLC, routed NPDUs, Who-Is/I-Am, ReadProperty, ReadPropertyMultiple, WriteProperty with priority, SubscribeCOV and COV notifications. No segmentation, no BBMD foreign-device registration, no alarms and events services.
+
+## Assign it, with the networks it may reach
+
+On the app's **Capabilities** page, **Assign…** **BACnet** to the probe on the building network ([capability packs](/docs/guides/capability-packs#assigning-packs)), and fill its settings:
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed networks (`allowedNetworks`) | none: off | networks, comma-separated: `192.168.30.0/24, 10.1.5.40` |
+| BACnet UDP port (`localPort`) | 47808 | 0 for any free port (devices' broadcasts then won't reach it) |
+| Listen on address (`bindAddress`) | `0.0.0.0` | every address of the machine, or the one on the building network |
+| Who-Is broadcast address (`broadcastAddress`) | `255.255.255.255` | or the network's own, such as `192.168.30.255` |
+| Allow writes (`writesEnabled`) | off | lets commands write |
+| Most urgent write priority (`minWritePriority`) | 8 | priorities from this to 16 may be written; 1 to 7 (life safety, critical equipment) are refused |
+| Watchdog (`watchdogSeconds`) | 120 (30 to 3,600) | how long without the app before every hold is relinquished |
+| Most holds (`maxHolds`) | 50 | points held at once |
+| Answer timeout (`timeoutMillis`), Retries (`retries`) | 3,000 ms, 1 | |
+| Most COV subscriptions (`maxSubscriptions`) | 200 | |
+| COV subscription lifetime (`covLifetimeSeconds`) | 300 | renewed at half |
+| Most COV changes held (`maxChanges`) | 20,000 | between drains; more are dropped and counted |
+
+A changed setting applies within 5 seconds, without reinstalling. `egradx-probe doctor` shows a **BACnet** line: off, or the networks, the port (or why it couldn't be opened), whether writes are on, the watchdog, how many points are held and how many subscriptions are kept.
+
+**The machine's firewall:** let UDP 47808 through it (Windows Defender Firewall, firewalld or ufw) for the devices' networks, both ways: requests out, answers, I-Am and COV notifications in. Who-Is is a broadcast and reaches the probe's own network; devices behind a BACnet router are reached through it (give their `network` and `mac` as discovery lists them), and MS/TP devices through their BACnet/IP router. If another BACnet program already has UDP 47808 on the machine, the pack says so, uses a free port for each call meanwhile (broadcast answers and COV notifications may then be missed) and tries 47808 again every 5 seconds.
+
+## Read
+
+Scripts get `bacnet`, bound into every run while the pack is active. Declare `"needs": ["bacnet"]` so the hub sends the script only to probes that have the pack.
+
+| Call | What it does |
+|---|---|
+| `bacnet.discover({timeoutMillis, low, high, address, details})` | Who-Is, then each answering device in the allowed networks (the rest are counted as `outsideAllowedNetworks`) |
+| `bacnet.objects({device, instance, max, details})` | the device's objects with name, description, units and present value |
+| `bacnet.poll({device, points, rpm})` | reads the points the app sends: `{id, object, property, index}`, at most 2,000 |
+| `bacnet.read(device, object, property, index)` | one value |
+| `bacnet.holds()`, `bacnet.events()`, `bacnet.status()`, `bacnet.settings()` | what the probe holds now, the waiting events, its state, the settings in effect |
+
+- **Devices** by address: `'192.168.30.12'`, `'192.168.30.12:47808'`, or `{address, port, network, mac}` behind a router.
+- **Objects:** `analog-input:3`, the short forms `AI:3`, `AV:1`, `BO:2`, `MSV:4`, `{type, instance}`, or a vendor's type number (`130:1`).
+- **Properties:** `present-value` (the default), `object-name`, `units`, `status-flags`, `priority-array`…, as the standard writes them, in camelCase, or by number.
+- **Each reading** has `quality` `good` or `bad` (with the `error`). A device that stops answering makes the rest of the poll bad at once instead of waiting on each point.
+
+```js title="poll-points.js (the pack's sample)"
+// needs: ["bacnet"]
+let points = serviceParameters.get('points');
+if (typeof points === 'string') points = JSON.parse(points);
+const result = bacnet.poll({ device: String(serviceParameters.get('device')), points: points });
+result
+```
+
+The pack's samples become scripts when it is assigned: `pack.egradx.bacnet.discover-devices` (its **Try it**, read-only), `list-objects`, `poll-points`, `drain-changes` and `write-command`. See [poll a BACnet or Modbus point map](/docs/recipes/poll-a-bacnet-or-modbus-point-map).
+
+## Change of value
+
+`bacnet.subscribe({device, objects: ['analog-input:3', …], confirmed})` asks devices to notify changes (unconfirmed by default). The probe service keeps the subscriptions in its data folder, renews them at half their lifetime, and again whenever its socket is opened anew; `bacnet.unsubscribe({device, objects})` cancels. `bacnet.changes({max})` takes what was notified since the last call (`changes`, `more`, `subscriptions`, `counters`). Schedule `drain-changes` every minute. Changes beyond **Most COV changes held** are dropped and counted (`covChangesDroppedBufferFull`). Only the probe service subscribes; the command line can't receive notifications. See [subscribe to BACnet changes](/docs/recipes/subscribe-to-bacnet-changes).
+
+## Write: the command path
+
+There is no `write()` for scripts. Writes go through `bacnet.command(command)`, with the command your app sends (its own guard, such as anti-short-cycle, rate of change and approvals, has already passed it):
+
+```js
+bacnet.command({ commandId: 'c-123', action: 'write',
+  point: { device: '192.168.30.12', object: 'analog-value:7', property: 'present-value' },
+  value: 14.5, priority: 8, envelope: { min: 12, max: 16 }, hold: true, originalValue: 15.0 });
+```
+
+The answer is `egradx-control-command/1` (`contracts/probe/control-command.schema.json`): `state` `done`, `refused` (nothing was sent) or `failed`, with a `code` and plain words:
+
+| `code` | When |
+|---|---|
+| `writes_off` | **Allow writes** is off |
+| `not_allowed` | the device isn't on an allowed network |
+| `priority_not_allowed` | the priority is more urgent than **Most urgent write priority** |
+| `no_envelope`, `out_of_envelope` | the command has no envelope (`{min, max}` or `{allowed: [...]}`), or the value is outside it |
+| `link_down` | the probe has lost its app |
+| `link_unwatched` | a hold is asked for while the probe can't watch its link |
+| `too_many_holds` | the probe holds its most points already |
+| `device_error`, `readback_mismatch` | the device refused the write, or reads back another value (when the probe's priority slot does hold the value, the message says a more urgent priority controls the point) |
+
+- **Read, keep, write, read back:** the probe reads the present value, keeps it and the command's `originalValue` in its held store, writes with WriteProperty at the priority (REAL for analog objects, enumerated for binary ones, unsigned for multi-state ones; `point.valueType` overrides), reads back and answers.
+- **`hold: true`** keeps the point in the held store until relinquished, and the watchdog guards it. **`hold: false`** writes once; the value stays in its slot until something relinquishes it.
+- **`action: 'relinquish'`** writes Null at the hold's priority, so the next priority (or the relinquish default) takes over, and drops the hold. A property without a priority array gets its original value back instead.
+- **A command sent again** with the same `commandId` answers with the first result (`duplicate: true`) and writes nothing; the last 200 results are kept.
+
+See [send a guarded write](/docs/recipes/send-a-guarded-write).
+
+## The watchdog
+
+While the probe runs, it checks its link to the app every 5 seconds (the probe's `status.json`: connected and written within 90 seconds). After **Watchdog** seconds without the app it relinquishes every hold, returning the plant to the building's own control, and queues a `failover` event (`control-command.schema.json#/$defs/edgeEvent`). Every poll and `changes()` result carries the waiting events in `events`, so your app raises its major alarm when the link returns. A hold the device didn't release is tried again every 5 seconds. When the link state is unknown (no status file), the watchdog never trips and holds are refused (`link_unwatched`).
+
+The held store, the last results, the waiting events and the subscriptions are kept in `packs-data/egradx.bacnet/`, so a restart loses none of them. The command line (`doctor`, `packs try`) only reads them, and uses a free port, never 47808.
+
+## The result: `egradx-bacnet/1`
+
+Pinned by `contracts/probe/bacnet.schema.json`: `discover()` gives `devices`, `objects()` `objects`, `poll()` `device` and `readings`, `subscribe()` and `changes()` `changes`, `subscriptions` and `counters`, `status()` the state; each with `events` and `notes`. Values cross as JSON: REAL as numbers, enumerated and unsigned as whole numbers (a binary present value is 0 or 1), object identifiers as `analog-input:3`, dates as `2026-12-23`, `status-flags` as `{inAlarm, fault, overridden, outOfService}`. Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)).
+
+## Guarantees and limits
+
+- **Nothing outside the allowed networks** is read or written, and nothing at all until they are set.
+- **The edge keeps the checks that must hold even if the cloud is wrong:** the envelope, the write switch, the allowed networks, the priority floor and the hold limit. Anti-short-cycle, rate of change and approvals stay in your app.
+- **Not in this pack yet:** BBMD foreign-device registration (devices on other subnets are reached through their router or by address), MS/TP on a serial port, segmentation, alarms and events services.
+- **The capability name** `bacnet` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+
+## See also
+
+- [Read and control Modbus devices](/docs/guides/modbus) · [Alert on-call when a site loses the app](/docs/guides/fallback-alerting) · [Capability packs](/docs/guides/capability-packs)
+- [Poll a BACnet or Modbus point map](/docs/recipes/poll-a-bacnet-or-modbus-point-map) · [Send a guarded write](/docs/recipes/send-a-guarded-write) · [Subscribe to BACnet changes](/docs/recipes/subscribe-to-bacnet-changes)

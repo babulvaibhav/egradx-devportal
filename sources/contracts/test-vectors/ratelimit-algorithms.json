@@ -1,0 +1,301 @@
+{
+  "description": "egradx-ratelimit algorithm vectors (contracts/ratelimit/README.md, sections 2-4). Each case starts empty; each step at 'at' milliseconds (client clock) draws one unit from every limit of the case (or the step's 'limits', by name), all-or-nothing, and expects the decision: allowed, remaining (RateLimit-Remaining), reset (RateLimit-Reset, seconds) and retryAfter (Retry-After, seconds; 0 when allowed). 'limit' is what the store enforces after the replicas share: ceil(limit / replicas).",
+  "cases": [
+    {
+      "name": "token bucket refills one unit per period/limit",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 3,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 20,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 1,
+            "reset": 40,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 20
+          }
+        },
+        {
+          "at": 10000,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 50,
+            "retryAfter": 10
+          }
+        },
+        {
+          "at": 20000,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 80000,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 20,
+            "retryAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "fixed window restarts at each period boundary",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "fixed_window",
+          "limit": 2,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 1000,
+          "expect": {
+            "allowed": true,
+            "remaining": 1,
+            "reset": 59,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 2000,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 58,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 3000,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 57,
+            "retryAfter": 57
+          }
+        },
+        {
+          "at": 60000,
+          "expect": {
+            "allowed": true,
+            "remaining": 1,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 119999,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 1,
+            "retryAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "sliding window weighs the previous window",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "sliding_window",
+          "limit": 4,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 3,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 1,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 30000,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 30,
+            "retryAfter": 30
+          }
+        },
+        {
+          "at": 60000,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 15
+          }
+        },
+        {
+          "at": 75000,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 45,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 90000,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 30,
+            "retryAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "replicas share a limit",
+      "replicas": 3,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 10,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "limit": 4,
+            "remaining": 3,
+            "reset": 15,
+            "retryAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "several limits: all or nothing, tightest reported",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 1,
+          "periodMs": 60000
+        },
+        {
+          "name": "b",
+          "algorithm": "token_bucket",
+          "limit": 5,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 60
+          }
+        },
+        {
+          "at": 0,
+          "limits": [
+            "b"
+          ],
+          "expect": {
+            "allowed": true,
+            "remaining": 3,
+            "reset": 24,
+            "retryAfter": 0
+          }
+        }
+      ]
+    }
+  ]
+}

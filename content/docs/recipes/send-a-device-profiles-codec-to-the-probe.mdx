@@ -1,0 +1,56 @@
+---
+title: Send a device profile's codec to the probe
+description: Keep a LoRaWAN device profile's JavaScript codec on the probe, so uplinks are decoded at the site even while the app can't be reached — sent as work, tried on a sample uplink, and checked in each drain.
+---
+
+<Parity id="probe.lorawan" />
+
+The site's temperature sensors send 4-byte uplinks. The device maker's codec, the one in ChirpStack's device profile **Codec** tab or The Things Stack's payload formatter, turns them into `{"temperature": 21.4}`. The [LoRaWAN pack](/docs/guides/lorawan#codecs) runs it on the probe, so your app gets decoded readings.
+
+## 1. The codec
+
+```js title="th-sensor-v2.js"
+function decodeUplink(input) {
+  const raw = (input.bytes[0] << 8) | input.bytes[1];
+  return { data: { temperature: (raw > 32767 ? raw - 65536 : raw) / 10, humidity: input.bytes[2] / 2 } };
+}
+
+function encodeDownlink(input) {
+  return { bytes: [0x01, input.data.intervalMinutes & 0xff], fPort: 10 };
+}
+```
+
+ChirpStack v4 and The Things Stack v3 `decodeUplink`/`encodeDownlink` work as they are, and so do ChirpStack v3's `Decode(fPort, bytes, variables)` and `Encode`. The codec gets the uplink and nothing else: no Java classes, files, network, timers or `require`, at most 200 ms and 5 million statements an uplink, and an answer of at most 256 KiB.
+
+## 2. Send it with a sample uplink
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "$(jq -n --arg codec "$(cat th-sensor-v2.js)" --arg probe "$PROBE_ID" '{
+        script: "pack.egradx.lorawan.set-codec", probeId: $probe,
+        parameters: { profile: "th-sensor-v2", codec: $codec, testData: "ANYqAA==", testFPort: 1 } }')"
+```
+
+- **`profile`** is the device profile's id or name in ChirpStack; uplinks are matched by id, then by name.
+- **`testData`** (base64) is tried with the codec at once: the run's result has `tried.decoded`, or `tried.decodeError` and a warning in the run's log.
+- The codec is kept in `packs-data/egradx.lorawan/codecs/` (64 KiB at most, 500 profiles) and replaces any earlier one for that profile.
+
+Send it to every probe that receives that profile's uplinks, and again when the maker updates it.
+
+## 3. Check it in the drain
+
+Each uplink in the minute's drain (`egradx-lorawan/1`) says how it was decoded:
+
+```json
+{ "devEui": "a84041000181c4b2", "deviceProfile": "th-sensor-v2", "fPort": 1, "data": "ANYqAA==",
+  "decoded": { "temperature": 21.4, "humidity": 21 }, "decodedBy": "probe", "deduplicationId": "…" }
+```
+
+`decodedBy: network-server` means the probe had no codec and kept the network server's own `object`; a `decodeError` means the codec failed or ran too long (counted in `counters`), and the uplink still arrived with its `data`.
+
+## Rules
+
+- Codecs come from your app as work; never put JavaScript in pack settings.
+- Decode once, on the probe or in the network server, and record `decodedBy` with the reading.
+- Drop repeated uplinks on `deduplicationId`.

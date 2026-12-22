@@ -55,8 +55,8 @@ description: What the SDK protects for you, what it leaves to your application, 
 
 - Services that verify your tokens through the JWKS check the signature only: a session ended or a role changed is not seen there until the token expires.
 - The sign-in limit is per instance: add one at the load balancer.
-- No single sign-on per organization, no SAML. Two-factor has no recovery codes: an administrator's reset is the way back, so check who is asking before resetting. Providers are application-wide; set `trust-email` only for providers that verify every email ([trusting a provider's email](/docs/guides/sign-in-methods#trusting-a-providers-email)).
-- The audit trail is append-only against the application, not tamper-evident against the database's owner.
+- Single sign-on per organization (OIDC or SAML 2.0) is Java only, added 2026-12-23 ([single sign-on](/docs/guides/single-sign-on)). Two-factor recovery codes are Java only (added 2026-12-22); otherwise an administrator's reset is the way back, so check who is asking before resetting. Providers are application-wide; set `trust-email` only for providers that verify every email ([trusting a provider's email](/docs/guides/sign-in-methods#trusting-a-providers-email)).
+- The audit trail is append-only against the application. To make it tamper-evident against the database's owner, turn on the hash chain with signed anchors (Java, added 2026-12-23; [audit](/docs/guides/audit#tamper-evidence-the-hash-chain-java)).
 - Kafka has no TLS or SASL settings yet.
 - The probe's WinRM helpers sign in with NTLM or Basic only: no Kerberos, no channel binding, and no message encryption of their own over HTTP ([probe helpers](/docs/guides/probe-helpers#setting-up-a-target)).
 

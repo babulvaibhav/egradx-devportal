@@ -34,7 +34,22 @@ The Java SDK's API is its javadoc, built from the source of every module with `m
 | `com.egradx.realtime` | `EgradxRealtime`, `EgradxRealtimeTopic`, `@EgradxTopic`, `EgradxTopicRule`, `EgradxTopicAuthorizer` ([live updates](/docs/guides/realtime)) |
 | `com.egradx.render` | `EgradxRenderer`, `EgradxRenderedDocument`, `EgradxTable`, `EgradxRenderBrandingProvider`, `EgradxPdfStamp`, `EgradxExportManifest`, `EgradxRenderStorage` ([documents and exports](/docs/guides/render)) |
 | `com.egradx.search` | `EgradxSearch`, `EgradxSearchDoc`, `EgradxSearchQuery`, `EgradxSearchAccess`, `EgradxSearchSource`; `.events`: `EgradxSearchEvents` ([search](/docs/guides/search)) |
+| `com.egradx.timeseries` | `EgradxTimeseries`, `EgradxPoint`, `EgradxSeries`, `EgradxSeriesQuery`, `EgradxRollup`, `EgradxBucket`, `EgradxWriteResult` ([time series](/docs/guides/timeseries)) |
+| `com.egradx.mqtt` | `EgradxMqtt`, `EgradxMqttDevices`, `EgradxMqttCommands`, `EgradxMqttCommand`, `EgradxDeviceMessageHandler`, `EgradxDeviceMessage` ([MQTT devices](/docs/guides/mqtt)) |
+| `com.egradx.imports` | `EgradxImportKind`, `EgradxImportContext`, `EgradxImportRowException`, `EgradxImportJob`, `EgradxImports` ([CSV and Excel imports](/docs/guides/importing-records)) |
+| `com.egradx.retention` | `EgradxRetention`, `EgradxRetentionTable`, `EgradxRetentionFiles`, `EgradxRetentionType`, `EgradxRetentionHoldCheck` ([data retention](/docs/guides/data-retention)) |
+| `com.egradx.scim` | `EgradxScim`, `EgradxScimFilter`; the SCIM 2.0 endpoints in `.web` ([SCIM provisioning](/docs/guides/scim)) |
+| `com.egradx.ratelimit` | `@EgradxRateLimit`, `EgradxRateLimiter`, `EgradxQuotas`, `EgradxQuotaPeriod`, `EgradxRateLimitException` ([rate limits and quotas](/docs/guides/rate-limits)) |
+| `com.egradx.assistant.knowledge` | `EgradxKnowledgeSource`, `EgradxKnowledgeDocument`, `EgradxEmbeddingProvider`, `EgradxKnowledgeIndexer`; `.events`: `EgradxKnowledgeEvents` ([assistant knowledge](/docs/guides/assistant-knowledge)) |
+| `com.egradx.assistant.mcp` | `EgradxMcpHandler`, `EgradxMcpServlet` ([assistant MCP server](/docs/guides/assistant-mcp)) |
+| `com.egradx.assistant.retrieval` | `EgradxAssistantRetriever`, `EgradxRetrieved`: the retrieval hook turns use when a retriever bean exists ([assistant knowledge](/docs/guides/assistant-knowledge)) |
+| `com.egradx.auth.sso` | single sign-on per organization: `EgradxSsoService`, `EgradxSsoAdminService` ([single sign-on](/docs/guides/single-sign-on)) |
+| `com.egradx.notification.timing`, `.oncall`, `.escalation` | `EgradxDeliverySettings`, `EgradxQuietHours`, `EgradxDigestService`; `EgradxOnCallService`, `EgradxOnCallSchedule`; `EgradxEscalationService`, `EgradxEscalationRequest`, `EgradxEscalationPolicy`; and `com.egradx.notification.EgradxPriority`, `.spi.EgradxVoiceProvider` ([notifications](/docs/guides/notifications#on-call-and-escalation-java)) |
+| `com.egradx.audit.chain`, `.siem` | `EgradxAuditChainVerifier`, `EgradxAuditChainReport`, `EgradxAuditChainCli`; `EgradxAuditSiemExporter` ([audit](/docs/guides/audit#tamper-evidence-the-hash-chain-java)) |
+| `com.egradx.observability.ops` | `EgradxOperationsAsCode`, `EgradxMetricCatalog`, `EgradxDashboards`, `EgradxPrometheusRules`, `EgradxSlos`; and `com.egradx.observability.EgradxSloBuckets` ([dashboards and SLOs](/docs/guides/observability#dashboards-and-slos)) |
 
 The last eleven packages were added on 2026-12-22, as were `com.egradx.auth.bulk` and the staging, encryption and lock classes of `com.egradx.files`; their javadoc joins the published one with the next republish.
+
+`com.egradx.timeseries` and the packages after it in the table were added on 2026-12-23, as were the provider changes of `com.egradx.assistant` and the network classes of `com.egradx.probe`; their javadoc joins the published one with the next republish.
 
 Most applications depend on `egradx-sdk` alone, which brings the others, plus `egradx-platform-events` when they publish events. Configuration keys are listed in [configuration](/docs/reference/configuration).

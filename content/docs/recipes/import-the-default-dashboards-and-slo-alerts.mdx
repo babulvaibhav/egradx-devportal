@@ -1,0 +1,83 @@
+---
+title: Import the default dashboards and SLO alerts
+description: Grafana dashboards for every EGRADX capability, SLO recording rules with burn-rate alerts and capability alerts in Prometheus — taken from the SDK's contracts or the egradx-observability jar, imported, and routed by severity.
+---
+
+<Parity id="observability.dashboards" />
+
+Your services already publish EGRADX metrics. The SDK ships the operations view to go with them: a Grafana dashboard per capability, SLO rules and alerts ([dashboards and SLOs](/docs/guides/observability#dashboards-and-slos), added 2026-12-23). This recipe puts them in Grafana and Prometheus.
+
+## 1. Get the files
+
+They are in the SDK's repository under `contracts/observability/`, and inside the `egradx-observability` jar your Java service already has:
+
+```bash
+java -cp ~/.m2/repository/com/egradx/egradx-observability/1.0.0/egradx-observability-1.0.0.jar \
+  com.egradx.observability.ops.EgradxOperationsAsCode ops/
+ls ops/grafana ops/prometheus
+# egradx-service.json egradx-auth.json egradx-audit.json ...   egradx-slo-rules.yaml egradx-alerts.yaml
+```
+
+## 2. Let Java services publish latency buckets
+
+The latency SLOs read histogram buckets. Java services get them by default (`egradx.observability.metrics.slo-buckets: true`); keep it on, and expose the Prometheus endpoint:
+
+```yaml title="application.yml"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+```
+
+## 3. Load the rules in Prometheus
+
+```yaml title="prometheus.yml"
+rule_files:
+  - /etc/prometheus/egradx/egradx-slo-rules.yaml
+  - /etc/prometheus/egradx/egradx-alerts.yaml
+
+scrape_configs:
+  - job_name: ops-api                 # the job label is the service on every dashboard
+    metrics_path: /api/actuator/prometheus
+    static_configs:
+      - targets: ["ops-api:8080"]
+```
+
+With the Prometheus Operator, wrap each file's `groups` in a `PrometheusRule`. One copy covers every service: each rule keeps the `job` label.
+
+## 4. Route alerts by severity
+
+```yaml title="alertmanager.yml"
+route:
+  receiver: tickets
+  routes:
+    - matchers: [ 'severity="critical"' ]   # EgradxSloFastBurn, EgradxServiceDown, EgradxAuditChainBroken, ...
+      receiver: pager
+receivers:
+  - name: pager
+  - name: tickets
+```
+
+`EgradxSloFastBurn` pages when an SLO would use its 30-day budget in about two days; `EgradxSloSlowBurn` makes a ticket for a slower leak. The capability alerts (database pool exhausted, audit records lost, the audit chain broken, a SIEM failing, notification dead letters, the licence ending, Redis failing and more) fire whatever the traffic.
+
+## 5. Import the dashboards in Grafana
+
+Dashboards, New, Import, upload each `ops/grafana/egradx-*.json`, and pick your Prometheus data source. Or provision them:
+
+```yaml title="grafana/provisioning/dashboards/egradx.yaml"
+apiVersion: 1
+providers:
+  - name: egradx
+    folder: EGRADX
+    options:
+      path: /var/lib/grafana/dashboards/egradx
+```
+
+Start with **EGRADX service**: requests, errors, latency, JVM, the database pool and every SLO's remaining budget, for the services chosen in its `job` variable.
+
+## Rules
+
+- Don't edit the imported files: take new ones after an SDK upgrade, and add panels of your own on dashboards of your own.
+- Node services: timer panels and timer SLOs stay empty until Node's exporter adds the `_seconds` unit; counters work.
+- Read each alert's `description` annotation in the rule files before routing it.

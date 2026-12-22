@@ -1,0 +1,70 @@
+---
+title: Provision users from Entra ID or Okta
+description: Java. A customer's identity provider creates, updates and deprovisions their people in your application over SCIM 2.0 — a service-account key as the provider's token, groups that give roles, and leavers deactivated, never erased.
+---
+
+<Parity id="auth.scim" />
+
+A customer wants their people to appear in your application when IT adds them to the "OmniServe" group in Entra ID, get the Technician role when they are in "Field Engineers", and lose access the day they leave. [egradx-scim](/docs/guides/scim) is the SCIM 2.0 server for that, on your identity service. It is in the repository (added 2026-12-23) and arrives with the next republish.
+
+## 1. Add it to the identity service
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scim</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scim:
+    enabled: true
+    default-role: Member          # for people no mapped group gives a role
+```
+
+## 2. The customer's administrator makes the provider's token
+
+In your app's **Service accounts** screen (or `POST /api/egradx/auth/my/service-accounts`), they create an account named "Entra ID provisioning" with the **Admin** role, which holds `egradx.scim.provision` and lets groups give any organization role, then make a key for it. The key (`egx_…`) is shown once.
+
+## 3. They connect the provider
+
+| Entra ID (Enterprise application → Provisioning) | Okta (App → Provisioning → Integration) |
+|---|---|
+| Tenant URL: `https://id.example.com/api/egradx/scim/v2` | SCIM connector base URL: the same |
+| Secret Token: the key | Authentication: HTTP Header, Bearer, the key |
+| **Test Connection** | **Test API Credentials** |
+
+From then on the provider sends `POST /Users`, `PATCH /Users/{id}` and group changes on its own schedule. People are created without a password: they sign in through the organization's provider ([single sign-on](/docs/guides/single-sign-on)) or an emailed code.
+
+## 4. Map groups to roles
+
+A group named like an organization role (`Technician`) maps to it by itself. For the others, show the groups and let the administrator choose:
+
+```ts title="scimGroups.ts"
+export const listGroups = () =>
+  fetch('/api/egradx/scim/admin/groups', { credentials: 'include' }).then((r) => r.json());
+  // [{ groupId, displayName, roleId, roleName, app, priority, members }]
+
+export const mapGroup = (groupId: string, roleId: string | null, priority = 100) =>
+  fetch(`/api/egradx/scim/admin/groups/${groupId}`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roleId, priority }),   // roleId null unmaps
+  }).then((r) => r.json());
+```
+
+- Someone in several mapped groups gets the role of the one with the lowest `priority`.
+- It needs `egradx.scim.manage` (Admin), and the administrator must hold the role's permissions (`PERMISSION_NOT_HELD` otherwise).
+- Until some group is mapped to an organization role, administrators keep setting roles by hand: turning SCIM on resets nothing.
+
+## 5. Leavers
+
+When IT removes someone, the provider sends `active: false` or `DELETE`. The account is deactivated and its sessions end on their next request; if the person also belongs to another organization, only the membership here is removed. Nothing is erased, so the audit trail keeps their history (`scim.user.deprovisioned`).
+
+## Rules
+
+- Provision through SCIM or invite by hand: never write users or memberships into egradx-auth's tables from a sync of your own.
+- Give the provider's service account only the roles groups should be able to give.
+- Never turn on `adopt-other-accounts` in a deployment shared by unrelated customers.

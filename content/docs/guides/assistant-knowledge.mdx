@@ -1,0 +1,138 @@
+---
+title: Assistant knowledge (RAG)
+description: Java. egradx-assistant-knowledge lets the assistant answer from your help pages, records and files — chunked and indexed in PostgreSQL, full text and pgvector, every chunk checked against the person's live access before the model sees it, with citations back to your screens.
+---
+
+<Parity id="assistant.knowledge" />
+
+## What it is
+
+The [assistant](/docs/guides/assistant) works from tools: it calls your API as the signed-in person. Questions like "how do I close a work order?" or "what does our returns policy say?" need text, not a tool. `egradx-assistant-knowledge` gives the assistant that text:
+
+- **Sources:** the help pages you ship with the application (`help`), the developer portal's pages if you want them (`devportal`), the long text of record types you opt in (`record`, such as knowledge-base articles), and stored files (`file`).
+- **Chunks in PostgreSQL:** each source is cut into sections by its headings (the contract's chunker, `egradx-chunker/1`) and kept in the assistant's chunk table, by organization.
+- **Full text always, vectors when there is pgvector:** with an embedding model and the `vector` extension, a question is searched both ways and the two rankings are merged (reciprocal rank fusion). Without either, retrieval is full text only, said once at start with the next step.
+- **The retrieval gate:** every candidate chunk is checked in EGRADX code before the model sees it: the organization, the chunk's required authorities, and **live access** to the record or file for this person now. A chunk the person couldn't open by hand never reaches the model.
+- **Citations:** the turn's server-sent events carry a `citation` for each chunk used, with a link to your own route, so the panel shows where an answer came from.
+- **Kept current** from events, a re-index at start, and an admin endpoint.
+
+It is a Java module of its own, `egradx-assistant-knowledge` (`com.egradx:egradx-assistant-knowledge`), added 2026-12-23; it arrives with the next republish (2026-12-23). Node and Python keep the chunker, gate and fusion as reference code in their tests for now. The rules are `contracts/assistant/README.md` (section 10), pinned by `contracts/test-vectors/assistant-chunker.json` and `assistant-retrieval-gate.json`.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-assistant-knowledge</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  assistant:
+    app:
+      help-dir: classpath:help              # Markdown help pages shipped with the app (the help source)
+    knowledge:
+      enabled: true                          # off by default
+      embedding:                             # optional; none: full text only
+        provider: openai                     # openai, azure-openai, ollama or ione-ai-gateway
+        model: text-embedding-3-small        # an example; for Azure OpenAI, the deployment name
+        dimensions: 1536
+```
+
+It brings `egradx-assistant` and Spring AI's OpenAI module (used for embeddings only). Its migrations share the assistant's history table: V2 (the chunk table), V3 (the optional vector column) and V5 (per-organization indexes and the optional row policy), applied out of order beside the core's V1 and V4, so adding the module later works.
+
+**pgvector is optional, like Redis.** At start the module tries `CREATE EXTENSION vector`. When the server doesn't have it, or the database user may not create it, the log says what to run, and retrieval stays full text. Installing pgvector later needs no new migration: the next start picks it up.
+
+An organization turns retrieval on in its assistant settings, `PUT /egradx/assistant/organizations/{orgId}/settings` with `egradx.assistant.manage`: `retrievalEnabled: true`, and `retrievalSources` to narrow it to some of `help`, `devportal`, `file`, `record`.
+
+## Sources
+
+**Help pages** are Markdown files in `egradx.assistant.app.help-dir` (a folder, or `classpath:`). Front matter may give a `title:` and an `authority:` list; a page with authorities is retrieved only for people holding all of them. Citations link to `egradx.assistant.knowledge.links.help` (`/help/{id}`). **Portal pages** (`egradx.assistant.knowledge.devportal-dir`) are indexed the same way, app-wide; they have no link unless you set `links.devportal`, since citations only link inside the app.
+
+**Records** come from an `EgradxKnowledgeSource` bean of kind `record`, one per set of record types:
+
+```java title="ArticleKnowledge.java"
+@Bean
+EgradxKnowledgeSource articles(ArticleRepository repo) {
+  return new EgradxKnowledgeSource() {
+    public String kind() { return "record"; }
+    public Set<String> types() { return Set.of("kb_article"); }
+    public Optional<EgradxKnowledgeDocument> load(UUID org, String type, String id) {
+      return repo.find(org, id).map(a -> EgradxKnowledgeDocument.of(a.title(), a.markdown()));
+    }
+    public List<String> ids(UUID org, String type) { return repo.ids(org); }
+    public String href(String type, String id) { return "/kb/" + id; }
+  };
+}
+```
+
+- `load` gives the text now, or empty when the record is gone (its chunks are then removed).
+- `ids` lists every id of a type, for a full re-index.
+- `href` is your route for the citation; it must start with `/`.
+- `readable(type, ids)` may answer which of these ids the caller may read now. Left out (null), records use egradx-auth's `can(type, id, "read")`, so your [access rules](/docs/guides/access-control) apply.
+
+**Files** come from a source of kind `file`, whose types are file purposes. A file source must return the file's text, and **must answer `readable`**: files have no default access policy in the gate, so without it no file chunk is ever retrieved.
+
+## Keeping it current
+
+| Trigger | What it does |
+|---|---|
+| Start (`egradx.assistant.knowledge.reindex-on-startup`, `true`) | in the background: help and portal pages, and every organization's opted-in records and files |
+| `egradx.assistant.knowledge.record.changed.v1` | loads the record again through its source; gone or not opted in: its chunks go |
+| `egradx.assistant.knowledge.record.deleted.v1` | removes the record's chunks |
+| `egradx.assistant.knowledge.reindex.v1` | a scope (`help`, `devportal`, `files`, `records`, `all`) for one organization or the whole app |
+| `POST /egradx/assistant/knowledge/reindex` `{"scope": "files" \| "records" \| "all"}` | the caller's organization, answered 202 (`egradx.assistant.manage`) |
+
+Publish the record events after commit, with egradx-platform-events:
+
+```java
+EgradxKnowledgeEvents.recordChanged(events, orgId, "kb_article", article.id().toString(), Instant.now());
+EgradxKnowledgeEvents.recordDeleted(events, orgId, "kb_article", article.id().toString(), Instant.now());
+```
+
+An unchanged source (same hash, title, authorities and chunk ids) is skipped, and a chunk keeps its vector while its text and the embedding model are unchanged. `GET /egradx/assistant/knowledge/status` (`egradx.assistant.manage`) shows the vector state and, per source kind, the chunk count, the last run and its failures (runs are per instance).
+
+## Embeddings and keys
+
+There is one embedding model for the application (one vector column, one length); changing `dimensions` resets every vector. Each organization's text and questions are embedded with **that organization's own active key** for the provider, else the application's (`egradx.assistant.providers.<p>.api-key`); Ollama needs none. An embedding failure leaves the chunks findable by full text until the next re-index, and a vector search that fails during a turn falls back to full text for that turn.
+
+## Isolation and large organizations
+
+- **The organization is bound in every statement**, as in egradx-search: another organization's chunks are never read. App-wide chunks (help and portal pages) have no organization.
+- **Row-level security, optional:** `egradx.assistant.knowledge.row-level-security.enabled: true` turns on a PostgreSQL policy on the chunk table that reads `app.org_id`, [egradx-tenancy](/docs/guides/multi-tenancy#row-level-security-java)'s setting; the module sets it in every transaction it runs. Superuser and `BYPASSRLS` roles ignore it.
+- **Per-organization indexes:** once an organization holds `vector.organization-index-at` (5000) embedded chunks, it gets an HNSW index of its own on its rows; searches ask its rows and the app-wide rows separately and merge them by distance. `0` never makes one.
+
+## In a turn
+
+When the organization uses retrieval, a turn asks the gate for at most `egradx.assistant.limits.retrieved-chunks` (6) chunks. They go to the model as data in the person's message, never as instructions, and each used chunk is sent to the panel as a `citation` event with its label and, when there is one, a link to your route.
+
+## Configuration
+
+| Key (`egradx.assistant.knowledge.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | indexes and retrieves knowledge |
+| `embedding.provider`, `.model`, `.dimensions` | none | the embedding model; none: full text only |
+| `embedding.send-dimensions` | `false` | ask the model for `dimensions` (models that can shorten vectors) |
+| `embedding.batch-size`, `.timeout` | `32`, `60s` | texts per call, and how long one call may take |
+| `chunk.max-chars` | `1200` | a chunk's largest size |
+| `candidates` | `40` | chunks taken from each of full text and vector search before fusion and the gate |
+| `devportal-dir` | none | portal pages to index app-wide |
+| `reindex-on-startup` | `true` | index everything at start |
+| `links.help`, `links.devportal` | `/help/{id}`, none | routes for citations |
+| `vector.organization-index-at` | `5000` | when an organization gets its own HNSW index |
+| `vector.ef-search` | `100` | HNSW's search breadth |
+| `row-level-security.enabled`, `.setting-name` | `false`, `app.org_id` | the optional row policy |
+| `events.enabled` | `true` | handle the knowledge events |
+
+Also `egradx.assistant.app.help-dir` and `egradx.assistant.limits.retrieved-chunks` (6). Every key is on [configuration](/docs/reference/configuration#the-assistant-egradx-assistant).
+
+## Guarantees and limits
+
+- **No new error codes, permissions or audit actions.** Re-index and status need `egradx.assistant.manage`; a bad scope is 400 `INVALID_REQUEST`.
+- **Not yet:** a text extractor for files (a file source returns text itself); egradx-file-storage publishing `egradx.files.file.stored.v1`, so file knowledge goes through your source and a re-index; one embedding model per organization; Node and Python.
+
+## See also
+
+- [Recipe: let the assistant answer from your records](/docs/recipes/let-the-assistant-answer-from-your-records)
+- [The assistant](/docs/guides/assistant) · [Assistant MCP server](/docs/guides/assistant-mcp) · [Search](/docs/guides/search) · [HTTP: assistant](/docs/reference/http/assistant)

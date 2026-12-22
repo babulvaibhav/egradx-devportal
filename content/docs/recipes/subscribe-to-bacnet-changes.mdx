@@ -1,0 +1,74 @@
+---
+title: Subscribe to BACnet changes
+description: Ask BACnet devices to notify changes of value instead of polling, keep the subscriptions on the probe, drain the notified changes every minute, and take them in a result handler.
+---
+
+<Parity id="probe.bacnet" />
+
+Alarm points and door contacts should reach the app within a minute of changing, without polling them every few seconds. BACnet's change of value (COV) lets the device tell the probe; the [BACnet pack](/docs/guides/bacnet#change-of-value) keeps the subscriptions and buffers the changes.
+
+## 1. Subscribe once
+
+Register a small script and send it to the probe:
+
+```sh
+curl -s -X POST "$API/egradx/probe/scripts/bacnet-subscribe/versions" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "language": "JavaScript", "needs": ["bacnet"],
+        "content": "let objects = serviceParameters.get(\"objects\");\nif (typeof objects === \"string\") objects = JSON.parse(objects);\nbacnet.subscribe({ device: String(serviceParameters.get(\"device\")), objects: objects })" }'
+
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "bacnet-subscribe", "probeId": "'"$PROBE_ID"'",
+        "parameters": { "device": "192.168.30.12", "objects": ["binary-input:4", "analog-input:3"] } }'
+```
+
+The answer's `subscriptions` lists what the probe now keeps. The probe service stores them in `packs-data/egradx.bacnet/cov.json` and renews them at half the **COV subscription lifetime** (300 s), and again after its socket reopens, so you subscribe once, not on every start. `bacnet.unsubscribe({device, objects})` cancels. Subscriptions are unconfirmed by default; `confirmed: true` asks the device to wait for an acknowledgement.
+
+## 2. Drain every minute
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.bacnet.drain-changes", "probeId": "'"$PROBE_ID"'",
+        "kind": "standard", "runOffline": true, "runTimeoutSeconds": 50,
+        "schedule": { "type": "cron", "cron": "5 * * * * ?" } }'
+```
+
+When more than 5,000 changes wait, the sample sends earlier parts of the same run (up to ten), then the last.
+
+## 3. Take the changes
+
+```java title="BacnetChanges.java"
+@Component
+class BacnetChanges implements EgradxProbeResultHandler {
+
+    @Override
+    public String script() {
+        return "pack.egradx.bacnet.drain-changes";
+    }
+
+    @Override
+    public void partial(EgradxProbePartial part) {
+        store(part.runId(), part.sequence(), part.data());
+    }
+
+    @Override
+    public void finished(EgradxProbeResult result) {
+        store(result.runId(), -1, result.result());
+    }
+
+    private void store(UUID runId, int sequence, JsonNode batch) {
+        // batch is egradx-bacnet/1: changes[], subscriptions, counters, events, notes.
+        // Insert keyed by (runId, sequence); raise an alarm on a failover event.
+    }
+}
+```
+
+Watch `counters.covChangesDroppedBufferFull`: when it grows, raise **Most COV changes held** or drain more often.
+
+## Rules
+
+- Subscribe once from work, never from every poll; the probe keeps and renews them.
+- Keep polling the same points less often: COV tells you changes, polls tell you the device is still there.
+- Only the probe service receives notifications; `doctor` and `packs try` never subscribe.

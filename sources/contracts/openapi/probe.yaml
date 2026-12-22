@@ -7,6 +7,11 @@ tags:
     \ runs, in the signed-in person's organization. `egradx.probe.view` to see, `egradx.probe.manage`\
     \ to send and cancel work, `egradx.probe.script.manage` to register scripts."
   name: Probe work
+- description: "The ports a probe may open for its capability packs (address, allowed\
+    \ senders, limits) and what the probe says each is doing; and relay mode, which\
+    \ lets a probe in a DMZ carry the connections of probes that can't reach the app\
+    \ themselves. `egradx.probe.view` to see, `egradx.probe.manage` to change."
+  name: Probe ports and relay
 - description: "Clusters of probes, the probes in them, the tokens and keys they enrol\
     \ and sign in with, and their sessions, in the signed-in person's organization.\
     \ `egradx.probe.view` to see, `egradx.probe.manage` to change."
@@ -870,6 +875,86 @@ paths:
       summary: Issue a new enrolment token
       tags:
       - Probes
+  /egradx/probe/probes/{probeId}/listeners/{name}:
+    delete:
+      description: The probe closes it.
+      operationId: removeListener
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Remove a port
+      tags:
+      - Probe ports and relay
+    put:
+      description: "Sets up, or changes, the port `name` a capability pack may open\
+        \ on the probe. The probe opens it once the pack asks for it, listening only\
+        \ on `bindAddress` and taking only senders in `allowedSources`. Two ports\
+        \ may not take the same protocol and port on the same address. The name relay\
+        \ is the relay's: use PUT /probes/{probeId}/relay."
+      operationId: putListener
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListenerRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ListenerPort"
+          description: OK
+      summary: Set up a port
+      tags:
+      - Probe ports and relay
+  /egradx/probe/probes/{probeId}/network:
+    get:
+      description: "Every port set up for the probe's capability packs and its relay,\
+        \ with what the probe last said each is doing, and the probes connected through\
+        \ it."
+      operationId: network
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProbeNetwork"
+          description: OK
+      summary: Get a probe's ports and relay
+      tags:
+      - Probe ports and relay
   /egradx/probe/probes/{probeId}/packs:
     get:
       description: "The probe's own assignments and excludes, and its install states."
@@ -1000,6 +1085,38 @@ paths:
       summary: Try a pack
       tags:
       - Probe packs
+  /egradx/probe/probes/{probeId}/relay:
+    put:
+      description: "Off by default. On, the probe listens on `port` for probes that\
+        \ can't reach the app themselves (set their hub address to http://this-probe:port)\
+        \ and passes their calls to the app on its own connection. They still sign\
+        \ in with their own keys and the app checks every call; the relay can't read\
+        \ their messages. Off, the probe closes the port and the probes connected\
+        \ through it are disconnected."
+      operationId: putRelay
+      parameters:
+      - in: path
+        name: probeId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RelayRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Relay"
+          description: OK
+      summary: Turn relay mode on or off
+      tags:
+      - Probe ports and relay
   /egradx/probe/probes/{probeId}/restart:
     post:
       description: "The probe finishes its running work (at most its drain timeout,\
@@ -1579,6 +1696,136 @@ components:
           - integer
           - "null"
           format: int64
+    ListenerPort:
+      type: object
+      properties:
+        accepted:
+          type:
+          - integer
+          - "null"
+          format: int64
+        allowedSources:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        bindAddress:
+          type:
+          - string
+          - "null"
+        connections:
+          type:
+          - integer
+          - "null"
+          format: int64
+        enabled:
+          type:
+          - boolean
+          - "null"
+        errorCode:
+          type:
+          - string
+          - "null"
+        maxConnections:
+          type:
+          - integer
+          - "null"
+          format: int32
+        maxPacketsPerSecond:
+          type:
+          - integer
+          - "null"
+          format: int32
+        message:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        owner:
+          type:
+          - string
+          - "null"
+        port:
+          type:
+          - integer
+          - "null"
+          format: int32
+        protocol:
+          type:
+          - string
+          - "null"
+          enum:
+          - tcp
+          - udp
+        refused:
+          type:
+          - integer
+          - "null"
+          format: int64
+        state:
+          type:
+          - string
+          - "null"
+          enum:
+          - open
+          - waiting
+          - failed
+          - off_here
+          - pending
+          - disabled
+          - unsupported
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    ListenerRequest:
+      type: object
+      properties:
+        allowedSources:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        bindAddress:
+          type:
+          - string
+          - "null"
+        enabled:
+          type:
+          - boolean
+          - "null"
+        maxConnections:
+          type:
+          - integer
+          - "null"
+          format: int32
+        maxPacketsPerSecond:
+          type:
+          - integer
+          - "null"
+          format: int32
+        owner:
+          type:
+          - string
+          - "null"
+        port:
+          type:
+          - integer
+          - "null"
+          format: int32
+        protocol:
+          type:
+          - string
+          - "null"
+          enum:
+          - tcp
+          - udp
     LogLineView:
       type: object
       properties:
@@ -2226,6 +2473,119 @@ components:
             \ again until its machine enrols again with a new enrolment token; SESSION_ENDED\
             \ when an administrator ended its session and it has not signed in since\
             \ (someone starts it again on its machine, no token needed). Null otherwise."
+    ProbeNetwork:
+      type: object
+      properties:
+        listeners:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/ListenerPort"
+        listenersAllowed:
+          type:
+          - boolean
+          - "null"
+        note:
+          type:
+          - string
+          - "null"
+        probeId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        relay:
+          anyOf:
+          - $ref: "#/components/schemas/Relay"
+          - type: "null"
+        relayAllowed:
+          type:
+          - boolean
+          - "null"
+        reportedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        reportedRevision:
+          type:
+          - integer
+          - "null"
+          format: int64
+        revision:
+          type:
+          - integer
+          - "null"
+          format: int64
+        supported:
+          type:
+          - boolean
+          - "null"
+        via:
+          anyOf:
+          - $ref: "#/components/schemas/RelayedProbe"
+          - type: "null"
+    Relay:
+      type: object
+      properties:
+        enabled:
+          type:
+          - boolean
+          - "null"
+        listener:
+          anyOf:
+          - $ref: "#/components/schemas/ListenerPort"
+          - type: "null"
+        probes:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/RelayedProbe"
+    RelayRequest:
+      type: object
+      properties:
+        allowedSources:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        bindAddress:
+          type:
+          - string
+          - "null"
+        enabled:
+          type:
+          - boolean
+          - "null"
+        maxProbes:
+          type:
+          - integer
+          - "null"
+          format: int32
+        port:
+          type:
+          - integer
+          - "null"
+          format: int32
+    RelayedProbe:
+      type: object
+      properties:
+        connected:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        name:
+          type:
+          - string
+          - "null"
     ResultView:
       type: object
       properties:

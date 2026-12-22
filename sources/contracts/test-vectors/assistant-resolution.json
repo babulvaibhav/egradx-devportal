@@ -424,6 +424,151 @@
         "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
         "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
       }
+    },
+    {
+      "name": "the gateway with its endpoint, on the app's key",
+      "app": {
+        "providersEnabled": [
+          "anthropic",
+          "ione-ai-gateway"
+        ],
+        "appKeys": [
+          "ione-ai-gateway"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {
+          "ione-ai-gateway": "https://ai-gateway.internal/v1"
+        }
+      },
+      "organization": {
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-sonnet-5-5",
+        "keySource": "app"
+      }
+    },
+    {
+      "name": "the gateway with its endpoint, the organization's own key",
+      "app": {
+        "providersEnabled": [
+          "ione-ai-gateway"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {
+          "ione-ai-gateway": "https://ai-gateway.internal/v1"
+        }
+      },
+      "organization": {
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5",
+        "keys": {
+          "ione-ai-gateway": "active"
+        }
+      },
+      "expect": {
+        "state": "ready",
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5",
+        "lightModel": "claude-sonnet-5-5",
+        "keySource": "organization"
+      }
+    },
+    {
+      "name": "the gateway without an endpoint",
+      "app": {
+        "providersEnabled": [
+          "ione-ai-gateway"
+        ],
+        "appKeys": [
+          "ione-ai-gateway"
+        ],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-endpoint",
+        "provider": "ione-ai-gateway",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "azure openai without an endpoint",
+      "app": {
+        "providersEnabled": [
+          "azure-openai"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {}
+      },
+      "organization": {
+        "provider": "azure-openai",
+        "chatModel": "a-deployment",
+        "keys": {
+          "azure-openai": "active"
+        }
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-endpoint",
+        "provider": "azure-openai",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
+    },
+    {
+      "name": "the gateway endpoint but no key",
+      "app": {
+        "providersEnabled": [
+          "ione-ai-gateway"
+        ],
+        "appKeys": [],
+        "provider": null,
+        "chatModel": null,
+        "lightModel": null,
+        "appKeyModels": null,
+        "endpoints": {
+          "ione-ai-gateway": "https://ai-gateway.internal/v1"
+        }
+      },
+      "organization": {
+        "provider": "ione-ai-gateway",
+        "chatModel": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "state": "not_configured",
+        "reason": "no-key",
+        "provider": "ione-ai-gateway",
+        "errorCode": "ASSISTANT_NOT_CONFIGURED",
+        "userMessage": "The assistant isn't set up for your organization yet. Ask your administrator.",
+        "adminMessage": "Choose a provider and model, and add your organization's key, under Administration → Assistant."
+      }
     }
   ]
 }

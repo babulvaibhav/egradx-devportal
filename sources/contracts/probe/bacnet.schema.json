@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/bacnet.schema.json",
+  "title": "BACnet result (egradx-bacnet/1)",
+  "description": "What the BACnet pack's bacnet calls give (probes/packs/egradx-pack-bacnet/src/pack/README.md), and so the result of a run of its samples: discover() fills devices, objects() objects, poll() device and readings, subscribe()/unsubscribe()/changes() changes, subscriptions and counters, status() socket, holds and link. Every poll and changes() result carries the failover events the watchdog queued, each sent once. Commands answer control-command.schema.json instead.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-bacnet/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost"] },
+    "devices": {
+      "type": "array",
+      "description": "discover(): the devices that answered Who-Is from the Allowed networks.",
+      "items": {
+        "type": "object",
+        "required": ["instance", "device", "address", "port"],
+        "properties": {
+          "instance": { "type": "integer", "minimum": 0, "maximum": 4194303 },
+          "device": { "type": "string", "description": "device:<instance>" },
+          "address": { "type": "string" },
+          "port": { "type": "integer" },
+          "network": { "type": "integer", "description": "The remote BACnet network, for a device behind a router." },
+          "mac": { "type": "string", "description": "Its address on that network, hex." },
+          "maxApdu": { "type": "integer" },
+          "segmentation": { "enum": ["both", "transmit", "receive", "none"] },
+          "vendorId": { "type": "integer" },
+          "name": { "type": "string" },
+          "vendor": { "type": "string" },
+          "model": { "type": "string" },
+          "firmware": { "type": "string" }
+        }
+      }
+    },
+    "outsideAllowedNetworks": { "type": "integer", "minimum": 0, "description": "discover(): devices that answered from outside the Allowed networks, not listed." },
+    "device": { "$ref": "#/$defs/device" },
+    "deviceInstance": { "type": "integer" },
+    "objects": {
+      "type": "array",
+      "description": "objects(): the device's object-list, with what could be read of each.",
+      "items": {
+        "type": "object",
+        "required": ["object"],
+        "properties": {
+          "object": { "type": "string", "description": "Such as analog-input:3." },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "units": { "type": "integer", "description": "BACnet engineering units, as the enumeration's number." },
+          "presentValue": {}
+        }
+      }
+    },
+    "readings": {
+      "type": "array",
+      "description": "poll(): one per point, in the order asked.",
+      "items": {
+        "type": "object",
+        "required": ["id", "object", "property", "value", "quality", "at"],
+        "properties": {
+          "id": { "type": "string" },
+          "object": { "type": "string" },
+          "property": { "type": "string" },
+          "index": { "type": "integer" },
+          "value": { "description": "Numbers for REAL, unsigned and enumerated; text; a list for list and array properties; status-flags as {inAlarm, fault, overridden, outOfService}; null when bad or BACnet Null." },
+          "quality": { "enum": ["good", "bad"] },
+          "error": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "subscribed": { "type": "array", "items": { "type": "object", "required": ["object", "ok"] } },
+    "unsubscribed": { "type": "array", "items": { "type": "object", "required": ["object", "ok"] } },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["device", "object", "processId"],
+        "properties": {
+          "device": { "$ref": "#/$defs/device" },
+          "object": { "type": "string" },
+          "processId": { "type": "integer" },
+          "confirmed": { "type": "boolean" },
+          "since": { "type": "string", "format": "date-time" },
+          "renewedAt": { "type": "string", "format": "date-time" },
+          "error": { "type": "string" }
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "description": "changes(): COV notifications, oldest first.",
+      "items": {
+        "type": "object",
+        "required": ["at", "device", "object", "values"],
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "device": { "$ref": "#/$defs/device" },
+          "deviceInstance": { "type": "integer" },
+          "object": { "type": "string" },
+          "values": { "type": "object", "description": "By property name, such as present-value and status-flags." },
+          "timeRemaining": { "type": "integer" }
+        }
+      }
+    },
+    "more": { "type": "boolean" },
+    "buffered": { "type": "integer" },
+    "counters": {
+      "type": "object",
+      "properties": {
+        "covNotificationsReceived": { "type": "integer" },
+        "covChangesDroppedBufferFull": { "type": "integer" },
+        "covNotificationsUnsubscribed": { "type": "integer" },
+        "covRenewalsFailed": { "type": "integer" }
+      }
+    },
+    "socket": {
+      "type": "object",
+      "properties": {
+        "shared": { "type": "boolean" },
+        "state": { "enum": ["open", "failed", "closed"] },
+        "address": { "type": "string" },
+        "port": { "type": "integer" },
+        "error": { "type": "string" }
+      }
+    },
+    "holds": { "type": "array", "items": { "type": "object", "required": ["commandId", "point", "priority"] } },
+    "waitingEvents": { "type": "integer" },
+    "link": {
+      "type": "object",
+      "properties": { "known": { "type": "boolean" }, "up": { "type": "boolean" }, "downSince": { "type": "string", "format": "date-time" } }
+    },
+    "events": { "type": "array", "items": { "$ref": "control-command.schema.json#/$defs/edgeEvent" } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "device": {
+      "type": "object",
+      "required": ["address", "port"],
+      "properties": {
+        "address": { "type": "string" },
+        "port": { "type": "integer" },
+        "network": { "type": "integer" },
+        "mac": { "type": "string" }
+      }
+    }
+  }
+}

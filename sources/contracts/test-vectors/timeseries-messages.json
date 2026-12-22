@@ -1,0 +1,77 @@
+{
+  "description": "egradx-timeseries points messages (contracts/timeseries/README.md, section 8). error: the message is refused whole. Otherwise points: the usable points, in order, with the series id (a key becomes its UUIDv5), the time as an ISO-8601 instant in UTC, the value and the quality; skipped: points left out.",
+  "messages": [
+    {
+      "name": "ids and keys",
+      "message": "{\"orgId\": \"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\", \"points\": [{\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 21.5}, {\"key\": \"ahu-3/supply-temp\", \"ts\": \"2027-03-01T10:00:00.250+05:30\", \"value\": -3, \"quality\": 1}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:01:00Z\", \"value\": null, \"quality\": 3}]}",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "points": [
+        {
+          "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+          "ts": "2027-03-01T10:00:00Z",
+          "value": 21.5,
+          "quality": 0
+        },
+        {
+          "seriesId": "86a9c7f8-7f32-5b18-8358-dcaf8797e1d6",
+          "ts": "2027-03-01T04:30:00.250Z",
+          "value": -3.0,
+          "quality": 1
+        },
+        {
+          "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+          "ts": "2027-03-01T10:01:00Z",
+          "value": null,
+          "quality": 3
+        }
+      ],
+      "skipped": 0
+    },
+    {
+      "name": "bad points skipped",
+      "message": "{\"orgId\": \"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\", \"points\": [{\"seriesId\": \"not-a-uuid\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 1}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"key\": \"x\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 1}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"yesterday\", \"value\": 1}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:00:00Z\"}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": \"1\"}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 1, \"quality\": 9}, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 1, \"quality\": 1.5}, {\"key\": \"\", \"ts\": \"2027-03-01T10:00:00Z\", \"value\": 1}, 7, {\"seriesId\": \"251b6c17-95b1-5c3b-811f-bde69c347714\", \"ts\": \"2027-03-01T10:02:00Z\", \"value\": 2}]}",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "points": [
+        {
+          "seriesId": "251b6c17-95b1-5c3b-811f-bde69c347714",
+          "ts": "2027-03-01T10:02:00Z",
+          "value": 2.0,
+          "quality": 0
+        }
+      ],
+      "skipped": 9
+    },
+    {
+      "name": "not JSON",
+      "message": "{orgId:",
+      "error": true
+    },
+    {
+      "name": "an array",
+      "message": "[]",
+      "error": true
+    },
+    {
+      "name": "no orgId",
+      "message": "{\"points\": []}",
+      "error": true
+    },
+    {
+      "name": "bad orgId",
+      "message": "{\"orgId\": \"acme\", \"points\": []}",
+      "error": true
+    },
+    {
+      "name": "points not an array",
+      "message": "{\"orgId\": \"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\", \"points\": {}}",
+      "error": true
+    },
+    {
+      "name": "empty points",
+      "message": "{\"orgId\": \"0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b\", \"points\": []}",
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "points": [],
+      "skipped": 0
+    }
+  ]
+}

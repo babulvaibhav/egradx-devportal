@@ -1,0 +1,71 @@
+---
+title: Send a guarded write
+description: Write a setpoint to a BACnet or Modbus point through the packs' command path — your app's guard first, then the probe's checks (writes on, allowed network, priority, envelope, link watched), original value kept, read-back, the answer as egradx-control-command/1, and a relinquish to hand the point back.
+---
+
+<Parity id="probe.bacnet" />
+
+An operator lowers an air handler's supply setpoint from 15.0 to 14.5 °C. Your app checks the command (who may, anti-short-cycle, rate of change, approvals); the probe checks it again, because the plant must stay safe even if the cloud is wrong. The [BACnet](/docs/guides/bacnet#write-the-command-path) and [Modbus](/docs/guides/modbus#write-the-command-path) packs share one command path and one answer.
+
+## 1. Turn writes on, for that probe
+
+On the pack's settings, turn **Allow writes** on. For BACnet, leave **Most urgent write priority** at 8: priorities 1 to 7 belong to life safety and people at the panel, and are refused. **Watchdog** (120 seconds) says how long the probe keeps a held point once it has lost the app.
+
+## 2. Send the command as work
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.bacnet.write-command", "probeId": "'"$PROBE_ID"'",
+        "parameters": { "command": {
+          "commandId": "c-2026-12-23-0042", "action": "write",
+          "point": { "device": "192.168.30.12", "object": "analog-value:7", "property": "present-value" },
+          "value": 14.5, "priority": 8, "envelope": { "min": 12, "max": 16 },
+          "hold": true, "originalValue": 15.0 } },
+        "correlation": "command/c-2026-12-23-0042" }'
+```
+
+- The sample is **lightweight with `runOffline: false`**: a write is sent now or refused (`PROBE_NOT_ONLINE`), never run late.
+- **`commandId`** is your command's id. Sending it again answers with the first result (`duplicate: true`) and writes nothing, so a retry is safe.
+- **`envelope`** is required: `{min, max}` in the units people see, or `{allowed: [...]}` for states.
+- **`hold: true`** keeps the point in the probe's held store, guarded by the watchdog, until you relinquish it.
+- Modbus is the same with `pack.egradx.modbus.write-command` and a Modbus point (`host`, `unit`, `table`, `address`, `type`, `scale`), without `priority`.
+
+## 3. Read the answer
+
+The run's result is `egradx-control-command/1` (`contracts/probe/control-command.schema.json`):
+
+```json
+{ "schema": "egradx-control-command/1", "commandId": "c-2026-12-23-0042", "action": "write", "protocol": "bacnet",
+  "state": "done", "message": "Written at priority 8 and read back; held until relinquished or until the watchdog relinquishes it.", "value": 14.5, "priority": 8,
+  "hold": true, "originalValue": 15.0, "readBefore": 15.0, "readBack": 14.5, "holds": 1, "at": "2026-12-23T09:12:04Z" }
+```
+
+```java title="CommandResults.java"
+@Override
+public void finished(EgradxProbeResult result) {
+    JsonNode answer = result.result();
+    switch (answer.path("state").asText()) {
+        case "done" -> commands.markDone(answer.path("commandId").asText(), answer.path("readBack"));
+        case "refused" -> commands.markRefused(answer.path("commandId").asText(), answer.path("code").asText(), answer.path("message").asText());
+        default -> commands.markFailed(answer.path("commandId").asText(), answer.path("code").asText(), answer.path("message").asText());
+    }
+}
+```
+
+`refused` means nothing was sent (`writes_off`, `not_allowed`, `priority_not_allowed`, `no_envelope`, `out_of_envelope`, `link_down`, `link_unwatched`, `too_many_holds`); `failed` means the device refused it (`device_error`) or reads back another value (`readback_mismatch`; for BACnet, often a more urgent priority in control). Show the `message` to the operator: it says what to do next.
+
+## 4. Hand the point back
+
+```json
+{ "commandId": "c-2026-12-23-0043", "action": "relinquish",
+  "point": { "device": "192.168.30.12", "object": "analog-value:7", "property": "present-value" }, "priority": 8 }
+```
+
+BACnet writes Null at the priority, so the schedule or the next priority takes over; Modbus writes the original value back. Both drop the hold. If the probe loses the app instead, the watchdog does the same for every hold after 120 seconds and queues a `failover` event, which the next poll result carries: raise a major alarm on it.
+
+## Rules
+
+- Never write from a script of your own: only `command()` through the pack's `write-command`, with an envelope.
+- Keep your own guard (anti-short-cycle, rate of change, approvals) in the app; the probe's checks are the last line, not the only one.
+- Use a new `commandId` per command and the same one for its retries.

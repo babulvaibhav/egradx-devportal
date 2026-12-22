@@ -1,0 +1,141 @@
+---
+title: SCIM provisioning
+description: Java. egradx-scim is a SCIM 2.0 server on the identity service — an organization's Entra ID, Okta or Google creates, updates and deprovisions its users and groups in egradx-auth, groups give roles, and deprovisioning deactivates, never erases.
+---
+
+<Parity id="auth.scim" />
+
+## What it is
+
+A customer with a few thousand people does not invite them one by one, nor remember to remove the ones who leave. Their identity provider already knows: with SCIM 2.0 (RFC 7643 and 7644) it pushes every change to your application. `egradx-scim` is that server, on top of egradx-auth:
+
+- **Users** created, changed and deprovisioned by the organization's provider; the SCIM id is the egradx-auth account id.
+- **Groups** kept as the provider sends them, each optionally **mapped to a role** (an organization role or an app role), so people get the right role from the groups they are in.
+- **Deprovisioning deactivates; nothing is erased.** Audit history stays, and so do the person's other organizations.
+- **The provider's quirks handled:** Entra ID's capitalised PATCH operations and member removal by value list, Okta's path-less PATCH, `"False"` as text, attributes it doesn't keep accepted and ignored.
+- **The full filter grammar** (`eq ne co sw ew gt ge lt le pr and or not`, parentheses, value paths), `startIndex` and `count` pages, weak ETags with `If-Match`.
+- **The provider's token is a service-account key** of the organization: hashed, shown once, revocable, with an expiry and allowed networks, all from [service accounts](/docs/guides/service-accounts).
+
+It is a Java module of its own, `egradx-scim`, added 2026-12-23; it arrives with the next republish. It runs where egradx-auth runs (the identity service). The rules are `contracts/scim/README.md`, with `contracts/test-vectors/scim-filter.json` for Node and Python to follow; they are not built yet. It pairs with per-organization [single sign-on](/docs/guides/single-sign-on): SSO signs people in, SCIM keeps the list of them current.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-scim</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  scim:
+    enabled: true            # off by default; only where egradx-auth runs
+```
+
+Its tables (`egradx_scim_user`, `egradx_scim_group`, `egradx_scim_group_member`) are migrated with the history table `egradx_scim_schema_history`, with no foreign keys to egradx-auth's tables, so the two migrate in either order.
+
+## Connecting a provider
+
+1. An organization administrator creates a **service account** (`/egradx/auth/my/service-accounts`) whose role holds `egradx.scim.provision`: the Admin role has it. The account can give only roles whose permissions it holds (egradx-auth's grant rule), so the Admin role lets groups give any organization role.
+2. They make a **key** for it (`egx_…`); a client-credentials access token of the same account also works.
+3. In the provider:
+
+| Provider | Base URL field | Token field |
+|---|---|---|
+| Entra ID | Tenant URL: `https://id.example.com/api/egradx/scim/v2` | Secret Token: the key |
+| Okta | SCIM connector base URL: the same | HTTP Header, Bearer: the key |
+| Google, others | the SCIM 2.0 base URL | the bearer token |
+
+The discovery endpoints (`/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`) need no key, since some providers probe them first. The routes belong to the licence feature `egradx.scim`.
+
+## Users
+
+| SCIM | egradx-auth |
+|---|---|
+| `id` | the account id |
+| `userName` (unique in the organization, ignoring case) | the username of a new account |
+| `emails` (primary, else first `work`, else first) | the account's email; else `userName` when it is an address; neither is refused |
+| `displayName`, else `name.formatted`, else given and family names, else `userName` | the display name |
+| `active` | see deprovisioning |
+| `externalId`, `name.*` | kept by egradx-scim only |
+| `groups` | read-only, from the groups' members |
+
+- **Create:** a new account has **no password**; the person signs in through the organization's provider or an emailed code. It holds the **default role** (`default-role`, `Member`, made without permissions if missing).
+- **An account with that email exists:** a member of the organization is linked; anyone else is refused (409 `uniqueness`) unless `adopt-other-accounts` is on, so one organization's provider cannot pull another organization's people in by asserting their email.
+- **Profile changes** reach the account only while this organization is its only one; the SCIM view keeps the provider's values either way.
+- **Deprovisioning** (`active: false`, or `DELETE`): when this organization is the account's only one, the account is deactivated and every session ends on its next request; otherwise only the membership here is removed. `active: true` undoes it. After `DELETE` the user is gone from SCIM (404) and a later `POST` with the same email links the account again.
+- **People invited by hand** are outside SCIM until the provider creates them, then linked by email.
+
+## Groups give roles
+
+```bash
+# an administrator maps the provider's "Field Engineers" group to the app role Technician
+curl -X PUT https://id.example.com/api/egradx/scim/admin/groups/$GROUP \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"roleId": "'$TECHNICIAN_ROLE'", "priority": 10}'
+```
+
+- `GET /egradx/scim/admin/groups` lists every SCIM group with its role, app, priority and members; `PUT /egradx/scim/admin/groups/{groupId}` maps, re-prioritises or unmaps (`"roleId": null`). Both need `egradx.scim.manage` and answer in the [error envelope](/docs/reference/errors); the administrator must hold the role's permissions (`PERMISSION_NOT_HELD`).
+- **By name:** a new group named like an organization role (ignoring case) maps to it at once (`map-groups-by-name`).
+- **Which role wins:** the mapped group with the lowest `priority` (default 100), then by name; in no mapped group, the default role.
+- **Only once mapped:** SCIM decides organization roles only after some group is mapped to an organization role, and app roles only for apps some group gives a role of, so turning SCIM on never resets roles administrators set.
+- Roles are worked out again when a user is created or reactivated, when a mapped group's members change or it is deleted, and for every SCIM user when a mapping changes.
+- **App roles** are given as the system caller `scim` with exactly the permissions involved, on the authority of the administrator's checked mapping, because a service account cannot hold app permissions.
+
+## The endpoints
+
+Under `/egradx/scim/v2`, `application/scim+json`: `GET`, `POST /Users` and `/Groups`; `GET`, `PUT`, `PATCH`, `DELETE /Users/{id}` and `/Groups/{id}`, with `filter`, `startIndex` (1-based), `count` (default 100, at most 200), `attributes`, `excludedAttributes`, and `If-Match` (412 on a stale version). A group's PATCH answers without `members` unless `attributes=members`. Not supported, and declared so: bulk, sort, change password, `/Me`, `POST /.search`. SCIM 2.0 is the contract, so there is no OpenAPI file; the rules are in `contracts/scim/README.md`.
+
+**Errors on the SCIM endpoints** use SCIM's error schema, which providers read, not the egradx envelope:
+
+```json
+{ "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"], "status": "409", "scimType": "uniqueness", "detail": "…" }
+```
+
+`scimType` is one of `invalidFilter`, `invalidPath`, `invalidSyntax`, `invalidValue`, `mutability`, `noTarget`, `uniqueness`; 401 adds `WWW-Authenticate: Bearer`. egradx-auth's refusals map to 403 (the grant rule), 409, 404 and 400. No new egradx error codes.
+
+## Who may do what
+
+| Permission | Allows | In every organization's Admin |
+|---|---|---|
+| `egradx.scim.provision` | provision the organization's users and groups (the provider's service account) | yes |
+| `egradx.scim.manage` | see SCIM groups and choose the role each gives | yes |
+
+**Audit:** egradx-auth records every account, membership and role change as for an administrator; SCIM adds who did it:
+
+| Action | When |
+|---|---|
+| `scim.user.provisioned` | a user created or linked (`adopted`, `active`) |
+| `scim.user.deprovisioned`, `scim.user.reactivated` | `active` turned off or on |
+| `scim.user.deleted` | `DELETE` of a user |
+| `scim.group.created`, `scim.group.deleted` | a group created or deleted |
+| `scim.group.members_changed` | members `added`, `removed` |
+| `scim.group.mapped` | an administrator mapped a group (`roleId`, `priority`) |
+
+## Configuration
+
+| Key (`egradx.scim.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the SCIM endpoints on |
+| `default-role` | `Member` | the organization role of SCIM users no mapped group gives one; made without permissions if missing |
+| `adopt-other-accounts` | `false` | link an existing account outside the organization by email (adding it) |
+| `map-groups-by-name` | `true` | map a new group named like an organization role to it |
+| `default-count`, `max-results` | `100`, `200` | page sizes |
+| `schema.migrate` | `true` | apply the tables at start |
+
+All keys are on [configuration](/docs/reference/configuration#scim-provisioning-egradx-scim).
+
+## Guarantees and limits
+
+- **Same grammar in every language:** filters and PATCH paths are pinned by `contracts/test-vectors/scim-filter.json`.
+- **Organizations apart:** the token's organization is the only one a provider sees or changes.
+- **Never erased:** deprovisioning and `DELETE` deactivate or remove a membership; audit history stays.
+- People in several organizations lose their membership here, not their account, when deprovisioned, and come back with the default role, then the role from their groups.
+- `adopt-other-accounts` is per deployment, not per organization.
+- **Not yet:** bulk, sort, `/Me`; a dedicated key type for SCIM tokens; Node and Python.
+
+## See also
+
+- [Recipe: provision users from Entra ID or Okta](/docs/recipes/provision-users-from-entra-id-or-okta)
+- [Single sign-on](/docs/guides/single-sign-on) · [Service accounts](/docs/guides/service-accounts) · [Identity](/docs/guides/identity) · [Configuration](/docs/reference/configuration#scim-provisioning-egradx-scim)

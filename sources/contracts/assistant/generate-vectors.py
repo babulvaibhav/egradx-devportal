@@ -464,7 +464,8 @@ write("assistant-call-marker.json", {
 # ---------------------------------------------------------------- resolution
 USER_MSG = "The assistant isn't set up for your organization yet. Ask your administrator."
 ADMIN_MSG = "Choose a provider and model, and add your organization's key, under Administration → Assistant."
-PROV_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "azure-openai": "Azure OpenAI", "ollama": "Ollama"}
+PROV_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "azure-openai": "Azure OpenAI", "ollama": "Ollama", "ione-ai-gateway": "ione-ai-gateway"}
+ENDPOINT_REQUIRED = {"azure-openai", "ione-ai-gateway"}  # P3: no address of their own
 def refused_msg(p): return f"Your organization's {PROV_NAME[p]} key was refused (invalid or revoked). An administrator can replace it under Administration → Assistant."
 def resolve(app, org):
     if org.get("provider"): prov, chat, light = org["provider"], org["chatModel"], org.get("lightModel")
@@ -475,6 +476,8 @@ def resolve(app, org):
     if prov == "ollama":
         if not app.get("endpoints", {}).get("ollama"): return {"state": "not_configured", "reason": "no-endpoint", "provider": prov}
         return {"state": "ready", "provider": prov, "chatModel": chat, "lightModel": light, "keySource": "none"}
+    if prov in ENDPOINT_REQUIRED and not app.get("endpoints", {}).get(prov):
+        return {"state": "not_configured", "reason": "no-endpoint", "provider": prov}
     okey = org.get("keys", {}).get(prov)
     if okey:
         if okey == "refused": return {"state": "key_refused", "provider": prov, "errorCode": "ASSISTANT_KEY_REFUSED", "message": refused_msg(prov)}
@@ -501,6 +504,12 @@ rc = [
  ("models outside the app-key list are fine on the organization's key", {**APPB, "appKeyModels": ["claude-haiku-5-5"]}, {"provider": "anthropic", "chatModel": "claude-opus-5-5", "keys": {"anthropic": "active"}}),
  ("ollama needs its endpoint, not a key", {**APPB, "endpoints": {"ollama": "http://ollama.internal:11434"}}, {"provider": "ollama", "chatModel": "a-local-model"}),
  ("ollama without an endpoint", APPB, {"provider": "ollama", "chatModel": "a-local-model"}),
+ # P3: ione-ai-gateway and Azure OpenAI need the operator's endpoint as well as a key (the organization's or the app's).
+ ("the gateway with its endpoint, on the app's key", {**APPB, "providersEnabled": ["anthropic", "ione-ai-gateway"], "appKeys": ["ione-ai-gateway"], "endpoints": {"ione-ai-gateway": "https://ai-gateway.internal/v1"}}, {"provider": "ione-ai-gateway", "chatModel": "claude-sonnet-5-5"}),
+ ("the gateway with its endpoint, the organization's own key", {**APPB, "providersEnabled": ["ione-ai-gateway"], "appKeys": [], "endpoints": {"ione-ai-gateway": "https://ai-gateway.internal/v1"}}, {"provider": "ione-ai-gateway", "chatModel": "claude-sonnet-5-5", "keys": {"ione-ai-gateway": "active"}}),
+ ("the gateway without an endpoint", {**APPB, "providersEnabled": ["ione-ai-gateway"], "appKeys": ["ione-ai-gateway"]}, {"provider": "ione-ai-gateway", "chatModel": "claude-sonnet-5-5"}),
+ ("azure openai without an endpoint", {**APPB, "providersEnabled": ["azure-openai"], "appKeys": []}, {"provider": "azure-openai", "chatModel": "a-deployment", "keys": {"azure-openai": "active"}}),
+ ("the gateway endpoint but no key", {**APPB, "providersEnabled": ["ione-ai-gateway"], "appKeys": [], "endpoints": {"ione-ai-gateway": "https://ai-gateway.internal/v1"}}, {"provider": "ione-ai-gateway", "chatModel": "claude-sonnet-5-5"}),
 ]
 rcases = []
 for name, app, org in rc:

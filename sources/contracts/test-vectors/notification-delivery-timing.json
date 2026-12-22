@@ -1,0 +1,180 @@
+{
+  "description": "egradx-notification quiet hours and digests (docs/notification/plan.md, 'Quiet hours, digests, on-call and escalation'). Each case: the person's settings and their organization's in the stored shape (timeZone, quietHours {start, end}, dailyDigestAt, digests [{type, channel?, frequency}]), merged person over organization; the platform defaults when neither chose; the send (type, channel, priority, what the type or request allows) at 'now'. expected: outcome SEND, HOLD (queued now, first attempt at 'at') or DIGEST (collected, released at 'at', with 'frequency'). Quiet hours run from start (inclusive) to end (exclusive) in the zone, past midnight when start is after end. CRITICAL always sends. A digest rule's type '*' matches every type and a missing channel every channel; the most specific rule decides. Voice is never digested. A digest due inside quiet hours waits for their end. HOURLY is the next top of the hour in the zone, DAILY the next dailyDigestAt, both strictly after now.",
+  "defaults": {
+    "timeZone": "UTC",
+    "dailyDigestAt": "08:00"
+  },
+  "cases": [
+    {
+      "why": "nothing chosen: sends",
+      "person": {},
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T18:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "inside overnight quiet hours in the person's zone: held to their end the next morning",
+      "person": { "timeZone": "Asia/Kolkata", "quietHours": { "start": "22:00", "end": "07:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-03-10T18:00:00Z",
+      "expected": { "outcome": "HOLD", "at": "2026-03-11T01:30:00Z" }
+    },
+    {
+      "why": "after midnight, still inside: held to the end the same morning",
+      "person": { "timeZone": "Asia/Kolkata", "quietHours": { "start": "22:00", "end": "07:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "HIGH",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-03-10T20:00:00Z",
+      "expected": { "outcome": "HOLD", "at": "2026-03-11T01:30:00Z" }
+    },
+    {
+      "why": "CRITICAL is the urgent override",
+      "person": { "timeZone": "Asia/Kolkata", "quietHours": { "start": "22:00", "end": "07:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "CRITICAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T18:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "a type that does not hold during quiet hours sends",
+      "person": { "timeZone": "Asia/Kolkata", "quietHours": { "start": "22:00", "end": "07:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": false, "digest": false },
+      "now": "2026-03-10T18:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "a same-day window: one second before its end is inside",
+      "person": { "quietHours": { "start": "13:00", "end": "14:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "sms", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-03-10T13:59:59Z",
+      "expected": { "outcome": "HOLD", "at": "2026-03-10T14:00:00Z" }
+    },
+    {
+      "why": "the end itself is outside",
+      "person": { "quietHours": { "start": "13:00", "end": "14:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "sms", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-03-10T14:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "the organization's quiet hours and zone apply when the person chose none",
+      "person": {},
+      "organization": { "timeZone": "Europe/London", "quietHours": { "start": "20:00", "end": "08:00" } },
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-07-01T19:30:00Z",
+      "expected": { "outcome": "HOLD", "at": "2026-07-02T07:00:00Z" }
+    },
+    {
+      "why": "hourly digest: the next top of the hour in a half-hour zone",
+      "person": { "timeZone": "Asia/Kolkata", "digests": [ { "type": "order.shipped", "frequency": "HOURLY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": false, "digest": true },
+      "now": "2026-03-10T10:10:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-10T10:30:00Z", "frequency": "HOURLY" }
+    },
+    {
+      "why": "daily digest across the start of daylight saving time",
+      "person": { "timeZone": "America/New_York", "dailyDigestAt": "08:00", "digests": [ { "type": "*", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "LOW",
+      "allowed": { "quietHours": false, "digest": true },
+      "now": "2026-03-07T14:00:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-08T12:00:00Z", "frequency": "DAILY" }
+    },
+    {
+      "why": "daily digest with the platform's zone and time; exactly at the time means tomorrow",
+      "person": { "digests": [ { "type": "*", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T08:00:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-11T08:00:00Z", "frequency": "DAILY" }
+    },
+    {
+      "why": "a rule for another channel does not match",
+      "person": { "digests": [ { "type": "order.shipped", "channel": "sms", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T12:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "the most specific rule decides, whatever order they were given in",
+      "person": { "digests": [ { "type": "*", "frequency": "DAILY" }, { "type": "order.shipped", "channel": "email", "frequency": "IMMEDIATE" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T12:00:00Z",
+      "expected": { "outcome": "SEND" }
+    },
+    {
+      "why": "every rule of the person's is consulted before any of the organization's",
+      "person": { "digests": [ { "type": "*", "frequency": "HOURLY" } ] },
+      "organization": { "digests": [ { "type": "order.shipped", "channel": "email", "frequency": "DAILY" } ] },
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T12:15:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-10T13:00:00Z", "frequency": "HOURLY" }
+    },
+    {
+      "why": "the organization's rule applies to what the person's rules do not match",
+      "person": { "digests": [ { "type": "invoice.due", "frequency": "HOURLY" } ] },
+      "organization": { "digests": [ { "type": "order.shipped", "frequency": "DAILY" } ] },
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T12:15:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-11T08:00:00Z", "frequency": "DAILY" }
+    },
+    {
+      "why": "a digest due inside quiet hours waits for their end",
+      "person": { "dailyDigestAt": "06:00", "quietHours": { "start": "22:00", "end": "07:00" }, "digests": [ { "type": "*", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T12:00:00Z",
+      "expected": { "outcome": "DIGEST", "at": "2026-03-11T07:00:00Z", "frequency": "DAILY" }
+    },
+    {
+      "why": "a type that may not be digested is only held",
+      "person": { "quietHours": { "start": "22:00", "end": "07:00" }, "digests": [ { "type": "*", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": false },
+      "now": "2026-03-10T23:00:00Z",
+      "expected": { "outcome": "HOLD", "at": "2026-03-11T07:00:00Z" }
+    },
+    {
+      "why": "voice is never digested, only held",
+      "person": { "quietHours": { "start": "22:00", "end": "07:00" }, "digests": [ { "type": "*", "frequency": "DAILY" } ] },
+      "organization": {},
+      "type": "order.shipped", "channel": "voice", "priority": "NORMAL",
+      "allowed": { "quietHours": true, "digest": true },
+      "now": "2026-03-10T23:00:00Z",
+      "expected": { "outcome": "HOLD", "at": "2026-03-11T07:00:00Z" }
+    },
+    {
+      "why": "a type that may be digested but not held sends inside quiet hours when no rule digests it",
+      "person": { "quietHours": { "start": "22:00", "end": "07:00" } },
+      "organization": {},
+      "type": "order.shipped", "channel": "email", "priority": "NORMAL",
+      "allowed": { "quietHours": false, "digest": true },
+      "now": "2026-03-10T23:00:00Z",
+      "expected": { "outcome": "SEND" }
+    }
+  ]
+}

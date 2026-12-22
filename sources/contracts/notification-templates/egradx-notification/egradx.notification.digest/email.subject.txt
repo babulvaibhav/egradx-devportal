@@ -1,0 +1,1 @@
+Your {{#if period}}{{period}} {{/if}}summary: {{count}} updates

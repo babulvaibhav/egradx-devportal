@@ -1,0 +1,177 @@
+{
+  "description": "egradx-mqtt hook decisions (contracts/mqtt/README.md, section 4). Given the service account and the device table (secret hashes are SHA-256 hex of the secret's UTF-8), each auth case gives EMQX's result and is_superuser; each acl case its result. 'previousValid': the previous secret is within its grace period.",
+  "service": {
+    "username": "facilitq-telemetry",
+    "password": "service-pass"
+  },
+  "devices": [
+    {
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-17",
+      "secret": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "previous": "old-secret-abcdefghijklmnopqrstuvwxyz0123456",
+      "previousValid": true
+    },
+    {
+      "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+      "deviceId": "meter-18",
+      "secret": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "previous": "old-secret-abcdefghijklmnopqrstuvwxyz0123456",
+      "previousValid": false
+    }
+  ],
+  "hashes": [
+    {
+      "secret": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "sha256": "5614206221e256b55552fd9afb1d6397ba856b4e554e7868d6dd87cb07151121"
+    },
+    {
+      "secret": "ü",
+      "sha256": "607474ca475a9724d7360aba71a56d5df77e61350e3f724cfa1f46e857e2d85f"
+    }
+  ],
+  "auth": [
+    {
+      "name": "device",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "allow",
+      "is_superuser": false
+    },
+    {
+      "name": "device, suffixed client id",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17-gw2",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "allow",
+      "is_superuser": false
+    },
+    {
+      "name": "previous secret in grace",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "old-secret-abcdefghijklmnopqrstuvwxyz0123456",
+      "result": "allow",
+      "is_superuser": false
+    },
+    {
+      "name": "previous secret after grace",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-18",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-18",
+      "password": "old-secret-abcdefghijklmnopqrstuvwxyz0123456",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "wrong secret",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCMx",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "no password",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": null,
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "other client id",
+      "clientid": "meter-17",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "client id with empty suffix",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17-",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "client id of another device",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-18",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "unknown device",
+      "clientid": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-99",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-99",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "same device id, other organisation",
+      "clientid": "7c9e6679-7425-40de-944b-e07fc1f90ae7:meter-17",
+      "username": "7c9e6679-7425-40de-944b-e07fc1f90ae7:meter-17",
+      "password": "q8Xh0Z1rV5mJ2bLw9cTn4KfYp7sGd3eAu6iHoRkBxCM",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "service",
+      "clientid": "facilitq-telemetry-1a2b3c4d",
+      "username": "facilitq-telemetry",
+      "password": "service-pass",
+      "result": "allow",
+      "is_superuser": true
+    },
+    {
+      "name": "service, wrong password",
+      "clientid": "x",
+      "username": "facilitq-telemetry",
+      "password": "nope",
+      "result": "deny",
+      "is_superuser": false
+    },
+    {
+      "name": "not ours",
+      "clientid": "dashboard",
+      "username": "admin",
+      "password": "x",
+      "result": "ignore",
+      "is_superuser": false
+    }
+  ],
+  "acl": [
+    {
+      "name": "service publishes a command",
+      "username": "facilitq-telemetry",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/cmd/1",
+      "result": "allow"
+    },
+    {
+      "name": "device telemetry",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-17/telemetry",
+      "result": "allow"
+    },
+    {
+      "name": "device into another device",
+      "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:meter-17",
+      "action": "publish",
+      "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/meter-18/telemetry",
+      "result": "deny"
+    },
+    {
+      "name": "not ours",
+      "username": "admin",
+      "action": "subscribe",
+      "topic": "#",
+      "result": "deny"
+    }
+  ]
+}

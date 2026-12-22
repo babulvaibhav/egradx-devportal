@@ -497,7 +497,7 @@ The emails are [notification types](/docs/reference/notification-types) of the S
 - **Round trips and codes expire**: a round trip after 10 minutes, a code after 10 minutes. The hourly clean-up deletes them.
 - **`POST /egradx/auth/register` is deprecated.** It makes an account in no organization, and answers `SIGNUP_DISABLED` unless `signup.legacy-register` is on. Use sign-up.
 - **A second factor** follows a password or an emailed code when the person has turned it on or their organization requires it; provider sign-ins are never asked ([two-factor sign-in](/docs/guides/two-factor)).
-- **Not yet:** single sign-on per organization (each organization bringing its own provider), SAML.
+- **Single sign-on per organization** (each organization bringing its own OpenID Connect or SAML 2.0 provider) is in Java since 2026-12-23: see [single sign-on per organization](/docs/guides/single-sign-on). Not yet in Node and Python.
 
 ## In OIM
 
