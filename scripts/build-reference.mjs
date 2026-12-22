@@ -44,10 +44,10 @@ const written = [];
   const known = JSON.parse(readFileSync(path.join(app, 'data', 'error-codes.json'), 'utf8')).codes;
   const groups = [
     ['GenericErrorCode', 'Generic: every module, every language', 'Answered for the generic cases everywhere — use them for your own endpoints too.'],
-    ['AuthErrorCode', 'Sign-in & identity', 'From `/egradx/auth/**`.'],
+    ['AuthErrorCode', 'Sign-in & identity', 'From `/egradx/auth/**`. `IMPORT_DELIVERY_UNAVAILABLE` comes from the admin import, in Java for now ([importing users](/docs/guides/importing-users)).'],
     ['NotificationErrorCode', 'Notifications', 'From `/egradx/notifications/**`, and from `send(...)` in your code.'],
     ['AuditErrorCode', 'Audit trail', 'The audit trail answers with the generic codes only.'],
-    ['FilesErrorCode', 'File storage', 'From `/egradx/files/**` and `/egradx/auth/my/profile/photo`. Also the generic `NOT_FOUND`, `ACCESS_DENIED` and `NOT_AUTHENTICATED`.'],
+    ['FilesErrorCode', 'File storage', 'From `/egradx/files/**` and `/egradx/auth/my/profile/photo`. Also the generic `NOT_FOUND`, `ACCESS_DENIED` and `NOT_AUTHENTICATED`. `FILE_CHECKSUM_MISMATCH`, `FILE_STAGING_NOT_FOUND` and `FILE_LOCK_UNSUPPORTED` are raised to your code by `EgradxFileService` (staging and locks, Java for now; [files](/docs/guides/files#staging-then-promote-java)); `FILE_LOCKED` also answers `DELETE /egradx/files/{id}`.'],
     ['ProbeErrorCode', 'Probe service', 'What the [probe service](/docs/guides/probes) answers probes with over gRPC. Here **Status** is the gRPC status; the code travels in the `egradx-error-code` trailer, as every gRPC error does ([serve gRPC](/docs/guides/grpc#status-codes)), and in `close` on an open stream. The admin API, `/egradx/probe/**`, answers with the generic codes, and `PROBE_NOT_ONLINE` (HTTP 409) to lightweight work no connected probe can take ([sending work to probes](/docs/guides/probe-work#standard-or-lightweight)). `PROBE_FILE_REFUSED` is a file a script uploaded that the hub will not store ([probe results](/docs/guides/probe-results#refused-files)).'],
     ['AssistantErrorCode', 'Assistant (contract only)', 'From `/egradx/assistant/**`, which is designed and not built yet: the codes are fixed now so all three languages answer alike when it ships ([the assistant](/docs/guides/assistant)).'],
     ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`. The `LICENSE_ORG_*` codes come from organization licences, in Java for now ([organization licences](/docs/guides/licensing#organization-licences-java)).'],
@@ -271,7 +271,7 @@ function readCatalog() {
 // ---- HTTP ----------------------------------------------------------------------------------------------------------
 {
   const apis = [
-    ['auth', 'Sign-in & identity', '/egradx/auth/**: sign-in, sessions, accounts, organizations, users, roles, invitations, profiles.'],
+    ['auth', 'Sign-in & identity', '/egradx/auth/**: sign-in, sessions, accounts, organizations, users, roles, invitations, profiles, and the platform\'s admin import of organizations, roles and users (Java for now; [importing users](/docs/guides/importing-users)).'],
     ['audit', 'Audit trail', '/egradx/audit/**: records, history, export, the action catalog.'],
     ['notification', 'Notifications', '/egradx/notifications/**: the inbox and its stream, preferences, and the administration of channels, templates and deliveries.'],
     ['files', 'File storage', '/egradx/files/**: uploads, the files of a record, downloads and deletes, and the profile photo.'],

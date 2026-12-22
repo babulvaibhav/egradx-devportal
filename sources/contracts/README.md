@@ -26,7 +26,8 @@ contracts/
 │   ├── asyncapi.yaml     event types, the CloudEvents envelope, and how each transport carries them
 │   └── schemas/          cloudevent.json (the envelope) and <type>.json (each type's data)
 ├── db/postgresql/        the tables each capability owns, as versioned migrations
-│   ├── auth/             V1–V5
+│   ├── auth/             V1–V14 (V14: admin import references)
+│   ├── files/            V1: files; V2: resumable uploads; V3: staging, encryption and record locks
 │   ├── audit/            V1
 │   ├── notification/     V1–V8
 │   ├── events/           V1: the event outbox and inbox; V2: ordering keys and the kept-for-replay table

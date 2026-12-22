@@ -431,3 +431,22 @@ here, so an app reads it the same whatever backend it runs on:
 
 The pack is signed with an app's publisher key (OIM's), not an EGRADX key, so its id is not `egradx.*`. The names
 `capabilities.json` gives the `itsm.*` capabilities stay; a hub names the pack that provides them from its catalogue.
+
+## Discovery, NetFlow and syslog, firewall results
+
+The P2 packs (probes/packs; decisions in docs/probe/packs-p2-decisions.md) give scripts bound objects whose results are
+pinned here:
+
+- **`discovery-assets.schema.json`**, `egradx-discovery-assets/1`: the discovery pack's (`egradx.discovery`)
+  `discovery.sweep()` and `discovery.host()`. Assets with stable ids (`ip:<address>`), what each was found by
+  (`icmp`, `tcp`, `dns`, `snmp`, `ssh`), open TCP services, SNMP system details, and from a host inventory its
+  operating system, addresses, listening ports and established connections. Secrets masked on the probe.
+- **`netflow-syslog.schema.json`**, `egradx-netflow-syslog/1`: the NetFlow and syslog pack's
+  (`egradx.netflow-syslog`) `netflowSyslog.drain()`. Parsed syslog messages, flow summaries per minute, counters for
+  everything received and dropped, and each listener's state.
+- **`firewall-rules.schema.json`**, `egradx-firewall-rules/1`: the firewall pack's (`egradx.firewall`)
+  `firewall.read()`. One device's rules in the normalised model (objects expanded), a SHA-256 of them, the device's
+  change log, and the changes since the previous read.
+
+Their capabilities, `discovery`, `netflow`, `syslog` and `firewall`, are not yet in `capabilities.json` (names outside
+it are allowed); adding them, with the packs' entries, is an owner decision (docs/probe/packs-p2-decisions.md).

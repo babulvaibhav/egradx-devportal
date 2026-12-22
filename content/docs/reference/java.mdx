@@ -15,6 +15,8 @@ The Java SDK's API is its javadoc, built from the source of every module with `m
 |---|---|
 | `com.egradx.auth` | `EgradxRoleService`, `EgradxOrganizationProvisioningService`, `EgradxUserService` |
 | `com.egradx.auth.security` | the caller: `EgradxTenantContextAccessor`, `EgradxAuthenticatedPrincipal` |
+| `com.egradx.auth.bulk` | `EgradxImportService`: the admin import and its set-password emails ([importing users](/docs/guides/importing-users)) |
+| `com.egradx.files` | `EgradxFileService` (also `stage`, `promote`, `discard`, `retain`, `legalHold`, `lockOf`), `EgradxStagedFileDto`, `EgradxFileLockDto`; `.spi`: `EgradxFileAccessPolicy`, `EgradxFileEncryptionPolicy` ([files](/docs/guides/files)) |
 | `com.egradx.audit`, `com.egradx.core.audit` | `EgradxAuditor`; `EgradxAuditEvent` and its builder |
 | `com.egradx.notification.messenger` | `EgradxMessenger`, `EgradxMessageRequest` |
 | `com.egradx.notification.template`, `.inbox`, `.spi` | `EgradxNotificationType`; `EgradxInAppMessage`; `EgradxNotificationChannel` for channels of your own |
@@ -33,6 +35,6 @@ The Java SDK's API is its javadoc, built from the source of every module with `m
 | `com.egradx.render` | `EgradxRenderer`, `EgradxRenderedDocument`, `EgradxTable`, `EgradxRenderBrandingProvider`, `EgradxPdfStamp`, `EgradxExportManifest`, `EgradxRenderStorage` ([documents and exports](/docs/guides/render)) |
 | `com.egradx.search` | `EgradxSearch`, `EgradxSearchDoc`, `EgradxSearchQuery`, `EgradxSearchAccess`, `EgradxSearchSource`; `.events`: `EgradxSearchEvents` ([search](/docs/guides/search)) |
 
-The last eleven packages were added on 2026-12-22; their javadoc joins the published one with the next republish.
+The last eleven packages were added on 2026-12-22, as were `com.egradx.auth.bulk` and the staging, encryption and lock classes of `com.egradx.files`; their javadoc joins the published one with the next republish.
 
 Most applications depend on `egradx-sdk` alone, which brings the others, plus `egradx-platform-events` when they publish events. Configuration keys are listed in [configuration](/docs/reference/configuration).

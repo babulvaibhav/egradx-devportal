@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/firewall-rules.schema.json",
+  "title": "Firewall rules (egradx-firewall-rules/1)",
+  "description": "What the firewall pack's firewall.read() gives, and so the result of a run of its read-fortigate sample (probes/packs/egradx-pack-firewall/src/pack/README.md): one device's rules in policy order in the normalised model every vendor reader produces, objects expanded, with a SHA-256 of the rules and, from the second read of a device on one probe, the changes since the previous read. Never holds a credential.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "device", "sha256", "rules", "objects", "changeLog", "changes", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-firewall-rules/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost", "reader"] },
+    "device": {
+      "type": "object",
+      "required": ["vendor", "host", "port"],
+      "properties": {
+        "vendor": { "type": "string" }, "host": { "type": "string" }, "port": { "type": "integer" }, "vdom": { "type": ["string", "null"] },
+        "hostname": { "type": "string" }, "serial": { "type": "string" }, "model": { "type": "string" }, "version": { "type": "string" }
+      }
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+    "objects": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+    "changeLog": {
+      "type": "array",
+      "description": "The device's own configuration-change entries, newest first; secrets masked.",
+      "items": { "type": "object", "properties": { "time": { "type": ["string", "null"] }, "user": { "type": ["string", "null"] }, "interface": { "type": ["string", "null"] }, "action": { "type": ["string", "null"] }, "path": { "type": "string" }, "object": { "type": ["string", "null"] }, "attributes": { "type": ["string", "null"] }, "message": { "type": ["string", "null"] } } }
+    },
+    "changes": {
+      "type": ["object", "null"],
+      "required": ["added", "removed", "changed", "moved", "summary", "unchanged"],
+      "properties": {
+        "added": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+        "removed": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+        "changed": { "type": "array", "items": { "type": "object", "required": ["id", "fields"], "properties": { "id": { "type": "string" }, "name": { "type": ["string", "null"] }, "fields": { "type": "object", "additionalProperties": { "type": "object", "required": ["before", "after"] } } } } },
+        "moved": { "type": "array", "items": { "type": "object", "required": ["id", "from", "to"] } },
+        "summary": { "type": "object", "required": ["added", "removed", "changed", "moved"] },
+        "unchanged": { "type": "boolean" },
+        "previousCollectedAt": { "type": "string" },
+        "previousSha256": { "type": "string" }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "address": { "type": "string", "description": "any, a CIDR, a first-last range, fqdn:<name>, geo:<country>, wildcard:<address/mask>, object:<name> or unresolved:<name>." },
+    "service": { "type": "string", "pattern": "^(any|(tcp|udp|sctp)/(any|\\d+(-\\d+)?)|icmp(v6)?(/\\d+)?|ip/\\d+|unresolved:.+)$" },
+    "rule": {
+      "type": "object",
+      "required": ["id", "position", "enabled", "action", "srcZones", "dstZones", "src", "dst", "services", "srcNegate", "dstNegate", "serviceNegate", "nat", "log", "srcObjects", "dstObjects", "serviceObjects"],
+      "properties": {
+        "id": { "type": "string" },
+        "position": { "type": "integer", "minimum": 1 },
+        "name": { "type": ["string", "null"] },
+        "enabled": { "type": "boolean" },
+        "action": { "enum": ["allow", "deny"] },
+        "srcZones": { "type": "array", "items": { "type": "string" } },
+        "dstZones": { "type": "array", "items": { "type": "string" } },
+        "src": { "type": "array", "items": { "$ref": "#/$defs/address" } },
+        "dst": { "type": "array", "items": { "$ref": "#/$defs/address" } },
+        "services": { "type": "array", "items": { "$ref": "#/$defs/service" } },
+        "srcNegate": { "type": "boolean" }, "dstNegate": { "type": "boolean" }, "serviceNegate": { "type": "boolean" },
+        "nat": { "type": "boolean" }, "log": { "type": "boolean" },
+        "schedule": { "type": ["string", "null"] }, "comment": { "type": ["string", "null"] },
+        "srcObjects": { "type": "array", "items": { "type": "string" } },
+        "dstObjects": { "type": "array", "items": { "type": "string" } },
+        "serviceObjects": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

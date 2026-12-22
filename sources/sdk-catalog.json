@@ -247,7 +247,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/operate/troubleshooting"
+      "docs": "/docs/guides/importing-users"
     },
     {
       "language": "java",
@@ -289,12 +289,15 @@
       "dir": "sdks/java/egradx-file-storage",
       "coordinate": "com.egradx:egradx-file-storage",
       "packaging": "jar",
-      "description": "File storage for applications on egradx-sdk: uploads, downloads and deletes, organization-scoped with permissions and an access check per application record, on local disk or any S3-compatible store, and profile photos.",
+      "description": "File storage for applications on egradx-sdk: uploads, downloads and deletes, organization-scoped with permissions and an access check per application record, on local disk or any S3-compatible store, and profile photos; staging then promote, streaming hashes, per-organization encryption with egradx-secrets and object lock for records.",
       "dependsOn": [
         "egradx-auth",
         "egradx-observability"
       ],
-      "optionalDependsOn": [],
+      "optionalDependsOn": [
+        "egradx-secrets",
+        "egradx-scheduler"
+      ],
       "version": "1.0.0",
       "role": "add-on",
       "docs": "/docs/guides/files"
@@ -1245,7 +1248,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/operate/troubleshooting"
+      "docs": "/docs/guides/importing-users"
     },
     {
       "language": "python",
@@ -1389,13 +1392,13 @@
       "coordinate": "@babulvaibhav/egradx-client",
       "version": "1.0.0",
       "private": false,
-      "description": "Framework-agnostic browser and Node client for applications built on the EGRADX SDK: typed API, sessions with token refresh, errors, and the notification inbox.",
+      "description": "Framework-agnostic browser and Node client for applications built on the EGRADX SDK: typed API, sessions with token refresh shared across tabs and with a shell's micro-frontends, errors, the notification inbox, live updates from egradx-realtime, and module federation helpers.",
       "dependsOn": [],
       "optionalDependsOn": [
         "axios"
       ],
       "role": "browser",
-      "docs": "/docs/operate/faq"
+      "docs": "/docs/guides/web"
     },
     {
       "language": "web",
@@ -1421,13 +1424,13 @@
       "coordinate": "@babulvaibhav/egradx-react",
       "version": "1.0.0",
       "private": false,
-      "description": "React bindings for @babulvaibhav/egradx-client: provider, session and auth hooks, the <Can> gate, the notification inbox, and hooks for the audit trail, notification administration and a person's own settings. Headless: no UI kit, router or query library.",
+      "description": "React bindings for @babulvaibhav/egradx-client: provider (shared by a shell with its micro-frontends), session and auth hooks, useTopic for egradx-realtime, module federation remotes with error boundaries, the <Can> gate, the notification inbox, and hooks for the audit trail, notification administration and a person's own settings. Headless: no UI kit, router or query library.",
       "dependsOn": [
         "@babulvaibhav/egradx-client"
       ],
       "optionalDependsOn": [],
       "role": "browser",
-      "docs": "/docs/operate/faq"
+      "docs": "/docs/guides/web"
     },
     {
       "language": "web",
@@ -1478,7 +1481,7 @@
       "dir": "probes/packs",
       "coordinate": "com.egradx:egradx-probe-packs",
       "packaging": "pom",
-      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation and Python, each a jar and a signed .egpack.",
+      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, and firewall rules, each a jar and a signed .egpack.",
       "dependsOn": [
         "egradx-probe-core"
       ],
@@ -1590,6 +1593,45 @@
       "version": "1.0.0",
       "role": "probe",
       "docs": "/docs/recipes/read-machines-with-the-itsm-pack"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-discovery",
+      "dir": "probes/packs/egradx-pack-discovery",
+      "coordinate": "com.egradx:egradx-pack-discovery",
+      "packaging": "jar",
+      "description": "The discovery pack, egradx.discovery (provides discovery): a rate-limited ping and TCP sweep over the network ranges its settings allow, reverse DNS, SNMP system details with the SNMP pack, and a fixed read-only inventory of Linux and Unix hosts over SSH with the SSH pack, as normalised asset records (egradx-discovery-assets/1) with secrets masked on the probe. A Maven dependency builds it into a specialised probe; target/egradx.discovery-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/network-discovery"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-netflow-syslog",
+      "dir": "probes/packs/egradx-pack-netflow-syslog",
+      "coordinate": "com.egradx:egradx-pack-netflow-syslog",
+      "packaging": "jar",
+      "description": "The NetFlow and syslog pack, egradx.netflow-syslog (provides netflow, syslog): listeners on the probe for NetFlow v5, v9 and IPFIX over UDP and for syslog (RFC 3164 and 5424) over UDP, TCP and TLS, each off until its port is set; messages parsed, flows summed per minute at the edge, both held in bounded buffers with drop counters until a scheduled script drains them upstream. JDK only. A Maven dependency builds it into a specialised probe; target/egradx.netflow-syslog-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/syslog-and-netflow"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-firewall",
+      "dir": "probes/packs/egradx-pack-firewall",
+      "coordinate": "com.egradx:egradx-pack-firewall",
+      "packaging": "jar",
+      "description": "The firewall pack, egradx.firewall (provides firewall): reads a firewall's policy, read-only, through its API (Fortinet FortiGate's REST API first; other vendors through the FirewallReader interface), expands address and service objects into a normalised rule model (egradx-firewall-rules/1), keeps the last read per device in the pack's data folder and gives the change since then, with the device's own configuration-change log. A Maven dependency builds it into a specialised probe; target/egradx.firewall-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/firewall-rules"
     },
     {
       "language": "probe",
@@ -1836,6 +1878,7 @@
     "EGRADX_RPM_IMAGE",
     "EGRADX_SECURITY_CRYPTO_PASSPHRASE",
     "EGRADX_SEED",
+    "EGRADX_SHARED_PACKAGES",
     "EGRADX_SIGNUP_MODE",
     "EGRADX_TAR_IMAGE",
     "EGRADX_TEST_KAFKA_BOOTSTRAP",

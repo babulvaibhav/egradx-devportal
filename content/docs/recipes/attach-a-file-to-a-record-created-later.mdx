@@ -1,0 +1,74 @@
+---
+title: Attach a file to a record created later
+description: Java. A delivery note uploaded on step one of a form, before the order exists — staged at once, promoted in the transaction that saves the order, gone by itself if the order is never saved.
+---
+
+<Parity id="files.staging" />
+
+The new-order form takes the delivery note on its first step; the order is saved on the last. Uploading the note "attached to nothing" and patching it later leaves orphans whenever someone gives up halfway. [Staging](/docs/guides/files#staging-then-promote-java) keeps the file aside until the order's transaction commits, and sweeps it after 24 hours otherwise. Java API only, in `egradx-file-storage` since 2026-12-22, arriving with the next republish.
+
+## 1. The caller
+
+`EgradxFileService` takes its caller as `EgradxFileService.Caller (userId, organizationId, authorities)`. Build it from the signed-in principal, as the SDK's own endpoints do:
+
+```java title="FileCallers.java"
+static EgradxFileService.Caller current() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    EgradxAuthenticatedPrincipal me = (EgradxAuthenticatedPrincipal) auth.getPrincipal();
+    Set<String> authorities = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+        .collect(Collectors.toUnmodifiableSet());
+    return new EgradxFileService.Caller(me.userId(), me.organizationId(), authorities);
+}
+```
+
+## 2. Stage the file when it arrives
+
+The form's own step endpoint takes the file and stages it, outside a transaction:
+
+```java title="OrderDraftController.java"
+@PostMapping(path = "/api/order-drafts/{draftId}/delivery-note", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+@PreAuthorize("hasAuthority('orders.write')")
+StagedNote stage(@PathVariable UUID draftId, @RequestPart("file") MultipartFile part) throws IOException {
+    EgradxStagedFileDto staged = files.stage(FileCallers.current(),
+        new EgradxFileService.Upload(part.getOriginalFilename(), part.getContentType(), part.getSize(), part.getInputStream()),
+        EgradxFileService.Stage.attachment());           // attached to nothing yet
+    drafts.rememberDeliveryNote(draftId, staged.id());
+    return new StagedNote(staged.id(), staged.name(), staged.size(), staged.expiresAt());
+}
+```
+
+- The upload's checks apply now: the content type, the scanners, `egradx.files.staging.max-size` (5 GB), and `egradx.file.write`. The record isn't known yet, so `attachedType` and `attachedId` are left to `promote` (they go together: both or neither).
+- The staging row commits at once, so the bytes are always found by the clean-up.
+- Show `expiresAt` if the form can stay open long: after it, the file must be sent again.
+
+## 3. Promote it with the order
+
+```java title="Orders.java"
+@Transactional
+public Order save(OrderForm form) {
+    Order order = orders.save(form.toOrder());
+    if (form.deliveryNoteId() != null) {
+        files.promote(FileCallers.current(), form.deliveryNoteId(), "order", order.getId().toString());
+    }
+    return order;
+}
+```
+
+- The file's row and its audit record (`files.file.uploaded`, `staged: true`) are written **in this transaction**; the bytes move to their final key **after it commits**. The file is readable at once.
+- If saving the order fails and rolls back, the staged file is untouched: the person corrects the form and saves again.
+- Promoting twice answers the same file, so a retried request is harmless.
+- `FILE_STAGING_NOT_FOUND` (404) means the staged file expired or isn't this person's: ask for the file again.
+
+## 4. Let go of an abandoned draft
+
+```java
+files.discard(FileCallers.current(), draft.deliveryNoteId());
+```
+
+Call it when the person cancels the draft. Forgotten drafts need nothing: the files clean-up removes staged files older than `egradx.files.staging.ttl` (24 hours), audited as `files.staging.swept`. With egradx-scheduler on, that clean-up runs as the scheduler job `egradx.files.cleanup`, on one instance at a time.
+
+## Rules
+
+- Never keep files in a temporary folder or a "pending files" table of your own; stage them.
+- Promote in the same transaction that saves the record, never after it.
+- `promote` with a type and id checks the record's [access policy](/docs/guides/files#the-access-check-for-your-records) as an upload would, so a person who may not add files to the order can't attach one this way either.

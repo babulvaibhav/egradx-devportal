@@ -1,0 +1,88 @@
+---
+title: Schedule a NetFlow and syslog drain
+description: Turn on a probe's syslog and flow listeners, point the devices at it, schedule the drain script every minute on that probe, and take each minute's messages and flow summaries in a result handler.
+---
+
+<Parity id="probe.netflow-syslog" />
+
+The branch's firewall and switches should send syslog and NetFlow to the probe in that branch, and your app should get them every minute. The [NetFlow and syslog pack](/docs/guides/syslog-and-netflow) listens; a script you schedule sends what arrived.
+
+## 1. Assign the pack with its ports
+
+On the **Capabilities** page, **Assign…** **NetFlow and syslog** to the one probe the devices will send to (not a whole cluster: devices send to one address), and set:
+
+| Setting | Value |
+|---|---|
+| `syslogUdpPort` | `5514` |
+| `syslogTlsPort` | `6514`, with `tlsKeyStore` (a `.p12` from the customer's PKI) and its password |
+| `netflowPort` | `2055` |
+| `allowedSenders` | `10.20.0.0/24` (the branch's devices) |
+
+From code, the same with `assign` ([capability packs](/docs/guides/capability-packs#in-code)):
+
+```java
+probePacks.assign(organizationId, EgradxProbePacks.Target.probe(probeId), "egradx.netflow-syslog",
+    new EgradxProbePacks.AssignRequest(null, false, false,
+        Map.of("syslogUdpPort", 5514, "netflowPort", 2055, "allowedSenders", "10.20.0.0/24")));
+```
+
+Within 15 seconds the ports open. Check with the pack's **Try it** (`listener-status`) or `egradx-probe doctor` on the machine: each listener is `listening`, or `failed` with the reason (another program has the port; 514 needs administrator rights on Linux, which is why 5514 is suggested).
+
+## 2. Open the machine's firewall and point the devices at it
+
+Allow the ports in the probe machine's own firewall for the devices' addresses (Windows Defender Firewall, firewalld or ufw). Then, on each device, send syslog to the probe's address on 5514 (UDP) or 6514 (TLS), and NetFlow or IPFIX to 2055.
+
+## 3. Schedule the drain every minute, on that probe
+
+Assigning the pack registered its samples as scripts. Send `pack.egradx.netflow-syslog.drain-every-minute` to the probe with a one-minute schedule:
+
+```sh
+curl -s -X POST "$API/egradx/probe/clusters/$CLUSTER_ID/work" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "script": "pack.egradx.netflow-syslog.drain-every-minute", "probeId": "'"$PROBE_ID"'",
+        "kind": "standard", "runOffline": true, "runTimeoutSeconds": 50,
+        "schedule": { "type": "cron", "cron": "5 * * * * ?" },
+        "correlation": "branch-17-telemetry" }'
+```
+
+- **`probeId`:** the drain must run where the listeners are; send one work per listening probe.
+- **`kind: standard`** so the work waits for the probe if it isn't connected when you send it. The sample's own default is `lightweight`, which is refused with `PROBE_NOT_ONLINE` while the probe is offline.
+- **`runOffline: true`** keeps draining while the app can't be reached: each run's result waits in the probe's encrypted outbox and arrives when it reconnects.
+- **`5 * * * * ?`** runs at five seconds past each minute, so the previous minute is finished. `runTimeoutSeconds` stays under the minute.
+- **Parameters** `maxSyslog` (5,000) and `maxFlows` (20,000) size each part. When more is waiting, the script sends further parts of the same run, up to ten.
+
+## 4. Take each minute in a handler
+
+```java title="TelemetryResults.java"
+@Component
+class TelemetryResults implements EgradxProbeResultHandler {
+
+    @Override
+    public String script() {
+        return "pack.egradx.netflow-syslog.drain-every-minute";
+    }
+
+    @Override
+    public void partial(EgradxProbePartial part) {
+        store(part.runId(), part.sequence(), part.data());      // an earlier part of a busy minute
+    }
+
+    @Override
+    public void finished(EgradxProbeResult result) {
+        store(result.runId(), -1, result.result());              // the last part
+    }
+
+    private void store(UUID runId, int sequence, JsonNode minute) {
+        // minute is egradx-netflow-syslog/1: syslog[], flows[], counters, listeners, notes.
+        // Insert keyed by (runId, sequence), so a redelivery changes nothing.
+    }
+}
+```
+
+Flow summaries are already per minute, exporter, client, server, port and protocol; add them up per minute on your side. Watch `counters` for drops (`syslogDroppedBufferFull`, `flowsDroppedTableFull`, `flowSetsWithoutTemplate`): raise the buffers, or drain more often if a minute holds more than the limits. See [handle probe results](/docs/recipes/handle-probe-results) for the handler's rules.
+
+## Rules
+
+- Never open a syslog or flow port in your app or ask devices to send outside the customer's network: the probe is the collector.
+- Set `allowedSenders` to the devices' networks when the probe's machine can be reached from elsewhere.
+- One drain work per listening probe, `standard`, every minute; don't poll `status()` instead.

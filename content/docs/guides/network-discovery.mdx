@@ -1,0 +1,121 @@
+---
+title: Discover your network
+description: The discovery pack (egradx.discovery) — sweeps of the network ranges an administrator allows, at a rate they set, with DNS names and SNMP details; Linux and Unix host inventory over SSH with fixed read-only commands; secrets masked on the probe; one asset record shape for your app.
+---
+
+<Parity id="probe.discovery" />
+
+## What it is
+
+An app that maps a customer's estate needs to know what is on the network: which addresses answer, what they run, how they connect. The **discovery pack** (`egradx.discovery`, module `egradx-pack-discovery` under `probes/packs`) does it from a [probe](/docs/guides/probes) inside that network:
+
+- **Sweeps** a range: a ping and a TCP connect on each port (opened and closed at once, nothing sent), then each answering address's DNS name and, with the [SNMP pack](/docs/recipes/poll-an-snmp-device) and a community, its system details.
+- **Host inventory** of Linux and Unix servers over SSH, with the [SSH pack](/docs/recipes/run-a-command-over-ssh): operating system, CPUs, memory, addresses, listening ports and established connections, from a fixed list of read-only commands.
+- **Safe by default:** nothing is scanned until an administrator sets **Allowed network ranges**, and every sweep and every host must lie inside them, checked before any packet is sent. The rate, the parallelism and the size of a sweep are capped by the settings; a script may go slower, never faster.
+- **Secrets masked on the probe**, before anything is sent: passwords, secrets, tokens, keys, SNMP communities, URL credentials, authorization headers and private key blocks.
+- **One record shape** for your app, `egradx-discovery-assets/1`, with stable ids, so a result handler can match each asset to what it already keeps.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-22, signed with the development key until a release. The pack runs in the Java probe program, so it works under a Java, Node or Python hub alike.
+
+## Assign it, with the ranges it may reach
+
+On the app's **Capabilities** page, **Assign…** **Network discovery** to a cluster or a probe ([capability packs](/docs/guides/capability-packs#assigning-packs)), and fill its settings:
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed network ranges (`allowedRanges`) | none: discovery off | IPv4 ranges, comma-separated: `192.168.10.0/24, 10.0.0.1-10.0.0.50` |
+| Ports (`ports`) | 22, 23, 25, 53, 80, 135, 139, 389, 443, 445, 1433, 1521, 3306, 3389, 5432, 5985, 5986, 8080, 8443 | TCP ports a sweep tries (at most 50) |
+| Addresses per second (`ratePerSecond`) | 20 (1 to 200) | a sweep starts at most this many addresses a second; at most 64 are tried at once |
+| Most addresses in one sweep (`maxAddresses`) | 1,024 (a /22; at most 4,096) | |
+| Ping each address (`ping`) | on | uses the machine's `ping` command, so no raw sockets and no administrator rights |
+| Look up DNS names (`reverseDns`) | on | |
+| SNMP community (`snmpCommunity`, secret) | none | v2c, with the SNMP pack on the probe |
+| Host inventory over SSH (`hostInventory`) | on | lets scripts read hosts in the allowed ranges, with the SSH pack |
+
+A change applies to the next call, without reinstalling. The probe's owner can set any of them on the machine too (`egradx.probe.client.packs.settings.egradx.discovery.allowedRanges=10.0.0.0/24`), and `egradx-probe doctor` shows a **Discovery** line: the ranges discovery may reach, or that it is off.
+
+The SNMP and SSH packs are optional: without them, sweeps skip SNMP details and `discovery.host` explains that the SSH pack is needed. A pack added later is used without reloading discovery.
+
+## Use it in a script
+
+Scripts get `discovery`, bound into every run while the pack is active. Declare `"needs": ["discovery"]` (and `"ssh"` for host inventory), so the hub sends the script only to probes that have the packs.
+
+| Call | What it does |
+|---|---|
+| `discovery.sweep(range, options)` | pings and tries TCP ports across a range inside the allowed ones, at most the settings' rate; DNS names; SNMP details with the SNMP pack and a community |
+| `discovery.host({host, user, password})` | reads a Linux or Unix host over SSH with the fixed commands below; `privateKey` and `passphrase` instead of a password; `hostKeyFingerprint` to pin the host key |
+| `discovery.mask(text)` | the text with secrets masked, as the pack masks what it reads |
+| `discovery.settings()` | the settings in effect (secrets left out), and whether the SNMP and SSH packs are on the probe |
+
+```js title="discover-range.js"
+// needs: ["discovery"]
+const found = discovery.sweep(String(serviceParameters.get('range')), { ports: '22,443,3389' });
+const stats = found.get('stats');
+log.info('Found ' + stats.get('assetsFound') + ' of ' + stats.get('addressesScanned') + ' addresses');
+found
+```
+
+Sweep options a script may give: `ports`, `ping`, `reverseDns`, `timeoutMillis` (1000), `ratePerSecond`, `snmpCommunity`, `snmpPort` (161). A range outside the allowed ones fails the run with words that say what to do.
+
+**Credentials** (SSH passwords and keys, SNMP communities) go in the work's **secrets**: they reach the probe encrypted per message, never in plain parameters, and are never written into a result.
+
+The pack's samples become scripts when it is assigned: `pack.egradx.discovery.discover-range` (its **Try it**: a sweep of a range you give, which must be allowed) and `pack.egradx.discovery.host-inventory` (needs `discovery` and `ssh`; `host`, `port`, `user`, and `password` or `privateKey` as secrets).
+
+## The host inventory's commands
+
+Fixed in the pack, so customers can review them; all run in one SSH session, without sudo, and change nothing on the host:
+
+```sh
+hostname 2>/dev/null || uname -n
+cat /etc/os-release 2>/dev/null
+uname -srm 2>/dev/null
+nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null
+grep -i '^MemTotal' /proc/meminfo 2>/dev/null
+ip -o addr show 2>/dev/null || ifconfig -a 2>/dev/null
+ss -H -t -u -l -n 2>/dev/null || netstat -tuln 2>/dev/null
+ss -H -t -n state established 2>/dev/null || netstat -tn 2>/dev/null
+```
+
+Host keys are checked as the SSH pack checks them: trusted on first use and kept in the probe's `known_hosts`. A host must lie in the allowed ranges (its name is resolved first).
+
+## The result: `egradx-discovery-assets/1`
+
+Pinned by `contracts/probe/discovery-assets.schema.json`. One document per call:
+
+```json
+{
+  "schema": "egradx-discovery-assets/1",
+  "collectedAt": "2026-12-22T10:15:00Z",
+  "collector": { "pack": "egradx.discovery", "version": "1.0.0", "method": "sweep", "probeHost": "BRANCH-PROBE-1" },
+  "scope": "range:192.168.10.0/24",
+  "assets": [
+    { "id": "ip:192.168.10.5", "kind": "server", "name": "files01.branch.local", "ip": "192.168.10.5",
+      "hostName": "files01.branch.local", "answersPing": true,
+      "services": [ { "port": 22, "protocol": "tcp", "name": "ssh" }, { "port": 445, "protocol": "tcp", "name": "smb" } ],
+      "osGuess": "linux-unix", "sources": ["icmp", "tcp", "dns"] }
+  ],
+  "stats": { "range": "192.168.10.0/24", "addressesScanned": 256, "assetsFound": 1, "durationMillis": 14200 },
+  "notes": []
+}
+```
+
+- **`id`** is stable (`ip:<address>`) across runs: match on it.
+- **What was found:** `hostName`, `answersPing`, `services` (`port`, `protocol`, `name`), `snmp`, `osGuess` (`windows`, `linux-unix` or `network-os`), and from a host inventory `os`, `cpus`, `memoryMb`, `addresses`, `listening` and `connections`: the observed sockets an app uses to infer dependencies between hosts.
+- **`sources`** says how the asset was found: `icmp`, `tcp`, `dns`, `snmp`, `ssh`.
+- **`kind`** (`server`, `network-device`, `unknown`) and **`osGuess`** are first guesses. Product identification is your app's job, on the server.
+- **`notes`** says in plain words what couldn't be read.
+
+Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)), keyed by the run.
+
+## Guarantees and limits
+
+- **Nothing outside the allowed ranges** is ever touched, and nothing is scanned until they are set.
+- **No raw sockets and no administrator rights:** the ping command and TCP connects; nothing is sent on a connection.
+- **Read-only:** the host inventory's commands change nothing, and the pack has no other commands.
+- **Not in this pack yet:** WinRM inventory of Windows hosts (the [ITSM example pack](/docs/recipes/read-machines-with-the-itsm-pack) has one), vendor APIs (vCenter, cloud accounts) and masked configuration-file collection.
+- **The capability name** `discovery` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Receive syslog and NetFlow](/docs/guides/syslog-and-netflow) · [Track firewall rules](/docs/guides/firewall-rules)
+- [Send work to a cluster](/docs/recipes/send-work-to-a-cluster) · [Handle probe results](/docs/recipes/handle-probe-results) · [Read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack)

@@ -1,0 +1,154 @@
+---
+title: Importing users
+description: Java. Move the organizations, roles and people of another system onto egradx-auth in bulk — matched by external id, safe to run again, checked first with a dry run, then each person emailed a link to set their own password.
+---
+
+<Parity id="identity.import" />
+
+## What it is
+
+A customer moving from an older platform, a spreadsheet or an HR export brings hundreds of people at once. Creating them one invitation at a time is slow and loses the link to the old system. The **admin import** takes them in one request:
+
+- **Organizations, their roles and their users, nested in one document,** so they are always made in the right order.
+- **Matched by the source's own ids.** Each organization and user remembers its external id per source, so a re-run after a rename still finds it, and two source systems never collide.
+- **Safe to run again.** What exists is left alone and only what the row decides is applied: the same import sent twice answers every row `unchanged`.
+- **A dry run** answers exactly what a real run would do, and changes nothing.
+- **No passwords travel.** Imported people get an email with a link to set their own.
+- **Row by row.** A bad email in row 600 fails that row; the other 999 land.
+
+It is in egradx-auth in Java since 2026-12-22, arriving with the next republish. Node and Python follow the same behaviour (`docs/auth/import.md` in the SDK's repository, and `contracts/openapi/auth.yaml`); they don't have it yet.
+
+## Who may import
+
+Only the platform. The authority `egradx.organization.import` is platform-only: it is on the platform organization's Admin role and can't be granted inside a customer organization, because an import creates organizations, which only the platform does. A platform [service account](/docs/guides/service-accounts) may hold it, for an import run by a script.
+
+## How it works
+
+<Mermaid chart={`sequenceDiagram
+  participant S as Your import script
+  participant A as egradx-auth
+  participant M as Email (egradx-notification-auth)
+  S->>A: POST /egradx/auth/import { source, dryRun: true, organizations }
+  A-->>S: 200 summary and a row per organization, role and user (nothing kept)
+  Note over S: fix the failed rows in the source
+  S->>A: POST /egradx/auth/import { source, dryRun: false, organizations }
+  A->>A: each row in its own transaction, audited as the single-record API audits it
+  A-->>S: 200 summary and rows, with the new ids
+  S->>A: POST /egradx/auth/import/set-password-emails { source }
+  A->>M: a set-password link to each imported user without a password
+  A-->>S: 200 sent, skipped, failed`} />
+
+## The request
+
+`POST /egradx/auth/import`:
+
+```json
+{
+  "source": "legacy",
+  "dryRun": true,
+  "organizations": [
+    {
+      "externalId": "org-17",
+      "name": "Northwind",
+      "roles": [{ "name": "Engineer", "description": "Field engineers", "permissions": ["egradx.user.read"] }],
+      "users": [
+        { "externalId": "u-301", "email": "ada@northwind.example", "name": "Ada", "role": "Engineer",
+          "active": true, "appRoles": { "omniserve": "Agent" } }
+      ]
+    }
+  ]
+}
+```
+
+| Part | What happens |
+|---|---|
+| `source` | Names the system the records come from (`^[a-z0-9][a-z0-9_.-]{0,63}$`). External ids are remembered per source. |
+| An organization | Matched by external id, then by name. A matched one whose name differs is renamed. A missing one is created with its system Admin role and **no administrator**: the import's users name their roles. |
+| Its `roles` | Organization roles, created when missing. An existing role is **never changed**: when its permissions differ, the row carries a warning and the role stays as it is. |
+| A user | Matched by external id, then by email (any account, in any organization). A new account has no password, and its `username` is the email. An existing account joins the organization or has its role changed; `active` is applied when given. **Email, name and username of an existing account are never changed**; a different email under a known external id gives a warning. |
+| `role` | An organization role that exists in the organization, or is among `roles` above. |
+| `appRoles` | An app key to one of that app's role names ([apps on one identity service](/docs/guides/app-services)), granted through the app roles API when the user's explicit grant differs. An app not registered, or a role it doesn't have, fails the row. Grants not named are left alone. |
+
+Existing records are filled in, never overwritten, so an import can't undo an administrator's changes.
+
+**Refused as a whole** (400 `INVALID_REQUEST`, nothing done): more than `egradx.auth.import.max-users` users (1,000); an organization external id or name given twice; an email given twice in one organization; one user external id given for two emails. Send a larger source in several requests.
+
+## The answer
+
+```json
+{
+  "source": "legacy", "dryRun": false,
+  "summary": { "created": 3, "updated": 0, "unchanged": 0, "failed": 1, "skipped": 0 },
+  "rows": [
+    { "kind": "organization", "ref": "organizations[0]", "externalId": "org-17", "key": "Northwind",
+      "outcome": "created", "id": "…", "changes": [], "warnings": [], "error": null },
+    { "kind": "user", "ref": "organizations[0].users[0]", "externalId": "u-301", "key": "ada@northwind.example",
+      "outcome": "failed", "id": null, "changes": [], "warnings": [],
+      "error": { "code": "NOT_FOUND", "message": "The organization has no role named 'Engineer'" } }
+  ]
+}
+```
+
+- **`outcome`** is `created`, `updated`, `unchanged`, `failed` or `skipped`. `changes` names what an `updated` row changed (`name`, `membership`, `role`, `active`, `appRole:<app>`).
+- **`error.code`** is the code the same mistake gets from the single-record API (`NOT_FOUND`, `CONFLICT`, `INVALID_REQUEST`, …), so one wording covers both.
+- **Each row is its own transaction:** a failed row is reported and the rest carry on. The roles and users of an organization that failed are `skipped`.
+- **Dry run:** `dryRun: true` does everything in one transaction that is rolled back. Created rows answer `id: null`. If the database itself fails during a dry run, later rows are `skipped` with a warning.
+
+## Set-password emails
+
+Imported people have no password. Once the import has landed, send each a link to set one:
+
+```json title="POST /egradx/auth/import/set-password-emails"
+{ "source": "legacy", "organizationExternalId": "org-17", "userExternalIds": ["u-301"] }
+```
+
+- **Without `userExternalIds`**, every user imported from the source (in that organization, when given). External ids never imported from the source are left out of the answer; an `organizationExternalId` never imported from it is 404 `NOT_FOUND`.
+- **The link** is the password-reset link (your page at `egradx.auth.links.password-reset-path`), lasting `egradx.auth.import.set-password-ttl` (7 days): longer than a reset link, because nobody asked for it. Sending again replaces it.
+- **Skipped, with a reason:** `no_account` (the account has since been removed), `inactive`, `has_password` (they set one already). So the step is safe to repeat: run it again for those who missed the first email.
+- **A failed send** is `failed` / `send_failed`, keeps no link, and is retried by sending again.
+- **Nothing can send:** without egradx-notification-auth (it is in `egradx-sdk`) or without `egradx.auth.links.base-url`, the call answers 400 `IMPORT_DELIVERY_UNAVAILABLE` and sends nothing.
+
+Answer: `{ "sent", "skipped", "failed", "rows": [{ "externalId", "userId", "email", "outcome", "reason" }] }`.
+
+Today the email is the password-reset message: `EgradxAccountMessageSender.sendPasswordSetup` is a default method that sends it, so egradx-notification-auth works unchanged. Tell people in advance that a "set your password" email is coming, so they don't take it for phishing.
+
+## From Java code
+
+The endpoints call `EgradxImportService.importRecords(request, actor)` and `sendSetPasswordEmails(request, actor)`. Code inside the identity service, such as a one-off migration job, may call them itself with `new EgradxImportService.Actor(null, platformOrgId, "legacy-import")`. The service checks nothing about the caller: the permission is the endpoint's, so never expose it through an endpoint of your own without `egradx.organization.import`.
+
+## Configuration
+
+| Key (`egradx.auth.import.*`) | Default | What it does |
+|---|---|---|
+| `max-users` | `1000` | the most users one request may carry, across its organizations; it keeps a dry run's one transaction bounded |
+| `set-password-ttl` | `7d` | how long a set-password link works |
+
+The set-password step also needs `egradx.auth.links.base-url` (your frontend's origin) and egradx-notification-auth with a working email channel ([configure SMTP](/docs/recipes/configure-smtp)).
+
+## Audit, licensing and data
+
+- **Audit:** each created or changed organization, user and grant is audited as the single-record API audits it. On top, `auth.import.run` once per real run, with the source and the summary, and `auth.import.set_password_sent` per email sent. A dry run records nothing.
+- **Licensing:** with egradx-licensing, `POST /egradx/auth/import` counts against the `users` and `organizations` limits like the single-record create routes, and both routes sit under the `ADMIN` feature: no licence, no import. The check is that one more fits, not the whole batch, so a large import can go past a limit by its own size.
+- **Data:** `egradx_import_ref` (auth migration V14): `source`, `kind` (`organization` or `user`), `external_id`, `target_id`, unique on `(source, kind, external_id)`. Roles are matched by name and need no reference. See [database](/docs/reference/database#sign-in--identity).
+
+## Errors
+
+| Code | When |
+|---|---|
+| `INVALID_REQUEST` (400) | the request as a whole: too many users, a duplicate external id, organization name or email; or a row's own bad field |
+| `ACCESS_DENIED` (403) | the caller lacks `egradx.organization.import` |
+| `NOT_FOUND` (404) | a set-password call for an organization never imported from the source; in a row, a role or app that doesn't exist |
+| `IMPORT_DELIVERY_UNAVAILABLE` (400) | set-password emails with nothing to send them, or no `egradx.auth.links.base-url` |
+
+## Guarantees and limits
+
+- **Idempotent:** the same import twice changes nothing the second time.
+- **Never overwrites** an account's email, name or username, or an existing role's permissions; differences are warnings. If the source should win for roles, change them by hand after the import.
+- **No passwords or password hashes** are taken: people set their own.
+- **Java only for now.** Node and Python follow the same endpoints; the browser packages have no screen for it, as an import is run by a script.
+
+## See also
+
+- [Recipe: import users from another system](/docs/recipes/import-users-from-another-system)
+- [Sign-in & identity](/docs/guides/identity) · [Service accounts](/docs/guides/service-accounts) · [Apps on one identity service](/docs/guides/app-services)
+- [HTTP: sign-in & identity](/docs/reference/http/auth) · [Error codes](/docs/reference/errors#sign-in--identity) · [Configuration](/docs/reference/configuration#sign-in-and-identity)

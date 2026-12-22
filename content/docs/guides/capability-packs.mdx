@@ -48,6 +48,11 @@ Each is a module under `probes/packs` in the SDK's repository, built and signed 
 | `egradx.extension-servers` | Extension servers | `egradx-pack-extension-servers` | `extension-servers` | Opens a network port on this machine for other programs to call | at once | 11.4 MB |
 | `egradx.desktop` | Desktop automation | `egradx-pack-desktop` | `desktop` | Controls this machine's desktop: mouse, keyboard and windows | with a restart; Windows x64; needs "when a user signs in" | 3.3 MB |
 | `egradx.python` | Python scripts | `egradx-pack-python` | `python` | Runs Python scripts the app sends | with a restart (a script language) | 157 MB |
+| `egradx.discovery` | Network discovery | `egradx-pack-discovery` | `discovery` | Scans the network ranges you set, at the rate you set; signs in to hosts in those ranges over SSH to read them, with the SSH pack; reads devices' system details over SNMP, with the SNMP pack | at once | — |
+| `egradx.netflow-syslog` | NetFlow and syslog | `egradx-pack-netflow-syslog` | `netflow`, `syslog` | Opens the syslog and flow ports you set on this machine, for your devices to send to | at once | — |
+| `egradx.firewall` | Firewall rules | `egradx-pack-firewall` | `firewall` | Calls firewalls' management APIs over HTTPS, with GET requests only; keeps the last read of each firewall in its data folder, to show what changed | at once | — |
+
+The last three (2026-12-22) are bound into scripts as objects rather than classes: `discovery`, `netflowSyslog` and `firewall`, which apply the pack's settings and safety limits on every call. Each is safe until an administrator sets it up: discovery reaches only **Allowed network ranges** (none by default), the listeners open only the ports set (none by default), and the firewall reader only sends GETs. Their results are JSON documents pinned by schemas in `contracts/probe/` (`discovery-assets`, `netflow-syslog`, `firewall-rules`). Credentials go in the work's secrets. See [discover your network](/docs/guides/network-discovery), [receive syslog and NetFlow](/docs/guides/syslog-and-netflow) and [track firewall rules](/docs/guides/firewall-rules). Sizes are given once a release builds them.
 
 Ping and the TCP check stay in the base probe: `com.egradx.probe.helpers.net.ImUtil.ping(host)` and
 `ImUtil.tcpCheck(host, port, timeoutMillis)` (`ONLINE` or `OFFLINE`), on every probe before any pack.
@@ -64,8 +69,11 @@ Ping and the TCP check stay in the base probe: `com.egradx.probe.helpers.net.ImU
 | Extension servers | `status-server` | path | Starts a web server on 127.0.0.1, calls it, stops it |
 | Desktop automation | `desktop-windows` | nothing | Lists the windows open on the desktop |
 | Python scripts | `python-hello` | your name | Runs a short Python script and says which Python it is |
+| Network discovery | `discover-range` | a range in Allowed network ranges, ports, SNMP community | Sweeps the range: ping, TCP ports, DNS names, SNMP details |
+| NetFlow and syslog | `listener-status` | nothing | Shows the listeners and their counters, taking nothing |
+| Firewall rules | `read-fortigate` | host, port, VDOM, API token | Reads a FortiGate's rules and what changed since the last read |
 
-Every one passes on Windows and on Linux (desktop automation on Windows only), run by the light probe's own command line
+Every one of the first seven passes on Windows and on Linux (desktop automation on Windows only), run by the light probe's own command line
 against an SSH server, an SNMP agent and a WinRM endpoint the test starts (`PacksTryItIT`, and
 `probes/packs/try-it-linux.sh` in a container).
 
@@ -575,5 +583,6 @@ restart pack and turn each local switch on and off.
 | **7d** | The screens: the app's Capabilities page (catalogue, clusters grid, requests, publishers, problems), a probe's capabilities, needs on script pages, the pack hooks; the probe window's Capabilities tab | **Built** (2026-11-26) |
 | **7e** | SSH, Windows remote, SNMP, browsers, desktop, extension servers and Python become packs (`probes/packs`, signed by `egradx-pack-maven-plugin`); the light probe and its installers; a full probe upgraded to it gets its packs (`Hello.migrated_from`, `V10__probe_migrated_from.sql`); the EGRADX key in one place | **Built** (2026-11-26; every pack's Try it on Windows and Linux; conformance on all three OIM backends with packs instead of built-ins) |
 | **7f** | An example pack for IT service management (`oim.itsm`, `egradx-pack-itsm`): inventory, discovery and checks, signed with OIM's own app key and trusted through OIM's keys file; its results as a table on the run's page | **Built** (2026-11-26; Try it on Windows and Linux; conformance on all three OIM backends; OIM's browser tests) |
+| **P2** | Discovery (`egradx.discovery`), NetFlow and syslog (`egradx.netflow-syslog`) and firewall rules (`egradx.firewall`, FortiGate), with result schemas in `contracts/probe/` | **Built** (2026-12-22; tested against a fake FortiOS API, an SSH server, an SNMP agent and loopback sockets; not yet against real devices). Their capability names are not yet in `contracts/probe/capabilities.json` |
 
 To make your own pack today, see [write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack).

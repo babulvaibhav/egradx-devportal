@@ -9,10 +9,10 @@ description: The browser side — a client that signs in and renews tokens, Reac
 
 | Package | What it gives | Use it in |
 |---|---|---|
-| `@babulvaibhav/egradx-client` | the session (sign in with a password, an emailed code or a provider, sign up, renew, sign out, switch organization), a fetch that adds the token and an `X-Request-ID` and renews once on a 401, typed calls for every SDK endpoint, the live notification stream, the live probe stream, stores for the inbox, audit trail, settings and probes, file uploads with progress and downloads with the session | any browser code, any framework |
-| `@babulvaibhav/egradx-react` | `EgradxProvider`, `useAuth`, `useSession`, `<Can>`, `useSignInOptions`, `useSignInMethodList`, `useSignInMethods`, `useInbox`, `useAuditLog`, `useAttachments`, `useFileUpload`, `useResumableUpload`, `useProfilePhoto`, `useProbeLive`, and hooks for every store | React |
+| `@babulvaibhav/egradx-client` | the session (sign in with a password, an emailed code or a provider, sign up, renew, sign out, switch organization), a fetch that adds the token and an `X-Request-ID` and renews once on a 401, typed calls for every SDK endpoint, the live notification stream, the live probe stream, live updates from egradx-realtime (`subscribeTopic`), stores for the inbox, audit trail, settings and probes, file uploads with progress and downloads with the session, one session shared by a shell with its micro-frontends and module federation helpers | any browser code, any framework |
+| `@babulvaibhav/egradx-react` | `EgradxProvider`, `useAuth`, `useSession`, `<Can>`, `useSignInOptions`, `useSignInMethodList`, `useSignInMethods`, `useInbox`, `useAuditLog`, `useAttachments`, `useFileUpload`, `useResumableUpload`, `useProfilePhoto`, `useProbeLive`, `useTopic`, `useRealtimeStatus`, `<EgradxRemoteProvider>`, `<RemoteApp>`, and hooks for every store | React |
 | `@babulvaibhav/egradx-next` | a backend-for-frontend: route handlers that hold the tokens in HttpOnly cookies, a page guard, `getSession`, `serverFetch` | Next.js |
-| copy-in screens | sign-in (and its methods picker), sign-up, the provider callback page, sign-in methods, the bell, the audit log, notification settings, channel settings, file upload, attachments, the profile photo, probe administration with live status — source you copy in with shadcn | React with shadcn/ui |
+| copy-in screens | sign-in (and its methods picker), sign-up, the provider callback page, sign-in methods, the bell, the audit log, notification settings, channel settings, file upload, attachments, the profile photo, probe administration with live status, the shell's theme — source you copy in with shadcn | React with shadcn/ui |
 
 The [Initializr](/start) generates either frontend wired to your backend. The code below is what it generates.
 
@@ -114,9 +114,62 @@ When the API has [file storage](/docs/guides/files), the same client uploads and
 
 **With Next.js**, uploads and downloads pass through the catch-all route: a multipart body goes on byte for byte, and a download streams back with its headers, `Range` and 206 included. Keep the BFF's path out of `proxy.ts`'s matcher, as the generated one does (`/((?!bff/|_next/|favicon.ico).*)`): a request the proxy matches has its body cut at `experimental.proxyClientMaxBodySize` (10 MB by default). The BFF holds an upload in memory while it passes, so that it can send it again after a refresh. A resumable upload's parts pass the same way, one 8 MB request each.
 
+## Live updates
+
+<Parity id="blocks.realtime" />
+
+When the API has [egradx-realtime](/docs/guides/realtime) (Java), a component receives a topic's events with `useTopic`:
+
+```tsx title="AlarmList.tsx"
+import { useSession, useTopic } from '@babulvaibhav/egradx-react';
+
+function AlarmList() {
+  const { session } = useSession();
+  const [live, setLive] = useState(true);
+  const alarms = useQuery({ queryKey: ['alarms'], queryFn: loadAlarms });
+  useTopic(session ? `org/${session.organizationId}/alarms` : null, () => alarms.refetch(), {
+    onReset: () => alarms.refetch(),        // events were missed: reload what is shown
+    onRevoked: () => setLive(false),         // no longer allowed, or refused when the stream opened
+  });
+  // ...
+}
+```
+
+- **One stream per tab.** Every `useTopic` of a client shares one `GET /egradx/realtime/stream`, whatever the number of components, and so does every micro-frontend using the shell's client. That keeps within the browser's six connections per host and the server's 10 streams per person.
+- **Topic changes are handled for you.** When components mount and unmount, the client collects the changes for 50 ms (`debounceMs`), opens a new stream with the last id received, and closes the old one once the new one is ready: nothing is missed, and an event both streams carry is handled once.
+- **Resume and reset.** A reconnect resumes from the last id; when the server no longer holds it, `onReset` runs for each subscriber.
+- **Refusals.** A `revoked` frame, or `REALTIME_TOPIC_DENIED` for one topic when the stream opens, drops that topic (`onRevoked`) and the stream carries on with the others. A malformed topic throws at once, as does a 33rd topic.
+- **The session.** Sign-out closes the stream; another person or organization starts afresh. `null` as the topic, or `enabled: false`, subscribes to nothing.
+- **The callbacks** are the latest ones, so they need no memoizing. `useTopic` and `useRealtimeStatus()` return the stream's state (`status`, `connectionId`, `topics`, `lastEventId`, `error`), for a "live" indicator.
+
+Without React, `subscribeTopic(client, topic, { onEvent, onReset, onRevoked })` returns the function that stops it. The transport is the client's own fetch by default, which sends the token (or the BFF's cookies), refreshes on a 401, backs off and lets a hidden tab's connection go; a native `EventSource` can't send a bearer token, and a token never goes in the URL. Behind a backend-for-frontend with cookies, `createRealtime(client, { transport: eventSourceTransport() })` uses `EventSource` instead, which can't tell why it was refused. See [push live updates to a page](/docs/recipes/push-live-updates-to-a-page).
+
+The SSE reader the client's streams share, `readEvents`, now reports each event's `id:` too, and `openEventStream`'s `path` may be a function, asked again on every reconnect: what a stream of your own needs to resume where it left off.
+
+## Shell and micro-frontends
+
+<Parity id="web.shell" />
+
+A **shell** owns sign-in, the header and the navigation; each app inside it is a Module Federation **remote** exposing `./App`. The apps use the shell's session: one sign-in, one refresh at a time, one sign-out for all of them, and no tokens handled by an app.
+
+| | Shell | App (remote) |
+|---|---|---|
+| The client | `<EgradxProvider client={client} share>` (`shareClient(client)` without React) | `<EgradxRemoteProvider standalone={{ baseUrl: '/api' }}>` (`sharedOrCreateClient(options)` without React) |
+| Federation settings | `egradxShared({ also: ['react-router'] })` as `shared` | the same call |
+| Rendering an app | `<RemoteApp load={…} props={…} loading={…} />`, inside an error boundary with a retry | — |
+| The look | installs `shell-theme`, calls `startThemeMode()` | defines no CSS variables; `useThemeMode()` if it needs the mode |
+
+- **Inside the shell,** an app's hooks use the shell's client through React's context (React and `@babulvaibhav/egradx-react` shared as singletons). If a build failed to share the package as a singleton, the app still finds the same client on the page (`globalThis[Symbol.for('egradx.shell')]`). Running alone in development, `standalone` makes a client of its own; with neither, the app waits for the shell.
+- **`egradxShared()`** is the `shared` setting of Module Federation 2's plugins (`@module-federation/vite`, `@module-federation/enhanced`): `react`, `react-dom`, `@babulvaibhav/egradx-client` and `@babulvaibhav/egradx-react` as singletons, versions from your package.json. `also` adds `react-router` and `@tanstack/react-query` when the app uses them; listing a package an app doesn't install breaks some builds, so they are not in by default. `strictVersion: true` makes a mismatch fail the build.
+- **Loading a remote known at run time:** `createRemoteLoader({ registerRemotes, loadRemote }, remoteFromManifest(manifest))` registers the app's remote (its manifest's `mfe.remoteUrl`, exposed `./App`) once and loads it, with the runtime the shell already imports: these helpers add no federation dependency. They live in the `./federation` entries (`@babulvaibhav/egradx-client/federation`, `@babulvaibhav/egradx-react/federation`), so apps that don't federate import nothing of them.
+- **A crashing app is contained:** `<RemoteApp>` and `<RemoteBoundary>` show `fallback` (by default a message with **Try again**) for a failed load or a crash, and tell `onError`, for real-user monitoring. The shell and the other apps keep working.
+
+See [a shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends).
+
 ## What the client does for you
 
 - **Renewal:** a 401 (or a 403 without the error envelope) renews the token once — one renewal shared by every request waiting — and retries. A coded 403 is a decision and is returned as it is. Each renewal stores the new refresh token the API returns; another tab's newer session wins.
+- **Across tabs** (`crossTab`, on where the browser has it): one tab renews at a time, under a Web Lock per API (`egradx.session.refresh <baseUrl>`), and a tab that waited takes the session the other stored instead of spending the same refresh token. Behind a backend-for-frontend, signing in, switching and signing out reach the other tabs over a BroadcastChannel; a sign-out there doesn't call `onSessionEnded`, as it was deliberate. With tokens in `localStorage`, the storage event already does that. `crossTab: false` keeps each tab on its own.
 - **Sessions ended elsewhere:** when a renewal is refused (password changed, signed out everywhere, the session ended from another device, organization suspended), the session ends and `onSessionEnded(reason)` tells you why: show it on the sign-in page.
 - **Organization choice:** signing in as someone in several organizations throws `ORG_SELECTION_REQUIRED` with the list; sign in again with the chosen `organizationId`. `useAuth().switchOrganization(id)` changes later; every hook starts over for the new organization. Clear your own caches when `sessionScope(session)` changes.
 - **The live stream:** `useInbox()` loads the inbox, opens the stream, reloads when it reopens, and lets go of the connection while the tab is hidden. Use it once, high in the tree: each use opens a stream.
@@ -146,6 +199,7 @@ npx shadcn@latest add https://<this portal>/r/notification-bell.json
 | [`/r/attachments.json`](/r/attachments.json) | `Attachments`: a record's files with download and delete, and `FileUpload` above |
 | [`/r/avatar-upload.json`](/r/avatar-upload.json) | `AvatarUpload` for the account page, and `ProfilePhoto` (the photo or the initials) for the header |
 | [`/r/notification-channels.json`](/r/notification-channels.json) | `NotificationChannels`: each channel's settings and write-only secret, a test message, the delivery log with retry |
+| [`/r/shell-theme.json`](/r/shell-theme.json) | The design tokens as CSS variables for a shell and its micro-frontends, and `components/egradx/theme/theme-mode.ts`: light, dark or the system's choice kept on `<html>` and in `localStorage` (`startThemeMode`, `setThemeMode`, `useThemeMode`). The shell installs it; apps define no variables of their own, so all of them have the shell's look. The values are neutral placeholders: put the brand's in |
 | [`/r/probe-admin.json`](/r/probe-admin.json) | Six probe screens: `ProbeClusters`, `ProbeCluster` (its probes live), `ProbeDetail` (live status and live log), `ProbeScripts`, `ProbeWorkDetail`, `ProbeResults`. Every change gated with `<Can>` ([probe admin screens](/docs/guides/probe-admin-screens#the-copy-in-screens)) |
 
 They need a shadcn-initialised project (`components.json`, Tailwind). Answer **no** when asked to overwrite primitives you already have. Messages reach you through an `onNotify` callback: wire it to your toasts once. The sign-in items also bring `auth/auth-shared.tsx`: the wording of every sign-in error, the provider buttons, the organization picker and the code field. The organization switcher and the other account pages are not among them — copy those from OIM, or start from the generated frontend.
@@ -164,5 +218,6 @@ OIM's two frontends are built on these packages: the Vite one with hand-written 
 - [Recipe: turn on two-factor sign-in](/docs/recipes/turn-on-two-factor) · [require it for an organization](/docs/recipes/require-two-factor) · [reset a member's two-factor](/docs/recipes/reset-two-factor)
 - [Recipe: attach files to your records](/docs/recipes/attach-files-to-records) · [let people set a profile photo](/docs/recipes/set-a-profile-photo)
 - [Recipe: add the probe admin screens](/docs/recipes/add-the-probe-admin-screens) · [build your own live probe view](/docs/recipes/build-a-live-probe-view)
+- [Recipe: push live updates to a page](/docs/recipes/push-live-updates-to-a-page) · [a shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends)
 - [Recipe: show the bell](/docs/recipes/show-the-bell) · [switch organization](/docs/recipes/switch-organization) · [handle SESSION_REVOKED](/docs/recipes/handle-session-revoked)
 - [Web API reference](/docs/reference/web)

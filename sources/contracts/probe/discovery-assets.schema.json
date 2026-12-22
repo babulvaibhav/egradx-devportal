@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/discovery-assets.schema.json",
+  "title": "Discovered assets (egradx-discovery-assets/1)",
+  "description": "What the discovery pack's discovery.sweep() and discovery.host() give, and so the result of a run of its discover-range and host-inventory samples (probes/packs/egradx-pack-discovery/src/pack/README.md; contracts/probe/README.md, 'Discovery, NetFlow and syslog, firewall results'). One document per call. Asset ids are stable across runs (ip:<address>), so an app matches an asset to the record it already has. Secrets in what was read are masked on the probe.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "scope", "assets", "notes"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "egradx-discovery-assets/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "method", "probeHost"],
+      "additionalProperties": false,
+      "properties": {
+        "pack": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "method": { "enum": ["sweep", "host"] },
+        "probeHost": { "type": "string" }
+      }
+    },
+    "scope": { "type": "string", "pattern": "^(range|host):.+$" },
+    "assets": { "type": "array", "items": { "$ref": "#/$defs/asset" } },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "What couldn't be read, in plain words." },
+    "stats": {
+      "description": "Sweeps only.",
+      "type": "object",
+      "required": ["range", "addressesScanned", "assetsFound"],
+      "properties": {
+        "range": { "type": "string" },
+        "addressesScanned": { "type": "integer", "minimum": 0 },
+        "assetsFound": { "type": "integer", "minimum": 0 },
+        "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
+        "ratePerSecond": { "type": "integer", "minimum": 1 },
+        "durationMillis": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "required": ["id", "kind", "name", "ip", "sources"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^ip:.+$" },
+        "kind": { "enum": ["server", "network-device", "unknown"], "description": "A first guess; the app's product signatures decide." },
+        "name": { "type": "string" },
+        "ip": { "type": "string" },
+        "hostName": { "type": "string" },
+        "answersPing": { "type": "boolean" },
+        "services": { "type": "array", "items": { "type": "object", "required": ["port", "protocol"], "properties": { "port": { "type": "integer" }, "protocol": { "const": "tcp" }, "name": { "type": "string" } } } },
+        "osGuess": { "enum": ["windows", "linux-unix", "network-os"] },
+        "snmp": { "type": "object", "properties": { "sysName": { "type": "string" }, "sysDescr": { "type": "string" }, "sysObjectId": { "type": "string" }, "sysLocation": { "type": "string" } } },
+        "os": { "type": "object", "properties": { "family": { "type": "string" }, "name": { "type": "string" }, "version": { "type": "string" }, "prettyName": { "type": "string" }, "id": { "type": "string" }, "kernel": { "type": "string" }, "arch": { "type": "string" } } },
+        "cpus": { "type": "integer" },
+        "memoryMb": { "type": "integer" },
+        "addresses": { "type": "array", "items": { "type": "object", "required": ["ip", "version"], "properties": { "ip": { "type": "string" }, "version": { "enum": [4, 6] }, "prefix": { "type": "integer" } } } },
+        "listening": { "type": "array", "items": { "type": "object", "required": ["protocol", "address", "port"], "properties": { "protocol": { "enum": ["tcp", "udp"] }, "address": { "type": "string", "description": "* for every address." }, "port": { "type": "integer" }, "service": { "type": "string" } } } },
+        "connections": { "type": "array", "description": "Established TCP connections: observed sockets.", "items": { "type": "object", "required": ["localIp", "localPort", "remoteIp", "remotePort"], "properties": { "localIp": { "type": "string" }, "localPort": { "type": "integer" }, "remoteIp": { "type": "string" }, "remotePort": { "type": "integer" } } } },
+        "sources": { "type": "array", "items": { "enum": ["icmp", "tcp", "dns", "snmp", "ssh"] } }
+      }
+    }
+  }
+}

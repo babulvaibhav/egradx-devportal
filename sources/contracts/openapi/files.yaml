@@ -248,9 +248,10 @@ paths:
       - Resumable uploads
   /egradx/files/{fileId}:
     delete:
-      description: The uploader may always delete their own; others need `egradx.file.delete`
-        or the record's access check allowing it. Refuses with `NOT_FOUND` (404) and
-        `ACCESS_DENIED` (403).
+      description: "The uploader may always delete their own; others need `egradx.file.delete`\
+        \ or the record's access check allowing it. Refuses with `NOT_FOUND` (404),\
+        \ `ACCESS_DENIED` (403), and `FILE_LOCKED` (409) for a file under retention\
+        \ or a legal hold, with `details.retainUntil` and `details.legalHold`."
       operationId: delete
       parameters:
       - in: path

@@ -84,6 +84,10 @@ tags:
 - description: "The permission vocabulary roles are built from: global, the same for\
     \ every organization."
   name: Permissions
+- description: "Organizations, their roles and their users from another system, for\
+    \ the scripts that move an existing account across once. Needs `egradx.organization.import`,\
+    \ which only a role in the platform organization can hold."
+  name: Import (platform)
 paths:
   /.well-known/jwks.json:
     get:
@@ -272,6 +276,59 @@ paths:
       summary: Sign in with an emailed code
       tags:
       - Sign-up and other sign-in methods
+  /egradx/auth/import:
+    post:
+      description: "Makes what is missing and changes only what differs, so the same\
+        \ import sent again changes nothing. Organizations are matched by external\
+        \ id, then name; users by external id, then email. Users are made without\
+        \ a password. Each row commits on its own and is answered with its outcome\
+        \ (`created`, `updated`, `unchanged`, `failed` with the error it would have\
+        \ answered, or `skipped` when its organization failed). With `dryRun` nothing\
+        \ is changed. Needs `egradx.organization.import`. Refuses a request with too\
+        \ many users (`egradx.auth.import.max-users`, 1000) or an external id, organization\
+        \ name or member email given twice with `INVALID_REQUEST` (400)."
+      operationId: importRecords
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxImportRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxImportResultDto"
+          description: OK
+      summary: "Import organizations, roles and users"
+      tags:
+      - Import (platform)
+  /egradx/auth/import/set-password-emails:
+    post:
+      description: "To each user imported from the source, optionally only one organization's\
+        \ or a list of them, who is active and has no password: a link to set one,\
+        \ lasting `egradx.auth.import.set-password-ttl` (7 days). Sending again replaces\
+        \ the link. Needs `egradx.organization.import`. Refuses with `IMPORT_DELIVERY_UNAVAILABLE`\
+        \ (400) when nothing sends account emails or `egradx.auth.links.base-url`\
+        \ is not set, and an organization that was not imported with `NOT_FOUND` (404)."
+      operationId: sendSetPasswordEmails
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSetPasswordEmailsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSetPasswordEmailsResultDto"
+          description: OK
+      summary: Send imported users a link to set their password
+      tags:
+      - Import (platform)
   /egradx/auth/invitations/{token}:
     get:
       description: "What an invitation link is for: the organization, the address\
@@ -4107,6 +4164,46 @@ components:
           minLength: 0
       required:
       - email
+    EgradxImportRequest:
+      type: object
+      properties:
+        dryRun:
+          type:
+          - boolean
+          - "null"
+        organizations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Organization"
+          minItems: 1
+        source:
+          type: string
+          minLength: 1
+          pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$"
+      required:
+      - organizations
+      - source
+    EgradxImportResultDto:
+      type: object
+      properties:
+        dryRun:
+          type:
+          - boolean
+          - "null"
+        rows:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Row"
+        source:
+          type:
+          - string
+          - "null"
+        summary:
+          anyOf:
+          - $ref: "#/components/schemas/Summary"
+          - type: "null"
     EgradxInvitationDto:
       type: object
       properties:
@@ -4757,6 +4854,53 @@ components:
           format: uuid
       required:
       - roleId
+    EgradxSetPasswordEmailsRequest:
+      type: object
+      properties:
+        organizationExternalId:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        source:
+          type: string
+          maxLength: 64
+          minLength: 0
+        userExternalIds:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          maxItems: 10000
+          minItems: 0
+      required:
+      - source
+    EgradxSetPasswordEmailsResultDto:
+      type: object
+      properties:
+        failed:
+          type:
+          - integer
+          - "null"
+          format: int32
+        rows:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Row"
+        sent:
+          type:
+          - integer
+          - "null"
+          format: int32
+        skipped:
+          type:
+          - integer
+          - "null"
+          format: int32
     EgradxSignInMethodsDto:
       type: object
       properties:
@@ -5295,6 +5439,17 @@ components:
       required:
       - code
       - email
+    Error:
+      type: object
+      properties:
+        code:
+          type:
+          - string
+          - "null"
+        message:
+          type:
+          - string
+          - "null"
     Identity:
       type: object
       properties:
@@ -5380,6 +5535,33 @@ components:
           type:
           - string
           - "null"
+    Organization:
+      type: object
+      properties:
+        externalId:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        name:
+          type: string
+          maxLength: 255
+          minLength: 0
+        roles:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Role"
+        users:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/User"
+      required:
+      - name
     PageEgradxOrganizationDto:
       type: object
       properties:
@@ -5603,6 +5785,50 @@ components:
           type:
           - boolean
           - "null"
+    Row:
+      type: object
+      properties:
+        changes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        error:
+          anyOf:
+          - $ref: "#/components/schemas/Error"
+          - type: "null"
+        externalId:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        key:
+          type:
+          - string
+          - "null"
+        kind:
+          type:
+          - string
+          - "null"
+        outcome:
+          type:
+          - string
+          - "null"
+        ref:
+          type:
+          - string
+          - "null"
+        warnings:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
     SortObject:
       type: object
       properties:
@@ -5618,3 +5844,74 @@ components:
           type:
           - boolean
           - "null"
+    Summary:
+      type: object
+      properties:
+        created:
+          type:
+          - integer
+          - "null"
+          format: int32
+        failed:
+          type:
+          - integer
+          - "null"
+          format: int32
+        skipped:
+          type:
+          - integer
+          - "null"
+          format: int32
+        unchanged:
+          type:
+          - integer
+          - "null"
+          format: int32
+        updated:
+          type:
+          - integer
+          - "null"
+          format: int32
+    User:
+      type: object
+      properties:
+        active:
+          type:
+          - boolean
+          - "null"
+        appRoles:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        externalId:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        name:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+        role:
+          type: string
+          maxLength: 255
+          minLength: 0
+        username:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+          minLength: 0
+      required:
+      - email
+      - role

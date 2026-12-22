@@ -16,7 +16,7 @@ An alarm list, a work order someone else is editing, a sync that finished: scree
 - **Resume:** after a dropped connection the browser gets what it missed, or a `reset` that tells it to reload.
 - **After commit:** an event published inside a transaction goes out when it commits, and never if it rolls back.
 
-It is a Java module of its own, `egradx-realtime`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/realtime/README.md`, with vectors that pin each frame byte for byte for Node and Python to follow; they are not built yet. The [notification bell](/docs/guides/notifications) keeps its own stream; this one is for your application's data.
+It is a Java module of its own, `egradx-realtime`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/realtime/README.md`, with vectors that pin each frame byte for byte for Node and Python to follow; they are not built yet. In the browser, `useTopic` and `subscribeTopic` in the web packages speak it for you ([below](#in-the-browser)). The [notification bell](/docs/guides/notifications) keeps its own stream; this one is for your application's data.
 
 ## Add it
 
@@ -91,21 +91,33 @@ class Alarms {
 
 ## In the browser
 
-```js title="alarms.js"
-const es = new EventSource(`/api/egradx/realtime/stream?topic=org/${orgId}/alarms`, { withCredentials: true });
-es.onmessage = (m) => {
-  const { topic, type, data } = JSON.parse(m.data);
-  if (type === 'alarm.raised') showAlarm(data);
-};
-es.addEventListener('reset', () => reloadAlarms());
-es.addEventListener('revoked', (m) => dropTopic(JSON.parse(m.data).topic));
+With React, `useTopic` from `@babulvaibhav/egradx-react` (added 2026-12-22, arriving with the next republish):
+
+```tsx title="AlarmList.tsx"
+import { useSession, useTopic, useRealtimeStatus } from '@babulvaibhav/egradx-react';
+
+function AlarmList({ reload }: { reload: () => void }) {
+  const { session } = useSession();
+  useTopic(session ? `org/${session.organizationId}/alarms` : null, (event) => {
+    if (event.type === 'alarm.raised') showAlarm(event.data);
+  }, { onReset: reload });
+  const { status } = useRealtimeStatus();      // 'open' while live, for an indicator
+  // ...
+}
 ```
 
-- **One stream per tab:** repeat `topic=` for each topic (at most 32). Every event arrives on `onmessage` with its topic, so one `EventSource` serves the whole page.
-- **Frames:** `ready` first (the connection id and topics), then each event as `id:` and `data: {"topic","type","data"}`, `reset` when missed events are no longer held, `revoked` when a topic is no longer allowed, and a `: ping` comment every 25 seconds.
-- **Changing topics:** open a new stream with `lastEventId` set to the last id received, then close the old one. Nothing is missed and the server keeps no subscription state.
-- **Sign-in** is as for any call (session cookie or bearer header). Never put a token in the URL.
-- A person may hold 10 streams per instance (opening another closes the oldest). The browser client has no `useTopic` hook yet: use `EventSource` as above.
+Without React, `subscribeTopic(client, topic, { onEvent, onReset, onRevoked })` from `@babulvaibhav/egradx-client` does the same and returns the function that stops it. Either way the client does the protocol for you:
+
+- **One stream per tab,** shared by every subscriber of the client, the shell's micro-frontends included: repeated `topic=` on one `GET /egradx/realtime/stream`, at most 32 topics (a 33rd throws).
+- **Changing topics** opens a new stream with `lastEventId` set to the last id received, then closes the old one when the new one is `ready`, as the contract asks; changes within 50 ms are collected into one, and an event both streams carry is handled once.
+- **Resume:** reconnects send the last id; `reset` runs each subscriber's `onReset`, to reload what it shows.
+- **Refusals:** `revoked`, or `REALTIME_TOPIC_DENIED` for one topic when the stream opens, drops that topic (`onRevoked`) and the others carry on. A malformed topic throws at once, checked with the contract's grammar.
+- **Sign-in:** the client's own fetch sends the bearer token (or the BFF's cookies) and refreshes on a 401. Never put a token in the URL: that is why the default is not a native `EventSource`, which can't send one. Behind a backend-for-frontend with cookies, `createRealtime(client, { transport: eventSourceTransport() })` uses `EventSource`.
+- **The session:** sign-out closes the stream; another person or organization starts afresh.
+
+See [web: live updates](/docs/guides/web#live-updates).
+
+**The wire format,** for any other client: `ready` first (the connection id and topics), then each event as `id:` and `data: {"topic","type","data"}` on unnamed frames (so `onmessage` gets every topic), `reset` when missed events are no longer held, `revoked` when a topic is no longer allowed, and a `: ping` comment every 25 seconds. A person may hold 10 streams per instance; opening another closes the oldest.
 
 ## Fan-out and resume
 
@@ -163,9 +175,10 @@ Metrics: `egradx.realtime.connections`, `egradx.realtime.delivery.lag` and `egra
 
 - **Same topics, rules and frames in every language,** pinned by `contracts/test-vectors/realtime-topics.json`, `realtime-frames.json` and `realtime-resume.json`.
 - **No wildcard subscriptions:** a stream names exact topics, so each is one decision.
-- **Not yet:** a per-organization connection quota; WebFlux (servlet only); platform sessions on `{org}` topics (declare a pattern of their own); the `useTopic` hook; Node and Python.
+- **Not yet:** a per-organization connection quota; WebFlux (servlet only); platform sessions on `{org}` topics (declare a pattern of their own); more than 32 topics in one tab; Node and Python.
 
 ## See also
 
-- [Recipe: push live updates to a page](/docs/recipes/push-live-updates-to-a-page)
+- [Recipe: push live updates to a page](/docs/recipes/push-live-updates-to-a-page) · [a shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends)
+- [Web: live updates](/docs/guides/web#live-updates)
 - [Several instances](/docs/operate/multiple-instances) · [HTTP: live updates](/docs/reference/http/realtime) · [Configuration](/docs/reference/configuration#live-updates-egradx-realtime)

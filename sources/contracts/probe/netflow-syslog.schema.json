@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/netflow-syslog.schema.json",
+  "title": "NetFlow and syslog batch (egradx-netflow-syslog/1)",
+  "description": "What the NetFlow and syslog pack's netflowSyslog.drain() and status() give, and so the result (or a part) of a run of its drain-every-minute sample (probes/packs/egradx-pack-netflow-syslog/src/pack/README.md). Flows are summed per minute on the probe. Counters count since the pack started; every drop has one.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-netflow-syslog/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost"] },
+    "syslog": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["receivedAt", "sender", "transport", "format", "message"],
+        "properties": {
+          "receivedAt": { "type": "string", "format": "date-time" },
+          "sender": { "type": "string" },
+          "transport": { "enum": ["udp", "tcp", "tls"] },
+          "format": { "enum": ["rfc5424", "rfc3164", "unknown"] },
+          "facility": { "type": "string" },
+          "severity": { "enum": ["emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"] },
+          "timestamp": { "type": "string", "description": "As the sender wrote it." },
+          "host": { "type": "string" },
+          "app": { "type": "string" },
+          "procId": { "type": "string" },
+          "msgId": { "type": "string" },
+          "structuredData": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["minute", "exporter", "client", "server", "port", "protocol", "bytes", "packets", "flows"],
+        "properties": {
+          "minute": { "type": "string", "format": "date-time" },
+          "exporter": { "type": "string" },
+          "client": { "type": "string" },
+          "server": { "type": "string" },
+          "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+          "protocol": { "type": "string", "description": "tcp, udp, icmp, icmpv6, gre, esp, sctp, or the protocol number." },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "packets": { "type": "integer", "minimum": 0 },
+          "flows": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "more": { "type": "boolean" },
+    "buffered": { "type": "object" },
+    "counters": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+    "listeners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "transport", "port", "state"],
+        "properties": {
+          "name": { "enum": ["syslog-udp", "syslog-tcp", "syslog-tls", "netflow", "ipfix"] },
+          "transport": { "enum": ["udp", "tcp", "tls"] },
+          "port": { "type": "integer" },
+          "address": { "type": "string" },
+          "state": { "enum": ["listening", "failed", "not started"] },
+          "error": { "type": "string" }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,6 +1,6 @@
 ---
 title: Push live updates to a page
-description: Java. An alarm list that changes the moment an alarm is raised — a topic only the organization's operators may receive, published after commit, one EventSource per tab, resumed after a reconnect, on several instances with or without Redis.
+description: Java. An alarm list that changes the moment an alarm is raised — a topic only the organization's operators may receive, published after commit, one shared stream per tab with useTopic, resumed after a reconnect, on several instances with or without Redis.
 ---
 
 <Parity id="blocks.realtime" />
@@ -48,25 +48,29 @@ The event goes out when the transaction commits, and not at all if it rolls back
 
 ## 4. Listen in the page
 
-```ts title="useAlarmStream.ts"
-import { useEffect } from 'react';
+`useTopic` from `@babulvaibhav/egradx-react` subscribes while the component is mounted:
 
-export function useAlarmStream(orgId: string, onAlarm: (alarm: { id: string; severity: string }) => void, reload: () => void) {
-  useEffect(() => {
-    const es = new EventSource(`/api/egradx/realtime/stream?topic=org/${orgId}/alarms`, { withCredentials: true });
-    es.onmessage = (m) => {
-      const { type, data } = JSON.parse(m.data);
-      if (type === 'alarm.raised') onAlarm(data);
-    };
-    es.addEventListener('reset', reload);        // events were missed: load the list again
-    return () => es.close();
-  }, [orgId]);
+```tsx title="AlarmsPage.tsx"
+import { useSession, useTopic } from '@babulvaibhav/egradx-react';
+
+export function AlarmsPage() {
+  const { session } = useSession();
+  const alarms = useQuery({ queryKey: ['alarms'], queryFn: loadAlarms });
+  useTopic<{ id: string; severity: string }>(
+    session ? `org/${session.organizationId}/alarms` : null,
+    (event) => { if (event.type === 'alarm.raised') alarms.refetch(); },
+    { onReset: () => alarms.refetch() },        // events were missed: load the list again
+  );
+  return <AlarmTable rows={alarms.data ?? []} />;
 }
 ```
 
-- **Reconnects are the browser's:** it sends `Last-Event-ID` and gets what it missed, or `reset` when that is no longer held.
-- **One stream per tab:** for more topics, repeat `topic=` on the same stream. To change topics, open a new stream with `&lastEventId=<last id>` and close the old one.
-- **A refused topic** refuses the stream with 403 `REALTIME_TOPIC_DENIED` before it starts.
+- **One stream per tab:** every `useTopic` on the page (and in every micro-frontend using the shell's client) shares one stream; the client opens a new one with the last id when the topics change, and closes the old one once the new one is ready.
+- **Reconnects resume** from the last id received; when the server no longer holds it, `onReset` runs.
+- **A refused topic** (`REALTIME_TOPIC_DENIED`) or a `revoked` one calls `onRevoked` and is dropped; the stream carries on with the others.
+- **Without React:** `subscribeTopic(client, topic, { onEvent, onReset, onRevoked })` from `@babulvaibhav/egradx-client`, which returns the function that stops it.
+
+The hook and the client function were added on 2026-12-22 and arrive with the next republish; the wire format they speak is in [live updates](/docs/guides/realtime#in-the-browser), for any other client.
 
 ## 5. Put nginx in front
 
@@ -85,5 +89,6 @@ The stream pings every 25 seconds and ends every 5 minutes; the browser reconnec
 ## Rules
 
 - Never build a WebSocket or SSE endpoint of your own for application data, and never poll for changes the server can push.
+- In the browser, use `useTopic` or `subscribeTopic`, never an `EventSource` of your own per component: one stream per tab is the client's job.
 - Live events are a nudge: what must not be missed lives in your tables, and `reset` reloads from them.
 - Put the organization (`{org}`) or the person (`{user}`) in every topic pattern that carries their data.

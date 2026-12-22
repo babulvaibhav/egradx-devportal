@@ -11,13 +11,14 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="Two-factor sign-in" href="/docs/guides/two-factor">Authenticator apps and codes by email, SMS or WhatsApp; the organization's rule, remembered devices, the administrator's reset.</Card>
   <Card title="Service accounts & system callers" href="/docs/guides/service-accounts">API keys and client credentials for other services; your own jobs as named system callers.</Card>
   <Card title="Apps on one identity service" href="/docs/guides/app-services">Java: app manifests, a role per app, the authority API, and app services in client mode.</Card>
+  <Card title="Importing users" href="/docs/guides/importing-users">Java: organizations, roles and people from another system in bulk — matched by external id, a dry run, set-password emails.</Card>
   <Card title="Authorization" href="/docs/guides/authorization">Your permissions, the roles that hold them, and protecting an endpoint.</Card>
   <Card title="Access control within an organization" href="/docs/guides/access-control">No escalation for roles and members; record rules per kind of record, with the owner rule.</Card>
   <Card title="Multi-tenancy" href="/docs/guides/multi-tenancy">What the SDK knows about the caller's organization, and what your queries must do with it.</Card>
   <Card title="Audit trail" href="/docs/guides/audit">Who changed what: recorded with the change, kept, searched and exported.</Card>
   <Card title="Notifications" href="/docs/guides/notifications">The bell, email and the other channels, templates, preferences.</Card>
   <Card title="Events" href="/docs/guides/events">Telling other services what happened: outbox, handlers, RabbitMQ, Kafka.</Card>
-  <Card title="Files" href="/docs/guides/files">Uploads attached to your records and profile photos, on local disk or S3, with your access check.</Card>
+  <Card title="Files" href="/docs/guides/files">Uploads attached to your records and profile photos, on local disk or S3, with your access check; in Java, staging, encryption per organization and record locks.</Card>
   <Card title="Approvals" href="/docs/guides/approvals">Java: approval flows on your records — ordered steps, approvers by person, role or permission, amount bands, four-eyes, delegation and escalation.</Card>
   <Card title="Webhooks" href="/docs/guides/webhooks">Java: organizations subscribe endpoints to your events, signed and retried, with an address guard; verifying webhooks you receive.</Card>
   <Card title="Live updates" href="/docs/guides/realtime">Java: server-sent events to browsers by topic, with declared rules, fan-out across instances and resume.</Card>
@@ -42,7 +43,11 @@ Each guide follows the same order: **what it is and why**, **how it works**, **t
   <Card title="The probe's command line" href="/docs/guides/probe-command-line">enrol, status, doctor, run, reset and logs; exit codes for installers and service managers; the status file a tray app reads.</Card>
   <Card title="Writing probe scripts" href="/docs/guides/probe-scripts">What a script sees on the probe — the names older scripts use — results in JavaScript and Python, host access, offline running.</Card>
   <Card title="Probe helpers" href="/docs/guides/probe-helpers">Helper classes for scripts: SNMP, SSH, WMI and Windows scripts over WinRM, browsers, ping, Java Access Bridge, AutoItX, extension servers.</Card>
-  <Card title="Web" href="/docs/guides/web">The browser client, React hooks, the Next.js backend-for-frontend, copy-in screens.</Card>
+  <Card title="Capability packs" href="/docs/guides/capability-packs">Signed packs that give probes everything beyond JavaScript and ping: the EGRADX packs, the light probe, signing and trust.</Card>
+  <Card title="Discover your network" href="/docs/guides/network-discovery">The discovery pack: sweeps of allowed ranges, Linux host inventory over SSH, secrets masked on the probe.</Card>
+  <Card title="Receive syslog and NetFlow" href="/docs/guides/syslog-and-netflow">The NetFlow and syslog pack: a probe as the collector, flows summed per minute, drained every minute.</Card>
+  <Card title="Track firewall rules" href="/docs/guides/firewall-rules">The firewall pack: rules read through the device's API, normalised, with changes since the last read.</Card>
+  <Card title="Web" href="/docs/guides/web">The browser client, React hooks, the Next.js backend-for-frontend, copy-in screens, live updates, and a shell with micro-frontends.</Card>
   <Card title="Testing your application" href="/docs/guides/testing">Signing in, and checking records, mail and events in tests.</Card>
   <Card title="Java-only modules" href="/docs/guides/java-only">WebFlux and the older request-context modules.</Card>
 </Cards>

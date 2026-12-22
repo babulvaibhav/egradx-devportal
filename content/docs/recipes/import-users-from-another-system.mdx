@@ -1,0 +1,92 @@
+---
+title: Import users from another system
+description: Java. Move a customer's organizations, roles and people from the previous platform — a platform service account, a dry run, the real run, a re-run that changes nothing, then set-password emails.
+---
+
+<Parity id="identity.import" />
+
+A customer is moving from an older platform: one organization, three roles, 400 people. The [admin import](/docs/guides/importing-users) brings them across in one request, remembers the old system's ids, and lets each person set their own password. It is in egradx-auth in Java (added 2026-12-22) and arrives with the next republish.
+
+## 1. A platform service account that may import
+
+Importing is platform-only (`egradx.organization.import`, seeded into the platform organization's Admin role). For a script, make a [service account](/docs/recipes/call-with-a-service-account) in the **platform** organization, with a role that holds `egradx.organization.import` and nothing more, and keep its key in the script's secret store:
+
+```sh
+export EGRADX_IMPORT_KEY='egx_…'     # from your secret store, never from the repository
+```
+
+## 2. Write the source as one document
+
+Export from the old system, and map each organization, role and person. Use the old system's ids as `externalId`: they are what makes a later re-run find the same records.
+
+```json title="northwind.json"
+{
+  "source": "legacy",
+  "dryRun": true,
+  "organizations": [
+    {
+      "externalId": "org-17",
+      "name": "Northwind",
+      "roles": [
+        { "name": "Engineer", "description": "Field engineers", "permissions": ["egradx.user.read"] },
+        { "name": "Dispatcher", "permissions": ["egradx.user.read", "egradx.file.read"] }
+      ],
+      "users": [
+        { "externalId": "u-301", "email": "ada@northwind.example", "name": "Ada", "role": "Engineer" },
+        { "externalId": "u-302", "email": "grace@northwind.example", "name": "Grace", "role": "Dispatcher", "active": false }
+      ]
+    }
+  ]
+}
+```
+
+- **`source`** names the old system in lower case. Keep it the same for every run from it.
+- **Roles** listed here are created when missing; a role that already exists is never changed.
+- **At most 1,000 users** per request (`egradx.auth.import.max-users`). Split a larger export by organization.
+- **No passwords.** Leave them in the old system.
+
+## 3. Dry run, and read the failures
+
+```sh
+curl -sS -X POST https://api.example.com/egradx/auth/import \
+  -H "Authorization: Bearer $EGRADX_IMPORT_KEY" -H "Content-Type: application/json" \
+  --data @northwind.json > dry-run.json
+
+jq '.summary' dry-run.json
+jq '.rows[] | select(.outcome == "failed" or (.warnings | length > 0)) | {ref, key, error, warnings}' dry-run.json
+```
+
+The dry run does everything and rolls it back, so its answer is what the real run will do. Fix the source for each failed row (a role name misspelt, an app role that doesn't exist) and run it again until `failed` is 0. Warnings are worth reading: "the role's permissions differ" means the existing role wins.
+
+## 4. The real run
+
+Set `"dryRun": false` and send the same document:
+
+```sh
+jq '.dryRun = false' northwind.json > northwind-run.json
+curl -sS -X POST https://api.example.com/egradx/auth/import \
+  -H "Authorization: Bearer $EGRADX_IMPORT_KEY" -H "Content-Type: application/json" \
+  --data @northwind-run.json > run.json
+jq '.summary' run.json
+```
+
+Each row is its own transaction: a row that fails is reported and the rest land. Fix it in the source and **send the whole document again**: everything already there answers `unchanged`, and only the fixed row is created. The run is recorded in the audit trail as `auth.import.run`, with the source and the summary.
+
+## 5. Send the set-password emails
+
+```sh
+curl -sS -X POST https://api.example.com/egradx/auth/import/set-password-emails \
+  -H "Authorization: Bearer $EGRADX_IMPORT_KEY" -H "Content-Type: application/json" \
+  -d '{ "source": "legacy", "organizationExternalId": "org-17" }' | jq '{sent, skipped, failed}'
+```
+
+- Each imported person gets a link to your password-reset page, working for 7 days (`egradx.auth.import.set-password-ttl`).
+- People who are inactive, already set a password, or whose account was removed are `skipped` with the reason; a failed send is `failed` and can be sent again. So run the same call again a few days later for those who missed it.
+- 400 `IMPORT_DELIVERY_UNAVAILABLE` means nothing can send the email: set `egradx.auth.links.base-url` and an email channel ([configure SMTP](/docs/recipes/configure-smtp)).
+
+## Rules
+
+- Never write people into the auth tables yourself, or create them one invitation at a time from a script: the import matches, audits and can be run again.
+- Keep `source` and the `externalId`s stable: they are how a later run finds what an earlier one made.
+- Run the dry run first, every time; it costs nothing and answers exactly.
+- Never carry passwords or password hashes across. People set their own.

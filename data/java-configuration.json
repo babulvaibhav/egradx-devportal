@@ -612,6 +612,20 @@
       "description": "How long a code works."
     },
     {
+      "name": "egradx.auth.import.max-users",
+      "type": "java.lang.Integer",
+      "module": "egradx-auth",
+      "defaultValue": 1000,
+      "description": "The most users one import request may carry, across its organizations."
+    },
+    {
+      "name": "egradx.auth.import.set-password-ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-auth",
+      "defaultValue": "7d",
+      "description": "How long a set-password link sent to an imported user works: longer than a reset link, as it is unasked for."
+    },
+    {
       "name": "egradx.auth.issuer-uri",
       "type": "java.lang.String",
       "module": "egradx-auth",
@@ -1422,6 +1436,13 @@
       "description": "How often it runs."
     },
     {
+      "name": "egradx.files.encryption.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-file-storage",
+      "defaultValue": false,
+      "description": "Encrypt new files: every organization's, or those an {@code EgradxFileEncryptionPolicy} bean names. Each file has its own AES-256 key, sealed with the organization's data key from egradx-secrets, which must be on ({@code egradx.secrets.enabled})."
+    },
+    {
       "name": "egradx.files.local.root",
       "type": "java.lang.String",
       "module": "egradx-file-storage",
@@ -1434,6 +1455,13 @@
       "module": "egradx-file-storage",
       "defaultValue": "25MB",
       "description": "The largest file that may be uploaded. Spring's multipart limits are raised to fit it."
+    },
+    {
+      "name": "egradx.files.object-lock.require-storage",
+      "type": "java.lang.Boolean",
+      "module": "egradx-file-storage",
+      "defaultValue": false,
+      "description": "Refuse to lock a file when the store cannot enforce it (local disk), rather than having only this library enforce it. S3 needs a bucket made with object lock on."
     },
     {
       "name": "egradx.files.profile-photo.content-types",
@@ -1534,6 +1562,20 @@
       "module": "egradx-file-storage",
       "defaultValue": true,
       "description": "Off: create the table yourself from {@code db/egradx-file-storage/postgresql/} in this jar."
+    },
+    {
+      "name": "egradx.files.staging.max-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-file-storage",
+      "defaultValue": "5GB",
+      "description": "The largest file staged; server-side code streams it, so it is not held by the request size limits."
+    },
+    {
+      "name": "egradx.files.staging.ttl",
+      "type": "java.time.Duration",
+      "module": "egradx-file-storage",
+      "defaultValue": "24h",
+      "description": "How long a staged file waits to be promoted before the clean-up removes it."
     },
     {
       "name": "egradx.i18n.bundle-max-age",

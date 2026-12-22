@@ -18,6 +18,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Show only what a person can grant](/docs/recipes/show-only-what-a-person-can-grant) | role editors and pickers that grey out the rest |
 | [Get the current user and organization](/docs/recipes/current-user-and-organization) | in a request, and in work that outlives it |
 | [Invite a user into an organization](/docs/recipes/invite-a-user) | the invite form and the page the link opens |
+| [Import users from another system](/docs/recipes/import-users-from-another-system) | Java: a platform service account, a dry run, the real run, set-password emails |
 | [Let people sign up](/docs/recipes/let-people-sign-up) | an account and an organization of their own, confirmed by code |
 | [Add Sign in with Google and Zoho](/docs/recipes/sign-in-with-google-and-zoho) | the OAuth clients, the redirect URI, the callback page |
 | [Add another sign-in provider](/docs/recipes/add-a-sign-in-provider) | GitHub, or any provider not built in: one class |
@@ -79,6 +80,7 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | Recipe | |
 |---|---|
 | [Attach files to your records](/docs/recipes/attach-files-to-records) | an access policy, and the Attachments screen |
+| [Attach a file to a record created later](/docs/recipes/attach-a-file-to-a-record-created-later) | Java: staged at once, promoted in the record's transaction, swept if never saved |
 | [Upload large files](/docs/recipes/upload-large-files) | up to 5 GB in parts, with progress, pause and resume |
 | [Resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload) | after a dropped connection, a closed tab or a reload |
 | [Call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api) | from a script or a service: curl, Java, Node, Python |
@@ -127,6 +129,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack) | a key, a manifest, build, sign and verify with `egradx-pack` |
 | [Sign a pack with your app's key](/docs/recipes/sign-a-pack-with-your-apps-key) | your own publisher key in your app's settings or keys file, then retire or block it |
 | [Read machines with the ITSM pack](/docs/recipes/read-machines-with-the-itsm-pack) | inventory as configuration items, discovery over allowed ranges, checks with a suggested ticket |
+| [Schedule a NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain) | the listeners' ports, the devices pointed at the probe, a drain every minute, a handler per minute |
+| [Write a firewall reader for another vendor](/docs/recipes/write-a-firewall-reader) | a `FirewallReader` in the firewall pack: GET only, the rule model, a fake device, signed with the pack |
 
 ## Licensing
 
@@ -166,7 +170,8 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Require two approvals over an amount](/docs/recipes/require-two-approvals-over-an-amount) | Java: a site manager, and finance above 50,000; never the requester, never one person twice |
 | [Send signed webhooks](/docs/recipes/send-signed-webhooks) | Java: customers subscribe endpoints; signed, retried, guarded; verified with a Standard Webhooks library |
 | [Sync records from a REST API](/docs/recipes/sync-records-from-a-rest-api) | Java: the http connector, a token per organization, hourly syncs, unchanged records skipped |
-| [Push live updates to a page](/docs/recipes/push-live-updates-to-a-page) | Java: a topic per organization, published after commit, one EventSource per tab |
+| [Push live updates to a page](/docs/recipes/push-live-updates-to-a-page) | Java: a topic per organization, published after commit, `useTopic` on one stream per tab |
+| [A shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends) | one session and one look across apps loaded as Module Federation remotes; a crashing app contained |
 
 ## Documents and languages
 

@@ -76,6 +76,7 @@
     "TWO_FACTOR_REQUIRED_BY_ORGANIZATION": [409, "Removing the last second factor while an organization the person belongs to requires two-factor."],
     "TWO_FACTOR_METHOD_EXISTS": [409, "That method is already set up: an authenticator app (one per person), or codes to that address."],
     "PERMISSION_NOT_HELD": [403, "No escalation: the change would give out, or touch someone who has, permissions the caller does not hold. details.missing names them (at most 20)."],
+    "IMPORT_DELIVERY_UNAVAILABLE": [400, "The admin import was asked to send set-password emails, but nothing sends account emails (egradx-notification-auth) or egradx.auth.links.base-url is not set. Nothing was sent."],
 
     "NOTIFICATION_NOT_FOUND": [404, "No such notification for the caller (marking another person's as read answers the same)."],
     "TEMPLATE_INVALID": [400, "A template can't be rendered or stored, or a message's model doesn't fit its type: a missing required variable, an undeclared one."],
@@ -91,6 +92,10 @@
     "FILE_PART_CHECKSUM_MISMATCH": [400, "A part's bytes don't match the SHA-256 in X-Egradx-Part-Sha256: it was damaged on the way. Send it again."],
     "FILE_UPLOAD_INCOMPLETE": [409, "A resumable upload was finished with parts missing; details.missingParts names them (the first 1,000). Send those, then finish again."],
     "FILE_UPLOAD_EXPIRED": [410, "A resumable upload received no part for egradx.files.resumable.ttl (24 hours by default). It can still be abandoned; start a new one."],
+    "FILE_CHECKSUM_MISMATCH": [422, "A staged file whose bytes do not match the expectedSha256 given to stage(...). The staged bytes were removed; send the file again."],
+    "FILE_STAGING_NOT_FOUND": [404, "No such staged file for this caller: unknown, someone else's, discarded, or swept after egradx.files.staging.ttl (24 hours by default). Stage the file again."],
+    "FILE_LOCKED": [409, "The file is under retention (retainUntil not yet passed) or legal hold, so it cannot be deleted. details.retainUntil and details.legalHold say which."],
+    "FILE_LOCK_UNSUPPORTED": [409, "The store cannot enforce the lock: an S3 bucket made without Object Lock, or local disk with egradx.files.object-lock.require-storage=true. Nothing was recorded."],
 
     "PROBE_MESSAGE_REFUSED": ["UNAUTHENTICATED", "A probe's message failed a check of the envelope. Which check is deliberately not said."],
     "PROBE_ENROLMENT_TOKEN_INVALID": ["UNAUTHENTICATED", "The enrolment token is unknown, used, expired or revoked, for another application, or its cluster token's uses are spent. Issue a new one."],

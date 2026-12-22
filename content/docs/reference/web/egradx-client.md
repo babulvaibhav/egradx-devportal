@@ -33,9 +33,48 @@ The browser and Node client for applications built on the EGRADX SDK. It has no 
 | `accessOf(session)`, `holdsAll`, `missingPermissions`, `rolePermissions`, `permissionsNotHeld(error)` | Access control within an organization (`docs/auth/access-control.md`), for screens that offer only what the server allows: `within(permissions)`, `canGrant(permission)` and `withinRole(role)` (no escalation; a platform session is exempt), and `ownerRuleAllows(type, action, ownerId)` (the owner rule). `permissionsNotHeld` reads the permissions a `PERMISSION_NOT_HELD` refusal names. A UX affordance; the server enforces. |
 | `EgradxApiError`, `unwrap`, the error-code constants and types | Errors carry the server's `error.code` (from `contracts/schemas/error-codes.json`), its `status`, `requestId` and `details`. |
 | `localStorageTokenStore`, `memoryTokenStore`, `TokenStore` | Where the session is kept. localStorage is the default; memory is for tests, scripts and server code. |
+| `shareClient(client)`, `sharedClient()`, `whenSharedClient()`, `sharedOrCreateClient(options)` | One session for a shell and its micro-frontends. See **Shell and micro-frontends** below. |
+| `subscribeTopic(client, topic, handlers)`, `realtimeOf(client)`, `isValidTopic`, `parseRealtimeFrame` | Live events from egradx-realtime on one shared stream per tab. See **Live updates** below. |
+| `@babulvaibhav/egradx-client/federation`: `egradxShared`, `remoteFromManifest`, `createRemoteLoader` | Module federation settings and loading, as plain data and functions: no federation runtime is added. See **Shell and micro-frontends** below. |
 | `@babulvaibhav/egradx-client/axios`: `attachEgradx`, `toEgradxError` | The same token, request-id and refresh behaviour for an application's own axios instances. axios is an optional peer dependency. |
 
 Nothing in it depends on a particular application: not its routes, UI kit or router.
+
+## Shell and micro-frontends
+
+A shell (ADR-007) owns sign-in; each app inside it is a module federation remote that uses the shell's session.
+
+```ts
+// The shell, once:
+const client = createEgradxClient({ baseUrl: '/api', tokens: 'server' });
+shareClient(client);                       // on globalThis[Symbol.for('egradx.shell')]
+
+// An app (a remote), which also runs on its own in development:
+const client = sharedOrCreateClient({ baseUrl: '/api' });
+```
+
+- **One session.** The app's calls, refresh and sign-out are the shell's client's: one refresh at a time, one sign-out for every app. The global is found even when a build did not share this package as a singleton. `whenSharedClient({ timeoutMs })` waits for a shell that shares its client later.
+- **Across tabs.** `crossTab` (default on where the browser has them): one tab refreshes at a time under a Web Lock, and a tab that waited takes the session the other stored instead of spending the same refresh token; behind a backend-for-frontend, signing in, switching organization and signing out reach the other tabs over a BroadcastChannel (with tokens in localStorage its change event already does). `crossTab: false` keeps each tab on its own.
+- **Federation settings.** `egradxShared({ also: ['react-router', '@tanstack/react-query'] })` is the `shared` setting of Module Federation 2's plugins (`@module-federation/vite`, `@module-federation/enhanced`): React, react-dom and the EGRADX client and React packages as singletons, versions from package.json unless given. Use the same call in the shell and every remote.
+- **Loading a remote.** `createRemoteLoader({ registerRemotes, loadRemote }, remoteFromManifest(manifest))` registers the app's remote (its manifest's `mfe.remoteUrl`, exposed `./App`) once and loads it; pass the runtime the shell already imports. React's `<RemoteApp>` renders it inside an error boundary.
+
+## Live updates
+
+egradx-realtime (contracts/realtime/README.md) sends a topic's events to the browser over server-sent events.
+
+```ts
+const stop = subscribeTopic(client, `org/${orgId}/alarms`, {
+  onEvent: ({ id, topic, type, data }) => refreshAlarm(data),
+  onReset: () => reloadAlarms(),            // could not resume: reload what is shown
+  onRevoked: (error) => hideLiveBadge(),    // no longer allowed (or refused: REALTIME_TOPIC_DENIED)
+});
+```
+
+- **One stream per tab.** Every subscriber of a client shares one `GET /egradx/realtime/stream?topic=…`. When the set of topics changes (collected for `debounceMs`, default 50 ms) a new stream opens with `lastEventId` set to the last id received, and the old one closes once the new one is ready; an event both carry is handled once.
+- **Resuming.** Reconnects (dropped connection, the server's 5-minute stream limit, a tab shown again) resume from the last id; when the server no longer holds it, it sends `reset` and each subscriber's `onReset` runs.
+- **Refusals.** A `revoked` frame, or `REALTIME_TOPIC_DENIED` for one topic when the stream opens, drops that topic (its subscribers' `onRevoked`) and the stream carries on with the others. A malformed topic throws at `subscribe`; at most 32 topics.
+- **The session.** Sign-out closes the stream; another person or organization starts afresh.
+- **Transport.** By default the client's fetch (the token or the BFF's cookies, a refresh on 401, back-off, hidden tabs let go). `createRealtime(client, { transport: eventSourceTransport() })` uses the browser's `EventSource` with credentials instead, for cookie sessions only.
 
 ## Files
 
@@ -229,8 +268,9 @@ new EgradxSessionManager(config): EgradxSessionManager;
 
 | Parameter | Type |
 | ------ | ------ |
-| `config` | \{ `baseUrl`: `string`; `expirySkewMs`: `number`; `invitations`: [`InvitationHandoff`](#invitationhandoff); `onSessionEnded`: ((`reason`) => `void`) \| `undefined`; `send`: (`input`, `init?`) => `Promise`\<`Response`\>; `storage`: [`TokenStore`](#tokenstore); `tokens`: [`TokenMode`](#tokenmode); \} |
+| `config` | \{ `baseUrl`: `string`; `crossTab?`: `ResolvedCrossTab`; `expirySkewMs`: `number`; `invitations`: [`InvitationHandoff`](#invitationhandoff); `onSessionEnded`: ((`reason`) => `void`) \| `undefined`; `send`: (`input`, `init?`) => `Promise`\<`Response`\>; `storage`: [`TokenStore`](#tokenstore); `tokens`: [`TokenMode`](#tokenmode); \} |
 | `config.baseUrl` | `string` |
+| `config.crossTab?` | `ResolvedCrossTab` |
 | `config.expirySkewMs` | `number` |
 | `config.invitations` | [`InvitationHandoff`](#invitationhandoff) |
 | `config.onSessionEnded` | ((`reason`) => `void`) \| `undefined` |
@@ -3271,6 +3311,19 @@ A probe added by an administrator, waiting to enrol with `enrolmentToken`.
 
 ***
 
+### CrossTabOptions
+
+What `crossTab` coordinates with; each defaults to the browser's own. null turns that part off.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-channel-4"></a> `channel?` | ((`name`) => [`SessionChannel`](#sessionchannel)) \| `null` | Opens the channel sign-in and sign-out are announced on, by name. Default: `new BroadcastChannel(name)`. |
+| <a id="property-locks"></a> `locks?` | [`RefreshLocks`](#refreshlocks) \| `null` | One refresh at a time across tabs. Default: `navigator.locks`. |
+
+***
+
 ### Delivery
 
 #### Properties
@@ -3279,7 +3332,7 @@ A probe added by an administrator, waiting to enrol with `enrolmentToken`.
 | ------ | ------ |
 | <a id="property-address-1"></a> `address` | `string` |
 | <a id="property-attempts"></a> `attempts` | `number` |
-| <a id="property-channel-4"></a> `channel` | `string` |
+| <a id="property-channel-5"></a> `channel` | `string` |
 | <a id="property-createdat-5"></a> `createdAt` | `string` |
 | <a id="property-id-9"></a> `id` | `string` |
 | <a id="property-lasterror"></a> `lastError` | `string` \| `null` |
@@ -3302,7 +3355,7 @@ A probe added by an administrator, waiting to enrol with `enrolmentToken`.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-channel-5"></a> `channel?` | `string` | - |
+| <a id="property-channel-6"></a> `channel?` | `string` | - |
 | <a id="property-status-6"></a> `status?` | [`DeliveryStatus`](#deliverystatus) | - |
 | <a id="property-trace"></a> `trace?` | `string` | A trace id or request id: everything one request sent. |
 
@@ -3560,6 +3613,7 @@ endpoints too.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-baseurl-1"></a> `baseUrl` | `string` | Where the application serves the EGRADX endpoints, including any context path, e.g. `/api` or `https://app.example.com/api`. Must be absolute outside a browser. |
+| <a id="property-crosstab"></a> `crossTab?` | `boolean` \| [`CrossTabOptions`](#crosstaboptions) | Keeps the session in step across this browser's tabs. One tab refreshes at a time (Web Locks): a tab that waited takes the session the other one stored instead of spending the same refresh token again. Behind a backend-for-frontend, whose cookies every tab shares, signing in, switching organization and signing out reach the other tabs (BroadcastChannel); with the tokens in the browser, the default localStorage store's own change event does that. Default: on where the browser has them. `false`: each tab on its own. |
 | <a id="property-expiryskewms"></a> `expirySkewMs?` | `number` | How long before its expiry an access token is treated as expired. Default 30 s. |
 | <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | The fetch to send requests with. Default: the global fetch. |
 | <a id="property-invitationhandoff"></a> `invitationHandoff?` | [`InvitationHandoff`](#invitationhandoff) | Where an invitation's token waits while the browser is at a provider (`startProviderSignIn` with `invitationToken`). Default: sessionStorage, key `egradx.pendingInvitation`. |
@@ -4182,6 +4236,50 @@ subscribe(listener): () => void;
 
 ***
 
+### EventSourceLike
+
+The part of the browser's EventSource the transport uses.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-onerror"></a> `onerror` | `public` | ((`event`) => `void`) \| `null` |
+| <a id="property-onmessage"></a> `onmessage` | `public` | ((`event`) => `void`) \| `null` |
+| <a id="property-onopen"></a> `onopen` | `public` | ((`event`) => `void`) \| `null` |
+| <a id="property-readystate"></a> `readyState` | `readonly` | `number` |
+
+#### Methods
+
+##### addEventListener()
+
+```ts
+addEventListener(type, listener): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `listener` | (`event`) => `void` |
+
+###### Returns
+
+`void`
+
+##### close()
+
+```ts
+close(): void;
+```
+
+###### Returns
+
+`void`
+
+***
+
 ### EventStreamOptions
 
 What `openEventStream` needs: where, what to call it in errors, and what to do with each event.
@@ -4194,7 +4292,7 @@ What `openEventStream` needs: where, what to call it in errors, and what to do w
 | <a id="property-onevent"></a> `onEvent` | (`event`) => `void` | - |
 | <a id="property-onrefused"></a> `onRefused?` | (`error`) => `void` | The server refused the stream for a reason a reconnect won't fix (a 4xx other than 429); its status is then `closed`. |
 | <a id="property-onstatus"></a> `onStatus?` | (`status`) => `void` | - |
-| <a id="property-path-1"></a> `path` | `string` | Under the client's `baseUrl`, with any query string. |
+| <a id="property-path-1"></a> `path` | `string` \| (() => `string`) | Under the client's `baseUrl`, with any query string. A function is asked again on every (re)connect. |
 
 ***
 
@@ -4466,6 +4564,19 @@ The declared catalogue, for the licensing portal's catalogue import.
 ###### Returns
 
 `Promise`\<`Record`\<`string`, `unknown`\>\>
+
+##### catalogFile()
+
+```ts
+catalogFile(): Promise<LicenseFile>;
+```
+
+The declared catalogue as the file the licensing portal's Products → Import catalogue takes (what
+`egradx-license catalog` prints): the JSON exactly as the backend gives it, named <product>.catalog.json.
+
+###### Returns
+
+`Promise`\<[`LicenseFile`](#licensefile)\>
 
 ##### checkIn()
 
@@ -5363,6 +5474,7 @@ A probe, with its last heartbeat's figures.
 | <a id="property-probekind"></a> `probeKind` | `string` \| `null` | - |
 | <a id="property-probeversion"></a> `probeVersion` | `string` \| `null` | - |
 | <a id="property-reenrolrequired"></a> `reenrolRequired` | `boolean` | It enrolled before, was disabled (or its cluster was) and enabled again: its old keys no longer work, and its machine must enrol again with a new enrolment token, which keeps it the same probe. Its status is `pending`. |
+| <a id="property-restartoverdue"></a> `restartOverdue?` | `boolean` | It exited to restart (to install a restart pack, or after Restart now) and hasn't reconnected within the hub's grace period (3 minutes by default): its service or tray didn't start it again. False again once it reconnects. Missing from hubs older than this field. |
 | <a id="property-resumecount"></a> `resumeCount` | `number` | - |
 | <a id="property-running"></a> `running` | `number` | Runs under way. |
 | <a id="property-scriptlanguages"></a> `scriptLanguages` | `string`[] \| `null` | The script languages it said it can run when it last connected, by name (`JavaScript`, `Python`), in the probe's order. Null when unknown: it has not connected since it was updated, or is older than this field. Python needs the Python scripts pack. |
@@ -7074,7 +7186,7 @@ subscribe(listener): () => void;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-onerror"></a> `onError?` | (`error`) => `void` | The backend refused the stream for good (status `closed`): INVALID_REQUEST for `logs` without `probeId`, NOT_FOUND for a cluster or probe outside the organization, ACCESS_DENIED without `egradx.probe.view`, or a 404 when live events are turned off. |
+| <a id="property-onerror-1"></a> `onError?` | (`error`) => `void` | The backend refused the stream for good (status `closed`): INVALID_REQUEST for `logs` without `probeId`, NOT_FOUND for a cluster or probe outside the organization, ACCESS_DENIED without `egradx.probe.view`, or a 404 when live events are turned off. |
 | <a id="property-onlog"></a> `onLog?` | (`line`) => `void` | - |
 | <a id="property-onlogdropped"></a> `onLogDropped?` | (`event`) => `void` | - |
 | <a id="property-onpack"></a> `onPack?` | (`event`) => `void` | A probe reported a pack's state or download progress. |
@@ -7184,6 +7296,7 @@ WARN and ERROR lines). The run's stored log stays the record.
 | <a id="property-lastseenat-1"></a> `lastSeenAt` | `string` \| `null` | - |
 | <a id="property-outboxsize-1"></a> `outboxSize` | `number` | - |
 | <a id="property-probeid-4"></a> `probeId` | `string` | - |
+| <a id="property-restartoverdue-1"></a> `restartOverdue?` | `boolean` | It exited to restart and hasn't reconnected within the hub's grace period. Sent again just after the grace period, so a screen left open shows it. Missing from hubs older than this field. |
 | <a id="property-running-1"></a> `running` | `number` | - |
 | <a id="property-status-13"></a> `status` | [`ProbeStatus`](#probestatus) | - |
 
@@ -9381,6 +9494,219 @@ SIGNUP_REQUIRED's `details`: who the provider says the person is, to sign up wit
 
 ***
 
+### Realtime
+
+One tab's shared live-updates stream for one client.
+
+#### Methods
+
+##### close()
+
+```ts
+close(): void;
+```
+
+Closes the stream and forgets every subscriber.
+
+###### Returns
+
+`void`
+
+##### getSnapshot()
+
+```ts
+getSnapshot(): RealtimeSnapshot;
+```
+
+###### Returns
+
+[`RealtimeSnapshot`](#realtimesnapshot)
+
+##### subscribe()
+
+```ts
+subscribe<T>(topic, handlers): () => void;
+```
+
+Receives the events of one topic until the returned function is called. Subscribers of the same topic share it;
+the stream changes (debounced) when the set of topics does. Throws a TypeError for a topic the server would refuse
+as malformed, a RangeError past `maxTopics` distinct topics.
+
+###### Type Parameters
+
+| Type Parameter | Default type |
+| ------ | ------ |
+| `T` | `unknown` |
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `topic` | `string` |
+| `handlers` | [`TopicHandlers`](#topichandlers)\<`T`\> \| ((`event`) => `void`) |
+
+###### Returns
+
+() => `void`
+
+##### watch()
+
+```ts
+watch(listener): () => void;
+```
+
+Calls back when the snapshot changes (React's useSyncExternalStore).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` |
+
+###### Returns
+
+() => `void`
+
+***
+
+### RealtimeEvent
+
+One event published to a topic. `data` is the publisher's JSON; `type` is null when it gave none.
+
+#### Type Parameters
+
+| Type Parameter | Default type |
+| ------ | ------ |
+| `T` | `unknown` |
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-data-3"></a> `data` | `T` |
+| <a id="property-id-26"></a> `id` | `string` |
+| <a id="property-topic"></a> `topic` | `string` |
+| <a id="property-type-7"></a> `type` | `string` \| `null` |
+
+***
+
+### RealtimeOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-debouncems"></a> `debounceMs?` | `number` | How long topic changes are collected before the stream is replaced, so a page mounting many hooks opens one. Default 50 ms. |
+| <a id="property-maxtopics"></a> `maxTopics?` | `number` | Most topics on the stream. Default 32, the server's `max-topics-per-connection`. |
+| <a id="property-transport"></a> `transport?` | [`RealtimeTransport`](#realtimetransport) | How the stream is carried. Default `fetchTransport`; `eventSourceTransport()` for the browser's EventSource. |
+
+***
+
+### RealtimeSnapshot
+
+The shared stream's state, for a status indicator.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-connectionid"></a> `connectionId` | `readonly` | `string` \| `null` | The server's id of the stream in use, from its `ready` frame. |
+| <a id="property-error-14"></a> `error` | `readonly` | [`EgradxApiError`](#egradxapierror) \| `null` | Why the stream stopped, when the server refused it for a reason a reconnect won't fix. |
+| <a id="property-lasteventid"></a> `lastEventId` | `readonly` | `string` \| `null` | The last event id received: where a reconnect resumes. |
+| <a id="property-status-25"></a> `status` | `readonly` | [`StreamStatus`](#streamstatus) | - |
+| <a id="property-topics"></a> `topics` | `readonly` | readonly `string`[] | The topics the stream in use carries. |
+
+***
+
+### RealtimeTransportHandlers
+
+Callbacks a transport gives frames and state to.
+
+#### Methods
+
+##### onFrame()
+
+```ts
+onFrame(frame): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `frame` | [`ServerSentEvent`](#serversentevent) |
+
+###### Returns
+
+`void`
+
+##### onRefused()
+
+```ts
+onRefused(error): void;
+```
+
+The server refused the stream (a 4xx other than 429): no more reconnects.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `error` | [`EgradxApiError`](#egradxapierror) |
+
+###### Returns
+
+`void`
+
+##### onStatus()
+
+```ts
+onStatus(status): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `status` | [`StreamStatus`](#streamstatus) |
+
+###### Returns
+
+`void`
+
+***
+
+### RefreshLocks
+
+The part of the Web Locks API (`navigator.locks`) the session uses: an exclusive lock by name.
+
+#### Methods
+
+##### request()
+
+```ts
+request<T>(name, callback): Promise<T>;
+```
+
+###### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T` |
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `callback` | () => `Promise`\<`T`\> |
+
+###### Returns
+
+`Promise`\<`T`\>
+
+***
+
 ### ResumableUploadOptions
 
 #### Extends
@@ -9456,10 +9782,62 @@ One event as a text/event-stream body carries it.
 
 #### Properties
 
-| Property | Type |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-data-4"></a> `data` | `string` | - |
+| <a id="property-event-1"></a> `event` | `string` | - |
+| <a id="property-id-27"></a> `id?` | `string` | The event's `id:` field, when its frame had one: what a reconnect resumes after. |
+
+***
+
+### SessionChannel
+
+The part of BroadcastChannel the session uses.
+
+#### Methods
+
+##### addEventListener()
+
+```ts
+addEventListener(type, listener): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
 | ------ | ------ |
-| <a id="property-data-3"></a> `data` | `string` |
-| <a id="property-event-1"></a> `event` | `string` |
+| `type` | `"message"` |
+| `listener` | (`event`) => `void` |
+
+###### Returns
+
+`void`
+
+##### close()
+
+```ts
+close(): void;
+```
+
+###### Returns
+
+`void`
+
+##### postMessage()
+
+```ts
+postMessage(message): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `unknown` |
+
+###### Returns
+
+`void`
 
 ***
 
@@ -9470,7 +9848,20 @@ One event as a text/event-stream body carries it.
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-session-2"></a> `session` | `readonly` | \| \{ `accessToken?`: `string` \| `null`; `authorities?`: `string`[] \| `null`; `expiresAt?`: `string` \| `null`; `organizationId?`: `string` \| `null`; `organizationName?`: `string` \| `null`; `platformOrganization?`: `boolean` \| `null`; `refreshToken?`: `string` \| `null`; `roleId?`: `string` \| `null`; `roleName?`: `string` \| `null`; `tokenType?`: `string` \| `null`; `trustedDevice?`: `string` \| `null`; `user?`: \| \{ `active?`: `boolean` \| `null`; `createdAt?`: `string` \| `null`; `displayName?`: `string` \| `null`; `email?`: `string` \| `null`; `id?`: `string` \| `null`; `username?`: `string` \| `null`; \} \| `null`; \} \| `null` |
-| <a id="property-status-25"></a> `status` | `readonly` | [`SessionStatus`](#sessionstatus) |
+| <a id="property-status-26"></a> `status` | `readonly` | [`SessionStatus`](#sessionstatus) |
+
+***
+
+### ShellHandle
+
+What the shell publishes: the client, and the shape's version so later releases can tell old shells apart.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-client"></a> `client` | `readonly` | [`EgradxClient`](#egradxclient) |
+| <a id="property-version-9"></a> `version` | `readonly` | `1` |
 
 ***
 
@@ -9482,7 +9873,7 @@ A method to render: what it is, the server's name for it, and its button text.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-id-26"></a> `id` | [`SignInMethodId`](#signinmethodid) | - |
+| <a id="property-id-28"></a> `id` | [`SignInMethodId`](#signinmethodid) | - |
 | <a id="property-kind-8"></a> `kind` | `"password"` \| `"email-code"` \| `"provider"` | - |
 | <a id="property-label-9"></a> `label` | `string` | The button text: `labels[id]`, else "Continue with Google", "Email me a code", "Sign in with a password". |
 | <a id="property-name-24"></a> `name` | `string` | The provider's name from the server ("Google"), or "Email code" / "Password". |
@@ -9871,6 +10262,68 @@ Calls back when another tab or window changed the stored session. Returns an uns
 
 ***
 
+### TopicHandlers
+
+What a subscriber is told. Only `onEvent` is needed.
+
+#### Type Parameters
+
+| Type Parameter | Default type |
+| ------ | ------ |
+| `T` | `unknown` |
+
+#### Methods
+
+##### onEvent()
+
+```ts
+onEvent(event): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | [`RealtimeEvent`](#realtimeevent)\<`T`\> |
+
+###### Returns
+
+`void`
+
+##### onReset()?
+
+```ts
+optional onReset(): void;
+```
+
+The stream could not resume where it left off (the server no longer held the last event): events may have been
+missed, so reload what is shown from the API.
+
+###### Returns
+
+`void`
+
+##### onRevoked()?
+
+```ts
+optional onRevoked(error?): void;
+```
+
+This topic is no longer received: the server revoked it (a role was removed; no `error`), or refused it when the
+stream opened (`error`, e.g. REALTIME_TOPIC_DENIED). It stays dropped until every subscriber of it has gone.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `error?` | [`EgradxApiError`](#egradxapierror) |
+
+###### Returns
+
+`void`
+
+***
+
 ### TotpSetup
 
 An authenticator app to set up: show `uri` (`otpauth://…`) as a QR code, or `secret` to type in. Shown once.
@@ -9912,7 +10365,7 @@ A code is on its way.
 | <a id="property-hint"></a> `hint` | `string` | - |
 | <a id="property-methodid-1"></a> `methodId` | `string` | The method to verify (or confirm) with. |
 | <a id="property-resendat"></a> `resendAt` | `string` | When another code may be asked for. |
-| <a id="property-type-7"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
+| <a id="property-type-8"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
 
 ***
 
@@ -9927,9 +10380,9 @@ One of the person's second factors. `confirmed` is false while it is being set u
 | <a id="property-confirmed-1"></a> `confirmed` | `boolean` |
 | <a id="property-createdat-16"></a> `createdAt` | `string` |
 | <a id="property-hint-1"></a> `hint` | `string` |
-| <a id="property-id-27"></a> `id` | `string` |
+| <a id="property-id-29"></a> `id` | `string` |
 | <a id="property-lastusedat-1"></a> `lastUsedAt` | `string` \| `null` |
-| <a id="property-type-8"></a> `type` | [`TwoFactorType`](#twofactortype) |
+| <a id="property-type-9"></a> `type` | [`TwoFactorType`](#twofactortype) |
 
 ***
 
@@ -9942,8 +10395,8 @@ A method a challenge offers.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-hint-2"></a> `hint` | `string` | What to show: "Authenticator app", or the address with most of it hidden. |
-| <a id="property-id-28"></a> `id` | `string` | What to send as `methodId`: a method's id; while setting one up (`enrollment`), `totp`, `email` (the sign-in email) or a verified contact's id. |
-| <a id="property-type-9"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
+| <a id="property-id-30"></a> `id` | `string` | What to send as `methodId`: a method's id; while setting one up (`enrollment`), `totp`, `email` (the sign-in email) or a verified contact's id. |
+| <a id="property-type-10"></a> `type` | [`TwoFactorType`](#twofactortype) | - |
 
 ***
 
@@ -10187,7 +10640,7 @@ subscribe(listener): () => void;
 | Property | Type |
 | ------ | ------ |
 | <a id="property-address-2"></a> `address` | `string` |
-| <a id="property-channel-6"></a> `channel` | `string` |
+| <a id="property-channel-7"></a> `channel` | `string` |
 | <a id="property-contactid-1"></a> `contactId` | `string` |
 | <a id="property-expiresat-9"></a> `expiresAt` | `string` |
 | <a id="property-resendavailableat-1"></a> `resendAvailableAt` | `string` |
@@ -10698,6 +11151,56 @@ Signing in (or up) with a provider, or linking one from the profile.
 
 ***
 
+### RealtimeFrame
+
+```ts
+type RealtimeFrame = 
+  | {
+  connectionId: string;
+  kind: "ready";
+  topics: string[];
+}
+  | {
+  event: RealtimeEvent;
+  kind: "event";
+}
+  | {
+  kind: "reset";
+  lastEventId: string | null;
+}
+  | {
+  kind: "revoked";
+  topic: string;
+};
+```
+
+A stream frame, read from one server-sent event (the heartbeat is a comment and never reaches here).
+
+***
+
+### RealtimeTransport
+
+```ts
+type RealtimeTransport = (client, path, handlers) => () => void;
+```
+
+Opens one reconnecting stream at `path()` (asked again on every reconnect, so it resumes from the last id) and
+returns a function that closes it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `path` | () => `string` |
+| `handlers` | [`RealtimeTransportHandlers`](#realtimetransporthandlers) |
+
+#### Returns
+
+() => `void`
+
+***
+
 ### SessionStatus
 
 ```ts
@@ -10866,6 +11369,18 @@ The methods to show by default, in this order: every provider, then the password
 
 ***
 
+### fetchTransport
+
+```ts
+const fetchTransport: RealtimeTransport;
+```
+
+The default transport: fetch through the client, as the notification stream does. Every attempt carries the
+current token (or, behind a backend-for-frontend, its cookies), a 401 is refreshed once, refusals are read with
+their code, reconnects back off up to 30 s, and a hidden tab gives the connection up until it is shown again.
+
+***
+
 ### FILES\_ERROR\_CODES
 
 ```ts
@@ -10933,6 +11448,46 @@ The error code of a refusal by the no-escalation rule (403).
 ```ts
 const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"];
 ```
+
+***
+
+### REALTIME\_MAX\_TOPICS
+
+```ts
+const REALTIME_MAX_TOPICS: 32 = 32;
+```
+
+The server takes at most this many topics on one stream (`max-topics-per-connection`).
+
+***
+
+### REALTIME\_STREAM\_PATH
+
+```ts
+const REALTIME_STREAM_PATH: "/egradx/realtime/stream" = '/egradx/realtime/stream';
+```
+
+Where the stream is served, under the client's `baseUrl`.
+
+***
+
+### SHELL\_EVENT
+
+```ts
+const SHELL_EVENT: "egradx:shell" = 'egradx:shell';
+```
+
+Dispatched on `globalThis` when the shell shares a client (or stops sharing one).
+
+***
+
+### SHELL\_KEY
+
+```ts
+const SHELL_KEY: unique symbol;
+```
+
+The global the shared client lives on: `globalThis[Symbol.for('egradx.shell')]`.
 
 ***
 
@@ -12164,6 +12719,27 @@ while signed out.
 
 ***
 
+### createRealtime()
+
+```ts
+function createRealtime(client, options?): Realtime;
+```
+
+A stream of its own, not shared: for tests and unusual set-ups. Most code wants `realtimeOf`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`RealtimeOptions`](#realtimeoptions) |
+
+#### Returns
+
+[`Realtime`](#realtime)
+
+***
+
 ### createSignInMethods()
 
 ```ts
@@ -12263,6 +12839,29 @@ An event's data as JSON; undefined when it is missing or malformed, so the frame
 #### Returns
 
 `unknown`
+
+***
+
+### eventSourceTransport()
+
+```ts
+function eventSourceTransport(create?): RealtimeTransport;
+```
+
+A transport over the browser's own `EventSource`, sent with credentials (cookies): for a backend-for-frontend
+(`tokens: 'server'`) or any cookie session. It cannot send a bearer token or read why the server refused it, so a
+refusal is retried with back-off like a dropped connection. Prefer the default `fetchTransport` unless a proxy in
+between handles `EventSource` better than a streamed fetch.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `create` | (`url`) => [`EventSourceLike`](#eventsourcelike) |
+
+#### Returns
+
+[`RealtimeTransport`](#realtimetransport)
 
 ***
 
@@ -12414,6 +13013,26 @@ True for a refusal by licensing (any LICENSE_* code).
 #### Returns
 
 `error is EgradxApiError`
+
+***
+
+### isValidTopic()
+
+```ts
+function isValidTopic(topic): boolean;
+```
+
+A topic the server accepts: 1 to 12 segments of `A-Z a-z 0-9 . _ ~ -` (1 to 64 each), at most 255 characters.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `topic` | `string` |
+
+#### Returns
+
+`boolean`
 
 ***
 
@@ -12637,6 +13256,26 @@ The key the live store keeps a probe's latest event for one pack under.
 
 ***
 
+### parseRealtimeFrame()
+
+```ts
+function parseRealtimeFrame(frame): RealtimeFrame | undefined;
+```
+
+Reads one frame of the stream; undefined for anything it does not know (skipped, as new frames may come).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `frame` | [`ServerSentEvent`](#serversentevent) |
+
+#### Returns
+
+[`RealtimeFrame`](#realtimeframe) \| `undefined`
+
+***
+
 ### permissionsNotHeld()
 
 ```ts
@@ -12781,7 +13420,7 @@ on: callers ignore them.
 function readEvents(body): AsyncGenerator<ServerSentEvent>;
 ```
 
-Parses a text/event-stream body: `event:` and `data:` fields, blank-line separated; comments (`:ping`) skipped. A
+Parses a text/event-stream body: `event:`, `data:` and `id:` fields, blank-line separated; comments (`:ping`) skipped. A
 field's value loses one leading space, and several `data:` lines join with newlines. Lines may end in \n, \r\n or
 \r, and may be split anywhere across chunks.
 
@@ -12816,6 +13455,28 @@ typed by anyone.
 #### Returns
 
 [`ProviderCallback`](#providercallback) \| `null`
+
+***
+
+### realtimeOf()
+
+```ts
+function realtimeOf(client, options?): Realtime;
+```
+
+The shared stream of `client` in this tab: created on first use, then the same for every caller (every
+micro-frontend of a shell holding the shell's client too). `options` apply only when it is created.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `options` | [`RealtimeOptions`](#realtimeoptions) |
+
+#### Returns
+
+[`Realtime`](#realtime)
 
 ***
 
@@ -12966,6 +13627,96 @@ The settings change that keeps everything as read, with `patch` on top: for a sc
 
 ***
 
+### shareClient()
+
+```ts
+function shareClient(client): () => void;
+```
+
+The shell's side: shares its client with every micro-frontend on the page. Their sign-in, refresh and sign-out are
+then this client's, so there is one session, one refresh and one sign-out. Returns a function that stops sharing it
+(only if it is still the one shared). Sharing another client replaces the first.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+
+#### Returns
+
+() => `void`
+
+***
+
+### sharedClient()
+
+```ts
+function sharedClient(): EgradxClient | null;
+```
+
+The client the shell shares, or null when the page has no shell (an app running on its own).
+
+#### Returns
+
+[`EgradxClient`](#egradxclient) \| `null`
+
+***
+
+### sharedOrCreateClient()
+
+```ts
+function sharedOrCreateClient(options): EgradxClient;
+```
+
+For an app that runs both inside the shell and on its own (development, a public page): the shell's client when
+there is one, otherwise a client of its own made from `options`. Inside the shell, `options` are not used.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`EgradxClientOptions`](#egradxclientoptions) |
+
+#### Returns
+
+[`EgradxClient`](#egradxclient)
+
+***
+
+### subscribeTopic()
+
+```ts
+function subscribeTopic<T>(
+   client, 
+   topic, 
+   handlers
+): () => void;
+```
+
+Receives one topic's events on the tab's shared stream (`realtimeOf(client)`): framework-free; React has
+`useTopic`. Returns the function that stops it.
+
+#### Type Parameters
+
+| Type Parameter | Default type |
+| ------ | ------ |
+| `T` | `unknown` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `client` | [`EgradxClient`](#egradxclient) |
+| `topic` | `string` |
+| `handlers` | [`TopicHandlers`](#topichandlers)\<`T`\> \| ((`event`) => `void`) |
+
+#### Returns
+
+() => `void`
+
+***
+
 ### twoFactorChallenge()
 
 ```ts
@@ -13013,6 +13764,28 @@ EgradxApiError: `const me = unwrap(await egradx.auth.GET('/egradx/auth/me'))`.
 #### Returns
 
 `T`
+
+***
+
+### whenSharedClient()
+
+```ts
+function whenSharedClient(options?): Promise<EgradxClient>;
+```
+
+Waits for the shell to share its client: for an app's code that may run before the shell has. Rejects after
+`timeoutMs` (default 10 s) when no shell shares one; `timeoutMs: 0` waits for ever.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | \{ `timeoutMs?`: `number`; \} |
+| `options.timeoutMs?` | `number` |
+
+#### Returns
+
+`Promise`\<[`EgradxClient`](#egradxclient)\>
 
 ***
 

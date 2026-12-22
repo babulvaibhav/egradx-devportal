@@ -10,6 +10,9 @@ React bindings for [`@babulvaibhav/egradx-client`](/docs/reference/web/egradx-cl
 | Export | What it is |
 |---|---|
 | `<EgradxProvider client={...}>` | Makes the application's client available, and restores a stored session on mount. |
+| `<EgradxProvider client={...} share>`, `<EgradxRemoteProvider standalone={...}>` | A shell's provider with `share` gives its client to every micro-frontend on the page; a remote's root uses the shell's client (its provider, or the shared global), or `standalone` when there is no shell. |
+| `useTopic(topic, onEvent, { onReset?, onRevoked?, enabled? })`, `useRealtimeStatus()` | A topic's live events from egradx-realtime on the tab's one shared stream, and that stream's state. See the client's **Live updates**. |
+| `@babulvaibhav/egradx-react/federation`: `<RemoteApp load props loading fallback>`, `<RemoteBoundary>`, `egradxShared` | Renders a module federation remote, containing a failed load or a crash with a retry; the shared singleton settings. |
 | `useSession()` | `{ status, session }`, re-rendered on every change, including in other tabs. |
 | `useAuth()` | The session, plus `login`, `logout`, `switchOrganization`, `adopt`, `hasAuthority` and `hasAnyAuthority`; and the other ways in: `requestEmailCode`, `verifyEmailCode`, `startSignup`, `confirmSignup`, `providerSignInUrl`, `startProviderSignIn`, `exchangeProviderCode`, `signUpWithProvider` and `changePassword`. |
 | `useSignInMethodList(options)` | Headless sign-in methods: which to render (the app's `methods`, `order`, `labels` intersected with the server's options), their actions (`startProvider`, `requestEmailCode`, `resendEmailCode`, `verifyEmailCode`, `signInWithPassword`, `chooseOrganization`, `back`) and state (`loading`, `step`, `pending`, `error`, `retryAfter`, `signupOpen`). See below. |
@@ -925,6 +928,19 @@ Finishes a sign-in (or a switch) asked for a second factor.
 | <a id="property-children-1"></a> `children?` | `ReactNode` | - |
 | <a id="property-client"></a> `client` | `EgradxClient` | - |
 | <a id="property-restore"></a> `restore?` | `boolean` | Refresh a stored, expired session on mount (status `loading` meanwhile). Default true. |
+| <a id="property-share"></a> `share?` | `boolean` | A shell's provider: shares `client` with the page's micro-frontends (`shareClient`), so their session, refresh, sign-out and live-updates stream are this one's. Default false. |
+
+***
+
+### EgradxRemoteProviderProps
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-children-2"></a> `children?` | `ReactNode` | - |
+| <a id="property-loading"></a> `loading?` | `ReactNode` | Shown while waiting for the shell's client. Default nothing. |
+| <a id="property-standalone"></a> `standalone?` | `EgradxClient` \| `EgradxClientOptions` \| (() => `EgradxClient`) | For running without a shell (development, or a page served on its own): the client to use then, or the options to make one with. Without it, the provider waits for a shell to share its client. |
 
 ***
 
@@ -935,7 +951,7 @@ Finishes a sign-in (or a switch) asked for a second factor.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-error-1"></a> `error` | `EgradxApiError` \| `undefined` | - |
-| <a id="property-loading"></a> `loading` | `boolean` | - |
+| <a id="property-loading-1"></a> `loading` | `boolean` | - |
 | <a id="property-url"></a> `url` | `string` \| `undefined` | What to put in `src` or `href`; undefined until it is ready, and for no file. |
 
 ***
@@ -956,7 +972,7 @@ Finishes a sign-in (or a switch) asked for a second factor.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-children-2"></a> `children?` | `ReactNode` | - |
+| <a id="property-children-3"></a> `children?` | `ReactNode` | - |
 | <a id="property-fallback-1"></a> `fallback?` | `ReactNode` | Shown when the licence doesn't include it; default "Not included in your licence — ask your administrator." |
 | <a id="property-feature"></a> `feature` | `string` | - |
 
@@ -969,9 +985,9 @@ Finishes a sign-in (or a switch) asked for a second factor.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-bypass"></a> `bypass?` | `boolean` | Let these through whatever the state: the sign-in screens and the Licence page. |
-| <a id="property-children-3"></a> `children?` | `ReactNode` | - |
+| <a id="property-children-4"></a> `children?` | `ReactNode` | - |
 | <a id="property-licencepage"></a> `licencePage?` | `ReactNode` | The administrator's way to the Licence page, shown in the notice. |
-| <a id="property-loading-1"></a> `loading?` | `ReactNode` | Shown while the first answer loads (default: the children, so nothing flickers). |
+| <a id="property-loading-2"></a> `loading?` | `ReactNode` | Shown while the first answer loads (default: the children, so nothing flickers). |
 | <a id="property-notice"></a> `notice?` | (`license`) => `ReactNode` | Render your own notice instead of LicenseNoticePage. |
 
 ***
@@ -1157,7 +1173,7 @@ across pauses; rejects with the EgradxApiError (also kept in `error`), or the Ab
 | <a id="property-emailcode"></a> `emailCode` | `SignInMethod` \| `undefined` | - |
 | <a id="property-error-4"></a> `error` | `EgradxApiError` \| `undefined` | Why the last action failed. |
 | <a id="property-loaderror"></a> `loadError` | `EgradxApiError` \| `undefined` | Why the sign-in options could not be loaded. |
-| <a id="property-loading-2"></a> `loading` | `boolean` | The sign-in options are loading. |
+| <a id="property-loading-3"></a> `loading` | `boolean` | The sign-in options are loading. |
 | <a id="property-methods"></a> `methods` | `SignInMethod`[] | The methods to render, in order: the application's choice, only those enabled. |
 | <a id="property-options"></a> `options` | `SignInOptions` \| `undefined` | What the server enabled, as it said. |
 | <a id="property-password"></a> `password` | `SignInMethod` \| `undefined` | - |
@@ -1451,7 +1467,7 @@ Signs in with the emailed code. Resolves undefined when it failed or an organiza
 | ------ | ------ |
 | <a id="property-data"></a> `data` | `SignInOptions` \| `undefined` |
 | <a id="property-error-5"></a> `error` | `EgradxApiError` \| `undefined` |
-| <a id="property-loading-3"></a> `loading` | `boolean` |
+| <a id="property-loading-4"></a> `loading` | `boolean` |
 
 #### Methods
 
@@ -1774,7 +1790,7 @@ AbortError after `cancel()` (which leaves `error` empty).
 | <a id="property-edition"></a> `edition` | `string` \| `null` | - |
 | <a id="property-error-9"></a> `error` | `unknown` | - |
 | <a id="property-features"></a> `features` | `LicenseFeature`[] | - |
-| <a id="property-loading-4"></a> `loading` | `boolean` | - |
+| <a id="property-loading-5"></a> `loading` | `boolean` | - |
 | <a id="property-message"></a> `message` | `LicenseMessage` \| `null` | - |
 | <a id="property-state"></a> `state` | `LicenseState` \| `undefined` | VALID, EXPIRING, GRACE, ... MISSING, or UNLICENSED_BACKEND; undefined while loading. |
 | <a id="property-warnings"></a> `warnings` | `LicenseNotice`[] | - |
@@ -1901,6 +1917,18 @@ reload(): Promise<void>;
 | <a id="property-order"></a> `order?` | readonly `SignInMethodId`[] | Moves these to the front, in this order; the rest keep their places after them. | `SignInMethodChoice.order` |
 | <a id="property-resendintervalms"></a> `resendIntervalMs?` | `number` | The wait before another code may be asked for. Default 60 s, the server's `email-code.resend-interval`. | - |
 | <a id="property-returnto-2"></a> `returnTo?` | `string` \| `null` | A path on this site to land on after the provider. | [`UseProviderSignInOptions`](#useprovidersigninoptions).`returnTo` |
+
+***
+
+### UseTopicOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-enabled"></a> `enabled?` | `boolean` | false: not subscribed for now. Default true. |
+| <a id="property-onreset"></a> `onReset?` | () => `void` | The stream could not resume where it left off: reload what the component shows. The latest callback is used. |
+| <a id="property-onrevoked"></a> `onRevoked?` | (`error?`) => `void` | The topic is no longer received: revoked by the server, or refused (`error`) when the stream opened. |
 
 ***
 
@@ -2146,6 +2174,28 @@ Makes an EgradxClient available to the hooks below. Create the client once, outs
 
 ***
 
+### EgradxRemoteProvider()
+
+```ts
+function EgradxRemoteProvider(__namedParameters): Element;
+```
+
+A micro-frontend's root: uses the shell's client, so the app has no sign-in, refresh or session of its own (ADR-007).
+Inside the shell's `<EgradxProvider>` (React and this package shared as singletons) it adds nothing; otherwise it
+takes the client the shell shared on the page, and failing that the `standalone` one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `__namedParameters` | [`EgradxRemoteProviderProps`](#egradxremoteproviderprops) |
+
+#### Returns
+
+`Element`
+
+***
+
 ### LicenseBanner()
 
 ```ts
@@ -2233,7 +2283,7 @@ The full-page notice for a licence that is not active (design section 6.2).
 function saveLicenseFile(file): void;
 ```
 
-Saves a licensing file (activation request, usage report) in the browser.
+Saves a licensing file (activation request, usage report, the catalogue) in the browser; a .json file as JSON.
 
 #### Parameters
 
@@ -3634,6 +3684,20 @@ Starting a provider sign-in: `onBeforeNavigate`, the invitation kept for the cal
 
 ***
 
+### useRealtimeStatus()
+
+```ts
+function useRealtimeStatus(): RealtimeSnapshot;
+```
+
+The tab's shared live-updates stream: status, connection, topics and last event id, for an indicator.
+
+#### Returns
+
+`RealtimeSnapshot`
+
+***
+
 ### useResumableUpload()
 
 ```ts
@@ -3760,6 +3824,46 @@ re-rendered on every change. The hooks below are this with each store; use it di
 | ------ | ------ |
 | `snapshot` | `ReturnType`\<`T`\[`"getSnapshot"`\]\> |
 | `store` | `T` |
+
+***
+
+### useTopic()
+
+```ts
+function useTopic<T>(
+   topic, 
+   onEvent, 
+   options?
+): RealtimeSnapshot;
+```
+
+Receives the events of one egradx-realtime topic while the component is mounted, on the tab's one shared stream
+(every component, and every micro-frontend using the shell's client, shares it). `onEvent` gets
+`{ id, topic, type, data }`; the latest callback is used, so it need not be memoized. A null topic subscribes to
+nothing. Follows sign-in, sign-out and switching organization. Returns the shared stream's state.
+
+```tsx
+useTopic(`org/${orgId}/alarms`, (event) => queryClient.invalidateQueries({ queryKey: ['alarms'] }),
+  { onReset: () => queryClient.invalidateQueries({ queryKey: ['alarms'] }) });
+```
+
+#### Type Parameters
+
+| Type Parameter | Default type |
+| ------ | ------ |
+| `T` | `unknown` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `topic` | `string` \| `null` \| `undefined` |
+| `onEvent` | (`event`) => `void` |
+| `options` | [`UseTopicOptions`](#usetopicoptions) |
+
+#### Returns
+
+`RealtimeSnapshot`
 
 ***
 

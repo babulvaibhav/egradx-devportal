@@ -1,0 +1,118 @@
+---
+title: Receive syslog and NetFlow
+description: The NetFlow and syslog pack (egradx.netflow-syslog) — syslog over UDP, TCP and TLS, NetFlow v5, v9 and IPFIX on a probe inside the customer's network, flows summed per minute on the probe, bounded buffers with counted drops, and a script scheduled every minute that sends what arrived to your app.
+---
+
+<Parity id="probe.netflow-syslog" />
+
+## What it is
+
+Routers, switches, firewalls and servers send syslog and flow records to a collector near them. The **NetFlow and syslog pack** (`egradx.netflow-syslog`, module `egradx-pack-netflow-syslog` under `probes/packs`) makes a [probe](/docs/guides/probes) that collector, so the data reaches your app over the probe's one encrypted, outbound connection, with no port opened towards your app:
+
+- **Syslog** RFC 3164 and RFC 5424, over UDP, TCP (octet-counted frames, RFC 6587, or one message per line) and TLS 1.2 or 1.3 (RFC 5425).
+- **Flows**: NetFlow v5, v9 (RFC 3954) and IPFIX (RFC 7011) over UDP. One flow port takes every version; a second is there for devices set to IPFIX's own port.
+- **Summed per minute on the probe:** one flow summary per minute, exporter, client, server, service port and protocol, with bytes, packets and flows, so a busy link doesn't flood your app.
+- **Nothing lost silently:** buffers are bounded, and everything dropped (buffers full, malformed packets, flow data whose template hasn't arrived, cut messages, refused senders, failed TLS handshakes) is counted and reported on every drain.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-22, signed with the development key until a release. The pack runs in the Java probe program, under a Java, Node or Python hub alike.
+
+## How it works
+
+<Mermaid chart={`sequenceDiagram
+  participant D as Devices
+  participant P as Probe (netflow-syslog pack)
+  participant H as Your app (probe hub)
+  D->>P: syslog (UDP, TCP, TLS), NetFlow v5/v9, IPFIX
+  P->>P: parse, sum flows per minute, hold in bounded buffers
+  loop every minute
+    H-->>P: the drain-every-minute script runs (scheduled work)
+    P->>P: netflowSyslog.drain()
+    P->>H: the run's result (egradx-netflow-syslog/1), through the encrypted outbox when the app can't be reached
+  end`} />
+
+The probe has no channel from a pack to the hub of its own; a run's result already travels safely, through the outbox while the app is unreachable. So what arrived is sent by a script you schedule every minute, which matches "aggregated per minute at the edge".
+
+## Turn on the listeners
+
+**Nothing listens until an administrator sets a port.** Assign **NetFlow and syslog** to the probe on the **Capabilities** page and set the ports the devices send to:
+
+| Listener | Setting | Usual port | Takes |
+|---|---|---|---|
+| Syslog over UDP | `syslogUdpPort` | 5514 (514 needs administrator rights on Linux) | one message per datagram |
+| Syslog over TCP | `syslogTcpPort` | 5514 or 601 | octet-counted frames or one message per line |
+| Syslog over TLS | `syslogTlsPort` | 6514 | as TCP, inside TLS, with the certificate in `tlsKeyStore` |
+| Flows | `netflowPort` | 2055 | NetFlow v5, v9 and IPFIX |
+| Flows, second port | `ipfixPort` | 4739 | the same, for devices set to IPFIX's port |
+
+| Other setting | Default | What |
+|---|---|---|
+| TLS certificate file (`tlsKeyStore`), password (`tlsKeyStorePassword`, secret) | none | a `.p12` or `.pfx` with the certificate and its key, issued by the customer's PKI, readable by the probe's account. The pack makes no key material |
+| Listen on address (`bindAddress`) | `0.0.0.0` | every address of the machine, or one of them |
+| Allowed senders (`allowedSenders`) | any | networks, comma-separated: `10.0.0.0/8, 192.168.1.20, 2001:db8::/32`. Empty takes any sender, as every syslog server does |
+| Most syslog messages held (`maxSyslogMessages`) | 20,000 | between drains |
+| Most buffer memory (`maxBufferMb`) | 32 MB | for syslog messages between drains |
+| Most flow summaries held (`maxFlowKeys`) | 50,000 | between drains |
+| Longest syslog message (`maxMessageBytes`) | 16,384 | longer ones are cut and counted |
+| Most TCP senders at once (`maxTcpConnections`) | 100 | a sender silent for 10 minutes is disconnected |
+
+- **Changes apply within 15 seconds,** without reinstalling: a port set opens, a port cleared closes.
+- **A port that can't open** (another program has it, it needs administrator rights, no such address, an unreadable TLS file) never fails the pack: it is retried every 15 seconds, and `status()`, the log and `egradx-probe doctor`'s **NetFlow and syslog** line say why.
+- **Open the port in the machine's own firewall** (Windows Defender Firewall, firewalld or ufw) for the devices' addresses, then point the devices at the machine's address and the port.
+- **Only the running probe opens ports.** The command line (`doctor`, `packs try`) loads packs in a separate process and never takes the ports from the service.
+
+## Send what arrived to your app
+
+The listeners keep what arrives in memory until a script takes it. Assigning the pack registers its samples as scripts; schedule **`pack.egradx.netflow-syslog.drain-every-minute`** every minute on each probe that listens. See [schedule a NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain).
+
+Scripts get `netflowSyslog`, bound into every run while the pack is active. Declare `"needs": ["syslog"]` or `["netflow"]` (or both), so the hub sends the script only to probes that have the pack.
+
+| Call | What it does |
+|---|---|
+| `netflowSyslog.drain(options)` | takes what arrived: up to `maxSyslog` (5,000) messages and `maxFlows` (20,000) flow summaries of finished minutes (`allMinutes: true` for the running minute too). `more` says whether anything is left |
+| `netflowSyslog.status()` | the listeners (listening, or failed and why), the counters and what is buffered, taking nothing |
+| `netflowSyslog.settings()` | the settings in effect, without secrets |
+
+The drain sample sends further parts of the same run while `more` is true (`probeClient.sendInterimData`), up to ten, so a burst doesn't wait a minute per batch. The other sample, `listener-status`, is the pack's **Try it**: the listeners and counters, taking nothing.
+
+## The result: `egradx-netflow-syslog/1`
+
+Pinned by `contracts/probe/netflow-syslog.schema.json`: `collectedAt`, `collector`, `syslog`, `flows`, `more`, `buffered`, `counters`, `listeners`, `notes`.
+
+```json
+{
+  "schema": "egradx-netflow-syslog/1",
+  "collectedAt": "2026-12-22T10:16:00Z",
+  "collector": { "pack": "egradx.netflow-syslog", "version": "1.0.0", "probeHost": "BRANCH-PROBE-1" },
+  "syslog": [
+    { "receivedAt": "2026-12-22T10:15:42Z", "sender": "10.0.0.1", "transport": "udp", "format": "rfc5424",
+      "facility": "auth", "severity": "warning", "host": "fw-01", "app": "sshd", "message": "Failed password for admin" }
+  ],
+  "flows": [
+    { "minute": "2026-12-22T10:15:00Z", "exporter": "10.0.0.1", "client": "10.0.5.20", "server": "10.0.9.4",
+      "port": 443, "protocol": "tcp", "bytes": 1843200, "packets": 1520, "flows": 12 }
+  ],
+  "more": false,
+  "counters": { "syslogReceived": 1, "syslogDroppedBufferFull": 0, "flowPacketsReceived": 30, "flowsDecoded": 12, "flowSetsWithoutTemplate": 0 },
+  "listeners": [ { "name": "syslog-udp", "transport": "udp", "port": 5514, "state": "listening" } ],
+  "notes": []
+}
+```
+
+- **Syslog messages** are parsed: `facility`, `severity`, `timestamp` (as sent), `host`, `app`, `procId`, `msgId`, `structuredData`, `message`, with `receivedAt`, `sender` and `transport`. A message in neither format is kept with `format: unknown`.
+- **Flow summaries** are keyed by minute, exporter, client, server, service `port` and `protocol`. A reply from a port below 1024 to a higher one is counted with its request. Counts are as the exporter sent them: sampling isn't scaled.
+- **`counters`** has every count the pack keeps: `syslogReceived`, `syslogUnparsed`, `syslogTruncated`, `syslogDroppedBufferFull`, `flowPacketsReceived`, `flowsDecoded`, `flowPacketsMalformed`, `flowPacketsUnknownVersion`, `flowSetsWithoutTemplate`, `flowsWithoutAddresses`, `flowsDroppedTableFull`, `messagesFromRefusedSenders`, `tcpConnectionsRefused`, `tlsHandshakesFailed`. Watch the drops in your result handler: they say a buffer is too small or a device is misconfigured.
+
+Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)), idempotent by run.
+
+## Guarantees and limits
+
+- **Nothing listens by default,** and senders can be limited to your devices' networks.
+- **Bounded memory:** new arrivals are dropped when a buffer is full, and counted.
+- **Memory only, for now:** the outbox keeps drained results through an outage of your app, but a probe restart loses up to a minute that wasn't drained yet.
+- **Not in this pack yet:** SNMP traps (162) and sFlow (6343).
+- **The capability names** `netflow` and `syslog` are not yet in `contracts/probe/capabilities.json`, so screens show the raw names until they are added.
+
+## See also
+
+- [Schedule a NetFlow and syslog drain](/docs/recipes/schedule-a-netflow-syslog-drain) · [Run a script every 5 minutes](/docs/recipes/run-a-probe-script-on-a-schedule)
+- [Capability packs](/docs/guides/capability-packs) · [Discover your network](/docs/guides/network-discovery) · [Track firewall rules](/docs/guides/firewall-rules)

@@ -30,7 +30,7 @@
         "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND",
         "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS",
         "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS",
-        "PERMISSION_NOT_HELD"
+        "PERMISSION_NOT_HELD", "IMPORT_DELIVERY_UNAVAILABLE"
       ]
     },
     "AuditErrorCode": {
@@ -40,7 +40,8 @@
     "FilesErrorCode": {
       "description": "egradx-file-storage's specific codes. Java: com.egradx.files.EgradxFileException.",
       "enum": ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE",
-        "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"]
+        "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED",
+        "FILE_CHECKSUM_MISMATCH", "FILE_STAGING_NOT_FOUND", "FILE_LOCKED", "FILE_LOCK_UNSUPPORTED"]
     },
     "NotificationErrorCode": {
       "description": "egradx-notification's specific codes (inbox, preferences and admin controllers).",

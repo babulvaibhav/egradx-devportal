@@ -1,0 +1,110 @@
+---
+title: Track firewall rules
+description: The firewall pack (egradx.firewall) — a firewall's rules read through its own API, GET only, from a probe in the customer's network; normalised and expanded into one rule model, with a SHA-256, the changes since the last read and the device's own change log. FortiGate built in; other vendors through FirewallReader.
+---
+
+<Parity id="probe.firewall" />
+
+## What it is
+
+An app that answers "can this server reach that one?" or "who changed the firewall last night?" needs the rules, in a form it can reason about, from devices it can't reach directly. The **firewall pack** (`egradx.firewall`, module `egradx-pack-firewall` under `probes/packs`) reads them from a [probe](/docs/guides/probes) next to the device:
+
+- **Read-only:** GET requests to the device's management API, nothing else. The pack never changes a device; rule text for a change is written by your app and applied by people.
+- **One rule model for every vendor**, with address and service objects and groups already expanded (cycles guarded), so your app's first-match check and its diff need no vendor knowledge. The result carries no secrets.
+- **Changes since the last read:** rules added, removed, changed field by field, and moved (the fewest moves that explain the new order), with the previous SHA-256.
+- **Who changed what:** the device's own configuration-change log, attributes masked.
+- **Fortinet FortiGate** is built in, through the FortiOS REST API. Other firewalls plug in as readers ([write a firewall reader](/docs/recipes/write-a-firewall-reader)).
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-22 against a fake FortiOS API, signed with the development key until a release. The pack runs in the Java probe program, under a Java, Node or Python hub alike.
+
+## Prepare a FortiGate
+
+Through the FortiOS REST API (6.4 and later), over HTTPS (`port` 443 by default):
+
+1. **A read-only REST API administrator.** On the FortiGate: System > Administrators > Create New > REST API Admin, with an administrator profile that has **Firewall: Read** (and **Log & Report: Read** for the change log), and no write access.
+2. **Trusted hosts:** add the probe's address to the administrator's **Trusted Hosts**.
+3. **The token** goes in the work's **secrets** as `apiToken`: it reaches the probe encrypted, never in plain parameters, and is never written into a result or a snapshot.
+4. **Its certificate:** if the FortiGate's certificate isn't from a public CA, put its CA (or the certificate itself) in a PEM file on the probe's machine and name it in the pack's **Trusted certificates** setting.
+
+What is read, for one VDOM (`vdom`, `root` by default): the IPv4 and IPv6 policy in policy order, addresses and address groups (IPv4 and IPv6), custom services and service groups, the system status (name, model, serial, version), and the system event log's configuration-change entries (from memory; `logSource: 'disk'` for the disk log). A part the token may not read becomes a note, not a failure.
+
+## Assign it
+
+On the **Capabilities** page, **Assign…** **Firewall rules** to the cluster or probe that can reach the device's management address:
+
+| Setting | Default | What |
+|---|---|---|
+| Check certificates (`verifyTls`) | on | off for a lab device only; `egradx-probe doctor` warns while it is off |
+| Trusted certificates (`trustedCertificates`) | none | a PEM file of CA or device certificates, besides Java's own CAs |
+| Time for each call (`timeoutSeconds`) | 30 | |
+| Track changes (`keepSnapshots`) | on | a script can skip it for one read with `keepSnapshot: false` |
+| Change log entries to read (`changeLogRows`) | 100 | 0 for none |
+
+`egradx-probe doctor` shows a **Firewall** line.
+
+## Read the rules
+
+Scripts get `firewall`, bound into every run while the pack is active. Declare `"needs": ["firewall"]`.
+
+| Call | What it does |
+|---|---|
+| `firewall.read({vendor, host, port, vdom, apiToken})` | reads the device's rules into the model, with their SHA-256, its change log, and from the second read on the `changes` since the previous one |
+| `firewall.diff(before, after)` | the change between two results (or their `rules`) |
+| `firewall.vendors()` | the vendors this pack reads |
+| `firewall.settings()` | the settings in effect |
+
+The pack's sample becomes the script `pack.egradx.firewall.read-fortigate` when it is assigned (also its **Try it**): parameters `host`, `port`, `vdom`, and `apiToken` as a secret. Send it to the cluster, or on a schedule to watch for changes:
+
+```http
+POST /api/egradx/probe/clusters/{clusterId}/work
+{ "script": "pack.egradx.firewall.read-fortigate",
+  "parameters": { "host": "10.0.0.1", "vdom": "root" },
+  "secrets": { "apiToken": "…" },
+  "schedule": { "type": "cron", "cron": "0 0 * * * ?", "timeZone": "Asia/Kolkata" } }
+```
+
+`https: false` reads over plain HTTP, for tests and some labs only; the result then notes that the credential crossed unencrypted.
+
+## The result: `egradx-firewall-rules/1`
+
+Pinned by `contracts/probe/firewall-rules.schema.json`: `device`, `sha256`, `rules`, `objects`, `changeLog`, `changes`, `notes`.
+
+```json
+{
+  "schema": "egradx-firewall-rules/1",
+  "collectedAt": "2026-12-22T11:00:00Z",
+  "collector": { "pack": "egradx.firewall", "version": "1.0.0", "probeHost": "HQ-PROBE-1", "reader": "Fortinet FortiGate (FortiOS REST API)" },
+  "device": { "vendor": "fortigate", "host": "10.0.0.1", "port": 443, "vdom": "root", "hostname": "FGT-HQ", "model": "FortiGate 100F" },
+  "sha256": "…",
+  "rules": [
+    { "id": "policy:12", "position": 1, "name": "web-out", "enabled": true, "action": "allow",
+      "srcZones": ["lan"], "dstZones": ["wan1"], "src": ["10.0.5.0/24"], "dst": ["any"], "services": ["tcp/80", "tcp/443"],
+      "srcNegate": false, "dstNegate": false, "serviceNegate": false, "nat": true, "log": true,
+      "srcObjects": ["office-lan"], "dstObjects": ["all"], "serviceObjects": ["web"] }
+  ],
+  "objects": { "addresses": 48, "addressGroups": 6, "services": 21, "serviceGroups": 4 },
+  "changeLog": [ { "time": "…", "user": "admin", "action": "Edit", "path": "firewall.policy", "object": "12" } ],
+  "changes": { "added": [], "removed": [], "changed": [ { "id": "policy:12", "fields": { "services": { "before": ["tcp/80"], "after": ["tcp/80", "tcp/443"] } } } ],
+               "moved": [], "summary": { "added": 0, "removed": 0, "changed": 1, "moved": 0 }, "unchanged": false },
+  "notes": []
+}
+```
+
+- **Rule ids are stable** across reads (`policy:12`); `position` is the place in policy order, from 1.
+- **Addresses** read `any`, `10.0.0.0/24`, `10.0.0.1-10.0.0.9`, `2001:db8::/32`, `fqdn:host`, `geo:IN`, `wildcard:...`, `object:name` (a kind not expanded) or `unresolved:name` (named but not defined). **Services** read `any`, `tcp/443`, `tcp/8000-8080`, `udp/53`, `sctp/2905`, `icmp`, `icmp/8`, `icmpv6`, `ip/47`.
+- **`changes`** is `null` on a device's first read. The previous read is kept per device in the pack's data folder (`packs-data/egradx.firewall/snapshots/`), without credentials. Your app should keep its own snapshots too: the probe's copy only saves recomputing the diff.
+
+Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)).
+
+## Guarantees and limits
+
+- **GET only:** the pack has no code that writes to a device.
+- **Certificates checked by default;** turning it off is for labs and shows as a `doctor` warning.
+- **FortiGate only, for now.** For PAN-OS, ASA and FTD, Check Point, SRX, Sophos, SonicWall, pfSense and OPNsense, and cloud security groups, a reader must be added to the pack; until then, upload the device's configuration export to your app.
+- **Rules only:** NAT, routes and zones (which a path query needs) are not read yet.
+- **The capability name** `firewall` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+
+## See also
+
+- [Write a firewall reader](/docs/recipes/write-a-firewall-reader) · [Send work to a cluster](/docs/recipes/send-work-to-a-cluster) · [Run a script on a schedule](/docs/recipes/run-a-probe-script-on-a-schedule)
+- [Capability packs](/docs/guides/capability-packs) · [Discover your network](/docs/guides/network-discovery) · [Receive syslog and NetFlow](/docs/guides/syslog-and-netflow)

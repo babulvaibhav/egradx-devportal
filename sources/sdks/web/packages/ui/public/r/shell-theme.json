@@ -1,0 +1,60 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "shell-theme",
+  "title": "Shell theme",
+  "description": "One look for a shell and its micro-frontends: the design tokens as CSS variables (installed by the shell, whose stylesheet defines them for the whole page; the apps use them and define none of their own), and light, dark or the system's choice kept on the page itself (startThemeMode in the shell, useThemeMode anywhere), so every app follows the shell without a provider of its own. Replace the neutral values with the brand's.",
+  "files": [
+    {
+      "path": "registry/egradx/theme/theme-mode.ts",
+      "content": "import { useSyncExternalStore } from 'react'\n\n/*\n * Light, dark or the system's choice, for a shell and every app inside it (ADR-007: one look). The page itself is the\n * one source: the `dark` class and `data-egradx-theme` on <html>, and the choice in localStorage. The shell starts it\n * once (`startThemeMode()`); a micro-frontend only reads it (`useThemeMode()`), and its own copy of this file reads the\n * same page, so the apps never need a theme provider of their own nor the shell's React context.\n */\n\nexport type ThemeMode = 'light' | 'dark' | 'system'\n\nconst STORAGE_KEY = 'egradx.theme'\nconst ATTRIBUTE = 'data-egradx-theme'\n/** Dispatched on window when the mode or the system's choice changes. */\nexport const THEME_EVENT = 'egradx:theme'\n\nconst hasWindow = () => typeof window !== 'undefined' && typeof document !== 'undefined'\n\n/** The chosen mode, `system` when none was chosen. */\nexport function getThemeMode(): ThemeMode {\n  if (!hasWindow()) return 'system'\n  try {\n    const stored = window.localStorage.getItem(STORAGE_KEY)\n    return stored === 'light' || stored === 'dark' ? stored : 'system'\n  } catch {\n    return 'system'\n  }\n}\n\n/** What the page shows now: the chosen mode, or the system's for `system`. */\nexport function resolvedTheme(): 'light' | 'dark' {\n  if (!hasWindow()) return 'light'\n  const shown = document.documentElement.getAttribute(ATTRIBUTE)\n  if (shown === 'light' || shown === 'dark') return shown\n  return resolve(getThemeMode())\n}\n\nfunction resolve(mode: ThemeMode): 'light' | 'dark' {\n  if (mode !== 'system') return mode\n  return hasWindow() && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'\n}\n\nfunction apply(): void {\n  const theme = resolve(getThemeMode())\n  const root = document.documentElement\n  root.classList.toggle('dark', theme === 'dark')\n  root.setAttribute(ATTRIBUTE, theme)\n  root.style.colorScheme = theme\n  window.dispatchEvent(new Event(THEME_EVENT))\n}\n\n/** Chooses the mode for the shell and every app on the page (and the person's other tabs). */\nexport function setThemeMode(mode: ThemeMode): void {\n  if (!hasWindow()) return\n  try {\n    if (mode === 'system') window.localStorage.removeItem(STORAGE_KEY)\n    else window.localStorage.setItem(STORAGE_KEY, mode)\n  } catch {\n    // Not kept; still shown.\n  }\n  apply()\n}\n\n/**\n * The shell's side, once at start-up: shows the chosen mode and follows the system's choice and the other tabs.\n * Returns a function that stops following them.\n */\nexport function startThemeMode(): () => void {\n  if (!hasWindow()) return () => {}\n  apply()\n  const media = window.matchMedia?.('(prefers-color-scheme: dark)')\n  const onSystem = () => getThemeMode() === 'system' && apply()\n  const onStorage = (event: StorageEvent) => (event.key === STORAGE_KEY || event.key === null) && apply()\n  media?.addEventListener('change', onSystem)\n  window.addEventListener('storage', onStorage)\n  return () => {\n    media?.removeEventListener('change', onSystem)\n    window.removeEventListener('storage', onStorage)\n  }\n}\n\nfunction subscribe(listener: () => void): () => void {\n  if (!hasWindow()) return () => {}\n  window.addEventListener(THEME_EVENT, listener)\n  return () => window.removeEventListener(THEME_EVENT, listener)\n}\n\nconst snapshot = () => `${getThemeMode()}:${resolvedTheme()}`\n\n/** The mode, what is shown, and the means to change it: in the shell's header menu or any app's screen. */\nexport function useThemeMode(): { mode: ThemeMode; resolved: 'light' | 'dark'; setMode: (mode: ThemeMode) => void } {\n  const [mode, resolved] = useSyncExternalStore(subscribe, snapshot, () => 'system:light').split(':') as [ThemeMode, 'light' | 'dark']\n  return { mode, resolved, setMode: setThemeMode }\n}\n",
+      "type": "registry:lib",
+      "target": "components/egradx/theme/theme-mode.ts"
+    }
+  ],
+  "cssVars": {
+    "theme": {
+      "radius": "0.625rem"
+    },
+    "light": {
+      "background": "oklch(1 0 0)",
+      "foreground": "oklch(0.145 0 0)",
+      "card": "oklch(1 0 0)",
+      "card-foreground": "oklch(0.145 0 0)",
+      "popover": "oklch(1 0 0)",
+      "popover-foreground": "oklch(0.145 0 0)",
+      "primary": "oklch(0.205 0 0)",
+      "primary-foreground": "oklch(0.985 0 0)",
+      "secondary": "oklch(0.97 0 0)",
+      "secondary-foreground": "oklch(0.205 0 0)",
+      "muted": "oklch(0.97 0 0)",
+      "muted-foreground": "oklch(0.556 0 0)",
+      "accent": "oklch(0.97 0 0)",
+      "accent-foreground": "oklch(0.205 0 0)",
+      "destructive": "oklch(0.577 0.245 27.325)",
+      "border": "oklch(0.922 0 0)",
+      "input": "oklch(0.922 0 0)",
+      "ring": "oklch(0.708 0 0)"
+    },
+    "dark": {
+      "background": "oklch(0.145 0 0)",
+      "foreground": "oklch(0.985 0 0)",
+      "card": "oklch(0.205 0 0)",
+      "card-foreground": "oklch(0.985 0 0)",
+      "popover": "oklch(0.205 0 0)",
+      "popover-foreground": "oklch(0.985 0 0)",
+      "primary": "oklch(0.922 0 0)",
+      "primary-foreground": "oklch(0.205 0 0)",
+      "secondary": "oklch(0.269 0 0)",
+      "secondary-foreground": "oklch(0.985 0 0)",
+      "muted": "oklch(0.269 0 0)",
+      "muted-foreground": "oklch(0.708 0 0)",
+      "accent": "oklch(0.269 0 0)",
+      "accent-foreground": "oklch(0.985 0 0)",
+      "destructive": "oklch(0.704 0.191 22.216)",
+      "border": "oklch(1 0 0 / 10%)",
+      "input": "oklch(1 0 0 / 15%)",
+      "ring": "oklch(0.556 0 0)"
+    }
+  },
+  "type": "registry:theme"
+}

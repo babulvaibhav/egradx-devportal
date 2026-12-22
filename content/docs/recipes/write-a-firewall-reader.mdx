@@ -1,0 +1,84 @@
+---
+title: Write a firewall reader for another vendor
+description: Add a vendor to the firewall pack — a FirewallReader that GETs the device's API and returns its rules in the normalised model, registered in the pack, tested against a fake device, then built and signed with the pack.
+---
+
+<Parity id="probe.firewall" />
+
+The [firewall pack](/docs/guides/firewall-rules) reads FortiGate. Every other vendor (PAN-OS, ASA and FTD, Check Point, SRX, Sophos, SonicWall, pfSense and OPNsense, cloud security groups) comes in as a **reader**: one class that knows the vendor's API and produces the pack's rule model. The pack does the rest: the settings, TLS and timeouts, the SHA-256, the snapshot, the changes and the masking.
+
+**Readers live in the pack.** The pack finds them with `ServiceLoader` in its own class loader, so a reader is a class of `egradx-pack-firewall` in the SDK's repository, not something an app adds from a pack of its own. The pack is `egradx.firewall`, and only an EGRADX key may sign an `egradx.*` pack ([the EGRADX key](/docs/guides/capability-packs#the-egradx-key)). Until a vendor's reader is in the pack, upload that device's configuration export to your app.
+
+## 1. Implement `FirewallReader`
+
+In `probes/packs/egradx-pack-firewall`, beside `FortiGateReader`:
+
+```java title="PanOsReader.java"
+package com.egradx.probe.helpers.firewall;
+
+public final class PanOsReader implements FirewallReader {
+
+    @Override
+    public String vendor() {
+        return "panos";                                 // what scripts give as vendor, lower case
+    }
+
+    @Override
+    public String title() {
+        return "Palo Alto Networks PAN-OS (XML API)";   // the words people see
+    }
+
+    @Override
+    public FirewallSnapshot read(FirewallTarget target, FirewallHttp http, int changeLogRows) {
+        if (target.apiToken() == null) {
+            throw new FirewallException("Reading PAN-OS needs an API key with read-only rights: put it in the work's secrets as apiToken.");
+        }
+        Map<String, String> auth = Map.of("X-PAN-KEY", target.apiToken());
+        Object policy = http.getJson(target, "/restapi/v10.2/Policies/SecurityRules?location=vsys&vsys=vsys1", auth);
+        List<FwRule> rules = new ArrayList<>();
+        // ... for each rule, in policy order: expand its address and service objects and groups, then
+        // rules.add(new FwRule("rule:" + uuid, position, name, enabled, "allow" or "deny", srcZones, dstZones,
+        //     src, dst, services, srcNegate, dstNegate, false, nat, log, schedule, comment, srcObjects, dstObjects, serviceObjects));
+        Map<String, Object> device = new LinkedHashMap<>();
+        device.put("hostname", "…");
+        return new FirewallSnapshot(device, rules, Map.of("addresses", 0L), List.of(), new ArrayList<>());
+    }
+}
+```
+
+- **GET only.** `http.getJson(target, path, headers)` is the only call a reader needs: it uses the pack's TLS settings (Java's CAs plus **Trusted certificates**, checking on), its timeout and `https`/`port` from the target, and fails with words that say what to do. Never build an HTTP client of your own, and never send anything that changes the device.
+- **The model** is `FwRule`'s: stable `id`s (the vendor's own rule id, `policy:12`), `position` from 1, `action` `allow` or `deny`, addresses and services expanded and written as the pack writes them (`10.0.0.0/24`, `fqdn:host`, `object:name` for a kind you don't expand, `unresolved:name` for one not defined; `tcp/443`, `udp/53`, `icmp`, `ip/47`), and the object names as the rule names them. Guard against group cycles.
+- **Credentials** come from `target.apiToken()`, or `user()` and `password()`, which a script passes from the work's secrets. Never put one in `device`, `notes` or the change log: results and snapshots must carry none.
+- **What can't be read** (a part the account may not see) goes in `notes`, in plain words, rather than failing the read.
+- **The change log** (`changeLogRows` entries, newest first): `time`, `user`, `interface`, `action`, `path`, `object`, `attributes`, `message`, with passwords and keys masked. Return an empty list when the vendor keeps none.
+- **Options of your own** (a vsys, a log source) are in `target.options()`, everything the script gave.
+
+## 2. Register it
+
+```text title="src/main/resources/META-INF/services/com.egradx.probe.helpers.firewall.FirewallReader"
+com.egradx.probe.helpers.firewall.PanOsReader
+```
+
+`firewall.vendors()` now lists it, and `firewall.read({ vendor: 'panos', host, apiToken })` uses it. A second reader with a vendor name already taken is ignored: FortiGate's is first.
+
+## 3. Test it against a fake device
+
+Follow `FakeFortiGate` and `FirewallTest` in the module: a local HTTP server answering the vendor's API with recorded JSON, and tests that check the rules, the expansion, the masking, the notes for a refused part, and a diff between two reads. Write the tests' files under the build folder (`egradx.test.dir`), never the system temp folder. Then run it once against a lab device before release.
+
+## 4. Build and sign the pack
+
+```sh
+mvn -f probes/pom.xml clean package -pl packs/egradx-pack-firewall -am
+```
+
+The packs' Maven step signs `target/egradx.firewall-<version>.egpack` with the EGRADX development key in the workspace; a release signs it with the release key (`-Degradx.pack.key=<path> -Degradx.pack.release=true`). Put the new pack in your app's pack source; probes that have the pack get the new version from their hub ([capability packs](/docs/guides/capability-packs#where-packs-come-from-pack-sources)).
+
+## 5. A sample for people
+
+Add a sample beside `read-fortigate` (`src/pack/samples/read-panos.js` and `.json`, listed in `pack.json`), with `"needs": ["firewall"]` and the key as a secret parameter, so it is registered as `pack.egradx.firewall.read-panos` when the pack is assigned.
+
+## Rules
+
+- A reader only reads: GET requests, through `FirewallHttp`, nothing else.
+- Normalise at the edge into `FwRule`; never send the raw configuration, which carries secrets.
+- Keep certificate checks on; `verifyTls: false` is a lab setting.

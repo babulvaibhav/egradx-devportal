@@ -1,0 +1,109 @@
+---
+title: A shell with micro-frontends
+description: One sign-in and one look across several apps — a shell that owns the session and the theme, apps loaded as Module Federation remotes from their manifests, a crashing app contained, live updates on one stream per tab.
+---
+
+<Parity id="web.shell" />
+
+The shell holds sign-in, the header and the navigation; FacilitIQ, OmniServe and the other apps are Module Federation remotes it loads by their manifests. Each app must use the shell's session, never one of its own, and look like the shell. The web packages do the session, the sharing and the containment ([shell and micro-frontends](/docs/guides/web#shell-and-micro-frontends)); they were added on 2026-12-22 and arrive with the next republish.
+
+## 1. The same shared settings in the shell and every app
+
+Use Module Federation 2 (`@module-federation/vite` here; `@module-federation/enhanced` for webpack and Rspack takes the same `shared`):
+
+```ts title="shell/vite.config.ts"
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { federation } from '@module-federation/vite';
+import { egradxShared } from '@babulvaibhav/egradx-client/federation';
+
+export default defineConfig({
+  plugins: [react(), federation({ name: 'shell', shared: egradxShared({ also: ['react-router'] }) })],
+});
+```
+
+```ts title="facilitq/vite.config.ts"
+federation({
+  name: 'facilitq',
+  filename: 'remoteEntry.js',
+  manifest: true,
+  exposes: { './App': './src/App.tsx' },
+  shared: egradxShared({ also: ['react-router'] }),
+})
+```
+
+`egradxShared()` makes React, react-dom and the EGRADX client and React packages singletons, with versions from your package.json. Add `react-router` and `@tanstack/react-query` with `also` only where the app installs them. `strictVersion: true` makes a version mismatch fail instead of loading two copies.
+
+## 2. The shell: one client, shared, and the apps loaded from their manifests
+
+```tsx title="shell/src/main.tsx"
+import { createEgradxClient } from '@babulvaibhav/egradx-client';
+import { EgradxProvider } from '@babulvaibhav/egradx-react';
+import { RemoteApp, createRemoteLoader, remoteFromManifest } from '@babulvaibhav/egradx-react/federation';
+import { registerRemotes, loadRemote } from '@module-federation/enhanced/runtime';
+import { startThemeMode } from '@/components/egradx/theme/theme-mode';
+
+const client = createEgradxClient({ baseUrl: '/api', tokens: 'server' });
+startThemeMode();
+
+// manifests: the apps' manifests from the registry, each { id, mfe: { remoteUrl } }
+const loaders = new Map(manifests.map((m) => [m.id, createRemoteLoader({ registerRemotes, loadRemote }, remoteFromManifest(m))]));
+
+root.render(
+  <EgradxProvider client={client} share>
+    <ShellHeader />
+    <RemoteApp load={loaders.get('facilitq')!} props={{ basePath: '/facilitq' }} loading={<Spinner />}
+      onError={(error) => monitoring.report(error)} />
+  </EgradxProvider>,
+);
+```
+
+- **`share`** puts the client where every app finds it: through React's context, and on the page for an app whose build didn't share the package as a singleton.
+- **Create the loaders once,** outside render: `<RemoteApp>` keeps a loaded module per `load` function.
+- **A failed load or a crash** shows the fallback (a message with **Try again**, or your own `fallback={(error, retry) => …}`); the header and the other apps keep working.
+
+## 3. Each app: the shell's session, or its own when alone
+
+```tsx title="facilitq/src/App.tsx"
+import { EgradxRemoteProvider, useSession, useTopic } from '@babulvaibhav/egradx-react';
+
+export default function App(props: { basePath: string }) {
+  return (
+    <EgradxRemoteProvider standalone={{ baseUrl: '/api' }}>
+      <Alarms />
+    </EgradxRemoteProvider>
+  );
+}
+
+function Alarms() {
+  const { session } = useSession();
+  const alarms = useQuery({ queryKey: ['alarms'], queryFn: loadAlarms });
+  useTopic(session ? `org/${session.organizationId}/alarms` : null, () => alarms.refetch(), { onReset: () => alarms.refetch() });
+  // ...
+}
+```
+
+- **In the shell,** `EgradxRemoteProvider` adds nothing: the app's hooks use the shell's client, so it has no sign-in, refresh or sign-out of its own.
+- **Alone** (`npm run dev` in the app), `standalone` makes a client from those options, so the app runs and signs in by itself. Without `standalone`, it waits for a shell.
+- **Live updates** from every app share the tab's one stream, because they share the client.
+
+## 4. One look
+
+In the shell:
+
+```sh
+npx shadcn@latest add https://<this portal>/r/shell-theme.json
+```
+
+It adds the design tokens as CSS variables to the shell's stylesheet, for the whole page, and `components/egradx/theme/theme-mode.ts`. Replace the neutral values with the brand's colours, radius and fonts. An app defines **no CSS variables of its own**: it uses the shell's, so every app has the shell's look. An app that needs the mode (a chart's colours) installs only `theme-mode.ts` and calls `useThemeMode()`; the mode lives on `<html>` and in `localStorage`, so every copy reads the same one without a provider crossing the federation boundary.
+
+## 5. Several tabs
+
+Nothing to do. One tab renews the session at a time (a Web Lock per API), and a tab that waited takes the session another stored instead of spending the same refresh token. Behind the shell's backend-for-frontend, signing in, switching organization and signing out reach the other tabs over a BroadcastChannel.
+
+## Rules
+
+- An app never creates its own client inside the shell, handles tokens, or shows a sign-in page: it uses `EgradxRemoteProvider`.
+- The shell and every app use the same `egradxShared(...)` settings.
+- Apps define no CSS variables; the shell's `shell-theme` defines them for the page.
+- Load apps through `<RemoteApp>` (or inside `<RemoteBoundary>`), so one app's crash never takes the shell down.
