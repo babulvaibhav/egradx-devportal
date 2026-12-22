@@ -54,6 +54,12 @@ keys/
 /content/docs/reference/http/probe.mdx
 /content/docs/reference/http/events.mdx
 /content/docs/reference/http/scheduler.mdx
+/content/docs/reference/http/approvals.mdx
+/content/docs/reference/http/i18n.mdx
+/content/docs/reference/http/webhooks.mdx
+/content/docs/reference/http/connectors.mdx
+/content/docs/reference/http/realtime.mdx
+/content/docs/reference/http/search.mdx
 /content/docs/reference/packages.mdx
 /content/docs/reference/errors.mdx
 /content/docs/reference/headers-and-tokens.mdx

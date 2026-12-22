@@ -1,0 +1,89 @@
+---
+title: Send signed webhooks
+description: Java. Let each customer subscribe an HTTPS endpoint to your ticket events; the SDK signs, retries, guards addresses and logs every delivery, and the receiver verifies with any Standard Webhooks library.
+---
+
+<Parity id="blocks.webhooks" />
+
+A customer wants `omniserve.ticket.created.v1` in their own system. [egradx-webhooks](/docs/guides/webhooks) delivers your events to the endpoints each organization subscribes. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-webhooks</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  secrets:
+    enabled: true          # subscription secrets are sealed per organization
+  webhooks:
+    enabled: true
+```
+
+## 2. Offer the event type
+
+```java title="WebhookTypes.java"
+@Bean
+EgradxWebhookEventType ticketCreated() {
+  return EgradxWebhookEventType.of("omniserve.ticket.created.v1", "A ticket was created");
+}
+```
+
+Keep publishing the event as you do, with the ticket's organization:
+
+```java
+events.publish("omniserve.ticket.created.v1", ticket.getId().toString(), orgId, Map.of("ticketId", ticket.getId(), "title", ticket.getTitle()));
+```
+
+Every enabled subscription of that organization that chose the type gets a delivery, stored in the event handler's transaction.
+
+## 3. The customer subscribes
+
+An organization administrator (`egradx.webhooks.manage`, in every Admin role):
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/webhooks/subscriptions -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://hooks.customer.example/egradx", "description": "Our ITSM", "eventTypes": ["omniserve.ticket.created.v1"]}'
+```
+
+The answer holds the secret (`whsec_…`) in full: show it once and let them copy it. A URL on a private, loopback or metadata address, or plain `http`, is `WEBHOOK_TARGET_NOT_ALLOWED`. `POST /egradx/webhooks/subscriptions/{id}/test` sends `egradx.webhook.test.v1` to check the endpoint.
+
+## 4. The receiver verifies
+
+```js title="receiver.js (Node, the standardwebhooks package)"
+import { Webhook } from 'standardwebhooks';
+const wh = new Webhook(process.env.EGRADX_WEBHOOK_SECRET);   // whsec_…
+
+app.post('/egradx', express.raw({ type: 'application/json' }), (req, res) => {
+  const event = wh.verify(req.body, req.headers);            // throws on a bad signature or an old timestamp
+  if (alreadySeen(req.headers['webhook-id'])) return res.sendStatus(204);
+  queue(event);                                                // do the work later
+  res.sendStatus(204);
+});
+```
+
+- **Verify the raw body,** before any JSON parsing changes it.
+- **De-duplicate on `webhook-id`:** it is the same on every retry and redelivery.
+- **Answer 2xx within 15 seconds.** Anything else is retried: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h. After 15 deliveries in a row fail every attempt, the subscription is disabled.
+
+## 5. Rotate the secret and redeliver
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/webhooks/subscriptions/$ID/rotate-secret -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"graceSeconds": 86400}'
+curl -X POST https://ops.example.com/api/egradx/webhooks/subscriptions/$ID/redeliver-failed -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"since": "2026-12-21T00:00:00Z"}'
+```
+
+During the grace period every message carries a signature for the old and the new secret, so the receiver switches without a gap. `GET …/subscriptions/{id}/deliveries` shows each attempt's status and the start of the answer.
+
+## Rules
+
+- Offer only event types whose `data` you would show the customer: it is sent as it is.
+- Never write your own webhook sender, retry loop or signature; never call a customer's URL with your own HTTP client.
+- `allow-private-targets` and `allow-http` are for development. A Compact install reaching LAN endpoints lists their networks in `allowed-networks`.

@@ -1,0 +1,171 @@
+---
+title: Live updates
+description: Java. egradx-realtime pushes small JSON events to browsers over server-sent events — topics with declared rules, one stream per tab, fan-out to every instance through Redis or PostgreSQL, and resume after a reconnect with Last-Event-ID.
+---
+
+<Parity id="blocks.realtime" />
+
+## What it is
+
+An alarm list, a work order someone else is editing, a sync that finished: screens that should change without a reload. `egradx-realtime` sends your events to the browsers allowed to see them:
+
+- **Server-sent events,** not WebSockets: plain HTTP, through every proxy, reconnecting by itself.
+- **Topics** such as `org/<orgId>/alarms`. A tab opens one stream naming the topics it wants.
+- **Rules you declare** decide who may receive a topic. A topic no rule matches is refused: nothing is open by default.
+- **Fan-out to every instance,** through Redis or a PostgreSQL table, so any replica serves any stream.
+- **Resume:** after a dropped connection the browser gets what it missed, or a `reset` that tells it to reload.
+- **After commit:** an event published inside a transaction goes out when it commits, and never if it rolls back.
+
+It is a Java module of its own, `egradx-realtime`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/realtime/README.md`, with vectors that pin each frame byte for byte for Node and Python to follow; they are not built yet. The [notification bell](/docs/guides/notifications) keeps its own stream; this one is for your application's data.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-realtime</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  realtime:
+    enabled: true          # off by default
+    fanout: auto           # Redis when egradx-redis is set up, else this instance only
+```
+
+It reads the caller from egradx-auth. With `fanout: database` its table `egradx_realtime_event` is migrated before yours (history table `egradx_realtime_schema_history`).
+
+## Declaring who may subscribe
+
+```java title="AlarmTopic.java"
+@EgradxTopic(pattern = "org/{org}/alarms", authority = "facilitq.alarm.read")
+class AlarmTopic {}
+```
+
+- **A pattern** is a topic whose segments may be `{name}`, matching any one segment. `{org}` must be the caller's organization and `{user}` the caller's user id: tenant scoping is built in and cannot be forgotten.
+- **`authority`**, when set, must be among the caller's permissions.
+- **A check of your own** for one record: implement `EgradxTopicAuthorizer` on the annotated class (it is made as a bean, so it can be injected), or name a bean in `authorizer`.
+
+```java title="WorkOrderTopic.java"
+@EgradxTopic(pattern = "org/{org}/wo/{wo}", authority = "omniserve.wo.read")
+class WorkOrderTopic implements EgradxTopicAuthorizer {
+  private final WorkOrders orders;
+
+  WorkOrderTopic(WorkOrders orders) {
+    this.orders = orders;
+  }
+
+  public boolean allowed(EgradxRealtimeCaller caller, EgradxRealtimeTopic topic, Map<String, String> vars) {
+    return orders.visibleTo(caller.userId(), UUID.fromString(vars.get("wo")));
+  }
+}
+```
+
+Classes with `@EgradxTopic` are found in your application's packages; `EgradxTopicRule.of(pattern, authority, authorizer)` beans declare the same in code. When two patterns match a topic, the one with more literal segments decides; two that could overlap with the same number fail start-up, because order-dependent security is a bug.
+
+Rules are checked for every topic when the stream opens (one refusal refuses the stream, `REALTIME_TOPIC_DENIED` with `details.topic`), and again on an event when `recheck-every` (1 minute) has passed: a refusal then sends `revoked` for that topic. Streams last `stream-timeout` (5 minutes) and the reconnect signs in afresh, so an ended session or a removed role stops the stream within that time.
+
+## Publishing
+
+```java title="Alarms.java"
+@Service
+class Alarms {
+  private final EgradxRealtime realtime;
+
+  Alarms(EgradxRealtime realtime) {
+    this.realtime = realtime;
+  }
+
+  @Transactional
+  void raise(Alarm alarm) {
+    // ... save the alarm ...
+    realtime.publish(EgradxRealtimeTopic.of("org", alarm.orgId(), "alarms"), "alarm.raised", AlarmView.from(alarm));
+  }
+}
+```
+
+- **Small events:** at most `max-event-size` (32 KB) of JSON, else `REALTIME_EVENT_TOO_LARGE` to your code. Send an id and let the client fetch the rest.
+- **Best effort:** events are kept only for the replay window and never sent twice to one stream. Anything that must not be missed belongs in your tables, with live updates as the nudge to reload.
+- **Topics** are 1 to 12 segments of `A-Z a-z 0-9 . _ ~ -`; topics are compared exactly, so write UUIDs in lower case (a Java `UUID` already is). `EgradxRealtimeTopic.of(...)` joins segments with `/` and checks them.
+
+## In the browser
+
+```js title="alarms.js"
+const es = new EventSource(`/api/egradx/realtime/stream?topic=org/${orgId}/alarms`, { withCredentials: true });
+es.onmessage = (m) => {
+  const { topic, type, data } = JSON.parse(m.data);
+  if (type === 'alarm.raised') showAlarm(data);
+};
+es.addEventListener('reset', () => reloadAlarms());
+es.addEventListener('revoked', (m) => dropTopic(JSON.parse(m.data).topic));
+```
+
+- **One stream per tab:** repeat `topic=` for each topic (at most 32). Every event arrives on `onmessage` with its topic, so one `EventSource` serves the whole page.
+- **Frames:** `ready` first (the connection id and topics), then each event as `id:` and `data: {"topic","type","data"}`, `reset` when missed events are no longer held, `revoked` when a topic is no longer allowed, and a `: ping` comment every 25 seconds.
+- **Changing topics:** open a new stream with `lastEventId` set to the last id received, then close the old one. Nothing is missed and the server keeps no subscription state.
+- **Sign-in** is as for any call (session cookie or bearer header). Never put a token in the URL.
+- A person may hold 10 streams per instance (opening another closes the oldest). The browser client has no `useTopic` hook yet: use `EventSource` as above.
+
+## Fan-out and resume
+
+| `fanout` | How | When to choose it |
+|---|---|---|
+| `auto` (default) | `redis` when egradx-redis has a connection, else `local` | most deployments |
+| `local` | in process | one instance |
+| `redis` | pub/sub on `<prefix>realtime:events` | several instances with Redis; while Redis is down, each instance reaches only its own streams |
+| `database` | a row in `egradx_realtime_event`, read by every instance every 250 ms | several instances without Redis, or when live events must not be lost across replicas |
+
+Each instance keeps the last 10,000 events, for 5 minutes. A reconnect with `Last-Event-ID` (the browser sends it by itself) gets what came after that id on its topics; with `database`, from the table when this instance didn't see it; otherwise `reset`. `database` gives the same ids on every instance, so resume is exact across replicas and restarts. Redis is never required: see [several instances](/docs/operate/multiple-instances).
+
+## Behind nginx
+
+```nginx
+location /api/egradx/realtime/ {
+    proxy_pass http://app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;          # the app also sends X-Accel-Buffering: no
+    proxy_read_timeout 1h;        # longer than stream-timeout
+}
+```
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `REALTIME_TOPIC_DENIED` | 403 | a topic the caller may not receive, or one no rule matches (`details.topic`) |
+| `REALTIME_TOO_MANY_CONNECTIONS` | 503 | the instance holds `max-connections` (10,000) streams |
+| `REALTIME_EVENT_TOO_LARGE` | 413 | to the publisher: an event over `max-event-size` |
+
+A missing or malformed topic is 400 `INVALID_REQUEST` with `details.parameter`. Refusals come as JSON before the stream starts, even to an `EventSource`. The stream belongs to the licence feature `egradx.realtime` ("Live updates").
+
+## Configuration
+
+| Key (`egradx.realtime.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `fanout` | `auto` | `auto`, `local`, `redis` or `database` |
+| `heartbeat` | `25s` | the `: ping` comment, inside proxies' idle timeout |
+| `stream-timeout` | `5m` | a stream's life; the browser reconnects |
+| `max-connections-per-user`, `max-connections` | `10`, `10000` | per person and per instance |
+| `max-topics-per-connection` | `32` | topics one stream may name |
+| `max-event-size` | `32KB` | the largest event |
+| `recheck-every` | `1m` | how long a topic's check is trusted; `0s` checks on every event |
+| `queue-per-connection` | `1000` | frames a slow stream may lag before it is closed |
+| `replay.max-events`, `replay.max-age` | `10000`, `5m` | what each instance keeps for resume |
+| `database.poll-interval`, `database.gap-wait` | `250ms`, `2s` | the table's reader |
+| `schema.migrate` | `true` | apply the table at start |
+
+Metrics: `egradx.realtime.connections`, `egradx.realtime.delivery.lag` and `egradx.realtime.overflows`.
+
+## Guarantees and limits
+
+- **Same topics, rules and frames in every language,** pinned by `contracts/test-vectors/realtime-topics.json`, `realtime-frames.json` and `realtime-resume.json`.
+- **No wildcard subscriptions:** a stream names exact topics, so each is one decision.
+- **Not yet:** a per-organization connection quota; WebFlux (servlet only); platform sessions on `{org}` topics (declare a pattern of their own); the `useTopic` hook; Node and Python.
+
+## See also
+
+- [Recipe: push live updates to a page](/docs/recipes/push-live-updates-to-a-page)
+- [Several instances](/docs/operate/multiple-instances) · [HTTP: live updates](/docs/reference/http/realtime) · [Configuration](/docs/reference/configuration#live-updates-egradx-realtime)

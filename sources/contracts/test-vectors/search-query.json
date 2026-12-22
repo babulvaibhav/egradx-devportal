@@ -1,0 +1,55 @@
+{
+  "description": "egradx-search's PostgreSQL provider (contracts/search/README.md). Index 'documents' (organization by key of 'organizations'; acl null means everyone in the organization), then run each query with text search configuration 'language'. 'acl' is the query's mode: orgWideOnly (no principals), principals (with 'principals'), ignore. Follow nextCursor with 'limit' until it is null: 'expect' is every hit as <type>:<id> in order, 'pages' the number of hits on each page, 'expectFacets' the first page's facets ([value, count], most first, then by value). 'requires': 'unaccent' runs only where egradx_search_enable_unaccent() answered 'enabled'. 'highlights' pin highlightedTitle and snippet. 'principals' pins a caller's built-in principals.",
+  "language": "simple",
+  "organizations": {
+    "a": "11111111-1111-4111-8111-111111111111",
+    "b": "22222222-2222-4222-8222-222222222222"
+  },
+  "documents": [
+    { "org": "a", "type": "dms.document", "id": "d1", "title": "Pump vibration report", "text": "Vibration on pump P-101 exceeded limits during the night shift.", "keywords": [], "fields": { "status": ["open"], "tags": ["pump", "mechanical"] }, "acl": null, "updatedAt": "2026-01-05T10:00:00Z" },
+    { "org": "a", "type": "dms.document", "id": "d2", "title": "Quarterly budget", "text": "The budget for pumps and valves is approved.", "keywords": [], "fields": { "status": ["closed"], "tags": ["finance"] }, "acl": ["group:finance"], "updatedAt": "2026-01-04T10:00:00Z" },
+    { "org": "a", "type": "omniserve.ticket", "id": "t1", "title": "Noisy pump in boiler room", "text": "Tenant reports a loud pump.", "keywords": ["WO-1234"], "fields": { "status": ["open"], "priority": ["high"] }, "acl": null, "updatedAt": "2026-01-06T10:00:00Z" },
+    { "org": "a", "type": "omniserve.ticket", "id": "t2", "title": "Broken window", "text": "Window glass cracked in the lobby.", "keywords": [], "fields": { "status": ["open"], "priority": ["low"] }, "acl": ["user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], "updatedAt": "2026-01-03T10:00:00Z" },
+    { "org": "a", "type": "dms.document", "id": "d3", "title": "Café menu", "text": "Coffee and crème brûlée.", "keywords": [], "fields": {}, "acl": null, "updatedAt": "2026-01-02T10:00:00Z" },
+    { "org": "a", "type": "dms.document", "id": "d4", "title": "Nobody's draft", "text": "A pump draft no one may see.", "keywords": [], "fields": {}, "acl": [], "updatedAt": "2026-01-01T10:00:00Z" },
+    { "org": "b", "type": "dms.document", "id": "d1", "title": "Pump manual", "text": "Pump pump pump.", "keywords": [], "fields": { "status": ["open"] }, "acl": null, "updatedAt": "2026-01-07T10:00:00Z" }
+  ],
+  "queries": [
+    { "name": "words, organization-wide documents only", "org": "a", "q": "pump", "acl": "orgWideOnly", "facets": ["type"], "limit": 20,
+      "expect": ["dms.document:d1", "omniserve.ticket:t1"], "pages": [2],
+      "expectFacets": { "type": [["dms.document", 1], ["omniserve.ticket", 1]] } },
+    { "name": "an ACL'd document needs a listed principal", "org": "a", "q": "budget", "acl": "orgWideOnly", "limit": 20, "expect": [], "pages": [0] },
+    { "name": "a listed principal sees it", "org": "a", "q": "budget", "acl": "principals", "principals": ["group:finance"], "limit": 20, "expect": ["dms.document:d2"], "pages": [1] },
+    { "name": "an empty ACL is nobody's, unless ignored", "org": "a", "q": "draft", "acl": "principals", "principals": ["group:finance", "user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], "limit": 20, "expect": [], "pages": [0] },
+    { "name": "ignoring the ACL finds every document", "org": "a", "q": "pump", "acl": "ignore", "limit": 20, "expect": ["dms.document:d1", "omniserve.ticket:t1", "dms.document:d4"], "pages": [3] },
+    { "name": "no words: newest first, in pages", "org": "a", "q": "", "acl": "orgWideOnly", "facets": ["status"], "limit": 2,
+      "expect": ["omniserve.ticket:t1", "dms.document:d1", "dms.document:d3"], "pages": [2, 1],
+      "expectFacets": { "status": [["open", 2]] } },
+    { "name": "a filter, with the caller's user principal", "org": "a", "q": "", "acl": "principals", "principals": ["user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], "filters": { "status": ["open"] }, "facets": ["priority"], "limit": 20,
+      "expect": ["omniserve.ticket:t1", "dms.document:d1", "omniserve.ticket:t2"], "pages": [3],
+      "expectFacets": { "priority": [["high", 1], ["low", 1]] } },
+    { "name": "any value of a filter matches", "org": "a", "q": "", "acl": "ignore", "filters": { "tags": ["mechanical", "finance"] }, "facets": ["tags"], "limit": 20,
+      "expect": ["dms.document:d1", "dms.document:d2"], "pages": [2],
+      "expectFacets": { "tags": [["finance", 1], ["mechanical", 1], ["pump", 1]] } },
+    { "name": "keywords are searched", "org": "a", "q": "WO-1234", "acl": "orgWideOnly", "limit": 20, "expect": ["omniserve.ticket:t1"], "pages": [1] },
+    { "name": "prefix: each word starts a word", "org": "a", "q": "vib rep", "prefix": true, "acl": "orgWideOnly", "limit": 20, "expect": ["dms.document:d1"], "pages": [1] },
+    { "name": "types narrow the search", "org": "a", "q": "pump", "types": ["omniserve.ticket"], "acl": "orgWideOnly", "limit": 20, "expect": ["omniserve.ticket:t1"], "pages": [1] },
+    { "name": "web-search syntax: -word", "org": "a", "q": "pump -noisy", "acl": "orgWideOnly", "limit": 20, "expect": ["dms.document:d1"], "pages": [1] },
+    { "name": "web-search syntax: a quoted phrase", "org": "a", "q": "\"night shift\"", "acl": "orgWideOnly", "limit": 20, "expect": ["dms.document:d1"], "pages": [1] },
+    { "name": "web-search syntax: or", "org": "a", "q": "window or budget", "acl": "ignore", "limit": 20, "expect": ["dms.document:d2", "omniserve.ticket:t2"], "pages": [2] },
+    { "name": "no words left: nothing", "org": "a", "q": "!!!", "acl": "ignore", "limit": 20, "expect": [], "pages": [0] },
+    { "name": "updatedAfter", "org": "a", "q": "", "acl": "orgWideOnly", "updatedAfter": "2026-01-05T00:00:00Z", "limit": 20, "expect": ["omniserve.ticket:t1", "dms.document:d1"], "pages": [2] },
+    { "name": "updatedBefore", "org": "a", "q": "", "acl": "orgWideOnly", "updatedBefore": "2026-01-05T10:00:00Z", "limit": 20, "expect": ["dms.document:d3"], "pages": [1] },
+    { "name": "another organization's documents are never found", "org": "b", "q": "pump", "acl": "ignore", "limit": 20, "expect": ["dms.document:d1"], "pages": [1] },
+    { "name": "recent order with words", "org": "a", "q": "pump", "sort": "recent", "acl": "orgWideOnly", "limit": 1, "expect": ["omniserve.ticket:t1", "dms.document:d1"], "pages": [1, 1] },
+    { "name": "accents are ignored", "requires": "unaccent", "org": "a", "q": "cafe creme", "acl": "orgWideOnly", "limit": 20, "expect": ["dms.document:d3"], "pages": [1] }
+  ],
+  "highlights": [
+    { "org": "a", "q": "pump", "hit": "dms.document:d1", "highlightedTitle": "<mark>Pump</mark> vibration report", "snippet": "Vibration on <mark>pump</mark> P-101 exceeded limits during the night shift" },
+    { "org": "a", "q": "", "hit": "omniserve.ticket:t1", "highlightedTitle": "Noisy pump in boiler room", "snippet": "Tenant reports a loud pump." }
+  ],
+  "principals": [
+    { "userId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "authorities": ["omniserve.tickets.read", "dms.documents.read"],
+      "expect": ["user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "authority:dms.documents.read", "authority:omniserve.tickets.read"] }
+  ]
+}

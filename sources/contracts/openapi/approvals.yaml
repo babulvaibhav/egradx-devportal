@@ -1,0 +1,553 @@
+openapi: 3.1.0
+info:
+  title: EGRADX approvals API
+  version: 1.0.0
+tags:
+- description: "The signed-in person's approval tasks, approval requests on records,\
+    \ and approving, rejecting, delegating, reassigning and withdrawing them"
+  name: Approvals
+paths:
+  /egradx/approvals:
+    get:
+      description: "Newest first, at most 200: those the caller asked for or is an\
+        \ approver of, or all with egradx.approvals.read."
+      operationId: forEntity
+      parameters:
+      - in: query
+        name: type
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: A record's approval requests
+      tags:
+      - Approvals
+  /egradx/approvals/tasks:
+    get:
+      description: "The tasks the caller can decide now, oldest first, at most limit\
+        \ (1 to 200, default 50)."
+      operationId: tasks
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxApprovalTask"
+          description: OK
+      summary: My approval tasks
+      tags:
+      - Approvals
+  /egradx/approvals/{id}:
+    get:
+      description: With its steps and tasks. 404 when the caller may not see it.
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Get an approval request
+      tags:
+      - Approvals
+  /egradx/approvals/{id}/approve:
+    post:
+      description: "Approves the caller's task in the current step. Refuses with APPROVAL_SELF_APPROVAL,\
+        \ APPROVAL_SEPARATION_OF_DUTIES, APPROVAL_NOT_APPROVER (403), APPROVAL_ALREADY_DECIDED\
+        \ and APPROVAL_NOT_PENDING (409)."
+      operationId: approve
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentBody"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Approve
+      tags:
+      - Approvals
+  /egradx/approvals/{id}/delegate:
+    post:
+      description: "Hands the caller's task in the current step to another member\
+        \ of the organization, who must be allowed to decide it (not the requester,\
+        \ not excluded)."
+      operationId: delegate
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandOverBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Delegate my task
+      tags:
+      - Approvals
+  /egradx/approvals/{id}/reject:
+    post:
+      description: "Rejects the whole request. A comment is required (APPROVAL_COMMENT_REQUIRED,\
+        \ 400); otherwise refuses as approve does."
+      operationId: reject
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentBody"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Reject
+      tags:
+      - Approvals
+  /egradx/approvals/{id}/tasks/{taskId}/reassign:
+    post:
+      description: Moves an open task to another member. Needs egradx.approvals.manage.
+      operationId: reassign
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: taskId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandOverBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Reassign a task
+      tags:
+      - Approvals
+  /egradx/approvals/{id}/withdraw:
+    post:
+      description: "The requester, or a holder of egradx.approvals.manage, withdraws\
+        \ a pending request."
+      operationId: withdraw
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentBody"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxApproval"
+          description: OK
+      summary: Withdraw
+      tags:
+      - Approvals
+components:
+  schemas:
+    CommentBody:
+      type: object
+      properties:
+        comment:
+          type:
+          - string
+          - "null"
+    EgradxApproval:
+      type: object
+      properties:
+        amount:
+          type:
+          - number
+          - "null"
+        autoApproved:
+          type:
+          - boolean
+          - "null"
+        completedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        completedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        completionComment:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        currency:
+          type:
+          - string
+          - "null"
+        currentStep:
+          type:
+          - integer
+          - "null"
+          format: int32
+        data:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        distinctApprovers:
+          type:
+          - boolean
+          - "null"
+        entityId:
+          type:
+          - string
+          - "null"
+        excludedApprovers:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            format: uuid
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        forbidSelfApproval:
+          type:
+          - boolean
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        pending:
+          type:
+          - boolean
+          - "null"
+        requestedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        status:
+          type:
+          - string
+          - "null"
+        steps:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Step"
+        title:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxApprovalTask:
+      type: object
+      properties:
+        amount:
+          type:
+          - number
+          - "null"
+        approvalId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        approver:
+          type:
+          - string
+          - "null"
+        approverKind:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        currency:
+          type:
+          - string
+          - "null"
+        dueAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        entityId:
+          type:
+          - string
+          - "null"
+        requestedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        step:
+          type:
+          - integer
+          - "null"
+          format: int32
+        stepName:
+          type:
+          - string
+          - "null"
+        taskId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        title:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxApprover:
+      type: object
+      properties:
+        kind:
+          type:
+          - string
+          - "null"
+          enum:
+          - USER
+          - ROLE
+          - AUTHORITY
+        value:
+          type:
+          - string
+          - "null"
+    HandOverBody:
+      type: object
+      properties:
+        comment:
+          type:
+          - string
+          - "null"
+        userId:
+          type:
+          - string
+          - "null"
+          format: uuid
+    Step:
+      type: object
+      properties:
+        amountAbove:
+          type:
+          - number
+          - "null"
+        amountAtMost:
+          type:
+          - number
+          - "null"
+        approvers:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxApprover"
+        completedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        dueSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        escalateTo:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxApprover"
+        escalatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        index:
+          type:
+          - integer
+          - "null"
+          format: int32
+        mode:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        status:
+          type:
+          - string
+          - "null"
+        tasks:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Task"
+    Task:
+      type: object
+      properties:
+        approver:
+          type:
+          - string
+          - "null"
+        approverKind:
+          type:
+          - string
+          - "null"
+        comment:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        decidedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        decidedBy:
+          type:
+          - string
+          - "null"
+          format: uuid
+        delegatedFrom:
+          type:
+          - string
+          - "null"
+          format: uuid
+        dueAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        status:
+          type:
+          - string
+          - "null"
+        step:
+          type:
+          - integer
+          - "null"
+          format: int32

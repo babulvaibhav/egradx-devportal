@@ -1,0 +1,163 @@
+---
+title: Webhooks
+description: Java. egradx-webhooks lets each organization subscribe its own HTTPS endpoints to your event types — signed the Standard Webhooks way, retried for about 28 hours, guarded against internal addresses — and verifies webhooks your application receives.
+---
+
+<Parity id="blocks.webhooks" />
+
+## What it is
+
+Customers want to hear about your events in their own systems. `egradx-webhooks` does the sending, so no application writes a retry loop or a signature of its own:
+
+- **Subscriptions per organization:** an administrator subscribes an HTTPS endpoint to the event types you offer, from the admin API.
+- **Fed by your events:** an event you already publish with [egradx-platform-events](/docs/guides/events) becomes one delivery per matching subscription.
+- **Signed** with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme, so receivers verify with an open library in any language. Secrets rotate with a grace period.
+- **Retried** on a fixed schedule for about 28 hours; a subscription whose deliveries keep failing is disabled.
+- **Guarded:** a URL that resolves to a private, loopback or cloud-metadata address is refused when saved and again at every send.
+- **A delivery log** per subscription, with redelivery.
+- **Inbound verification:** `@EgradxSignedWebhook` checks webhooks other systems send you.
+
+It is a Java module of its own, `egradx-webhooks`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/webhooks/README.md`, with vectors for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-webhooks</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  secrets:
+    enabled: true          # subscription secrets are sealed per organization
+  webhooks:
+    enabled: true          # off by default
+```
+
+Sending needs [egradx-secrets](/docs/guides/secrets) on: each subscription's secret is sealed with its organization's data key, and start-up fails with a plain message without it. Its tables (`egradx_webhook_subscription`, `egradx_webhook_secret`, `egradx_webhook_delivery`) are migrated before yours, with the history table `egradx_webhooks_schema_history`. The queue is a PostgreSQL table: no broker and no Redis is needed for it.
+
+## Offering event types
+
+```java title="WebhookTypes.java"
+@Configuration
+class WebhookTypes {
+  @Bean
+  EgradxWebhookEventType ticketCreated() {
+    return EgradxWebhookEventType.of("omniserve.ticket.created.v1", "A ticket was created");
+  }
+}
+```
+
+Then publish the event as usual, with the organization set. Each offered type is an event handler (`egradx-webhooks:<type>`): the deliveries are stored in the handler's transaction, so the event is acknowledged only once they are, and none is lost. An event without an organization goes to no one. `GET /egradx/webhooks/event-types` lists the offered types for your screens.
+
+**Offer only what you would publish to a customer.** The event's `data` is sent as it is.
+
+## What a receiver gets
+
+```http
+POST https://hooks.customer.example/egradx
+content-type: application/json
+user-agent: egradx-webhooks/1.0
+webhook-id: 0190b7a2-6c1e-7cc1-9a51-3c2f0d8e4b11
+webhook-timestamp: 1799056800
+webhook-signature: v1,dLEopmeEJ9dT0/cHmeFrhJZE23uyTasA03RJpwgo52Q=
+
+{"type":"omniserve.workorder.updated.v1","timestamp":"2027-01-04T10:00:00Z","data":{"id":"wo-1","title":"Pump é/2"}}
+```
+
+That is a case of `contracts/test-vectors/webhooks-signature.json`, signed with `whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`: check your receiver against it.
+
+- **Signed content** is `<webhook-id>.<webhook-timestamp>.<body>`, HMAC-SHA256 with the secret (`whsec_` + base64). During a rotation the header carries one signature per secret, newest first.
+- **`webhook-id` is the event's id,** the same on every retry and redelivery: receivers drop duplicates by it.
+- **Success is a 2xx** within `timeout` (15 s). Redirects are not followed and count as failures.
+
+Tell receivers: verify with a Standard Webhooks library and the `whsec_` secret, accept timestamps within 5 minutes, de-duplicate on `webhook-id`, and answer 2xx quickly, doing the work afterwards.
+
+## Retries and disabling
+
+After failed attempt *n*, the next comes after `retry-delays[n-1]`: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h. After `max-attempts` (8) the delivery is `FAILED`. There is no jitter, so every language schedules alike.
+
+A delivery that ends `FAILED` counts against its subscription; a success resets the count. At `disable-after` (15) failed deliveries in a row, the subscription is disabled (`disabled_reason` `FAILING`), its pending deliveries wait, and new events are not queued for it. Enabling it resumes them. Counting deliveries, not attempts, keeps one bad afternoon from disabling an endpoint.
+
+## The admin API
+
+Under `/egradx/webhooks`, always for the caller's organization (another organization's ids answer 404). Reading needs `egradx.webhooks.read`, the rest `egradx.webhooks.manage`; both are in every organization's Admin role, so customers manage their own endpoints. The routes belong to the licence feature `egradx.webhooks`.
+
+| Method and path | What |
+|---|---|
+| `GET event-types` | the types you offer |
+| `GET`, `POST subscriptions` | list; create with `{url, description, eventTypes}` (the answer holds the secret, shown in full now) |
+| `GET`, `PATCH`, `DELETE subscriptions/{id}` | read, change, delete |
+| `POST subscriptions/{id}/enable`, `/disable` | turn it on or off |
+| `POST subscriptions/{id}/rotate-secret` `{graceSeconds}` | a new secret; the old one keeps signing for the grace (24 h by default, up to 7 days) |
+| `GET subscriptions/{id}/secret` | the current secret |
+| `POST subscriptions/{id}/test` | queue `egradx.webhook.test.v1` to this subscription |
+| `GET subscriptions/{id}/deliveries?status=&before=&limit=` | the delivery log, with each attempt's status and the start of the answer |
+| `POST subscriptions/{id}/redeliver-failed` `{since}` | send again every failed delivery since a time (at most 1,000) |
+| `GET deliveries/{id}`, `POST deliveries/{id}/redeliver` | one delivery, and sending it again |
+
+An organization has at most `max-subscriptions-per-org` (20) subscriptions; more is 409 `CONFLICT`. Full shapes: [HTTP: webhooks](/docs/reference/http/webhooks).
+
+## The address guard
+
+A target must be `https`, with no user name or password in it. Every address its host resolves to must be public: loopback, private, link-local (cloud metadata included), carrier NAT, multicast and reserved ranges are refused, and so is an IPv4 address hidden inside an IPv6 one. The check runs when a subscription is saved and **again at every connection**, which connects only to the addresses it checked, so a name that later resolves inside your network is still refused. No proxy is used.
+
+For a Compact install whose customers' endpoints are on the LAN, list those networks in `allowed-networks` (`10.20.0.0/16`). `allow-private-targets` and `allow-http` are for development only.
+
+## Receiving signed webhooks
+
+```java title="ErpWebhookController.java"
+@RestController
+class ErpWebhookController {
+  @EgradxSignedWebhook(secretRef = "erp/sap")
+  @PostMapping("/api/omniserve/v1/public/webhooks/erp")
+  void receive(@RequestBody byte[] body) {
+    // runs only when the signature and timestamp verify
+  }
+}
+```
+
+- **The secret** is the [egradx-secrets credential](/docs/guides/secrets#credentials) named `secretRef`, value `secret` (and `previousSecret` while the sender rotates), in the deployment's own organization; `orgPathVariable = "orgId"` reads it from the organization in that path variable instead. An `EgradxWebhookSecretResolver` bean replaces the lookup.
+- **A refusal** is 401 `WEBHOOK_SIGNATURE_INVALID` with `details.reason`: `HEADERS_MISSING`, `TIMESTAMP_INVALID`, `TIMESTAMP_OUT_OF_TOLERANCE`, `SIGNATURE_MISMATCH` or `SECRET_UNKNOWN`. The timestamp may be 5 minutes off either side (`toleranceSeconds`).
+- **The method must take the body** with `@RequestBody`; one without fails start-up. Bodies over 5 MB are refused.
+- Inbound verification works in any servlet application that has the jar, with `egradx.webhooks.enabled` on or off. `EgradxWebhookSignature.verify(...)` does the same check by hand.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `WEBHOOK_TARGET_NOT_ALLOWED` | 400 | the URL is refused by the address guard (`details.reason`) |
+| `WEBHOOK_EVENT_TYPE_UNKNOWN` | 400 | a subscription names a type you don't offer (`details.eventType`) |
+| `WEBHOOK_SIGNATURE_INVALID` | 401 | an inbound webhook that does not verify (`details.reason`) |
+| `WEBHOOK_SUBSCRIPTION_DISABLED` | 409 | a test or redelivery on a disabled subscription |
+
+## Configuration
+
+| Key (`egradx.webhooks.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | sending and the admin API (needs `egradx.secrets.enabled`) |
+| `max-attempts` | `8` | attempts per delivery |
+| `retry-delays` | `5s, 5m, 30m, 2h, 5h, 10h, 10h` | the wait after each failed attempt |
+| `disable-after` | `15` | failed deliveries in a row before a subscription is disabled |
+| `timeout` | `15s` | per attempt |
+| `allow-private-targets`, `allow-http` | `false`, `false` | development only |
+| `allowed-networks` | none | CIDRs allowed although not public |
+| `concurrency`, `poll-interval` | `8`, `2s` | deliveries at once per replica, and the idle poll |
+| `delivery-retention` | `30d` | how long finished deliveries are kept |
+| `max-subscriptions-per-org` | `20` | per organization |
+| `max-response-bytes` | `65536` | how much of an answer is read |
+| `instance-name` | the host name | this replica's name in claims |
+| `schema.migrate` | `true` | apply the tables at start |
+
+## Guarantees and limits
+
+- **No delivery is lost:** deliveries are stored in the event handler's transaction and claimed with a lease (`FOR UPDATE SKIP LOCKED`), so a replica that stops mid-send leaves them for another.
+- **Same signatures, schedule and guard in every language,** pinned by `contracts/test-vectors/webhooks-signature.json`, `webhooks-backoff.json` and `webhooks-ssrf.json`.
+- **Not yet:** an event or email when a subscription is disabled (only a warning in the log); per-organization allowed networks; screens; Node and Python.
+
+## See also
+
+- [Recipe: send signed webhooks](/docs/recipes/send-signed-webhooks)
+- [Events](/docs/guides/events) · [Secrets](/docs/guides/secrets) · [HTTP: webhooks](/docs/reference/http/webhooks) · [Configuration](/docs/reference/configuration#webhooks-egradx-webhooks)

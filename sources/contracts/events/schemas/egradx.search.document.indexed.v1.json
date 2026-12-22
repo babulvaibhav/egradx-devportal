@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.search.document.indexed.v1.json",
+  "title": "egradx.search.document.indexed.v1 data",
+  "description": "Index (or replace) one search document (contracts/search/README.md, Events). Published by the service that owns the record, in the record's transaction; handled by the same service's egradx-search, which ignores events from other sources. The organization is the event's organizationid (required); the subject is <type>:<id>.",
+  "type": "object",
+  "required": ["type", "id"],
+  "properties": {
+    "type": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "title": { "type": ["string", "null"], "maxLength": 1000 },
+    "text": { "type": ["string", "null"] },
+    "keywords": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 200 } },
+    "fields": {
+      "type": "object",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$", "not": { "const": "type" } },
+      "additionalProperties": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 200 } }
+    },
+    "acl": {
+      "type": ["array", "null"],
+      "maxItems": 1000,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^\\S+$" },
+      "description": "Principals who may see it; null or absent: everyone in the organization; empty: nobody."
+    },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}

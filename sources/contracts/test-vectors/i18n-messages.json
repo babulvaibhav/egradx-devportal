@@ -1,0 +1,78 @@
+{
+  "description": "egradx-i18n messages (contracts/i18n/README.md, sections 1 and 3). 'bundles' are files i18n/<namespace>/<locale>.json; 'locales' and 'fallback' are the settings. Each case looks up 'key' for 'locale' through the chain (the locale, its language, the fallback, the fallback's language) and formats it as an ICU message with 'args'; 'expected' is the text. A key found nowhere comes back as the key. 'bundles_merged' is what GET /egradx/i18n/bundles/{locale}/{namespace} answers. Cases avoid number formatting beyond English and avoid Arabic digits, which differ between CLDR versions.",
+  "locales": ["en", "fr", "fr-CA", "ar", "de"],
+  "fallback": "en",
+  "bundles": {
+    "demo": {
+      "en": {
+        "greeting": "Hello, {name}!",
+        "items": "{count, plural, one {# item} other {# items}}",
+        "approved": "{gender, select, female {She} male {He} other {They}} approved it",
+        "turn": "It's {name}'s turn",
+        "only_en": "English only",
+        "task": { "assigned": "A task was assigned to you", "overdue": "{days, plural, one {Overdue by # day} other {Overdue by # days}}" }
+      },
+      "fr": {
+        "greeting": "Bonjour, {name} !",
+        "items": "{count, plural, one {# article} other {# articles}}",
+        "task": { "assigned": "Une tâche vous a été attribuée" }
+      },
+      "fr-CA": {
+        "task": { "assigned": "Une tâche vous a été assignée" }
+      },
+      "ar": {
+        "count": "{count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصران} few {عناصر قليلة} many {عناصر كثيرة} other {عناصر}}"
+      }
+    }
+  },
+  "cases": [
+    { "key": "demo.greeting", "locale": "en", "args": { "name": "Asha" }, "expected": "Hello, Asha!" },
+    { "key": "demo.greeting", "locale": "fr", "args": { "name": "Asha" }, "expected": "Bonjour, Asha !" },
+    { "key": "demo.greeting", "locale": "fr-CA", "args": { "name": "Asha" }, "expected": "Bonjour, Asha !" },
+    { "key": "demo.greeting", "locale": "de", "args": { "name": "Asha" }, "expected": "Hello, Asha!" },
+    { "key": "demo.items", "locale": "en", "args": { "count": 1 }, "expected": "1 item" },
+    { "key": "demo.items", "locale": "en", "args": { "count": 0 }, "expected": "0 items" },
+    { "key": "demo.items", "locale": "en", "args": { "count": 1000 }, "expected": "1,000 items" },
+    { "key": "demo.items", "locale": "fr", "args": { "count": 0 }, "expected": "0 article" },
+    { "key": "demo.items", "locale": "fr", "args": { "count": 2 }, "expected": "2 articles" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 0 }, "expected": "لا عناصر" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 1 }, "expected": "عنصر واحد" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 2 }, "expected": "عنصران" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 3 }, "expected": "عناصر قليلة" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 11 }, "expected": "عناصر كثيرة" },
+    { "key": "demo.count", "locale": "ar", "args": { "count": 100 }, "expected": "عناصر" },
+    { "key": "demo.approved", "locale": "en", "args": { "gender": "female" }, "expected": "She approved it" },
+    { "key": "demo.approved", "locale": "en", "args": { "gender": "unknown" }, "expected": "They approved it" },
+    { "key": "demo.turn", "locale": "en", "args": { "name": "Ana" }, "expected": "It's Ana's turn" },
+    { "key": "demo.only_en", "locale": "fr-CA", "args": {}, "expected": "English only" },
+    { "key": "demo.task.assigned", "locale": "fr-CA", "args": {}, "expected": "Une tâche vous a été assignée" },
+    { "key": "demo.task.assigned", "locale": "fr", "args": {}, "expected": "Une tâche vous a été attribuée" },
+    { "key": "demo.task.overdue", "locale": "fr", "args": { "days": 2 }, "expected": "Overdue by 2 days" },
+    { "key": "demo.nowhere", "locale": "fr", "args": {}, "expected": "demo.nowhere" },
+    { "key": "unknown.key", "locale": "en", "args": {}, "expected": "unknown.key" }
+  ],
+  "bundles_merged": [
+    {
+      "locale": "fr-CA", "namespace": "demo",
+      "expected": {
+        "approved": "{gender, select, female {She} male {He} other {They}} approved it",
+        "greeting": "Bonjour, {name} !",
+        "items": "{count, plural, one {# article} other {# articles}}",
+        "only_en": "English only",
+        "task.assigned": "Une tâche vous a été assignée",
+        "task.overdue": "{days, plural, one {Overdue by # day} other {Overdue by # days}}",
+        "turn": "It's {name}'s turn"
+      }
+    }
+  ],
+  "report": {
+    "description": "Translation status: per locale, the keys missing compared with the fallback (a language counts its base language's file), and for the fallback the keys some translation has that it lacks.",
+    "missing": {
+      "en": ["demo.count"],
+      "fr": ["demo.approved", "demo.only_en", "demo.task.overdue", "demo.turn"],
+      "fr-CA": ["demo.approved", "demo.only_en", "demo.task.overdue", "demo.turn"],
+      "ar": ["demo.approved", "demo.greeting", "demo.items", "demo.only_en", "demo.task.assigned", "demo.task.overdue", "demo.turn"],
+      "de": ["demo.approved", "demo.greeting", "demo.items", "demo.only_en", "demo.task.assigned", "demo.task.overdue", "demo.turn"]
+    }
+  }
+}

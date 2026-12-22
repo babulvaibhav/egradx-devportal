@@ -1,0 +1,14 @@
+{
+  "description": "egradx-render signed export manifest (contracts/render/README.md, section 10). The files' contents are UTF-8 text here. 'manifest' is the exact text; 'signature' is Ed25519 over its UTF-8 bytes (deterministic), made with openssl from the TEST key below, which is for these vectors only.",
+  "createdAt": "2026-12-22T10:00:00.999Z",
+  "files": {
+    "reports/monthly.txt": "monthly report",
+    "alarms.csv": "Raised,Site\r\n2026-12-01,North\r\n"
+  },
+  "manifest": "{\"version\":1,\"createdAt\":\"2026-12-22T10:00:00Z\",\"files\":[{\"name\":\"alarms.csv\",\"size\":31,\"sha256\":\"74b98d849023874e2e3f3f3887e12ec92d3a28103a0b5efaff3a844154ff014c\"},{\"name\":\"reports/monthly.txt\",\"size\":14,\"sha256\":\"fe73f34679cdbfb992cc29847403f4355d4667feb70171c78c7edc077f47ca7b\"}]}",
+  "testPrivateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIDFAoTHK9Bd8YlD+cbwGDXs5ncOuCOCYd+KhowMbYOzy\n-----END PRIVATE KEY-----\n",
+  "testPublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAh/sTzZzD2OttfL6aOszhttRXSPxW3VZnQASH8xxhF30=\n-----END PUBLIC KEY-----\n",
+  "keyId": "test-2026",
+  "signatureFile": "{\"alg\":\"Ed25519\",\"keyId\":\"test-2026\",\"signature\":\"UhgTD3vY9t4Yih/Djae7FDP+PpxgU3vn2DX6l7Ol2uz9hww6LXPYRrZp7boPP4YFe3RgIfWZZsgkyc9VfXOpCw==\"}",
+  "invalidNames": ["../etc/passwd", "a/../b", "", "name\twith tab", "café.csv", "manifest.json"]
+}

@@ -25,7 +25,14 @@ The Java SDK's API is its javadoc, built from the source of every module with `m
 | `com.egradx.api` | `EgradxPageRequest`, `EgradxPage`, `EgradxEtags`, `@EgradxIfMatchRequired`, `@EgradxDeprecated`; `.openapi`: `EgradxOpenApiDiff` ([public API conventions](/docs/guides/public-api)) |
 | `com.egradx.secrets` | `EgradxSecrets`, `EgradxCredentials`, `EgradxKeyProvider` ([secrets](/docs/guides/secrets)) |
 | `com.egradx.webservice.security.client` | client mode: `EgradxClientCaller`, `EgradxClientModeSecurity`, `EgradxClientAuthorities` ([apps on one identity service](/docs/guides/app-services)) |
+| `com.egradx.approvals` | `EgradxApprovals`, `EgradxApprovalRequest`, `EgradxApprovalStep`, `EgradxApprover`, `EgradxMoney`, `EgradxApprovalHandler`; `.web`: `EgradxApprovalCallers` ([approvals](/docs/guides/approvals)) |
+| `com.egradx.i18n` | `EgradxMessages`, `EgradxLocales`, `EgradxFormats`, `EgradxI18nReport`, `EgradxOrganizationLocaleSource` ([translations](/docs/guides/i18n)) |
+| `com.egradx.webhooks` | `EgradxWebhookEventType`, `@EgradxSignedWebhook`, `EgradxWebhookSignature`, `EgradxWebhookSecretResolver`, `EgradxWebhooks` ([webhooks](/docs/guides/webhooks)) |
+| `com.egradx.connectors` | `EgradxConnector`, `EgradxConnectorInfo`, `EgradxConnectorContext`, `EgradxSyncContext`, `EgradxConnectorRecordSink`, `EgradxConnectors` ([connectors](/docs/guides/connectors)) |
+| `com.egradx.realtime` | `EgradxRealtime`, `EgradxRealtimeTopic`, `@EgradxTopic`, `EgradxTopicRule`, `EgradxTopicAuthorizer` ([live updates](/docs/guides/realtime)) |
+| `com.egradx.render` | `EgradxRenderer`, `EgradxRenderedDocument`, `EgradxTable`, `EgradxRenderBrandingProvider`, `EgradxPdfStamp`, `EgradxExportManifest`, `EgradxRenderStorage` ([documents and exports](/docs/guides/render)) |
+| `com.egradx.search` | `EgradxSearch`, `EgradxSearchDoc`, `EgradxSearchQuery`, `EgradxSearchAccess`, `EgradxSearchSource`; `.events`: `EgradxSearchEvents` ([search](/docs/guides/search)) |
 
-The last four packages were added on 2026-12-22; their javadoc joins the published one with the next republish.
+The last eleven packages were added on 2026-12-22; their javadoc joins the published one with the next republish.
 
 Most applications depend on `egradx-sdk` alone, which brings the others, plus `egradx-platform-events` when they publish events. Configuration keys are listed in [configuration](/docs/reference/configuration).

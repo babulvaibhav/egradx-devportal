@@ -53,6 +53,12 @@ const written = [];
     ['LicensingErrorCode', 'Licensing', 'From `egradx-licensing`, in Java, Node and Python ([licensing your app](/docs/guides/licensing)). Every route but the essentials answers 403 with the licence state\'s code; `LICENSE_FEATURE_NOT_INCLUDED` and `LICENSE_LIMIT_REACHED` while the licence is active; `LICENSE_INVALID` and `LICENSE_ACTIVATION_FAILED` (400) from the Licence page. `details.reason` values are in `contracts/licensing/README.md`. The `LICENSE_ORG_*` codes come from organization licences, in Java for now ([organization licences](/docs/guides/licensing#organization-licences-java)).'],
     ['ApiErrorCode', 'Public API conventions (egradx-api)', 'From your own endpoints with `egradx-api` (Java for now; [public API conventions](/docs/guides/public-api)). A bad `cursor` or `limit` is the generic `INVALID_REQUEST` with `details.parameter`.'],
     ['SecretsErrorCode', 'Secrets (egradx-secrets)', 'Raised to your code by `egradx-secrets` (Java for now; [secrets](/docs/guides/secrets)), which serves no endpoint: an endpoint of yours that lets one through answers with it.'],
+    ['ApprovalsErrorCode', 'Approvals (egradx-approvals)', 'From `/egradx/approvals/**` and from `EgradxApprovals` in your code (Java for now; [approvals](/docs/guides/approvals)). Refusals other than `APPROVAL_NOT_PENDING` are audited as denied, with the code as the reason.'],
+    ['WebhooksErrorCode', 'Webhooks (egradx-webhooks)', 'From `/egradx/webhooks/**`, and `WEBHOOK_SIGNATURE_INVALID` (with `details.reason`) from a route of yours marked `@EgradxSignedWebhook` (Java for now; [webhooks](/docs/guides/webhooks)). More subscriptions than an organization may have is the generic `CONFLICT`.'],
+    ['ConnectorsErrorCode', 'Connectors (egradx-connectors)', 'From `/egradx/connectors/**` and from `EgradxConnectors.call` in your code (Java for now; [connectors](/docs/guides/connectors)).'],
+    ['RealtimeErrorCode', 'Live updates (egradx-realtime)', 'From `/egradx/realtime/stream` before the stream starts, as JSON even to an `EventSource`; `REALTIME_EVENT_TOO_LARGE` is raised to the code that publishes (Java for now; [live updates](/docs/guides/realtime)). A malformed topic or id is the generic `INVALID_REQUEST` with `details.parameter`.'],
+    ['RenderErrorCode', 'Documents (egradx-render)', 'Raised to your code by `egradx-render` (Java for now; [documents and exports](/docs/guides/render)), which serves no endpoint: an endpoint of yours that lets one through answers with it. Bad input is the generic `INVALID_REQUEST`.'],
+    ['SearchErrorCode', 'Search (egradx-search)', 'From `/egradx/search/**` (Java for now; [search](/docs/guides/search)). A bad query, filter, facet, sort, cursor or limit is the generic `INVALID_REQUEST` with `details.parameter`.'],
   ];
   const unlisted = Object.keys(contract.$defs).filter((id) => /ErrorCode$/.test(id) && !groups.some(([group]) => group === id));
   if (unlisted.length) {
@@ -140,6 +146,11 @@ Your application adds its own codes (\`NOTE_NOT_FOUND\`); the browser client als
     ['tenancy', 'Tenancy (egradx-tenancy): the function egradx_org_id(), no tables', 'egradx_tenancy_schema_history'],
     ['scheduler', 'Scheduled jobs (egradx-scheduler)', 'egradx_scheduler_schema_history'],
     ['secrets', 'Secrets (egradx-secrets)', 'egradx_secrets_schema_history'],
+    ['approvals', 'Approvals (egradx-approvals)', 'egradx_approvals_schema_history'],
+    ['webhooks', 'Webhooks (egradx-webhooks)', 'egradx_webhooks_schema_history'],
+    ['connectors', 'Connectors (egradx-connectors)', 'egradx_connectors_schema_history'],
+    ['realtime', 'Live updates (egradx-realtime): the table for `fanout: database`', 'egradx_realtime_schema_history'],
+    ['search', 'Search (egradx-search)', 'egradx_search_schema_history'],
   ];
   const unlistedDb = readdirSync(root).filter((folder) => statSync(path.join(root, folder)).isDirectory() && !capabilities.some(([listed]) => listed === folder));
   if (unlistedDb.length) {
@@ -270,6 +281,12 @@ function readCatalog() {
     ['assistant', 'Assistant (contract only)', '/egradx/assistant/**: designed, not built yet (phase 0). Whether the assistant is set up, conversations and turns streamed as server-sent events, confirming proposed actions, the tools a caller may use, and an organization\'s settings, own provider keys (write-only), budgets, usage and knowledge ([the assistant](/docs/guides/assistant)).'],
     ['events', 'Events replay', '/egradx/events/replay/**: the handlers that can be run again, and replaying stored events to one of them ([events](/docs/guides/events#replay-java)). Java only for now; both need the platform-only `egradx.events.replay`.', 'java'],
     ['scheduler', 'Scheduled jobs', '/egradx/scheduler/**: the deployment\'s jobs and leader roles, their runs, and running, pausing and resuming them ([scheduled jobs](/docs/guides/scheduler)). Java only for now; reading needs `egradx.scheduler.read`, the rest `egradx.scheduler.manage`, both platform-only.', 'java'],
+    ['approvals', 'Approvals', '/egradx/approvals/**: the caller\'s tasks, a record\'s approval requests, and approving, rejecting, delegating, reassigning and withdrawing ([approvals](/docs/guides/approvals)). Java only for now. Deciding needs no permission (being the approver is the permission); reassigning needs `egradx.approvals.manage`. Requests are started by the application\'s code, never over HTTP.', 'java'],
+    ['i18n', 'Translations', '/egradx/i18n/**: the supported languages and the caller\'s, the message bundles for the web client (both open, no sign-in), and the translation report (`egradx.i18n.read`, platform-only) ([translations](/docs/guides/i18n)). Java only for now.', 'java'],
+    ['webhooks', 'Webhooks', '/egradx/webhooks/**: the event types offered, an organization\'s subscriptions and their secrets, deliveries and redelivery ([webhooks](/docs/guides/webhooks)). Java only for now; reading needs `egradx.webhooks.read`, the rest `egradx.webhooks.manage`, both in every organization\'s Admin role.', 'java'],
+    ['connectors', 'Connectors', '/egradx/connectors/**: the connector types, an organization\'s connections, testing and syncing them, and their runs ([connectors](/docs/guides/connectors)). Java only for now; reading needs `egradx.connectors.read`, the rest `egradx.connectors.manage`, both in every organization\'s Admin role.', 'java'],
+    ['realtime', 'Live updates', '/egradx/realtime/stream: one server-sent events stream per browser tab, naming the topics it wants, resumed with `Last-Event-ID` ([live updates](/docs/guides/realtime)). Java only for now; who may receive a topic is the application\'s declared rules.', 'java'],
+    ['search', 'Search', '/egradx/search/**: searching the types the caller may search, listing them, and reindexing a type (`egradx.search.reindex`) ([search](/docs/guides/search)). Java only for now.', 'java'],
   ];
   const unlistedApis = readdirSync(path.join(contracts, 'openapi'))
     .filter((file) => file.endsWith('.yaml'))
@@ -342,6 +359,9 @@ function refName(ref) {
 
 function typeOf(schema) {
   if (!schema) return '';
+  // A file outside the API (realtime.yaml points at ../schemas/error.json): the envelope has its own page.
+  if (schema.$ref && /(^|\/)error\.json$/.test(schema.$ref)) return '[error envelope](/docs/reference/errors)';
+  if (schema.$ref && !schema.$ref.startsWith('#')) return `\`${refName(schema.$ref)}\``;
   if (schema.$ref) return `[${refName(schema.$ref)}](#${refName(schema.$ref).toLowerCase()})`;
   if (schema.anyOf || schema.oneOf) return (schema.anyOf ?? schema.oneOf).map(typeOf).filter((t) => t && t !== 'null').join(' or ') + ((schema.anyOf ?? schema.oneOf).some((s) => s.type === 'null' || (Array.isArray(s.types) && s.types.includes('null'))) ? ' (nullable)' : '');
   const type = Array.isArray(schema.type) ? schema.type.filter((t) => t !== 'null').join(' or ') : schema.type;
@@ -394,6 +414,13 @@ function expandParameter(parameter, schemas) {
     ['scheduler', 'Scheduled jobs (egradx-scheduler)', '/docs/guides/scheduler'],
     ['api', 'Public API conventions (egradx-api)', '/docs/guides/public-api'],
     ['secrets', 'Secrets (egradx-secrets)', '/docs/guides/secrets'],
+    ['approvals', 'Approvals (egradx-approvals)', '/docs/guides/approvals'],
+    ['i18n', 'Translations (egradx-i18n)', '/docs/guides/i18n'],
+    ['webhooks', 'Webhooks (egradx-webhooks)', '/docs/guides/webhooks'],
+    ['connectors', 'Connectors (egradx-connectors)', '/docs/guides/connectors'],
+    ['realtime', 'Live updates (egradx-realtime)', '/docs/guides/realtime'],
+    ['render', 'Documents and exports (egradx-render)', '/docs/guides/render'],
+    ['search', 'Search (egradx-search)', '/docs/guides/search'],
   ];
   const areaOf = (name) => name.split('.')[1];
   const envOf = (name) => name.replace(/-/g, '').replace(/\./g, '_').toUpperCase();

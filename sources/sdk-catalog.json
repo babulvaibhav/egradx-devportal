@@ -447,6 +447,138 @@
     },
     {
       "language": "java",
+      "name": "egradx-approvals",
+      "dir": "sdks/java/egradx-approvals",
+      "coordinate": "com.egradx:egradx-approvals",
+      "packaging": "jar",
+      "description": "EGRADX approvals: approval requests on any application record (type + id) with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes and separation of duties, delegation, reminders, escalation and expiry, with events and audit on every decision (contracts/approvals).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-platform-events",
+        "egradx-scheduler",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/approvals"
+    },
+    {
+      "language": "java",
+      "name": "egradx-i18n",
+      "dir": "sdks/java/egradx-i18n",
+      "coordinate": "com.egradx:egradx-i18n",
+      "packaging": "jar",
+      "description": "EGRADX internationalisation: message bundles per module and locale (shared with the web client), ICU messages with plurals, locale resolution from the user, the organisation and Accept-Language, right-to-left flags, locale-aware dates, numbers and currency, and a translation status report (contracts/i18n).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/i18n"
+    },
+    {
+      "language": "java",
+      "name": "egradx-webhooks",
+      "dir": "sdks/java/egradx-webhooks",
+      "coordinate": "com.egradx:egradx-webhooks",
+      "packaging": "jar",
+      "description": "EGRADX webhooks: per-organisation outbound webhook subscriptions fed from egradx-platform-events, signed Standard Webhooks style (HMAC-SHA256, rotating secrets sealed by egradx-secrets), a durable PostgreSQL delivery queue with retries, backoff, auto-disable, delivery log and redelivery, an SSRF guard with DNS pinning, and inbound signature verification (contracts/webhooks).",
+      "dependsOn": [
+        "egradx-core",
+        "egradx-platform-events",
+        "egradx-secrets"
+      ],
+      "optionalDependsOn": [
+        "egradx-tenancy",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/webhooks"
+    },
+    {
+      "language": "java",
+      "name": "egradx-connectors",
+      "dir": "sdks/java/egradx-connectors",
+      "coordinate": "com.egradx:egradx-connectors",
+      "packaging": "jar",
+      "description": "EGRADX connectors: the kit for app integrations with external systems: a connector SPI (configure, test, sync), per-organisation connections with credentials in egradx-secrets, sync on egradx-scheduler with leases, rate limits and retries, run history, record mapping with change detection, health, the SSRF guard on every call, and a generic HTTP/REST reference connector (contracts/connectors).",
+      "dependsOn": [
+        "egradx-core",
+        "egradx-webhooks",
+        "egradx-secrets",
+        "egradx-scheduler"
+      ],
+      "optionalDependsOn": [
+        "egradx-tenancy",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/connectors"
+    },
+    {
+      "language": "java",
+      "name": "egradx-realtime",
+      "dir": "sdks/java/egradx-realtime",
+      "coordinate": "com.egradx:egradx-realtime",
+      "packaging": "jar",
+      "description": "EGRADX realtime: a topic-based server-sent events hub for browsers (ADR-011), with authorisation per topic, fan-out across replicas over Redis or PostgreSQL, Last-Event-ID resume, heartbeats and connection limits (contracts/realtime).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-redis",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/realtime"
+    },
+    {
+      "language": "java",
+      "name": "egradx-render",
+      "dir": "sdks/java/egradx-render",
+      "coordinate": "com.egradx:egradx-render",
+      "packaging": "jar",
+      "description": "EGRADX render: documents for apps (reports, invoices, certificates) from Mustache templates with per-organisation branding: HTML to PDF in process (OpenHTMLtoPDF), DOCX templates (docx4j), Office to PDF (Gotenberg), CSV and XLSX exports, PDF stamping, and signed export manifests (contracts/render).",
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [
+        "egradx-file-storage"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/render"
+    },
+    {
+      "language": "java",
+      "name": "egradx-search",
+      "dir": "sdks/java/egradx-search",
+      "coordinate": "com.egradx:egradx-search",
+      "packaging": "jar",
+      "description": "EGRADX search (ADR-012): one search API over a provider SPI; the PostgreSQL full-text provider (index table kept by the library, per-organisation, ranked, highlighted, filters and facets, cursor pages), indexing by type and id, reindex, indexing from egradx-platform-events, and an authorisation hook (contracts/search).",
+      "dependsOn": [
+        "egradx-core",
+        "egradx-api"
+      ],
+      "optionalDependsOn": [
+        "egradx-platform-events",
+        "egradx-tenancy",
+        "egradx-auth"
+      ],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/search"
+    },
+    {
+      "language": "java",
       "name": "egradx-sdk",
       "dir": "sdks/java/egradx-sdk",
       "coordinate": "com.egradx:egradx-sdk",
@@ -1556,22 +1688,29 @@
     "sdk": [
       "egradx.api",
       "egradx.app",
+      "egradx.approvals",
       "egradx.assistant",
       "egradx.audit",
       "egradx.auth",
+      "egradx.connectors",
       "egradx.events",
       "egradx.files",
+      "egradx.i18n",
       "egradx.license",
       "egradx.notification",
       "egradx.observability",
       "egradx.probe",
+      "egradx.realtime",
       "egradx.redis",
+      "egradx.render",
       "egradx.rest-template",
       "egradx.scheduler",
+      "egradx.search",
       "egradx.secrets",
       "egradx.security.client",
       "egradx.security.client-mode",
-      "egradx.tenancy"
+      "egradx.tenancy",
+      "egradx.webhooks"
     ],
     "probe": [
       "egradx.probe.client",

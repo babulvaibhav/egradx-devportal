@@ -1,0 +1,167 @@
+---
+title: Documents and exports
+description: Java. egradx-render turns Mustache HTML templates into PDFs in process, fills DOCX templates, converts Office files through Gotenberg, writes CSV and XLSX exports, stamps PDFs and signs export manifests — with each organization's branding.
+---
+
+<Parity id="blocks.render" />
+
+## What it is
+
+Invoices, reports, certificates and "export to Excel" are in every application. `egradx-render` makes them the same way everywhere:
+
+- **HTML templates to PDF** (Mustache), laid out in process by OpenHTMLtoPDF: no browser to install, paged-media CSS (`@page`, page numbers, running headers), a page limit.
+- **DOCX templates** with `${name}` placeholders (docx4j), and **Office files to PDF** through Gotenberg.
+- **CSV and XLSX** exports, streamed, with Excel-safe CSV.
+- **Branding** per organization: name, logo, colours and footer in every template.
+- **PDF stamping:** text, an image or a watermark.
+- **Signed export manifests:** a SHA-256 list of the files, signed with Ed25519, packed in a ZIP.
+
+It is a Java library of its own, `egradx-render`, added 2026-12-22; it arrives with the next republish. **It serves no HTTP route:** your code calls it and decides who may download what. The rules are `contracts/render/README.md`, with vectors (templates, CSV byte for byte, manifests) for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-render</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  render:
+    enabled: true          # off by default
+```
+
+Optional, only when you use them:
+
+| Add | For |
+|---|---|
+| `io.github.openhtmltopdf:openhtmltopdf-svg-support` | inline SVG charts in PDFs |
+| `org.docx4j:docx4j-core` and `org.docx4j:docx4j-JAXB-ReferenceImpl` | DOCX templates (about 20 MB, so not included) |
+| `org.apache.poi:poi-ooxml` | XLSX exports |
+| `egradx-file-storage` | storing results as files of an organization |
+
+Without one, its call answers `RENDER_ENGINE_UNAVAILABLE`.
+
+## HTML templates to PDF
+
+```html title="src/main/resources/egradx/render/templates/invoices/standard.html"
+<html>
+<head><style>@page { size: A4; margin: 20mm } h1 { color: {{brand.primaryColour}} }</style></head>
+<body>
+  <h1>Invoice {{number}}</h1>
+  <table>{{#lines}}<tr><td>{{item}}</td><td>{{amount}}</td></tr>{{/lines}}</table>
+  <footer>{{brand.footer}}</footer>
+</body>
+</html>
+```
+
+```java title="InvoicePdf.java"
+@Service
+class InvoicePdf {
+  private final EgradxRenderer renderer;
+
+  InvoicePdf(EgradxRenderer renderer) {
+    this.renderer = renderer;
+  }
+
+  EgradxRenderedDocument render(Invoice invoice, UUID orgId) {
+    return renderer.pdf("invoices/standard", invoice, orgId, "invoice-" + invoice.number() + ".pdf");
+  }
+}
+```
+
+- **Mustache,** because the same template renders alike in Node and Python. Values are HTML-escaped (exactly `& < > " '`); `{{{x}}}` is not. A missing value renders as nothing; `false`, null, `[]`, `""` and `0` are false in sections.
+- **The context** is your data, then `brand` and `generatedAt`. Your keys of the same name win.
+- **Template names** are lower-case words with folders (`invoices/standard`), found under `templates.locations` (`classpath:egradx/render/templates/`). Names with `..` or capitals are refused, so a name from a request cannot walk out. `{{> header}}` includes `header.html`.
+- **Resources:** only `data:` URIs and `classpath:` files under the template locations are loaded. A value in a template can never make the server fetch a URL or read a file.
+- **Fonts:** the PDF base fonts cover Latin only. For Hindi or Arabic, add `fonts.<family>` pointing at a `classpath:` TrueType file (Noto). Right-to-left shaping needs `openhtmltopdf-rtl-support`, or `engine-url`.
+- **Templates you keep elsewhere** (in your database, versioned): `pdfFromTemplateText(text, data, orgId, fileName)`. `pdfFromHtml` renders finished HTML; `html(...)` gives the HTML alone.
+
+**Chromium instead:** set `engine-url` to a Gotenberg service and HTML is rendered by its Chromium (flex, grid, JavaScript charts). Assets must then be inline (`data:`).
+
+The result is an `EgradxRenderedDocument`: `fileName`, `contentType`, `bytes`, `pages`, `size()`, `sha256()`.
+
+## Branding
+
+```java title="Branding.java"
+@Bean
+EgradxRenderBrandingProvider branding(OrganizationBranding orgs) {
+  return orgId -> orgs.find(orgId)
+      .map(b -> new EgradxRenderBranding(b.name(), b.logoDataUri(), b.primaryColour(), b.accentColour(), b.footer()))
+      .orElse(EgradxRenderBranding.DEFAULT);
+}
+```
+
+Without a provider, `egradx.render.branding.*` applies to every organization. A logo is a `data:image/png|jpeg|svg+xml;base64,…` URI or a `classpath:` path, nothing else. Colours are `#rrggbb` only, checked, because they go into CSS where escaping does not help. DOCX templates get `${brandName}`, `${brandPrimaryColour}`, `${brandAccentColour}` and `${brandFooter}`. Storing each organization's branding is yours.
+
+## DOCX and Office files
+
+```java
+EgradxRenderedDocument letter = renderer.docx("letters/welcome", Map.of("name", person.name()), orgId, "welcome.docx");
+EgradxRenderedDocument pdf = renderer.officeToPdf("welcome.docx", letter.bytes(), "welcome.pdf");
+```
+
+`${name}` placeholders in the body, headers and footers are filled (Word's split runs are joined first); a placeholder without a value renders empty. `officeToPdf` sends the file to Gotenberg's LibreOffice at `gotenberg-url`; without it, `RENDER_ENGINE_UNAVAILABLE`.
+
+## CSV and XLSX
+
+```java title="AlarmExport.java"
+@GetMapping(value = "/alarms/export.xlsx")
+void export(HttpServletResponse response) throws IOException {
+  response.setContentType(EgradxRenderedDocument.XLSX);
+  response.setHeader("Content-Disposition", "attachment; filename=alarms.xlsx");
+  renderer.xlsx(EgradxTable.of("Alarms", "Site", "Raised", "Count").rows(alarms.rows()), response.getOutputStream());
+}
+```
+
+- **CSV** is RFC 4180 with CRLF and a UTF-8 byte-order mark (`csv.bom`), so Excel reads non-Latin text. Text starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`, so a cell can never run as a formula.
+- **XLSX** streams (100 rows in memory), with typed numbers, dates and booleans, a bold frozen header and a filter; at most 1,048,575 rows (export CSV beyond that).
+- `csv(table, fileName)` and `xlsx(table, fileName)` give an `EgradxRenderedDocument` instead.
+
+## Stamping, manifests and storing
+
+- **Stamping** (`EgradxPdfStamp.text`, `image`, `watermark`) rewrites a PDF: stamp before signing it.
+- **Manifests:** `EgradxExportManifest.zip(files, Instant.now(), signer)` writes the files, `manifest.json` (name, size and SHA-256 of each) and, with a signer, `manifest.sig` (Ed25519). Set `manifest.private-key` (`openssl genpkey -algorithm ed25519`) and the SDK makes the `EgradxExportManifest.Signer` bean; without a key manifests are unsigned. `EgradxExportManifest.verify(manifest, signature, publicKey)` checks one.
+- **Storing:** with `egradx-file-storage`, `EgradxRenderStorage.store(caller, document, "invoice", "invoice", invoiceId)` keeps the result as a file of the organization, attached to your record, with the file service's size, scan and permission checks. Never put the bytes in your own tables.
+- **Long reports** belong in a [scheduled job](/docs/guides/scheduler) that renders and stores the result.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `RENDER_TEMPLATE_NOT_FOUND` | 404 | no template of that name (`details.template`) |
+| `RENDER_TEMPLATE_INVALID` | 500 | a template or DOCX that cannot be parsed or rendered |
+| `RENDER_TOO_MANY_PAGES` | 422 | over `max-pages` (`details.max`) |
+| `RENDER_TIMEOUT` | 503 | over `timeout`, waiting for a slot included |
+| `RENDER_ENGINE_UNAVAILABLE` | 503 | docx4j or POI missing, Gotenberg not configured or not answering |
+
+They reach your code as an `EgradxRenderException`; a bad name, file name, PDF, image or row is 400 `INVALID_REQUEST`. An endpoint of yours that lets one through answers with it.
+
+## Configuration
+
+| Key (`egradx.render.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `engine-url` | none | a Gotenberg URL: HTML through its Chromium instead of the built-in engine |
+| `gotenberg-url` | none | a Gotenberg URL for Office files to PDF |
+| `max-pages` | `500` | the most pages a PDF may have |
+| `timeout` | `60s` | the longest one render may take |
+| `max-concurrent` | `0` | renders at once; `0` is the number of processors |
+| `templates.locations`, `templates.cache` | `classpath:egradx/render/templates/`, `true` | where templates are; turn the cache off while editing them |
+| `fonts.<family>` | none | a `classpath:` TrueType file |
+| `branding.name`, `.logo`, `.primary-colour`, `.accent-colour`, `.footer` | —, —, `#1F2937`, `#2563EB`, — | branding when there is no provider |
+| `csv.bom` | `true` | a UTF-8 byte-order mark at the start of CSV |
+| `manifest.private-key`, `manifest.key-id` | none, `default` | the Ed25519 key that signs manifests |
+
+## Guarantees and limits
+
+- **Same templates, CSV and manifests in every language,** pinned by `contracts/test-vectors/render-templates.json`, `render-csv.json` and `render-manifest.json`.
+- **A timeout answers at once but cannot stop a layout already running;** `max-pages` bounds how long it can take.
+- **Not yet:** PDF/A output, merging PDFs, a template store with versions, asynchronous render jobs, Node and Python.
+
+## See also
+
+- [Recipe: render an invoice PDF](/docs/recipes/render-an-invoice-pdf)
+- [File storage](/docs/guides/files) · [Configuration](/docs/reference/configuration#documents-and-exports-egradx-render)

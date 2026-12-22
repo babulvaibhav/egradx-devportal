@@ -1,0 +1,22 @@
+{
+  "description": "egradx-realtime resume by Last-Event-ID (contracts/realtime/README.md, section 4), against one instance's buffer of at most 'maxEvents'. 'published' arrive in order; each case opens a stream on 'topics' with 'lastEventId' and expects the ids written after 'ready', or a reset frame.",
+  "maxEvents": 4,
+  "published": [
+    { "id": "e1", "topic": "a" },
+    { "id": "e2", "topic": "b" },
+    { "id": "e3", "topic": "a" },
+    { "id": "e4", "topic": "b" },
+    { "id": "e5", "topic": "a" },
+    { "id": "e6", "topic": "c" }
+  ],
+  "cases": [
+    { "topics": ["a"], "lastEventId": "e3", "expected": ["e5"], "why": "only the stream's topics" },
+    { "topics": ["a", "b"], "lastEventId": "e3", "expected": ["e4", "e5"] },
+    { "topics": ["a", "b", "c"], "lastEventId": "e4", "expected": ["e5", "e6"] },
+    { "topics": ["c"], "lastEventId": "e6", "expected": [], "why": "nothing newer" },
+    { "topics": ["a"], "lastEventId": "e1", "reset": true, "why": "no longer held (maxEvents 4 keeps e3 to e6)" },
+    { "topics": ["a"], "lastEventId": "e2", "reset": true, "why": "the buffer starts at e3" },
+    { "topics": ["a"], "lastEventId": "nope", "reset": true, "why": "never seen" },
+    { "topics": ["a"], "lastEventId": null, "expected": [], "why": "no resume" }
+  ]
+}

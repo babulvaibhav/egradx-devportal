@@ -1,0 +1,99 @@
+---
+title: Render an invoice PDF
+description: Java. An invoice from a Mustache HTML template, in the organization's colours and logo, as a PDF download and stored as a file of the invoice — no browser to install.
+---
+
+<Parity id="blocks.render" />
+
+An invoice should look the same every time, carry the customer organization's branding, and be kept beside the invoice. [egradx-render](/docs/guides/render) lays out HTML templates as PDFs in process. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-render</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  render:
+    enabled: true
+    branding:
+      name: Acme Facilities
+      primary-colour: "#0F766E"
+```
+
+## 2. Write the template
+
+```html title="src/main/resources/egradx/render/templates/invoices/standard.html"
+<html>
+<head>
+  <style>
+    @page { size: A4; margin: 18mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); } }
+    h1 { color: {{brand.primaryColour}}; }
+    td.amount { text-align: right; }
+  </style>
+</head>
+<body>
+  {{#brand.logo}}<img src="{{brand.logo}}" height="40" />{{/brand.logo}}
+  <h1>Invoice {{number}}</h1>
+  <p>{{customer}} · {{issuedOn}}</p>
+  <table>
+    {{#lines}}<tr><td>{{item}}</td><td class="amount">{{amount}}</td></tr>{{/lines}}
+  </table>
+  <p><strong>Total {{total}}</strong></p>
+  <p>{{brand.footer}}</p>
+</body>
+</html>
+```
+
+Values are HTML-escaped. Images and CSS come only from `data:` URIs or `classpath:` files under the template folder: nothing is fetched from the network.
+
+## 3. Render and download
+
+```java title="InvoiceController.java"
+@GetMapping("/invoices/{id}/pdf")
+@PreAuthorize("hasAuthority('omniserve.invoice.read')")
+ResponseEntity<byte[]> pdf(@PathVariable UUID id) {
+  Invoice invoice = invoices.find(id);                     // in the caller's organization
+  EgradxRenderedDocument pdf = renderer.pdf("invoices/standard", InvoiceView.from(invoice),
+      invoice.organizationId(), "invoice-" + invoice.number() + ".pdf");
+  return ResponseEntity.ok()
+      .contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + pdf.fileName())
+      .body(pdf.bytes());
+}
+```
+
+`InvoiceView` is a record of what the template shows (`number`, `customer`, `issuedOn`, `lines`, `total`), formatted as text: the template does no arithmetic. Your endpoint decides who may download; the library serves nothing itself.
+
+## 4. Brand per organization
+
+```java title="Branding.java"
+@Bean
+EgradxRenderBrandingProvider branding(OrganizationBranding orgs) {
+  return orgId -> orgs.find(orgId)
+      .map(b -> new EgradxRenderBranding(b.name(), b.logoDataUri(), b.primaryColour(), b.accentColour(), b.footer()))
+      .orElse(EgradxRenderBranding.DEFAULT);
+}
+```
+
+A logo is a `data:image/png;base64,…` URI (or `classpath:`); colours are `#rrggbb`, checked.
+
+## 5. Keep it with the invoice
+
+With `egradx-file-storage`, store the PDF as a file of the organization, attached to the invoice:
+
+```java
+EgradxFileDto file = renderStorage.store(fileCaller, pdf, "invoice", "invoice", invoice.id().toString());
+```
+
+`fileCaller` is the `EgradxFileService.Caller` (user, organization, authorities) the upload runs as. The file service's size, scan and permission checks apply, and the bytes go to its local disk or S3, never to your tables.
+
+## Rules
+
+- Hindi or Arabic text needs a font: add `egradx.render.fonts.noto-sans: classpath:fonts/NotoSans-Regular.ttf` and use that family in the CSS.
+- Long reports belong in a scheduled job that renders and stores the result, not in a request.
+- Never build PDFs by concatenating HTML from request values without the template: let Mustache escape them.

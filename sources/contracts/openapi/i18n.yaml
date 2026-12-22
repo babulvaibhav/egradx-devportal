@@ -1,0 +1,183 @@
+openapi: 3.1.0
+info:
+  title: EGRADX i18n API
+  version: 1.0.0
+tags:
+- description: "The application's languages, the caller's language, message bundles\
+    \ for the web client, and the translation status report"
+  name: Internationalisation
+paths:
+  /egradx/i18n/bundles/{locale}/{namespace}:
+    get:
+      description: "Flat keys (without the namespace) to ICU messages, the language's\
+        \ own over its base language's over the fallback's, so no key is ever missing.\
+        \ Cached publicly with an ETag. 404 for a language or namespace the application\
+        \ does not have. No sign-in needed."
+      operationId: bundle
+      parameters:
+      - in: path
+        name: locale
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: namespace
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+          description: OK
+      summary: A namespace's messages in a language
+      tags:
+      - Internationalisation
+  /egradx/i18n/locales:
+    get:
+      description: "The supported languages with their names and direction, the fallback,\
+        \ the caller's language (profile, organization, Accept-Language, fallback)\
+        \ and the namespaces. No sign-in needed."
+      operationId: locales
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Languages"
+          description: OK
+      summary: The languages
+      tags:
+      - Internationalisation
+  /egradx/i18n/report:
+    get:
+      description: "For each language and namespace: keys missing compared with the\
+        \ fallback, and keys the fallback lacks. Needs egradx.i18n.read."
+      operationId: report
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxI18nReport"
+          description: OK
+      summary: Translation status
+      tags:
+      - Internationalisation
+components:
+  schemas:
+    EgradxI18nReport:
+      type: object
+      properties:
+        fallback:
+          type:
+          - string
+          - "null"
+        locales:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/LocaleStatus"
+    Language:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        rtl:
+          type:
+          - boolean
+          - "null"
+        tag:
+          type:
+          - string
+          - "null"
+    Languages:
+      type: object
+      properties:
+        current:
+          anyOf:
+          - $ref: "#/components/schemas/Language"
+          - type: "null"
+        fallback:
+          type:
+          - string
+          - "null"
+        locales:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Language"
+        namespaces:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+    LocaleStatus:
+      type: object
+      properties:
+        locale:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        namespaces:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/NamespaceStatus"
+        rtl:
+          type:
+          - boolean
+          - "null"
+        total:
+          type:
+          - integer
+          - "null"
+          format: int32
+        translated:
+          type:
+          - integer
+          - "null"
+          format: int32
+    NamespaceStatus:
+      type: object
+      properties:
+        extra:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        missing:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        namespace:
+          type:
+          - string
+          - "null"
+        total:
+          type:
+          - integer
+          - "null"
+          format: int32
+        translated:
+          type:
+          - integer
+          - "null"
+          format: int32

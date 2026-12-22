@@ -1,0 +1,30 @@
+{
+  "description": "egradx-realtime stream frames, byte for byte (contracts/realtime/README.md, section 3). 'frame' is the exact text, \\n line ends, ending with an empty line.",
+  "events": [
+    {
+      "event": { "id": "42", "topic": "org/o1/alarms", "type": "alarm.raised", "data": "{\"id\":\"a1\",\"severity\":2}" },
+      "frame": "id: 42\ndata: {\"topic\":\"org/o1/alarms\",\"type\":\"alarm.raised\",\"data\":{\"id\":\"a1\",\"severity\":2}}\n\n"
+    },
+    {
+      "event": { "id": "6c1e2f3a-0b4d-4e5f-8a6b-7c8d9e0f1a2b", "topic": "status", "type": null, "data": "\"up\"" },
+      "frame": "id: 6c1e2f3a-0b4d-4e5f-8a6b-7c8d9e0f1a2b\ndata: {\"topic\":\"status\",\"data\":\"up\"}\n\n"
+    },
+    {
+      "event": { "id": "7", "topic": "wo/9", "type": "note", "data": "{\"text\":\"line\\nbreak \\\"q\\\" é\"}" },
+      "frame": "id: 7\ndata: {\"topic\":\"wo/9\",\"type\":\"note\",\"data\":{\"text\":\"line\\nbreak \\\"q\\\" é\"}}\n\n"
+    }
+  ],
+  "ready": {
+    "connectionId": "d3b07384-d9a0-4c3f-8a1e-2b3c4d5e6f70",
+    "topics": ["org/o1/alarms", "status"],
+    "frame": "event: ready\ndata: {\"connectionId\":\"d3b07384-d9a0-4c3f-8a1e-2b3c4d5e6f70\",\"topics\":[\"org/o1/alarms\",\"status\"]}\n\n"
+  },
+  "reset": { "lastEventId": "41", "frame": "event: reset\ndata: {\"lastEventId\":\"41\"}\n\n" },
+  "revoked": { "topic": "org/o1/alarms", "frame": "event: revoked\ndata: {\"topic\":\"org/o1/alarms\"}\n\n" },
+  "heartbeat": ": ping\n\n",
+  "redisMessage": {
+    "instanceId": "i-1",
+    "event": { "id": "6c1e2f3a-0b4d-4e5f-8a6b-7c8d9e0f1a2b", "topic": "status", "type": null, "data": "{\"a\":1}", "at": "2026-12-22T10:15:30.250Z" },
+    "message": "{\"instanceId\":\"i-1\",\"id\":\"6c1e2f3a-0b4d-4e5f-8a6b-7c8d9e0f1a2b\",\"topic\":\"status\",\"type\":null,\"data\":\"{\\\"a\\\":1}\",\"at\":\"2026-12-22T10:15:30.250Z\"}"
+  }
+}

@@ -163,6 +163,14 @@ const ROLE_OVERRIDES = {
   'python:egradx-grpc': 'add-on',
   // Added for row-level security; its test kit, egradx-tenancy-test, also requires it.
   'java:egradx-tenancy': 'add-on',
+  // Each added for its own capability; the P2 libraries require them too (egradx-webhooks and egradx-connectors need
+  // egradx-platform-events and egradx-secrets, egradx-connectors egradx-scheduler and egradx-webhooks, egradx-search
+  // egradx-api), which does not make them parts nobody adds by hand.
+  'java:egradx-platform-events': 'add-on',
+  'java:egradx-scheduler': 'add-on',
+  'java:egradx-api': 'add-on',
+  'java:egradx-secrets': 'add-on',
+  'java:egradx-webhooks': 'add-on',
 };
 
 function assignRoles(packages) {

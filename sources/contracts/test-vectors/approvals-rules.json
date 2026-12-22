@@ -1,0 +1,176 @@
+{
+  "description": "egradx-approvals decisions every SDK makes the same way (contracts/approvals/README.md, section 3). 'bands': whether a step with the band applies to the amount (above is exclusive, atMost inclusive; null means no bound; 'error' when a band meets no amount). 'steps': a step's outcome from its mode and its tasks' statuses. 'checks': whether the caller may decide now; 'refusal' is the code, else 'task' is the index in 'tasks' of the task they decide. 'handOver': whether a pending task may go to 'target' (delegation or reassignment); null means allowed. 'errors': each code's HTTP status and words. Users are written u1..u9 and stand for distinct UUIDs.",
+  "bands": [
+    { "name": "no band", "above": null, "atMost": null, "amount": null, "applies": true },
+    { "name": "no band, amount given", "above": null, "atMost": null, "amount": "10", "applies": true },
+    { "name": "above is exclusive", "above": "50000", "atMost": null, "amount": "50000", "applies": false },
+    { "name": "above", "above": "50000", "atMost": null, "amount": "50000.01", "applies": true },
+    { "name": "at most is inclusive", "above": null, "atMost": "50000", "amount": "50000", "applies": true },
+    { "name": "over at most", "above": null, "atMost": "50000", "amount": "50000.0001", "applies": false },
+    { "name": "within a band", "above": "50000", "atMost": "500000", "amount": "300000", "applies": true },
+    { "name": "below a band", "above": "50000", "atMost": "500000", "amount": "100", "applies": false },
+    { "name": "trailing zeros compare equal", "above": "100.00", "atMost": null, "amount": "100", "applies": false },
+    { "name": "band without amount", "above": "50000", "atMost": null, "amount": null, "error": true }
+  ],
+  "steps": [
+    { "mode": "ANY", "statuses": ["PENDING", "PENDING"], "outcome": "PENDING" },
+    { "mode": "ANY", "statuses": ["PENDING", "APPROVED"], "outcome": "APPROVED" },
+    { "mode": "ANY", "statuses": ["APPROVED", "REJECTED"], "outcome": "REJECTED" },
+    { "mode": "ALL", "statuses": ["APPROVED", "PENDING"], "outcome": "PENDING" },
+    { "mode": "ALL", "statuses": ["APPROVED", "APPROVED"], "outcome": "APPROVED" },
+    { "mode": "ALL", "statuses": ["APPROVED", "DELEGATED", "APPROVED"], "outcome": "APPROVED" },
+    { "mode": "ALL", "statuses": ["ESCALATED", "ESCALATED", "PENDING"], "outcome": "PENDING" },
+    { "mode": "ALL", "statuses": ["ESCALATED", "APPROVED"], "outcome": "APPROVED" },
+    { "mode": "ALL", "statuses": ["CANCELLED"], "outcome": "PENDING" },
+    { "mode": "ALL", "statuses": ["APPROVED", "REJECTED"], "outcome": "REJECTED" },
+    { "mode": "ANY", "statuses": ["REASSIGNED", "PENDING"], "outcome": "PENDING" }
+  ],
+  "checks": [
+    {
+      "name": "a role holder decides the role's task",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null }],
+      "caller": "u2", "roles": ["finance"], "authorities": [], "task": 0
+    },
+    {
+      "name": "not pending comes first",
+      "status": "APPROVED", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": -1,
+      "tasks": [], "caller": "u1", "roles": [], "authorities": [], "refusal": "APPROVAL_NOT_PENDING"
+    },
+    {
+      "name": "the requester never decides under four-eyes, even when they hold the role",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null }],
+      "caller": "u1", "roles": ["finance"], "authorities": [], "refusal": "APPROVAL_SELF_APPROVAL"
+    },
+    {
+      "name": "the requester may decide when self-approval is allowed",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": false, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null }],
+      "caller": "u1", "roles": ["finance"], "authorities": [], "task": 0
+    },
+    {
+      "name": "an excluded person is refused",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": ["u3"], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "USER", "approver": "u3", "status": "PENDING", "decidedBy": null }],
+      "caller": "u3", "roles": [], "authorities": [], "refusal": "APPROVAL_SEPARATION_OF_DUTIES"
+    },
+    {
+      "name": "one person decides one task of a step",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "AUTHORITY", "approver": "a.approve", "status": "APPROVED", "decidedBy": "u2" },
+        { "step": 0, "kind": "AUTHORITY", "approver": "b.approve", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": [], "authorities": ["a.approve", "b.approve"], "refusal": "APPROVAL_ALREADY_DECIDED"
+    },
+    {
+      "name": "who approved an earlier step may not approve a later one",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 1,
+      "tasks": [
+        { "step": 0, "kind": "ROLE", "approver": "owner", "status": "APPROVED", "decidedBy": "u2" },
+        { "step": 1, "kind": "ROLE", "approver": "security", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": ["owner", "security"], "authorities": [], "refusal": "APPROVAL_SEPARATION_OF_DUTIES"
+    },
+    {
+      "name": "unless the request allows the same approver for several steps",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": false, "excluded": [], "currentStep": 1,
+      "tasks": [
+        { "step": 0, "kind": "ROLE", "approver": "owner", "status": "APPROVED", "decidedBy": "u2" },
+        { "step": 1, "kind": "ROLE", "approver": "security", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": ["owner", "security"], "authorities": [], "task": 1
+    },
+    {
+      "name": "no matching task",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null }],
+      "caller": "u2", "roles": ["sales"], "authorities": ["finance"], "refusal": "APPROVAL_NOT_APPROVER"
+    },
+    {
+      "name": "tasks of other steps do not count",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "ROLE", "approver": "owner", "status": "PENDING", "decidedBy": null },
+        { "step": 1, "kind": "ROLE", "approver": "security", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": ["security"], "authorities": [], "refusal": "APPROVAL_NOT_APPROVER"
+    },
+    {
+      "name": "a task by name is preferred over a role, a role over a permission",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "AUTHORITY", "approver": "x.approve", "status": "PENDING", "decidedBy": null },
+        { "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null },
+        { "step": 0, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": ["finance"], "authorities": ["x.approve"], "task": 2
+    },
+    {
+      "name": "a role before a permission",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "AUTHORITY", "approver": "x.approve", "status": "PENDING", "decidedBy": null },
+        { "step": 0, "kind": "ROLE", "approver": "finance", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": ["finance"], "authorities": ["x.approve"], "task": 1
+    },
+    {
+      "name": "a delegated task no longer belongs to its first approver",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "USER", "approver": "u2", "status": "DELEGATED", "decidedBy": "u2" },
+        { "step": 0, "kind": "USER", "approver": "u3", "status": "PENDING", "decidedBy": null }
+      ],
+      "caller": "u2", "roles": [], "authorities": [], "refusal": "APPROVAL_NOT_APPROVER"
+    }
+  ],
+  "handOver": [
+    {
+      "name": "to another member",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }],
+      "target": "u3", "refusal": null
+    },
+    {
+      "name": "never to the requester under four-eyes",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }],
+      "target": "u1", "refusal": "APPROVAL_SELF_APPROVAL"
+    },
+    {
+      "name": "never to an excluded person",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": ["u4"], "currentStep": 0,
+      "tasks": [{ "step": 0, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }],
+      "target": "u4", "refusal": "APPROVAL_SEPARATION_OF_DUTIES"
+    },
+    {
+      "name": "never to who decided a task of this step",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 0,
+      "tasks": [
+        { "step": 0, "kind": "USER", "approver": "u3", "status": "APPROVED", "decidedBy": "u3" },
+        { "step": 0, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }
+      ],
+      "target": "u3", "refusal": "APPROVAL_ALREADY_DECIDED"
+    },
+    {
+      "name": "never to who approved an earlier step",
+      "status": "PENDING", "requestedBy": "u1", "forbidSelf": true, "distinct": true, "excluded": [], "currentStep": 1,
+      "tasks": [
+        { "step": 0, "kind": "USER", "approver": "u3", "status": "APPROVED", "decidedBy": "u3" },
+        { "step": 1, "kind": "USER", "approver": "u2", "status": "PENDING", "decidedBy": null }
+      ],
+      "target": "u3", "refusal": "APPROVAL_SEPARATION_OF_DUTIES"
+    }
+  ],
+  "errors": {
+    "APPROVAL_NOT_PENDING": { "status": 409, "message": "This approval request is no longer waiting for a decision" },
+    "APPROVAL_ALREADY_PENDING": { "status": 409, "message": "This record already has an approval request in progress" },
+    "APPROVAL_SELF_APPROVAL": { "status": 403, "message": "You cannot decide your own request; another person must approve it" },
+    "APPROVAL_SEPARATION_OF_DUTIES": { "status": 403, "message": "Separation of duties: you may not decide this request" },
+    "APPROVAL_NOT_APPROVER": { "status": 403, "message": "You are not an approver of the current step of this request" },
+    "APPROVAL_ALREADY_DECIDED": { "status": 409, "message": "You have already decided this step of the request" },
+    "APPROVAL_COMMENT_REQUIRED": { "status": 400, "message": "Say why you are rejecting the request" }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.approval.requested.v1.json",
+  "title": "egradx.approval.requested.v1 data",
+  "description": "An approval request started (contracts/approvals/README.md, section 5). Published by egradx-approvals in the change's transaction; the subject and ordering key are the approval request's id, organizationid its organisation.",
+  "type": "object",
+  "required": ["approvalId", "type", "entityId", "requestedBy"],
+  "properties": {
+    "approvalId": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "maxLength": 64 },
+    "entityId": { "type": "string", "maxLength": 200 },
+    "title": { "type": ["string", "null"], "maxLength": 300 },
+    "requestedBy": { "type": "string", "format": "uuid" },
+    "amount": { "type": ["string", "null"], "description": "Decimal as text" },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" }
+  }
+}

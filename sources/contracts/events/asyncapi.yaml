@@ -94,6 +94,48 @@ channels:
       knowledgeReindex:
         $ref: '#/components/messages/KnowledgeReindex'
 
+  approvalRequested:
+    address: egradx.approval.requested.v1
+    description: An approval request was started (egradx-approvals).
+    messages:
+      approvalRequested:
+        $ref: '#/components/messages/ApprovalRequested'
+  approvalTasksAssigned:
+    address: egradx.approval.tasks.assigned.v1
+    description: Approval tasks were assigned for a step.
+    messages:
+      approvalTasksAssigned:
+        $ref: '#/components/messages/ApprovalTasksAssigned'
+  approvalDecided:
+    address: egradx.approval.decided.v1
+    description: An approver approved or rejected, or the request was withdrawn.
+    messages:
+      approvalDecided:
+        $ref: '#/components/messages/ApprovalDecided'
+  approvalCompleted:
+    address: egradx.approval.completed.v1
+    description: "An approval request ended: approved, rejected, withdrawn or expired."
+    messages:
+      approvalCompleted:
+        $ref: '#/components/messages/ApprovalCompleted'
+  approvalTaskOverdue:
+    address: egradx.approval.task.overdue.v1
+    description: An approval task passed its due time (reminder or escalation).
+    messages:
+      approvalTaskOverdue:
+        $ref: '#/components/messages/ApprovalTaskOverdue'
+  searchDocumentIndexed:
+    address: egradx.search.document.indexed.v1
+    description: A document should be indexed or was indexed (egradx-search).
+    messages:
+      searchDocumentIndexed:
+        $ref: '#/components/messages/SearchDocumentIndexed'
+  searchDocumentRemoved:
+    address: egradx.search.document.removed.v1
+    description: A document should be removed from the search index (egradx-search).
+    messages:
+      searchDocumentRemoved:
+        $ref: '#/components/messages/SearchDocumentRemoved'
 operations:
   shipLogs:
     action: send
@@ -145,6 +187,55 @@ operations:
       $ref: '#/channels/knowledgeReindex'
     description: |
       egradx-assistant-knowledge at startup or deploy, and on an administrator's request. The subject is the scope.
+
+  publishApprovalRequested:
+    action: send
+    channel:
+      $ref: '#/channels/approvalRequested'
+    description: |
+      egradx-approvals, through the events outbox, in the transaction that makes the change.
+
+  publishApprovalTasksAssigned:
+    action: send
+    channel:
+      $ref: '#/channels/approvalTasksAssigned'
+    description: |
+      egradx-approvals, through the events outbox, in the transaction that makes the change.
+
+  publishApprovalDecided:
+    action: send
+    channel:
+      $ref: '#/channels/approvalDecided'
+    description: |
+      egradx-approvals, through the events outbox, in the transaction that makes the change.
+
+  publishApprovalCompleted:
+    action: send
+    channel:
+      $ref: '#/channels/approvalCompleted'
+    description: |
+      egradx-approvals, through the events outbox, in the transaction that makes the change.
+
+  publishApprovalTaskOverdue:
+    action: send
+    channel:
+      $ref: '#/channels/approvalTaskOverdue'
+    description: |
+      egradx-approvals, through the events outbox, in the transaction that makes the change.
+
+  publishSearchDocumentIndexed:
+    action: send
+    channel:
+      $ref: '#/channels/searchDocumentIndexed'
+    description: |
+      egradx-search, through the events outbox, in the transaction that makes the change.
+
+  publishSearchDocumentRemoved:
+    action: send
+    channel:
+      $ref: '#/channels/searchDocumentRemoved'
+    description: |
+      egradx-search, through the events outbox, in the transaction that makes the change.
 
 components:
   messages:
@@ -225,3 +316,80 @@ components:
                 const: egradx.assistant.knowledge.reindex.v1
               data:
                 $ref: './schemas/egradx.assistant.knowledge.reindex.v1.json'
+    ApprovalRequested:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.approval.requested.v1
+              data:
+                $ref: './schemas/egradx.approval.requested.v1.json'
+    ApprovalTasksAssigned:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.approval.tasks.assigned.v1
+              data:
+                $ref: './schemas/egradx.approval.tasks.assigned.v1.json'
+    ApprovalDecided:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.approval.decided.v1
+              data:
+                $ref: './schemas/egradx.approval.decided.v1.json'
+    ApprovalCompleted:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.approval.completed.v1
+              data:
+                $ref: './schemas/egradx.approval.completed.v1.json'
+    ApprovalTaskOverdue:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.approval.task.overdue.v1
+              data:
+                $ref: './schemas/egradx.approval.task.overdue.v1.json'
+    SearchDocumentIndexed:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.search.document.indexed.v1
+              data:
+                $ref: './schemas/egradx.search.document.indexed.v1.json'
+    SearchDocumentRemoved:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.search.document.removed.v1
+              data:
+                $ref: './schemas/egradx.search.document.removed.v1.json'

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.approval.tasks.assigned.v1.json",
+  "title": "egradx.approval.tasks.assigned.v1 data",
+  "description": "New tasks opened: a step started, or a task was delegated, reassigned or escalated (contracts/approvals/README.md, section 5). Published by egradx-approvals in the change's transaction; the subject and ordering key are the approval request's id, organizationid its organisation.",
+  "type": "object",
+  "required": ["approvalId", "type", "entityId", "requestedBy", "step", "tasks"],
+  "properties": {
+    "approvalId": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "maxLength": 64 },
+    "entityId": { "type": "string", "maxLength": 200 },
+    "title": { "type": ["string", "null"], "maxLength": 300 },
+    "requestedBy": { "type": "string", "format": "uuid" },
+    "amount": { "type": ["string", "null"], "description": "Decimal as text" },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+    "step": { "type": "integer", "minimum": 0 },
+    "stepName": { "type": "string" },
+    "mode": { "enum": ["ANY", "ALL"] },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["taskId", "approverKind", "approver"],
+        "properties": {
+          "taskId": { "type": "string", "format": "uuid" },
+          "approverKind": { "enum": ["USER", "ROLE", "AUTHORITY"] },
+          "approver": { "type": "string", "maxLength": 200 },
+          "dueAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    }
+  }
+}

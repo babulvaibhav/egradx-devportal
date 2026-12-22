@@ -157,6 +157,23 @@ Each recipe does one task. The code comes from [the example applications](/docs/
 | [Schedule a job](/docs/recipes/schedule-a-job) | Java: one replica at a time, a time zone, missed runs, run now from the admin API |
 | [Page a list with cursors](/docs/recipes/page-a-list-with-cursors) | Java: `{items, nextCursor}` from a keyset query |
 | [Protect an update with If-Match](/docs/recipes/protect-an-update-with-if-match) | Java: 412 instead of a lost update, 428 without the header |
+| [Add search to a list](/docs/recipes/add-search-to-a-list) | Java: indexed with the record, access lists, a facet, highlights, cursor pages, a reindex |
+
+## Workflow and integration
+
+| Recipe | |
+|---|---|
+| [Require two approvals over an amount](/docs/recipes/require-two-approvals-over-an-amount) | Java: a site manager, and finance above 50,000; never the requester, never one person twice |
+| [Send signed webhooks](/docs/recipes/send-signed-webhooks) | Java: customers subscribe endpoints; signed, retried, guarded; verified with a Standard Webhooks library |
+| [Sync records from a REST API](/docs/recipes/sync-records-from-a-rest-api) | Java: the http connector, a token per organization, hourly syncs, unchanged records skipped |
+| [Push live updates to a page](/docs/recipes/push-live-updates-to-a-page) | Java: a topic per organization, published after commit, one EventSource per tab |
+
+## Documents and languages
+
+| Recipe | |
+|---|---|
+| [Render an invoice PDF](/docs/recipes/render-an-invoice-pdf) | Java: a Mustache template, the organization's branding, a download, stored with the invoice |
+| [Translate the UI](/docs/recipes/translate-the-ui) | Java: JSON bundles for i18next and the server, the person's language, right to left, a test for missing keys |
 
 ## Testing and running
 

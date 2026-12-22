@@ -81,6 +81,13 @@ Packages of their own that this project doesn't use yet, each added beside `egra
 | `com.egradx:egradx-scheduler` | EGRADX scheduler. | `/docs/guides/scheduler` |
 | `com.egradx:egradx-api` | EGRADX public API conventions. | `/docs/guides/public-api` |
 | `com.egradx:egradx-secrets` | EGRADX secrets. | `/docs/guides/secrets` |
+| `com.egradx:egradx-approvals` | EGRADX approvals. | `/docs/guides/approvals` |
+| `com.egradx:egradx-i18n` | EGRADX internationalisation. | `/docs/guides/i18n` |
+| `com.egradx:egradx-webhooks` | EGRADX webhooks. | `/docs/guides/webhooks` |
+| `com.egradx:egradx-connectors` | EGRADX connectors. | `/docs/guides/connectors` |
+| `com.egradx:egradx-realtime` | EGRADX realtime. | `/docs/guides/realtime` |
+| `com.egradx:egradx-render` | EGRADX render. | `/docs/guides/render` |
+| `com.egradx:egradx-search` | EGRADX search (ADR-012). | `/docs/guides/search` |
 
 ## Docker image
 

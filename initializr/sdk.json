@@ -99,6 +99,48 @@
         "coordinate": "com.egradx:egradx-secrets",
         "description": "EGRADX secrets.",
         "docs": "/docs/guides/secrets"
+      },
+      {
+        "name": "egradx-approvals",
+        "coordinate": "com.egradx:egradx-approvals",
+        "description": "EGRADX approvals.",
+        "docs": "/docs/guides/approvals"
+      },
+      {
+        "name": "egradx-i18n",
+        "coordinate": "com.egradx:egradx-i18n",
+        "description": "EGRADX internationalisation.",
+        "docs": "/docs/guides/i18n"
+      },
+      {
+        "name": "egradx-webhooks",
+        "coordinate": "com.egradx:egradx-webhooks",
+        "description": "EGRADX webhooks.",
+        "docs": "/docs/guides/webhooks"
+      },
+      {
+        "name": "egradx-connectors",
+        "coordinate": "com.egradx:egradx-connectors",
+        "description": "EGRADX connectors.",
+        "docs": "/docs/guides/connectors"
+      },
+      {
+        "name": "egradx-realtime",
+        "coordinate": "com.egradx:egradx-realtime",
+        "description": "EGRADX realtime.",
+        "docs": "/docs/guides/realtime"
+      },
+      {
+        "name": "egradx-render",
+        "coordinate": "com.egradx:egradx-render",
+        "description": "EGRADX render.",
+        "docs": "/docs/guides/render"
+      },
+      {
+        "name": "egradx-search",
+        "coordinate": "com.egradx:egradx-search",
+        "description": "EGRADX search (ADR-012).",
+        "docs": "/docs/guides/search"
       }
     ],
     "node": [

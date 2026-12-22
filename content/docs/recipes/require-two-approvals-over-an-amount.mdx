@@ -1,0 +1,99 @@
+---
+title: Require two approvals over an amount
+description: Java. A purchase request that a site manager approves, and finance too above 50,000 — never the requester, never the same person twice, with the inbox and the decision in your own screens.
+---
+
+<Parity id="blocks.approvals" />
+
+A purchase request up to 50,000 INR needs a site manager; above that, finance as well. [egradx-approvals](/docs/guides/approvals) keeps the flow as data beside the record. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-approvals</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  approvals:
+    enabled: true
+```
+
+## 2. Start the request with the record
+
+```java title="PurchaseRequests.java"
+@Transactional
+public PurchaseRequest submit(NewPurchaseRequest input, UUID orgId, UUID userId) {
+  PurchaseRequest pr = repository.save(PurchaseRequest.from(input, orgId, userId));
+  approvals.start(EgradxApprovalRequest.of("omniserve.purchase", pr.getId(), orgId)
+      .requestedBy(userId)
+      .title(pr.getNumber())
+      .amount(EgradxMoney.of(pr.getTotal(), "INR"))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role("site-manager")).named("Site manager"))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role("finance")).named("Finance")
+          .whenAmountAbove(EgradxMoney.of("50000 INR"))
+          .dueIn(Duration.ofDays(2))));
+  return pr;
+}
+```
+
+- **Two steps, in order.** The finance step applies only above 50,000 (exclusive); at 50,000 or less it is skipped and the site manager's approval completes the request.
+- **Four-eyes is on by default:** the requester can't approve, and the site manager who approved step one can't approve step two.
+- **One request per record:** submitting again while one is pending is `APPROVAL_ALREADY_PENDING`.
+
+## 3. Act on the outcome
+
+```java title="PurchaseApprovalHandler.java"
+@Component
+class PurchaseApprovalHandler implements EgradxApprovalHandler {
+  private final PurchaseRequestRepository repository;
+
+  PurchaseApprovalHandler(PurchaseRequestRepository repository) {
+    this.repository = repository;
+  }
+
+  public String type() {
+    return "omniserve.purchase";
+  }
+
+  public void onCompleted(EgradxApproval approval) {
+    repository.setStatus(UUID.fromString(approval.entityId()), approval.status());
+  }
+}
+```
+
+It runs in the decision's transaction: the purchase request's status and the approval commit together.
+
+## 4. Show the inbox and decide
+
+```bash
+curl https://ops.example.com/api/egradx/approvals/tasks -H "Authorization: Bearer $TOKEN"
+curl -X POST https://ops.example.com/api/egradx/approvals/$APPROVAL_ID/approve -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"comment": "Within budget"}'
+```
+
+A rejection needs a comment (`APPROVAL_COMMENT_REQUIRED` without one) and ends the whole request. To keep your own route, call `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)` from it.
+
+## 5. Tell the approvers
+
+```java title="ApprovalNotifications.java"
+@Component
+class ApprovalNotifications implements EgradxEventHandler {
+  public String name() { return "purchases.notify-approvers"; }
+  public String type() { return "egradx.approval.tasks.assigned.v1"; }
+  public void handle(EgradxEvent event) {
+    // event.data(): approvalId, title, step, tasks [approverKind, approver, dueAt] — send through egradx-notification
+  }
+}
+```
+
+Overdue tasks raise `egradx.approval.task.overdue.v1`, again every 24 hours, for reminders.
+
+## Rules
+
+- Start requests in your code, never from a client: only your code knows the amount and the policy.
+- Give every banded step a request amount in the same currency; convert currencies yourself.
+- For "the PR's approver may not approve its invoice", start the invoice's request with `excludeApprovers(prApproval.approvedBy())`.

@@ -1,0 +1,101 @@
+---
+title: Add search to a list
+description: Java. A search box over tickets — indexed in the ticket's transaction, only for people who may read them, with a status facet, highlights and cursor pages — and a reindex for the tickets already there.
+---
+
+<Parity id="blocks.search" />
+
+The tickets list needs a search box that finds `pump` in titles, numbers and descriptions, for the people allowed to see each ticket. [egradx-search](/docs/guides/search) keeps one index in PostgreSQL and answers in pages. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it, turn it on, expose the type
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-search</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  search:
+    enabled: true
+    types:
+      - name: omniserve.ticket
+        label: Tickets
+        authority: omniserve.ticket.read     # who may search this type at all
+```
+
+## 2. Index in the ticket's transaction
+
+```java title="TicketSearch.java"
+static EgradxSearchDoc doc(Ticket t) {
+  return EgradxSearchDoc.of("omniserve.ticket", t.getId().toString(), t.getOrganizationId())
+      .title(t.getTitle())
+      .keywords(t.getNumber())
+      .text(t.getDescription())
+      .field("status", t.getStatus().name())
+      .acl("authority:omniserve.ticket.read.any", "user:" + t.getReporterId())
+      .updatedAt(t.getUpdatedAt());
+}
+```
+
+```java title="Tickets.java"
+@Transactional
+public Ticket save(Ticket ticket) {
+  Ticket saved = repository.save(ticket);
+  search.index(TicketSearch.doc(saved));
+  return saved;
+}
+
+@Transactional
+public void delete(Ticket ticket) {
+  repository.delete(ticket);
+  search.delete(ticket.getOrganizationId(), "omniserve.ticket", ticket.getId().toString());
+}
+```
+
+The access list says: people with `omniserve.ticket.read.any`, and the reporter. Leave `acl` out and everyone in the organization who may search the type sees the ticket.
+
+## 3. Search from the page
+
+```ts title="searchTickets.ts"
+export async function searchTickets(q: string, status: string[], cursor?: string) {
+  const params = new URLSearchParams({ limit: '20', ...(cursor ? { cursor } : {}) });
+  const res = await fetch(`/api/egradx/search?${params}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q, types: ['omniserve.ticket'], filters: status.length ? { status } : {}, facets: ['status'] }),
+  });
+  return res.json();   // { items, nextCursor, facets }
+}
+```
+
+- **`items[].highlightedTitle` and `snippet`** are escaped HTML with `<mark>` around the matches: render them as HTML, everything else as text.
+- **`facets.status`** gives the counts for the filter chips, on the first page.
+- **`nextCursor`** loads the next page; `null` means the last.
+- For search as you type, add `"prefix": true`.
+
+## 4. Fill the index for tickets already there
+
+```java title="SearchSources.java"
+@Bean
+EgradxSearchSource ticketSource(TicketRepository tickets) {
+  return EgradxSearchSource.of("omniserve.ticket",
+      (orgId, sink) -> tickets.streamByOrganization(orgId).map(TicketSearch::doc).forEach(sink));
+}
+```
+
+```bash
+curl -X POST https://ops.example.com/api/egradx/search/reindex -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"type": "omniserve.ticket"}'    # 202; GET the same path for progress
+```
+
+It needs `egradx.search.reindex` and rebuilds the caller's organization's tickets in the background; tickets saved meanwhile are kept.
+
+## Rules
+
+- Index in the record's transaction, or publish `egradx.search.document.indexed.v1` with `EgradxSearchEvents.publishIndexed`: never a search table or `tsvector` column of your own.
+- Always index the access list for records not everyone in the organization may read.
+- Never offset-page search results; follow `nextCursor`.

@@ -1,0 +1,106 @@
+---
+title: Translate the UI
+description: Java. One set of JSON bundles for the screens and the server's emails, loaded by i18next in the person's language, right to left for Arabic, with a test that fails when the base language lacks a key.
+---
+
+<Parity id="blocks.i18n" />
+
+The same words on the screen, in the email and in the PDF, in the person's language. [egradx-i18n](/docs/guides/i18n) serves the bundles to the browser and reads them on the server. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-i18n</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  i18n:
+    enabled: true
+    locales: [en, hi, ar]
+    fallback: en
+```
+
+## 2. Write the bundles
+
+```json title="src/main/resources/i18n/omniserve/en.json"
+{
+  "tickets": {
+    "title": "Tickets",
+    "open": "{count, plural, =0 {No open tickets} one {# open ticket} other {# open tickets}}"
+  }
+}
+```
+
+```json title="src/main/resources/i18n/omniserve/hi.json"
+{
+  "tickets": {
+    "title": "टिकट",
+    "open": "{count, plural, =0 {कोई खुला टिकट नहीं} other {# खुले टिकट}}"
+  }
+}
+```
+
+The keys are `omniserve.tickets.title` and `omniserve.tickets.open`. A language that lacks a key falls back to `en`, so a missing translation shows English, never a raw key.
+
+## 3. Load them in the browser
+
+```bash
+npm install i18next i18next-icu i18next-http-backend
+```
+
+```ts title="src/i18n.ts"
+import i18next from 'i18next';
+import ICU from 'i18next-icu';
+import HttpBackend from 'i18next-http-backend';
+
+export async function startI18n() {
+  const { current } = await fetch('/api/egradx/i18n/locales', { credentials: 'include' }).then((r) => r.json());
+  document.documentElement.lang = current.tag;
+  document.documentElement.dir = current.rtl ? 'rtl' : 'ltr';
+  await i18next.use(ICU).use(HttpBackend).init({
+    lng: current.tag,
+    ns: ['omniserve'],
+    defaultNS: 'omniserve',
+    backend: { loadPath: '/api/egradx/i18n/bundles/{{lng}}/{{ns}}' },
+  });
+}
+
+// i18next.t('tickets.open', { count: 3 })  →  "3 open tickets"
+```
+
+- **`current`** is the person's language: their profile, then their organization's (your `EgradxOrganizationLocaleSource` bean), then the browser's header. Both endpoints are open, so the sign-in page is translated too.
+- **The bundle** comes merged along the chain (`hi` over `en`), with an `ETag`, so reloads cost a 304.
+- **Right to left:** `current.rtl` is true for Arabic, Hebrew, Persian and Urdu; set `dir` and let CSS logical properties (`margin-inline-start`) follow.
+- People change their language in their profile, not with a URL parameter.
+
+## 4. Use the same keys on the server
+
+```java title="TicketDigest.java"
+String line = messages.get("omniserve.tickets.open", locales.forUser(userId, orgId), Map.of("count", open));
+```
+
+In a request, `messages.get(key, args)` uses the request's language by itself.
+
+## 5. Fail the build on a missing base key
+
+```java title="TranslationsTest.java"
+@SpringBootTest
+class TranslationsTest {
+  @Test
+  void englishHasEveryKey(@Autowired EgradxMessages messages) {
+    assertThat(EgradxI18nReport.of(messages.bundles(), messages.locales()).missingInFallback()).isEmpty();
+  }
+}
+```
+
+The other languages' gaps are a report, not a failure: `GET /egradx/i18n/report` (`egradx.i18n.read`) lists them for translators.
+
+## Rules
+
+- Keep one namespace per application; never put another application's keys in it.
+- An app service in client mode lists `/egradx/i18n/locales` and `/egradx/i18n/bundles/**` in its public paths.
+- Format dates and money with ICU on both sides (`EgradxFormats` on the server, i18next-icu in the browser); don't expect the exact same characters across languages' CLDR versions.

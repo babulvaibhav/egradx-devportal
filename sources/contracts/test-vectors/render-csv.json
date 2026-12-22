@@ -1,0 +1,14 @@
+{
+  "description": "egradx-render CSV (contracts/render/README.md, section 8), byte for byte. Values: a JSON string is text, a JSON number is a number (integers exact, decimals as decimals), true/false, null; {\"date\"}, {\"dateTime\"} (no zone) and {\"instant\"} (UTC) are dates and times. 'csv' is the expected text; \\ufeff is the byte-order mark (EF BB BF).",
+  "columns": ["Name", "Amount", "Note", "When", "Active"],
+  "rows": [
+    ["Pump A", 12, "plain", { "date": "2026-12-01" }, true],
+    ["Comma, inc", 1.50, "say \"hi\"", { "dateTime": "2026-12-01T08:05:00" }, false],
+    ["=SUM(A1)", -3, "+cmd", { "instant": "2026-12-01T08:05:00.750Z" }, null],
+    ["line\nbreak", 1000.0, " padded", "@x", "-y"],
+    ["Café ✓", 0.1, "", null, "\tTab"],
+    ["short row"]
+  ],
+  "withBom": "﻿Name,Amount,Note,When,Active\r\nPump A,12,plain,2026-12-01,true\r\n\"Comma, inc\",1.5,\"say \"\"hi\"\"\",2026-12-01T08:05:00,false\r\n'=SUM(A1),-3,'+cmd,2026-12-01T08:05:00Z,\r\n\"line\nbreak\",1000,\" padded\",'@x,'-y\r\nCafé ✓,0.1,,,'\tTab\r\nshort row,,,,\r\n",
+  "withoutBomStartsWith": "Name,Amount"
+}

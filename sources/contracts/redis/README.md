@@ -39,6 +39,7 @@ Published with `PUBLISH`, as UTF-8 JSON. Every instance subscribes, its own mess
 | `<prefix>probe:live` | a live event about a probe held by this instance: heartbeat, connect, run, work, log line (docs/probe/phase-6-design.md) | every other instance pushes it to its own matching live streams (`GET /egradx/probe/live`); the publisher skips its own message by `instanceId` |
 | `<prefix>cache:evict` | the application evicted an entry of one of its named caches, or cleared it, and the change behind it has committed (outside a transaction: at once) | every other instance evicts the same entry (or clears the cache) from its own cache of that name, if it has one; the publisher, which evicted its own at once, skips its message by `instanceId` |
 | `<prefix>license:changed` | a licence was installed, a portal command applied, or the deployment reset, and the change has committed (contracts/licensing/README.md) | every other instance re-reads the licensing tables and re-verifies what it reads at once, instead of at its next 60 s re-read; the publisher skips its message by `instanceId` |
+| `<prefix>realtime:events` | an egradx-realtime event was published with `fanout=redis` (after commit inside a transaction); message in contracts/realtime/README.md, section 5 | every other instance pushes it to its own matching streams; the publisher skips its message by `instanceId` |
 
 The messages are in [`messages.json`](messages.json):
 
@@ -71,6 +72,7 @@ Nothing fails because Redis does. Each SDK logs the failure (at most once a minu
 | probe live events | pushed to this instance's live streams only; a screen on another instance sees the change on its next load or reconnect |
 | cache evictions | evicted on this instance only (the caller is never failed); each other instance's entry expires within its cache's TTL |
 | licence changes | applied on this instance at once; each other instance sees them at its next re-read of the licensing tables (every 60 s) |
+| realtime events | pushed to this instance's streams only (the publisher is never failed); use `fanout=database` where every replica must see every event |
 
 Subscriptions reconnect on their own, and messages published while an instance was not subscribed are not replayed
 to it: its caches catch up by their TTL.

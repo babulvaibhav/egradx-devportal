@@ -1,0 +1,26 @@
+{
+  "description": "egradx-render Mustache (contracts/render/README.md, section 2): escaping of exactly & < > \" ' ; a missing value is empty; '' and 0 are false in sections; brand.* and generatedAt come after the data. Each case renders 'template' with 'data', the brand 'brand' and the clock at 'now'.",
+  "now": "2026-12-22T10:00:00.900Z",
+  "brand": { "name": "Acme & Co", "logo": null, "primaryColour": "#112233", "accentColour": "#445566", "footer": "Registered office: Pune" },
+  "cases": [
+    { "template": "<p>{{name}}</p>", "data": { "name": "<b>&\"'=`/" }, "expected": "<p>&lt;b&gt;&amp;&quot;&#39;=`/</p>" },
+    { "template": "{{{html}}}|{{&html}}", "data": { "html": "<i>x</i>" }, "expected": "<i>x</i>|<i>x</i>" },
+    { "template": "[{{missing}}]", "data": {}, "expected": "[]" },
+    { "template": "{{#items}}{{n}},{{/items}}", "data": { "items": [{ "n": 1 }, { "n": 2 }] }, "expected": "1,2," },
+    { "template": "{{^items}}none{{/items}}", "data": { "items": [] }, "expected": "none" },
+    { "template": "{{#flag}}yes{{/flag}}{{^flag}}no{{/flag}}", "data": { "flag": "" }, "expected": "no" },
+    { "template": "{{#count}}some{{/count}}{{^count}}zero{{/count}}", "data": { "count": 0 }, "expected": "zero" },
+    { "template": "{{a.b.c}}", "data": { "a": { "b": { "c": "deep" } } }, "expected": "deep" },
+    { "template": "{{brand.name}} {{brand.primaryColour}} {{brand.footer}}", "data": {}, "expected": "Acme &amp; Co #112233 Registered office: Pune" },
+    { "template": "{{#brand.logo}}logo{{/brand.logo}}{{^brand.logo}}no logo{{/brand.logo}}", "data": {}, "expected": "no logo" },
+    { "template": "{{generatedAt}}", "data": {}, "expected": "2026-12-22T10:00:00Z" },
+    { "template": "{{brand.name}}", "data": { "brand": { "name": "Data wins" } }, "expected": "Data wins" }
+  ],
+  "brandingRefused": [
+    { "primaryColour": "red", "why": "not #rrggbb" },
+    { "primaryColour": "#12345", "why": "five digits" },
+    { "accentColour": "#112233;background:url(x)", "why": "CSS injection" },
+    { "logo": "https://example.com/logo.png", "why": "a URL would be fetched" },
+    { "logo": "data:image/gif;base64,R0lGOD", "why": "only png, jpeg, svg+xml" }
+  ]
+}

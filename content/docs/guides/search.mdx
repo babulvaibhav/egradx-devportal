@@ -1,0 +1,160 @@
+---
+title: Search
+description: Java. egradx-search is one search API over PostgreSQL full text — documents indexed in your record's transaction or from events, per-document access lists, filters and facets, highlights, cursor pages and a reindex that is safe on many replicas.
+---
+
+<Parity id="blocks.search" />
+
+## What it is
+
+Tickets, documents, devices and work orders all need a search box. `egradx-search` gives every application the same one:
+
+- **One index table** the library keeps, `egradx_search_document`, keyed by organization, type and id. You index and delete; it owns the SQL.
+- **PostgreSQL full text:** titles weigh more than keywords, keywords more than the body; web-search syntax (`"a phrase"`, `or`, `-word`) or search-as-you-type; accents ignored when the `unaccent` extension is there.
+- **Access lists per document:** principals such as `user:<id>`, `authority:<name>` or your own groups, matched inside the query so pages stay full.
+- **Filters and facets** on exact fields, **highlights** with `<mark>`, and [egradx-api's cursor pages](/docs/guides/public-api#cursor-pages).
+- **Indexing in the record's transaction,** or after commit from events.
+- **Reindex** a type from your source, one at a time per organization and type across replicas.
+
+It is a Java module of its own, `egradx-search`, added 2026-12-22; it arrives with the next republish. It brings `egradx-api`. OpenSearch is a planned provider behind the same API (`egradx.search.engine`), not built. The rules are `contracts/search/README.md`, with vectors for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-search</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  search:
+    enabled: true          # off by default
+    types:                 # what callers may search over HTTP, and who
+      - name: omniserve.ticket
+        label: Tickets
+        authority: omniserve.ticket.read
+```
+
+Its tables (`egradx_search_document`, `egradx_search_reindex`) and SQL functions are migrated before yours, with the history table `egradx_search_schema_history`. At each start it tries to install the `unaccent` extension; when the database user may not, the log says what to run, and search works without it.
+
+## Indexing
+
+```java title="Tickets.java"
+@Transactional
+void save(Ticket t, UUID orgId) {
+  // ... save the ticket ...
+  search.index(EgradxSearchDoc.of("omniserve.ticket", t.getId().toString(), orgId)
+      .title(t.getTitle())
+      .keywords(t.getNumber())
+      .text(t.getDescription())
+      .field("status", t.getStatus().name())
+      .field("site", t.getSiteId().toString())
+      .acl("authority:omniserve.ticket.read", "user:" + t.getReporterId())
+      .updatedAt(t.getUpdatedAt()));
+}
+```
+
+- **In the record's transaction:** `index` joins it, so the record and its document commit together. `delete(orgId, type, id)` removes one.
+- **Title** weighs most, then **keywords** (numbers, codes such as `WO-1234`), then the **body**. The body is kept for snippets and cut at `max-text-length` (1,000,000 characters).
+- **Fields** are lists of exact strings for filters and facets (at most 50 fields, 100 values each).
+- **The access list:** a document is seen by a caller holding any of its principals. **No `acl` means everyone in the organization who may search the type; an empty one means nobody.** Applications with per-record permissions must always index the principals.
+- **Indexing again replaces** the document; the last write wins.
+
+**After commit, from events** (another service's records, or work you don't want in the request): publish with `EgradxSearchEvents.publishIndexed(events, doc)` and `publishRemoved(events, orgId, type, id)`. Each service's own egradx-search indexes events from its own source (`egradx.search.events.sources`), with `<type>:<id>` as the subject so one document's changes stay in order.
+
+## Searching
+
+Over HTTP, for the signed-in caller:
+
+```http
+POST /api/egradx/search?limit=20
+Content-Type: application/json
+
+{ "q": "pump", "types": ["omniserve.ticket"], "filters": { "status": ["OPEN", "ON_HOLD"] }, "facets": ["status", "site"] }
+```
+
+```json
+{ "items": [ { "type": "omniserve.ticket", "id": "…", "title": "Pump P-12 leaking",
+               "highlightedTitle": "<mark>Pump</mark> P-12 leaking", "snippet": "…", "fields": { "status": ["OPEN"] },
+               "updatedAt": "2026-12-22T09:41:00Z", "score": 81234 } ],
+  "nextCursor": "WyJyIiw4MTIzNCwi…",
+  "facets": { "type": [ { "value": "omniserve.ticket", "count": 12 } ], "status": [ { "value": "OPEN", "count": 9 } ] } }
+```
+
+- **Words:** web-search syntax; `"prefix": true` for search as you type; no words lists the newest first.
+- **Order:** `"sort": "relevance"` (default) or `"recent"`. The score is a whole number, so cursors carry no fractions.
+- **Filters:** a document matches when, for every field given, it has any of the values. `updatedAfter` and `updatedBefore` narrow by time.
+- **Facets** count over every match, on the first page only (`{}` when a cursor is sent), plus `type`.
+- **Highlights** are HTML-escaped with only `<mark>` added, so indexed text can never inject markup. Render them as HTML; render everything else as text.
+- **Pages:** `limit` 1 to 200 (default 20), and `nextCursor` back as `?cursor=`.
+
+From code, the same for a caller: `search.query(caller, EgradxSearchQuery.of(caller.organizationId(), "pump").types("omniserve.ticket").facets("status"))`, with `new EgradxSearchCaller(userId, orgId, authorities)`. `search.query(query)` without a caller is for trusted code: it sees documents without an access list only, unless you add `.principals(...)` or `.ignoringAcl()`.
+
+## Who sees what
+
+1. **Types:** a caller searches only the configured `types` whose `authority` they hold (none set: anyone in the organization). Types asked for beyond those are left out silently. `GET /egradx/search/types` lists them for your screens.
+2. **Principals:** `user:<id>`, `authority:<name>` for each permission, and what your `EgradxSearchAccess` beans add, matched against each document's access list in SQL.
+3. **A last check per hit,** `canSee`, for rules that cannot be indexed; a refused hit leaves the page shorter. Facet counts are not reduced by it.
+
+```java title="DocumentSearchAccess.java"
+@Bean
+EgradxSearchAccess documentSearchAccess(GroupService groups) {
+  return new EgradxSearchAccess() {
+    public Set<String> principals(EgradxSearchCaller caller) {
+      return groups.of(caller.userId()).stream().map(g -> "group:" + g).collect(Collectors.toSet());
+    }
+  };
+}
+```
+
+Another organization's documents are never read: every statement names the organization. Callers with no organization are refused (403).
+
+## Reindexing
+
+```java title="TicketSearchSource.java"
+@Bean
+EgradxSearchSource ticketSource(TicketRepository tickets) {
+  return EgradxSearchSource.of("omniserve.ticket",
+      (orgId, sink) -> tickets.streamAll(orgId).map(TicketSearch::doc).forEach(sink));
+}
+```
+
+`POST /egradx/search/reindex` `{"type": "omniserve.ticket"}` (`egradx.search.reindex`) answers 202 and rebuilds the caller's organization's type in the background, in batches of 500; `GET /egradx/search/reindex` shows progress. Documents written live during a reindex survive it, and documents the source no longer has are removed at the end. A second reindex of the same type is `SEARCH_REINDEX_RUNNING`; one abandoned for 5 minutes may be taken over. From code: `search.reindex(orgId, type, requestedBy)`. Reindex after changing `language` or turning `unaccent` on.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `SEARCH_REINDEX_RUNNING` | 409 | a reindex of the organization's type is already running (`details.type`) |
+| `SEARCH_NOT_REINDEXABLE` | 409 | the type has no source (`details.type`) |
+
+A bad query, filter, facet, sort, cursor or limit is 400 `INVALID_REQUEST` with `details.parameter`. The routes belong to the licence feature `egradx.search`.
+
+## Configuration
+
+| Key (`egradx.search.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `engine` | `postgres` | the provider (`opensearch` is not built) |
+| `language` | `simple` | PostgreSQL's text search configuration (`english`, `french`…); reindex after changing it |
+| `unaccent` | `true` | ignore accents when the extension is available |
+| `default-limit`, `max-results` | `20`, `200` | page sizes |
+| `max-text-length` | `1000000` | body characters indexed |
+| `facet-size` | `20` | values counted per facet |
+| `types[n].name`, `.label`, `.authority` | none | the types callers may search |
+| `events.enabled`, `events.sources` | `true`, the service's own | index the two search event types, from these sources |
+| `reindex.batch-size`, `reindex.stale-after` | `500`, `5m` | reindex batches, and when a stopped one may be taken over |
+| `schema.migrate` | `true` | apply the tables at start |
+
+## Guarantees and limits
+
+- **Same index in every language:** documents and queries go through the SQL functions in the migration, and `contracts/test-vectors/search-query.json` pins order, pages, facets and highlights.
+- **Not yet:** OpenSearch; typo tolerance (trigram) and semantic search (pgvector; the [assistant](/docs/guides/assistant) keeps its own); row-level security on the index table (isolation is the organization bound in every statement); search across applications; Node and Python.
+- With `unaccent`, `cafe` finds `Café`, but the highlight marks only unaccented words.
+
+## See also
+
+- [Recipe: add search to a list](/docs/recipes/add-search-to-a-list)
+- [Public API conventions](/docs/guides/public-api) · [HTTP: search](/docs/reference/http/search) · [Configuration](/docs/reference/configuration#search-egradx-search)

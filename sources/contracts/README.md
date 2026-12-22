@@ -14,6 +14,12 @@ contracts/
 │   ├── assistant.yaml    the assistant's API: contract only, written by hand until phase 1 generates it
 │   ├── license-portal.yaml  the licensing portal's deployment API, /portal/v1/** (served by the portal, not by an SDK; phase L0)
 │   ├── scheduler.yaml    egradx-scheduler's admin API, /egradx/scheduler
+│   ├── approvals.yaml    egradx-approvals' API, /egradx/approvals
+│   ├── i18n.yaml         egradx-i18n's API, /egradx/i18n
+│   ├── webhooks.yaml     egradx-webhooks' admin API, /egradx/webhooks
+│   ├── connectors.yaml   egradx-connectors' admin API, /egradx/connectors
+│   ├── realtime.yaml     egradx-realtime's stream, /egradx/realtime/stream
+│   ├── search.yaml       egradx-search's API, /egradx/search
 │   └── events.yaml       egradx-platform-events' replay API, /egradx/events/replay
 ├── events/
 │   ├── README.md         ordering keys, partitions, Kafka security and replay (what the ports must follow)
@@ -27,6 +33,11 @@ contracts/
 │   ├── tenancy/          V1: the function egradx_org_id() (no tables)
 │   ├── scheduler/        V1: jobs, leases and run history
 │   ├── secrets/          V1: per-organization data keys and sealed credentials
+│   ├── approvals/        V1: requests, steps and tasks
+│   ├── webhooks/         V1: subscriptions, sealed secrets, the delivery queue
+│   ├── connectors/       V1: connections, runs, record mapping
+│   ├── realtime/         V1: the event table for fanout=database
+│   ├── search/           V1: the document index, its functions, reindex claims
 │   ├── assistant/        V1–V3: conversations, actions, usage, settings, provider keys; the chunk table; optional pgvector
 │   ├── probe/            V1: probe clusters, probes, tokens, sessions, challenges, the hub's keys;
 │   │                     checksum-history.json: earlier checksums of migrations reworded after release
@@ -46,6 +57,13 @@ contracts/
 ├── scheduler/            leased jobs: the lease SQL, due rules, outcomes and the admin API (scheduler/README.md)
 ├── api/                  cursor pages, ETags, deprecation headers and the OpenAPI breaking-change rules (api/README.md)
 ├── secrets/              key providers, the secret token format and the credential store (secrets/README.md)
+├── approvals/            approval requests: model, rules, API, events and sweep (approvals/README.md)
+├── i18n/                 bundles, locale resolution, lookup chain and the bundles API (i18n/README.md)
+├── webhooks/             outbound webhooks: signatures, delivery and retries, SSRF guard, inbound verification (webhooks/README.md)
+├── connectors/           connectors: SPI, connections and secrets, syncs, calls, mapping, the http connector (connectors/README.md)
+├── realtime/             topics, authorisation, SSE frames, Last-Event-ID resume, fan-out (realtime/README.md)
+├── render/               templates, branding, PDF, DOCX, CSV/XLSX, stamping, signed manifests (render/README.md)
+├── search/               documents, queries, access, reindex, events and the HTTP API (search/README.md)
 ├── test-vectors/         values every SDK must read or produce alike
 │   ├── secret-envelope.json   a sealed secret to open, as an envelope and as text
 │   ├── core-utils.json        gzip to unzip, the random-string alphabet
@@ -62,6 +80,8 @@ contracts/
 │   ├── licensing-organisations.json  organisation licence states and the deployment-and-organisation rule
 │   ├── tenancy.json, scheduler-*.json, api-*.json, secrets.json, events-ordering.json, auth-*.json
 │   │                          the P1 additions (Java first; Node and Python follow from these)
+│   ├── approvals-rules.json, i18n-*.json, webhooks-*.json, connectors-*.json, realtime-*.json, render-*.json,
+│   │   search-query.json      the P2 additions (Java first)
 └── schemas/
     ├── error.json        the error envelope on every non-2xx response
     ├── error-codes.json  known error.code values, per module
@@ -85,6 +105,7 @@ contracts/
 | `openapi/` | generated from the libraries' controllers | `Egradx{Auth,Audit,Notification,Files,Probe,License}OpenApiContractTest`, which fail when the served API differs (`assistant.yaml` and `license-portal.yaml` are written by hand) |
 | `licensing/`, `test-vectors/licensing.json` | phase L0: no library yet. `sdks/java/egradx-licensing`'s `EgradxLicensingContractTest` (outside the reactor until L1) writes `licensing/keys.json` and the vectors with `-Degradx.contracts.write=true`, and checks them against a step-by-step reference of `licensing/README.md` and the schemas | each SDK's own licensing library, from L1 (Java) and L2 (Node, Python) |
 | `tenancy/`, `scheduler/`, `api/`, `secrets/` and their vectors | `egradx-tenancy`, `egradx-scheduler`, `egradx-api` and `egradx-secrets` (Java only so far); each module's contract test reads the vectors | each SDK's own port, when built |
+| `approvals/`, `i18n/`, `webhooks/`, `connectors/`, `realtime/`, `render/`, `search/` and their vectors | `egradx-approvals`, `egradx-i18n`, `egradx-webhooks`, `egradx-connectors`, `egradx-realtime`, `egradx-render` and `egradx-search` (Java only so far); each module's contract test reads the vectors, and the HTTP tests check `openapi/<name>.yaml` | each SDK's own port, when built |
 | `schemas/` | written from the code: see the `description` in each file for the Java classes it mirrors | review |
 
 The Java modules find this folder through the `egradx.contracts.dir` property in `sdks/java/pom.xml`.

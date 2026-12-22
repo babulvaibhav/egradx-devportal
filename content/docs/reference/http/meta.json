@@ -11,6 +11,12 @@
     "license",
     "license-portal",
     "events",
-    "scheduler"
+    "scheduler",
+    "approvals",
+    "i18n",
+    "webhooks",
+    "connectors",
+    "realtime",
+    "search"
   ]
 }

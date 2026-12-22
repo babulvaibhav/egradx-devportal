@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.search.document.removed.v1.json",
+  "title": "egradx.search.document.removed.v1 data",
+  "description": "Remove one search document (contracts/search/README.md, Events). The organization is the event's organizationid (required); the subject is <type>:<id>.",
+  "type": "object",
+  "required": ["type", "id"],
+  "properties": {
+    "type": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

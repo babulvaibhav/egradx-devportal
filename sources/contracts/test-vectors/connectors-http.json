@@ -1,0 +1,66 @@
+{
+  "description": "The reference connector, type http (contracts/connectors/README.md, section 6). Serve 'responses' (path with query -> status and JSON body; anything else 404) at a local base URL, substitute it for {base} in the config, then run the connector's sync (or test) with 'secrets'. 'emitted' lists [entity, externalId] in order; 'failed' counts items without an id; 'message' is the run's message; 'authorization' is the Authorization header every request must carry (null: none). For a test, 'ok' and 'message' are the result's. 'error' (sync) means the sync fails with a message containing it.",
+  "sync": [
+    {
+      "name": "a list at the root",
+      "config": { "baseUrl": "{base}", "path": "/devices", "entity": "device" },
+      "secrets": {},
+      "responses": { "/devices": { "status": 200, "body": [ { "id": "a", "n": 1 }, { "id": 7, "n": 2 } ] } },
+      "emitted": [ ["device", "a"], ["device", "7"] ], "failed": 0, "message": "2 items in 1 page", "authorization": null
+    },
+    {
+      "name": "nested list, other id, two pages, an item without id, bearer token",
+      "config": { "baseUrl": "{base}/api", "path": "v1/incidents", "auth": "bearer", "entity": "incident", "itemsPointer": "/data/items", "idPointer": "/key", "nextPointer": "/links/next" },
+      "secrets": { "token": "t0k" },
+      "responses": {
+        "/api/v1/incidents": { "status": 200, "body": { "data": { "items": [ { "key": "INC1" } ] }, "links": { "next": "/api/v1/incidents?page=2" } } },
+        "/api/v1/incidents?page=2": { "status": 200, "body": { "data": { "items": [ { "key": "INC2" }, { "nokey": true } ] }, "links": { "next": null } } }
+      },
+      "emitted": [ ["incident", "INC1"], ["incident", "INC2"] ], "failed": 1, "message": "2 items in 2 pages", "authorization": "Bearer t0k"
+    },
+    {
+      "name": "a next link back to the same page stops",
+      "config": { "baseUrl": "{base}", "path": "/loop", "itemsPointer": "/items", "nextPointer": "/next" },
+      "secrets": {},
+      "responses": { "/loop": { "status": 200, "body": { "items": [ { "id": "x" } ], "next": "/loop" } } },
+      "emitted": [ ["item", "x"] ], "failed": 0, "message": "1 items in 1 page", "authorization": null
+    },
+    {
+      "name": "basic auth",
+      "config": { "baseUrl": "{base}", "path": "/users", "auth": "basic", "entity": "user" },
+      "secrets": { "username": "ana", "password": "s3cret" },
+      "responses": { "/users": { "status": 200, "body": [ { "id": "u1" } ] } },
+      "emitted": [ ["user", "u1"] ], "failed": 0, "message": "1 items in 1 page", "authorization": "Basic YW5hOnMzY3JldA=="
+    },
+    {
+      "name": "no list where the pointer says",
+      "config": { "baseUrl": "{base}", "path": "/odd", "itemsPointer": "/items" },
+      "secrets": {},
+      "responses": { "/odd": { "status": 200, "body": { "items": { "id": "x" } } } },
+      "error": "has no list at /items"
+    },
+    {
+      "name": "an error status fails the sync",
+      "config": { "baseUrl": "{base}", "path": "/gone" },
+      "secrets": {},
+      "responses": { "/gone": { "status": 410, "body": {} } },
+      "error": "answered HTTP 410"
+    }
+  ],
+  "test": [
+    {
+      "name": "healthy",
+      "config": { "baseUrl": "{base}", "path": "/devices", "testPath": "/health", "auth": "header", "authHeader": "X-Api-Key" },
+      "secrets": { "headerValue": "k1" },
+      "responses": { "/health": { "status": 200, "body": { "ok": true } } },
+      "ok": true, "message": "The endpoint answered HTTP 200"
+    },
+    {
+      "name": "refused credentials",
+      "config": { "baseUrl": "{base}", "path": "/devices" },
+      "secrets": {},
+      "responses": { "/devices": { "status": 401, "body": {} } },
+      "ok": false, "message": "The endpoint answered HTTP 401: check the credentials"
+    }
+  ]
+}

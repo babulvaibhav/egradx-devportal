@@ -1,0 +1,169 @@
+---
+title: Approvals
+description: Java. egradx-approvals puts an approval flow on any record of yours — ordered steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation — with an inbox API, events and audit.
+---
+
+<Parity id="blocks.approvals" />
+
+## What it is
+
+Purchase requests, firewall changes, remote sessions, documents and commands all need someone else to say yes before they happen. `egradx-approvals` keeps that flow as data beside your record:
+
+- **A request per record:** your record's type and id, in one organization. At most one request per record is in progress at a time.
+- **Ordered steps,** each `ANY` (one approval completes it) or `ALL` (every listed approver must approve). Up to 10 steps.
+- **Approvers** by person (`EgradxApprover.user`), by role (`role("finance")`, an app role as `app:role`) or by permission (`authority("fwchange.approve")`).
+- **Amount bands:** a step applies only above an amount, or up to one. A request below every band is approved at once.
+- **Four-eyes by default:** the requester never approves their own request, and one person approves at most one step of it.
+- **Delegation, reassignment, due times, one level of escalation and overdue reminders.**
+- **Events** for every change and **audit** records against your record.
+
+It is a Java module of its own, `egradx-approvals`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/approvals/README.md`, with vectors (`contracts/test-vectors/approvals-rules.json`) for Node and Python to follow; they are not built yet.
+
+**Rule:** requests start in your code, never over HTTP. Only your code knows the record, its amount and which policy applies; an HTTP start would let a client choose its own approvers.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-approvals</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  approvals:
+    enabled: true          # off by default
+```
+
+It needs a `DataSource`. With egradx-auth (in `egradx-sdk`) it serves `/egradx/approvals/**` and resolves role approvers; with `egradx-platform-events` it publishes its events; with `egradx-scheduler` it runs its sweep (expiry, escalation, reminders) every 5 minutes. Its tables (`egradx_approval`, `egradx_approval_step`, `egradx_approval_task`) are migrated before yours, with the history table `egradx_approvals_schema_history`.
+
+## Starting a request
+
+```java title="PurchaseRequests.java"
+@Service
+class PurchaseRequests {
+  private final EgradxApprovals approvals;
+
+  PurchaseRequests(EgradxApprovals approvals) {
+    this.approvals = approvals;
+  }
+
+  @Transactional
+  void submit(PurchaseRequest pr, UUID orgId, UUID userId) {
+    // ... save the purchase request ...
+    approvals.start(EgradxApprovalRequest.of("omniserve.purchase", pr.getId(), orgId)
+        .requestedBy(userId)
+        .title(pr.getNumber())
+        .amount(EgradxMoney.of(pr.getTotal(), "INR"))
+        .step(EgradxApprovalStep.anyOf(EgradxApprover.role("site-manager")))
+        .step(EgradxApprovalStep.anyOf(EgradxApprover.role("finance"))
+            .whenAmountAbove(EgradxMoney.of("50000 INR"))
+            .dueIn(Duration.ofDays(2))));
+  }
+}
+```
+
+- **Start it in the transaction that saves the record.** `start` joins it, so the record and its request commit together.
+- **The type** is `<app>.<record>`, lower case. The id is your record's id, as text.
+- **Bands:** `whenAmountAbove` is exclusive and `whenAmountAtMost` inclusive, matching "up to 50,000" and "above that". A step with a band needs an amount in the same currency, or `start` refuses: silently skipping a finance step is the dangerous failure. Converting currencies is yours.
+- **No step applies:** the request is `APPROVED` at once, with `isAutoApproved()` true, audited and evented. Add an unconditional step if you want a refusal instead.
+- **A second request for the same record** while one is pending is `APPROVAL_ALREADY_PENDING` (409).
+
+Other options on the request: `allowSelfApproval()` turns four-eyes off, `allowSameApproverForSeveralSteps()` lets one person approve two steps, `excludeApprovers(userIds)` keeps named people out (the purchase request's approver may not approve its invoice), `expiresIn(duration)` ends a request nobody decided. On a step: `allOf(...)`, `named("Finance")`, `dueIn(duration)` and `escalateTo(approvers...)`.
+
+## Reacting to decisions
+
+```java title="PurchaseApprovalHandler.java"
+@Component
+class PurchaseApprovalHandler implements EgradxApprovalHandler {
+  private final PurchaseRequestRepository requests;
+
+  PurchaseApprovalHandler(PurchaseRequestRepository requests) {
+    this.requests = requests;
+  }
+
+  public String type() {
+    return "omniserve.purchase";
+  }
+
+  public void onCompleted(EgradxApproval approval) {
+    requests.setStatus(UUID.fromString(approval.entityId()), approval.status());   // APPROVED, REJECTED, WITHDRAWN, EXPIRED
+  }
+}
+```
+
+A handler per type runs **in the decision's transaction**: the approval and your record's new state commit together, or neither does. `onStepApproved(approval, step)` runs when a step completes and more remain (an "owner approved" state).
+
+## Deciding
+
+People decide on the request's id; the SDK picks their task (a task naming them first, then their role, then their permission).
+
+| Method and path | What |
+|---|---|
+| `GET /egradx/approvals/tasks?limit=50` | the caller's inbox: tasks they can decide now, oldest first (1 to 200) |
+| `GET /egradx/approvals?type=&entityId=` | a record's requests the caller may see, newest first |
+| `GET /egradx/approvals/{id}` | a request with its steps and tasks |
+| `POST /egradx/approvals/{id}/approve` `{comment}` | approve |
+| `POST /egradx/approvals/{id}/reject` `{comment}` | reject: the whole request ends; a comment is required |
+| `POST /egradx/approvals/{id}/delegate` `{userId, comment}` | hand the caller's task to another member |
+| `POST /egradx/approvals/{id}/tasks/{taskId}/reassign` `{userId, comment}` | move a task, for a member who left (`egradx.approvals.manage`) |
+| `POST /egradx/approvals/{id}/withdraw` `{comment}` | the requester (or `egradx.approvals.manage`) withdraws it |
+
+- **Deciding needs no permission:** being the approver is the permission. Service accounts are refused: approvals are for people.
+- **Who sees a request:** the requester, anyone who decided or is an approver of any step, and holders of `egradx.approvals.read` or `.manage` (both in every organization's Admin role). Anyone else gets 404, as for another organization's request.
+- **Concurrency:** each change locks the request's row, so two approvers of one `ANY` step never both win.
+- **Your own route** (`/purchase-requests/{id}/approve`) calls `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)`, with `reject`, `delegate` and `withdraw` alike.
+
+Full shapes: [HTTP: approvals](/docs/reference/http/approvals). The routes belong to the licence feature `egradx.approvals`.
+
+## Events, reminders and audit
+
+With `egradx-platform-events`, each change publishes in its own transaction, with the request's id as subject and ordering key:
+
+| Type | When |
+|---|---|
+| `egradx.approval.requested.v1` | a request started |
+| `egradx.approval.tasks.assigned.v1` | a step opened its tasks: notify the approvers from here |
+| `egradx.approval.decided.v1` | someone approved or rejected |
+| `egradx.approval.completed.v1` | the request ended: approved, rejected, withdrawn or expired |
+| `egradx.approval.task.overdue.v1` | a task passed its due time, again every `reminder-every` (24 h) |
+
+The SDK sends no email itself: the wording and channels of a reminder are yours, through [notifications](/docs/guides/notifications). The sweep (job `egradx.approvals.sweep`) expires requests past their time and escalates overdue steps that have `escalateTo`; without `egradx-scheduler`, call `approvals.sweep()` from a job of your own. Audit actions are `approval.request.*` and `approval.task.*`, recorded against your record; refusals are recorded as denied.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `APPROVAL_NOT_PENDING` | 409 | the request was already approved, rejected, withdrawn or expired |
+| `APPROVAL_ALREADY_PENDING` | 409 | the record already has a request in progress |
+| `APPROVAL_SELF_APPROVAL` | 403 | the requester tried to decide their own request |
+| `APPROVAL_SEPARATION_OF_DUTIES` | 403 | the person is excluded, or approved an earlier step |
+| `APPROVAL_NOT_APPROVER` | 403 | no open task of the current step is theirs |
+| `APPROVAL_ALREADY_DECIDED` | 409 | they already decided a task of this step |
+| `APPROVAL_COMMENT_REQUIRED` | 400 | a rejection without a comment |
+
+They reach your code as an `EgradxApprovalException`. An unknown request is 404 `NOT_FOUND`.
+
+## Configuration
+
+| Key (`egradx.approvals.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on |
+| `max-steps` | `10` | steps per request |
+| `max-approvers-per-step` | `20` | approvers (and escalation approvers) per step |
+| `reject-comment-required` | `true` | a rejection must say why |
+| `reminder-every` | `24h` | how often an overdue task raises `task.overdue` again |
+| `sweep-every`, `sweep-batch` | `5m`, `200` | the sweep's rhythm and size |
+| `schema.migrate` | `true` | apply the tables at start |
+
+## Guarantees and limits
+
+- **Same rules in every language:** step outcomes, who may decide and who may see are pure functions pinned by `contracts/test-vectors/approvals-rules.json`.
+- **One decision wins:** changes lock the request; your handler runs in the same transaction.
+- **Not yet:** standing out-of-office delegation (only per task, and reassignment); more than one level of escalation; Node and Python.
+
+## See also
+
+- [Recipe: require two approvals over an amount](/docs/recipes/require-two-approvals-over-an-amount)
+- [HTTP: approvals](/docs/reference/http/approvals) · [Events](/docs/reference/events) · [Configuration](/docs/reference/configuration#approvals-egradx-approvals)

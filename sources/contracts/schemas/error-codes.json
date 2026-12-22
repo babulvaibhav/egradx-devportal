@@ -68,9 +68,34 @@
       "description": "egradx-api's codes (contracts/api/README.md; contracts/test-vectors/api-http.json). 412 PRECONDITION_FAILED: If-Match names a version that is no longer current. 428 PRECONDITION_REQUIRED: the route requires If-Match and none was sent. A bad cursor or limit is the generic 400 INVALID_REQUEST.",
       "enum": ["PRECONDITION_FAILED", "PRECONDITION_REQUIRED"]
     },
+    "RealtimeErrorCode": {
+      "description": "egradx-realtime's codes (contracts/realtime/README.md, sections 3 and 6). Java: com.egradx.realtime.EgradxRealtimeException. REALTIME_TOPIC_DENIED (403, details.topic): a topic the caller may not receive, or one no pattern declares. REALTIME_TOO_MANY_CONNECTIONS (503): the instance holds as many streams as it may. REALTIME_EVENT_TOO_LARGE (413, details.size, max): raised to publishing code for an event over max-event-size. A malformed request is the generic 400 INVALID_REQUEST (details.parameter).",
+      "enum": ["REALTIME_TOPIC_DENIED", "REALTIME_TOO_MANY_CONNECTIONS", "REALTIME_EVENT_TOO_LARGE"]
+    },
+    "RenderErrorCode": {
+      "description": "egradx-render's codes (contracts/render/README.md). Java: com.egradx.render.EgradxRenderException. Raised to the calling code; the module has no endpoints. RENDER_TEMPLATE_NOT_FOUND (404, details.template): no template of that name in the configured locations. RENDER_TEMPLATE_INVALID (500): a template, HTML or DOCX that cannot be parsed or rendered. RENDER_TOO_MANY_PAGES (422, details.max): the document would pass max-pages. RENDER_TIMEOUT (503, details.timeout): the render took longer than the timeout. RENDER_ENGINE_UNAVAILABLE (503): an optional engine (docx4j, POI, Gotenberg) is absent or unreachable. Bad input is the generic 400 INVALID_REQUEST.",
+      "enum": ["RENDER_TEMPLATE_NOT_FOUND", "RENDER_TEMPLATE_INVALID", "RENDER_TOO_MANY_PAGES", "RENDER_TIMEOUT", "RENDER_ENGINE_UNAVAILABLE"]
+    },
     "SecretsErrorCode": {
       "description": "egradx-secrets' codes (contracts/secrets/README.md; contracts/test-vectors/secrets.json). Raised to the calling code, not answered by an endpoint of the module. SECRET_TOKEN_INVALID: malformed or tampered token. SECRET_WRONG_ORGANIZATION: the token belongs to another organization. SECRET_KEY_VERSION_UNKNOWN: no data key of that version. SECRET_PROVIDER_UNAVAILABLE: the key provider could not be reached or is not built. SECRET_PROVIDER_MISMATCH: data keys were sealed by a different provider or master key.",
       "enum": ["SECRET_TOKEN_INVALID", "SECRET_WRONG_ORGANIZATION", "SECRET_KEY_VERSION_UNKNOWN", "SECRET_PROVIDER_UNAVAILABLE", "SECRET_PROVIDER_MISMATCH"]
+    },
+    "SearchErrorCode": {
+      "description": "egradx-search's codes (contracts/search/README.md, sections 5 and 7). Java: com.egradx.search.EgradxSearchErrorCodes. 409 SEARCH_REINDEX_RUNNING (details.type): a reindex of the organization's type is already running. 409 SEARCH_NOT_REINDEXABLE (details.type): the type has no source, so it cannot be reindexed. A bad query, filter, facet, sort, cursor or limit is the generic 400 INVALID_REQUEST (details.parameter).",
+      "enum": ["SEARCH_REINDEX_RUNNING", "SEARCH_NOT_REINDEXABLE"]
+    },
+    "ApprovalsErrorCode": {
+      "description": "egradx-approvals' codes (contracts/approvals/README.md; contracts/test-vectors/approvals-rules.json pins when each is given and its words). Java: com.egradx.approvals.EgradxApprovalException. 409 APPROVAL_NOT_PENDING: the request was already approved, rejected, withdrawn or expired. 409 APPROVAL_ALREADY_PENDING: the record already has a request in progress. 403 APPROVAL_SELF_APPROVAL: the requester cannot decide their own request (four-eyes). 403 APPROVAL_SEPARATION_OF_DUTIES: the person is excluded from the request, or approved an earlier step of it. 403 APPROVAL_NOT_APPROVER: no open task of the current step is the person's. 409 APPROVAL_ALREADY_DECIDED: the person already decided a task of the current step. 400 APPROVAL_COMMENT_REQUIRED: a rejection without a comment.",
+      "enum": ["APPROVAL_NOT_PENDING", "APPROVAL_ALREADY_PENDING", "APPROVAL_SELF_APPROVAL", "APPROVAL_SEPARATION_OF_DUTIES",
+        "APPROVAL_NOT_APPROVER", "APPROVAL_ALREADY_DECIDED", "APPROVAL_COMMENT_REQUIRED"]
+    },
+    "WebhooksErrorCode": {
+      "description": "egradx-webhooks' codes (contracts/webhooks/README.md; contracts/test-vectors/webhooks-signature.json, webhooks-ssrf.json). Java: com.egradx.webhooks.EgradxWebhookException. 400 WEBHOOK_TARGET_NOT_ALLOWED (details.reason): the target URL is refused by the SSRF guard (private, loopback or reserved address, plain http, credentials in the URL). 400 WEBHOOK_EVENT_TYPE_UNKNOWN (details.eventType): a subscription names an event type the application does not offer. 401 WEBHOOK_SIGNATURE_INVALID (details.reason): an inbound webhook whose signature or timestamp does not verify. 409 WEBHOOK_SUBSCRIPTION_DISABLED: a test or redelivery on a disabled subscription.",
+      "enum": ["WEBHOOK_TARGET_NOT_ALLOWED", "WEBHOOK_EVENT_TYPE_UNKNOWN", "WEBHOOK_SIGNATURE_INVALID", "WEBHOOK_SUBSCRIPTION_DISABLED"]
+    },
+    "ConnectorsErrorCode": {
+      "description": "egradx-connectors' codes (contracts/connectors/README.md, section 5). Java: com.egradx.connectors.EgradxConnectorException. 400 CONNECTOR_TYPE_UNKNOWN (details.type): no connector of that type. 400 CONNECTOR_CONFIG_INVALID (details.field when known): settings or secrets the connector refuses. 400 CONNECTOR_TARGET_NOT_ALLOWED (details.field, reason): an address refused by the SSRF guard. 409 CONNECTOR_NAME_IN_USE: the organization already has a connection of that name. 409 CONNECTOR_DISABLED: a sync or call on a disabled connection.",
+      "enum": ["CONNECTOR_TYPE_UNKNOWN", "CONNECTOR_CONFIG_INVALID", "CONNECTOR_TARGET_NOT_ALLOWED", "CONNECTOR_NAME_IN_USE", "CONNECTOR_DISABLED"]
     }
   }
 }

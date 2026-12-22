@@ -27,6 +27,62 @@
       "description": "This application's version number, for the application to read."
     },
     {
+      "name": "egradx.approvals.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-approvals",
+      "defaultValue": false,
+      "description": "On: the tables, the service, the HTTP API and the sweep job. Off by default."
+    },
+    {
+      "name": "egradx.approvals.max-approvers-per-step",
+      "type": "java.lang.Integer",
+      "module": "egradx-approvals",
+      "defaultValue": 20,
+      "description": "The most approvers (and escalation approvers) a step may have."
+    },
+    {
+      "name": "egradx.approvals.max-steps",
+      "type": "java.lang.Integer",
+      "module": "egradx-approvals",
+      "defaultValue": 10,
+      "description": "The most steps a request may have."
+    },
+    {
+      "name": "egradx.approvals.reject-comment-required",
+      "type": "java.lang.Boolean",
+      "module": "egradx-approvals",
+      "defaultValue": true,
+      "description": "A rejection must say why."
+    },
+    {
+      "name": "egradx.approvals.reminder-every",
+      "type": "java.time.Duration",
+      "module": "egradx-approvals",
+      "defaultValue": "24h",
+      "description": "While a task stays overdue, egradx.approval.task.overdue.v1 is raised again this often."
+    },
+    {
+      "name": "egradx.approvals.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-approvals",
+      "defaultValue": true,
+      "description": "Apply the approvals tables at start."
+    },
+    {
+      "name": "egradx.approvals.sweep-batch",
+      "type": "java.lang.Integer",
+      "module": "egradx-approvals",
+      "defaultValue": 200,
+      "description": "The most requests expired, and overdue tasks handled, per sweep."
+    },
+    {
+      "name": "egradx.approvals.sweep-every",
+      "type": "java.time.Duration",
+      "module": "egradx-approvals",
+      "defaultValue": "5m",
+      "description": "How often the sweep (expiry, escalation, reminders) runs, as the egradx-scheduler job egradx.approvals.sweep."
+    },
+    {
       "name": "egradx.assistant.app-key.models",
       "type": "java.util.List<java.lang.String>",
       "module": "egradx-assistant",
@@ -932,6 +988,109 @@
       "description": "How soon another code may be sent."
     },
     {
+      "name": "egradx.connectors.allow-http",
+      "type": "java.lang.Boolean",
+      "module": "egradx-connectors",
+      "defaultValue": false,
+      "description": "Allow http:// as well as https://."
+    },
+    {
+      "name": "egradx.connectors.allow-private-targets",
+      "type": "java.lang.Boolean",
+      "module": "egradx-connectors",
+      "defaultValue": false,
+      "description": "Allow calls to private, loopback and link-local addresses (development; never in SaaS)."
+    },
+    {
+      "name": "egradx.connectors.allowed-networks",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-connectors",
+      "description": "Networks (CIDR) allowed although not public, e.g. an on-premises ITSM's: 10.20.0.0/16."
+    },
+    {
+      "name": "egradx.connectors.concurrency",
+      "type": "java.lang.Integer",
+      "module": "egradx-connectors",
+      "defaultValue": 4,
+      "description": "Syncs run at once by each replica."
+    },
+    {
+      "name": "egradx.connectors.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-connectors",
+      "defaultValue": false,
+      "description": "On: the tables, the connectors, the sync job and the admin API. Off by default."
+    },
+    {
+      "name": "egradx.connectors.history-days",
+      "type": "java.lang.Integer",
+      "module": "egradx-connectors",
+      "defaultValue": 30,
+      "description": "Runs older than this many days are deleted, daily."
+    },
+    {
+      "name": "egradx.connectors.http.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-connectors",
+      "defaultValue": true,
+      "description": "Offer the reference connector, type http."
+    },
+    {
+      "name": "egradx.connectors.instance-name",
+      "type": "java.lang.String",
+      "module": "egradx-connectors",
+      "description": "This replica's name in claims; the host name when empty."
+    },
+    {
+      "name": "egradx.connectors.max-failure-backoff",
+      "type": "java.time.Duration",
+      "module": "egradx-connectors",
+      "defaultValue": "6h",
+      "description": "The longest wait before retrying a connection whose syncs keep failing (never shorter than its interval)."
+    },
+    {
+      "name": "egradx.connectors.max-response-bytes",
+      "type": "java.lang.Integer",
+      "module": "egradx-connectors",
+      "defaultValue": 10485760,
+      "description": "The most of a response body read."
+    },
+    {
+      "name": "egradx.connectors.max-retries",
+      "type": "java.lang.Integer",
+      "module": "egradx-connectors",
+      "defaultValue": 3,
+      "description": "Retries of a failed call (no answer, or 429, 502, 503, 504)."
+    },
+    {
+      "name": "egradx.connectors.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-connectors",
+      "defaultValue": "30s",
+      "description": "How often the scheduler job looks for due syncs."
+    },
+    {
+      "name": "egradx.connectors.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-connectors",
+      "defaultValue": true,
+      "description": "Apply the connector tables at start."
+    },
+    {
+      "name": "egradx.connectors.sync-lease",
+      "type": "java.time.Duration",
+      "module": "egradx-connectors",
+      "defaultValue": "5m",
+      "description": "A sync's claim on its connection; renewed every third while it runs."
+    },
+    {
+      "name": "egradx.connectors.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-connectors",
+      "defaultValue": "30s",
+      "description": "Connect timeout, and the longest wait for response bytes, per call."
+    },
+    {
       "name": "egradx.errors.fallback.enabled",
       "type": "java.lang.Boolean",
       "module": "egradx-sdk",
@@ -1377,6 +1536,80 @@
       "description": "Off: create the table yourself from {@code db/egradx-file-storage/postgresql/} in this jar."
     },
     {
+      "name": "egradx.i18n.bundle-max-age",
+      "type": "java.time.Duration",
+      "module": "egradx-i18n",
+      "defaultValue": "5m",
+      "description": "How long browsers and proxies may keep a bundle."
+    },
+    {
+      "name": "egradx.i18n.bundles",
+      "type": "java.lang.String",
+      "module": "egradx-i18n",
+      "defaultValue": "classpath*:i18n/*/*.json",
+      "description": "The bundles: i18n/<namespace>/<locale>.json on the classpath."
+    },
+    {
+      "name": "egradx.i18n.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-i18n",
+      "defaultValue": false,
+      "description": "On: the bundles, messages, the request's language and the endpoints. Off by default."
+    },
+    {
+      "name": "egradx.i18n.fail-on-missing-fallback-keys",
+      "type": "java.lang.Boolean",
+      "module": "egradx-i18n",
+      "defaultValue": false,
+      "description": "Refuse to start when the fallback language lacks a key some translation has."
+    },
+    {
+      "name": "egradx.i18n.fallback",
+      "type": "java.lang.String",
+      "module": "egradx-i18n",
+      "defaultValue": "en",
+      "description": "The language used when nothing else applies, and for keys a language lacks; one of locales."
+    },
+    {
+      "name": "egradx.i18n.locale-resolver",
+      "type": "java.lang.Boolean",
+      "module": "egradx-i18n",
+      "defaultValue": true,
+      "description": "Be Spring MVC's localeResolver (when the application declares none)."
+    },
+    {
+      "name": "egradx.i18n.locales",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-i18n",
+      "defaultValue": [
+        "en",
+        "hi",
+        "ar",
+        "fr",
+        "de",
+        "es"
+      ],
+      "description": "The languages the application offers (BCP 47), the suite's by default."
+    },
+    {
+      "name": "egradx.i18n.message-source",
+      "type": "java.lang.Boolean",
+      "module": "egradx-i18n",
+      "defaultValue": true,
+      "description": "Be Spring's messageSource (when the application declares none)."
+    },
+    {
+      "name": "egradx.i18n.resolution-order",
+      "type": "java.util.List<com.egradx.i18n.EgradxLocales$Source>",
+      "module": "egradx-i18n",
+      "defaultValue": [
+        "USER",
+        "ORGANIZATION",
+        "HEADER"
+      ],
+      "description": "Where a person's language comes from, in order: user, organization, header."
+    },
+    {
       "name": "egradx.license.app-name",
       "type": "java.lang.String",
       "module": "egradx-licensing",
@@ -1515,6 +1748,12 @@
       "module": "egradx-licensing",
       "defaultValue": "60s",
       "description": "How often each instance re-reads the tables (default 60 s)."
+    },
+    {
+      "name": "egradx.license.reset-deployment",
+      "type": "java.lang.String",
+      "module": "egradx-licensing",
+      "description": "A copied database forgets its licensing identity and licence once, at start, before licensing reads it (what {@code egradx-license reset-deployment} does). Set it to the deployment id the copy shows on its Licence page ({@code EGRADX_LICENSE_RESET_DEPLOYMENT=dep_...}); only that deployment is reset. Afterwards the database has a new identity that the setting doesn't name, so it never resets again; remove it all the same (contracts/licensing/README.md, \"Resetting a copied database\")."
     },
     {
       "name": "egradx.license.schema.migrate",
@@ -2148,6 +2387,111 @@
       "description": "A run's time limit unless the sender says otherwise."
     },
     {
+      "name": "egradx.realtime.database.gap-wait",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "2s",
+      "description": "How long a missing id (a publish not yet committed) is waited for before it is passed over."
+    },
+    {
+      "name": "egradx.realtime.database.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "250ms",
+      "description": "How often each instance reads new events: the most an event waits before it is sent."
+    },
+    {
+      "name": "egradx.realtime.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-realtime",
+      "defaultValue": false,
+      "description": "On: the hub, {@code EgradxRealtime} for publishing, and {@code GET /egradx/realtime/stream}. Off by default."
+    },
+    {
+      "name": "egradx.realtime.fanout",
+      "type": "java.lang.String",
+      "module": "egradx-realtime",
+      "defaultValue": "auto",
+      "description": "How events reach the other instances: {@code auto} (Redis when egradx-redis is set up, else {@code local}), {@code local} (one instance), {@code redis} (pub/sub; while Redis is down, this instance only), or {@code database} (a shared PostgreSQL table; no Redis needed)."
+    },
+    {
+      "name": "egradx.realtime.heartbeat",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "25s",
+      "description": "A {@code : ping} comment on every stream this often, inside nginx's and other proxies' idle timeout."
+    },
+    {
+      "name": "egradx.realtime.max-connections",
+      "type": "java.lang.Integer",
+      "module": "egradx-realtime",
+      "defaultValue": 10000,
+      "description": "Streams one instance holds at most; more are refused with 503 {@code REALTIME_TOO_MANY_CONNECTIONS}."
+    },
+    {
+      "name": "egradx.realtime.max-connections-per-user",
+      "type": "java.lang.Integer",
+      "module": "egradx-realtime",
+      "defaultValue": 10,
+      "description": "Streams one person may hold on one instance; opening another closes the oldest."
+    },
+    {
+      "name": "egradx.realtime.max-event-size",
+      "type": "org.springframework.util.unit.DataSize",
+      "module": "egradx-realtime",
+      "defaultValue": "32KB",
+      "description": "The largest event's JSON; larger ones are refused to the publisher. Send an id and let the client fetch."
+    },
+    {
+      "name": "egradx.realtime.max-topics-per-connection",
+      "type": "java.lang.Integer",
+      "module": "egradx-realtime",
+      "defaultValue": 32,
+      "description": "Topics one stream may name."
+    },
+    {
+      "name": "egradx.realtime.queue-per-connection",
+      "type": "java.lang.Integer",
+      "module": "egradx-realtime",
+      "defaultValue": 1000,
+      "description": "Frames waiting for one slow stream before it is closed (it resumes on reconnect)."
+    },
+    {
+      "name": "egradx.realtime.recheck-every",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "1m",
+      "description": "How long a topic's authorisation is trusted before the next event on it checks it again."
+    },
+    {
+      "name": "egradx.realtime.replay.max-age",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "5m",
+      "description": "None older than this; with {@code fanout=database} also how long rows stay in the table."
+    },
+    {
+      "name": "egradx.realtime.replay.max-events",
+      "type": "java.lang.Integer",
+      "module": "egradx-realtime",
+      "defaultValue": 10000,
+      "description": "At most this many events."
+    },
+    {
+      "name": "egradx.realtime.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-realtime",
+      "defaultValue": true,
+      "description": "Create and upgrade the event table at start-up (fanout=database)."
+    },
+    {
+      "name": "egradx.realtime.stream-timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-realtime",
+      "defaultValue": "5m",
+      "description": "How long a stream stays open; the browser then reconnects with its last event id and checks are made afresh."
+    },
+    {
       "name": "egradx.redis.enabled",
       "type": "java.lang.Boolean",
       "module": "egradx-redis",
@@ -2162,6 +2506,116 @@
       "description": "Starts every key and channel. Instances that must act together use the same prefix; applications sharing one Redis use different ones (contracts/redis)."
     },
     {
+      "name": "egradx.render.branding.accent-colour",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "defaultValue": "#2563EB"
+    },
+    {
+      "name": "egradx.render.branding.footer",
+      "type": "java.lang.String",
+      "module": "egradx-render"
+    },
+    {
+      "name": "egradx.render.branding.logo",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "description": "A base64 {@code data:image/...} URI or a {@code classpath:} path."
+    },
+    {
+      "name": "egradx.render.branding.name",
+      "type": "java.lang.String",
+      "module": "egradx-render"
+    },
+    {
+      "name": "egradx.render.branding.primary-colour",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "defaultValue": "#1F2937"
+    },
+    {
+      "name": "egradx.render.csv.bom",
+      "type": "java.lang.Boolean",
+      "module": "egradx-render",
+      "defaultValue": true,
+      "description": "Start CSV with a UTF-8 byte-order mark, so Excel reads accents and scripts correctly."
+    },
+    {
+      "name": "egradx.render.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-render",
+      "defaultValue": false,
+      "description": "On: the {@code EgradxRenderer} bean. Off by default."
+    },
+    {
+      "name": "egradx.render.engine-url",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "description": "A Gotenberg (Chromium) URL to render HTML with instead of the built-in engine; empty for the built-in one (OpenHTMLtoPDF, in process, no service to run)."
+    },
+    {
+      "name": "egradx.render.fonts",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "module": "egradx-render",
+      "description": "Font family to a {@code classpath:} TrueType file, available to every HTML template (Noto Sans for Hindi...)."
+    },
+    {
+      "name": "egradx.render.gotenberg-url",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "description": "A Gotenberg URL for Office documents to PDF ({@code http://gotenberg:3000}); empty when there is none."
+    },
+    {
+      "name": "egradx.render.manifest.key-id",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "defaultValue": "default",
+      "description": "The key's id, written into each signature so verifiers pick the right public key."
+    },
+    {
+      "name": "egradx.render.manifest.private-key",
+      "type": "java.lang.String",
+      "module": "egradx-render",
+      "description": "An Ed25519 private key, PKCS#8 PEM; empty: manifests are not signed unless a signer bean is declared."
+    },
+    {
+      "name": "egradx.render.max-concurrent",
+      "type": "java.lang.Integer",
+      "module": "egradx-render",
+      "defaultValue": 0,
+      "description": "Renders at once on this instance; 0 for the number of processors."
+    },
+    {
+      "name": "egradx.render.max-pages",
+      "type": "java.lang.Integer",
+      "module": "egradx-render",
+      "defaultValue": 500,
+      "description": "The most pages a PDF may have; longer documents are refused."
+    },
+    {
+      "name": "egradx.render.templates.cache",
+      "type": "java.lang.Boolean",
+      "module": "egradx-render",
+      "defaultValue": true,
+      "description": "Keep compiled templates; turn off while editing them."
+    },
+    {
+      "name": "egradx.render.templates.locations",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-render",
+      "defaultValue": [
+        "classpath:egradx/render/templates/"
+      ],
+      "description": "Folders searched in order; images, CSS and fonts the templates use are loaded from these too, and only these."
+    },
+    {
+      "name": "egradx.render.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-render",
+      "defaultValue": "60s",
+      "description": "The longest one render may take, waiting for a slot included."
+    },
+    {
       "name": "egradx.rest-template.connect-timeout",
       "type": "java.time.Duration",
       "module": "egradx-web-security",
@@ -2174,6 +2628,102 @@
       "module": "egradx-web-security",
       "defaultValue": "30s",
       "description": "How long to wait for data once connected."
+    },
+    {
+      "name": "egradx.search.default-limit",
+      "type": "java.lang.Integer",
+      "module": "egradx-search",
+      "defaultValue": 20,
+      "description": "Hits per page when the request sets no limit."
+    },
+    {
+      "name": "egradx.search.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-search",
+      "defaultValue": false,
+      "description": "On: the index tables, the API, the event handlers and the HTTP routes. Off by default."
+    },
+    {
+      "name": "egradx.search.engine",
+      "type": "java.lang.String",
+      "module": "egradx-search",
+      "defaultValue": "postgres",
+      "description": "The provider: postgres. opensearch is a planned slot (not built): it fails start-up without an engine bean."
+    },
+    {
+      "name": "egradx.search.events.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-search",
+      "defaultValue": true,
+      "description": "Index egradx.search.document.indexed.v1 / removed.v1 events (with egradx-platform-events)."
+    },
+    {
+      "name": "egradx.search.events.sources",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-search",
+      "description": "Accept events from these sources only. Default: this service's own (egradx.events.source, else spring.application.name), so each service indexes only its own documents."
+    },
+    {
+      "name": "egradx.search.facet-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-search",
+      "defaultValue": 20,
+      "description": "The most values counted per facet."
+    },
+    {
+      "name": "egradx.search.language",
+      "type": "java.lang.String",
+      "module": "egradx-search",
+      "defaultValue": "simple",
+      "description": "PostgreSQL's text search configuration for documents and queries: simple (no stemming, any language) or a language such as english, french, german, spanish. Changing it needs a reindex."
+    },
+    {
+      "name": "egradx.search.max-results",
+      "type": "java.lang.Integer",
+      "module": "egradx-search",
+      "defaultValue": 200,
+      "description": "The largest page a request may ask for (ADR-012 / DMS: 200)."
+    },
+    {
+      "name": "egradx.search.max-text-length",
+      "type": "java.lang.Integer",
+      "module": "egradx-search",
+      "defaultValue": 1000000,
+      "description": "Body text beyond this many characters is not indexed."
+    },
+    {
+      "name": "egradx.search.reindex.batch-size",
+      "type": "java.lang.Integer",
+      "module": "egradx-search",
+      "defaultValue": 500,
+      "description": "Documents written per batch."
+    },
+    {
+      "name": "egradx.search.reindex.stale-after",
+      "type": "java.time.Duration",
+      "module": "egradx-search",
+      "defaultValue": "5m",
+      "description": "A running reindex whose heartbeat is older than this was abandoned and may be started again."
+    },
+    {
+      "name": "egradx.search.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-search",
+      "defaultValue": true,
+      "description": "Apply the index tables at start."
+    },
+    {
+      "name": "egradx.search.types",
+      "type": "java.util.List<com.egradx.search.config.EgradxSearchProperties$Type>",
+      "module": "egradx-search",
+      "description": "The types searchable for a caller (the HTTP API): name, label, authority. Others are reachable only from code."
+    },
+    {
+      "name": "egradx.search.unaccent",
+      "type": "java.lang.Boolean",
+      "module": "egradx-search",
+      "defaultValue": true,
+      "description": "Remove accents (the unaccent extension) when it is installed or this user may install it."
     },
     {
       "name": "egradx.security.client-mode.app",
@@ -2559,6 +3109,117 @@
       "type": "java.lang.String",
       "module": "egradx-secrets",
       "description": "Vault's address, e.g. https://vault.example.com:8200."
+    },
+    {
+      "name": "egradx.webhooks.allow-http",
+      "type": "java.lang.Boolean",
+      "module": "egradx-webhooks",
+      "defaultValue": false,
+      "description": "Allow http:// endpoints as well as https://."
+    },
+    {
+      "name": "egradx.webhooks.allow-private-targets",
+      "type": "java.lang.Boolean",
+      "module": "egradx-webhooks",
+      "defaultValue": false,
+      "description": "Allow endpoints on private, loopback and link-local addresses (development; never in SaaS)."
+    },
+    {
+      "name": "egradx.webhooks.allowed-networks",
+      "type": "java.util.List<java.lang.String>",
+      "module": "egradx-webhooks",
+      "description": "Networks (CIDR) allowed although not public, e.g. a Compact install's own LAN: 10.20.0.0/16."
+    },
+    {
+      "name": "egradx.webhooks.concurrency",
+      "type": "java.lang.Integer",
+      "module": "egradx-webhooks",
+      "defaultValue": 8,
+      "description": "Deliveries sent at once by each replica."
+    },
+    {
+      "name": "egradx.webhooks.delivery-retention",
+      "type": "java.time.Duration",
+      "module": "egradx-webhooks",
+      "defaultValue": "30d",
+      "description": "Finished deliveries older than this are deleted."
+    },
+    {
+      "name": "egradx.webhooks.disable-after",
+      "type": "java.lang.Integer",
+      "module": "egradx-webhooks",
+      "defaultValue": 15,
+      "description": "Deliveries in a row that failed every attempt before the subscription is disabled."
+    },
+    {
+      "name": "egradx.webhooks.enabled",
+      "type": "java.lang.Boolean",
+      "module": "egradx-webhooks",
+      "defaultValue": false,
+      "description": "On: the tables, the delivery queue and dispatcher, the admin API. Off by default. Inbound verification works either way."
+    },
+    {
+      "name": "egradx.webhooks.instance-name",
+      "type": "java.lang.String",
+      "module": "egradx-webhooks",
+      "description": "This replica's name in claims; the host name when empty."
+    },
+    {
+      "name": "egradx.webhooks.max-attempts",
+      "type": "java.lang.Integer",
+      "module": "egradx-webhooks",
+      "defaultValue": 8,
+      "description": "Attempts per delivery, the first included."
+    },
+    {
+      "name": "egradx.webhooks.max-response-bytes",
+      "type": "java.lang.Integer",
+      "module": "egradx-webhooks",
+      "defaultValue": 65536,
+      "description": "The most of a response body read (the start is kept in the attempt log)."
+    },
+    {
+      "name": "egradx.webhooks.max-subscriptions-per-org",
+      "type": "java.lang.Integer",
+      "module": "egradx-webhooks",
+      "defaultValue": 20,
+      "description": "Subscriptions an organisation may have."
+    },
+    {
+      "name": "egradx.webhooks.poll-interval",
+      "type": "java.time.Duration",
+      "module": "egradx-webhooks",
+      "defaultValue": "2s",
+      "description": "How often each replica looks for due deliveries when idle (a new delivery on this replica wakes it at once)."
+    },
+    {
+      "name": "egradx.webhooks.retry-delays",
+      "type": "java.util.List<java.time.Duration>",
+      "module": "egradx-webhooks",
+      "defaultValue": [
+        "5s",
+        "5m",
+        "30m",
+        "2h",
+        "5h",
+        "10h",
+        "10h"
+      ],
+      "description": "The wait after each failed attempt; past the list's end, its last."
+    },
+    {
+      "name": "egradx.webhooks.schema.migrate",
+      "type": "java.lang.Boolean",
+      "module": "egradx-webhooks",
+      "defaultValue": true,
+      "description": "Apply the webhook tables at start."
+    },
+    {
+      "name": "egradx.webhooks.timeout",
+      "type": "java.time.Duration",
+      "module": "egradx-webhooks",
+      "defaultValue": "15s",
+      "description": "Connect timeout, and the longest wait for response bytes."
     }
   ]
 }

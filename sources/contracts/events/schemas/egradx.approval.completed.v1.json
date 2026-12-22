@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.approval.completed.v1.json",
+  "title": "egradx.approval.completed.v1 data",
+  "description": "The request completed (contracts/approvals/README.md, section 5). Published by egradx-approvals in the change's transaction; the subject and ordering key are the approval request's id, organizationid its organisation.",
+  "type": "object",
+  "required": ["approvalId", "type", "entityId", "requestedBy", "status", "autoApproved", "approvedBy"],
+  "properties": {
+    "approvalId": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "maxLength": 64 },
+    "entityId": { "type": "string", "maxLength": 200 },
+    "title": { "type": ["string", "null"], "maxLength": 300 },
+    "requestedBy": { "type": "string", "format": "uuid" },
+    "amount": { "type": ["string", "null"], "description": "Decimal as text" },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+    "status": { "enum": ["APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED"] },
+    "completedBy": { "type": ["string", "null"], "format": "uuid" },
+    "comment": { "type": ["string", "null"], "maxLength": 2000 },
+    "autoApproved": { "type": "boolean", "description": "Approved at once because no step applied" },
+    "approvedBy": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+  }
+}

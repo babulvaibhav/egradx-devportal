@@ -1,0 +1,89 @@
+---
+title: Push live updates to a page
+description: Java. An alarm list that changes the moment an alarm is raised — a topic only the organization's operators may receive, published after commit, one EventSource per tab, resumed after a reconnect, on several instances with or without Redis.
+---
+
+<Parity id="blocks.realtime" />
+
+The alarms page should show a new alarm without a reload, to the people allowed to see it. [egradx-realtime](/docs/guides/realtime) sends small events to browsers over server-sent events. It is in the repository (added 2026-12-22) and arrives with the next republish.
+
+## 1. Add it and turn it on
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-realtime</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  realtime:
+    enabled: true
+    fanout: database       # several instances, no Redis; leave auto when egradx-redis is set up
+```
+
+## 2. Declare who may receive the topic
+
+```java title="AlarmTopic.java"
+@EgradxTopic(pattern = "org/{org}/alarms", authority = "facilitq.alarm.read")
+class AlarmTopic {}
+```
+
+`{org}` must be the caller's organization, so one organization can never subscribe to another's alarms. A topic no declared pattern matches is refused.
+
+## 3. Publish after the change
+
+```java title="Alarms.java"
+@Transactional
+public Alarm raise(NewAlarm input, UUID orgId) {
+  Alarm alarm = repository.save(Alarm.from(input, orgId));
+  realtime.publish(EgradxRealtimeTopic.of("org", orgId, "alarms"), "alarm.raised",
+      Map.of("id", alarm.getId(), "severity", alarm.getSeverity()));
+  return alarm;
+}
+```
+
+The event goes out when the transaction commits, and not at all if it rolls back. Send the id and what the list shows; the page fetches the rest. Events over 32 KB are refused.
+
+## 4. Listen in the page
+
+```ts title="useAlarmStream.ts"
+import { useEffect } from 'react';
+
+export function useAlarmStream(orgId: string, onAlarm: (alarm: { id: string; severity: string }) => void, reload: () => void) {
+  useEffect(() => {
+    const es = new EventSource(`/api/egradx/realtime/stream?topic=org/${orgId}/alarms`, { withCredentials: true });
+    es.onmessage = (m) => {
+      const { type, data } = JSON.parse(m.data);
+      if (type === 'alarm.raised') onAlarm(data);
+    };
+    es.addEventListener('reset', reload);        // events were missed: load the list again
+    return () => es.close();
+  }, [orgId]);
+}
+```
+
+- **Reconnects are the browser's:** it sends `Last-Event-ID` and gets what it missed, or `reset` when that is no longer held.
+- **One stream per tab:** for more topics, repeat `topic=` on the same stream. To change topics, open a new stream with `&lastEventId=<last id>` and close the old one.
+- **A refused topic** refuses the stream with 403 `REALTIME_TOPIC_DENIED` before it starts.
+
+## 5. Put nginx in front
+
+```nginx
+location /api/egradx/realtime/ {
+    proxy_pass http://app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+The stream pings every 25 seconds and ends every 5 minutes; the browser reconnects and is checked afresh.
+
+## Rules
+
+- Never build a WebSocket or SSE endpoint of your own for application data, and never poll for changes the server can push.
+- Live events are a nudge: what must not be missed lives in your tables, and `reset` reloads from them.
+- Put the organization (`{org}`) or the person (`{user}`) in every topic pattern that carries their data.

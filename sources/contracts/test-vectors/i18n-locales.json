@@ -1,0 +1,26 @@
+{
+  "description": "egradx-i18n locale resolution (contracts/i18n/README.md, section 2). With 'locales' supported and 'fallback', each case resolves a person's language from 'user' (their profile's tag, or null), 'organization' (its default, or null) and 'header' (Accept-Language, or null), in 'order' (default USER, ORGANIZATION, HEADER); 'expected' is the tag. 'chains' are the tags a message is looked up in. 'rtl' says which languages are written right to left.",
+  "locales": ["en", "hi", "ar", "fr", "de", "es", "pt-BR"],
+  "fallback": "en",
+  "cases": [
+    { "name": "the profile wins", "user": "fr", "organization": "ar", "header": "de", "expected": "fr" },
+    { "name": "then the organisation", "user": null, "organization": "ar", "header": "de", "expected": "ar" },
+    { "name": "an unsupported profile language is passed over", "user": "ja", "organization": null, "header": "de;q=0.5, es", "expected": "es" },
+    { "name": "a region falls to its language", "user": "fr-CA", "organization": null, "header": null, "expected": "fr" },
+    { "name": "a language finds its supported region", "user": null, "organization": null, "header": "pt", "expected": "pt-BR" },
+    { "name": "another region of a supported language", "user": null, "organization": null, "header": "pt-PT", "expected": "pt-BR" },
+    { "name": "weights order the header", "user": null, "organization": null, "header": "de;q=0.4, hi;q=0.8, ja", "expected": "hi" },
+    { "name": "weight zero is refused", "user": null, "organization": null, "header": "de;q=0, fr;q=0.1", "expected": "fr" },
+    { "name": "a wildcard means nothing particular", "user": null, "organization": null, "header": "*", "expected": "en" },
+    { "name": "an unreadable header is ignored", "user": null, "organization": null, "header": "de;q=x;;", "expected": "en" },
+    { "name": "en-US is English", "user": null, "organization": null, "header": "en-US,en;q=0.9", "expected": "en" },
+    { "name": "nothing supported", "user": "ja", "organization": "zh", "header": "ko", "expected": "en" },
+    { "name": "order can put the header first", "order": ["HEADER", "USER"], "user": "fr", "organization": null, "header": "de", "expected": "de" }
+  ],
+  "chains": [
+    { "locale": "fr-CA", "expected": ["fr-CA", "fr", "en"] },
+    { "locale": "en", "expected": ["en"] },
+    { "locale": "pt-BR", "expected": ["pt-BR", "pt", "en"] }
+  ],
+  "rtl": { "ar": true, "he": true, "fa": true, "ur": true, "en": false, "hi": false, "fr": false }
+}

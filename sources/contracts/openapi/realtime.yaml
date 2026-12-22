@@ -1,0 +1,83 @@
+openapi: 3.1.0
+info:
+  title: EGRADX realtime API
+  version: 1.0.0
+  description: "One endpoint: the server-sent event stream (contracts/realtime/README.md). Frames are pinned by\
+    \ test-vectors/realtime-frames.json."
+tags:
+- description: "Live events for the signed-in caller, as server-sent events"
+  name: Realtime
+paths:
+  /egradx/realtime/stream:
+    get:
+      summary: Open a live stream
+      description: "A server-sent event stream of the named topics. Each topic is checked against its declared pattern;\
+        \ one refusal refuses the stream (REALTIME_TOPIC_DENIED, 403, details.topic). Frames: `ready` first; then each\
+        \ event as `id:` and `data: {\"topic\",\"type\",\"data\"}` with no event name; `revoked` when a topic is no\
+        \ longer allowed; a `: ping` comment heartbeat. With Last-Event-ID (or lastEventId), the events after it come\
+        \ first, or `reset` when they are no longer held. The stream ends after the configured timeout; reconnect with\
+        \ the last id. To change topics, open a new stream with the last id and close the old one."
+      operationId: stream
+      tags:
+      - Realtime
+      parameters:
+      - name: topic
+        in: query
+        required: true
+        description: A topic to receive; repeat for more (at most egradx.realtime.max-topics-per-connection, 32)
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            maxLength: 255
+            pattern: "^[A-Za-z0-9._~-]{1,64}(/[A-Za-z0-9._~-]{1,64}){0,11}$"
+      - name: lastEventId
+        in: query
+        required: false
+        description: Resume after this event id, when the Last-Event-ID header cannot be set (a new EventSource)
+        schema:
+          type: string
+          maxLength: 128
+      - name: Last-Event-ID
+        in: header
+        required: false
+        description: Resume after this event id; sent by the browser when it reconnects. Wins over lastEventId.
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        "200":
+          description: "The event stream. Headers: Cache-Control: no-cache, no-transform; X-Accel-Buffering: no."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: "INVALID_REQUEST: no topic, a malformed topic, too many topics, or an id over 128 characters\
+            \ (details.parameter)"
+          content:
+            application/json:
+              schema:
+                $ref: "../schemas/error.json"
+        "401":
+          description: NOT_AUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: "../schemas/error.json"
+        "403":
+          description: "REALTIME_TOPIC_DENIED (details.topic); LICENSE_FEATURE_NOT_INCLUDED when the licence lacks\
+            \ egradx.realtime"
+          content:
+            application/json:
+              schema:
+                $ref: "../schemas/error.json"
+        "503":
+          description: REALTIME_TOO_MANY_CONNECTIONS
+          content:
+            application/json:
+              schema:
+                $ref: "../schemas/error.json"

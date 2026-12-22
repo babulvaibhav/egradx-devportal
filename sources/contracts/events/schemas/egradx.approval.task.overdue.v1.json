@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.approval.task.overdue.v1.json",
+  "title": "egradx.approval.task.overdue.v1 data",
+  "description": "A pending task is past due (raised again every reminder interval while it stays open) (contracts/approvals/README.md, section 5). Published by egradx-approvals in the change's transaction; the subject and ordering key are the approval request's id, organizationid its organisation.",
+  "type": "object",
+  "required": ["approvalId", "type", "entityId", "requestedBy", "step", "taskId", "approverKind", "approver", "dueAt"],
+  "properties": {
+    "approvalId": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "maxLength": 64 },
+    "entityId": { "type": "string", "maxLength": 200 },
+    "title": { "type": ["string", "null"], "maxLength": 300 },
+    "requestedBy": { "type": "string", "format": "uuid" },
+    "amount": { "type": ["string", "null"], "description": "Decimal as text" },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+    "step": { "type": "integer", "minimum": 0 },
+    "stepName": { "type": "string" },
+    "taskId": { "type": "string", "format": "uuid" },
+    "approverKind": { "enum": ["USER", "ROLE", "AUTHORITY"] },
+    "approver": { "type": "string", "maxLength": 200 },
+    "dueAt": { "type": "string", "format": "date-time" }
+  }
+}

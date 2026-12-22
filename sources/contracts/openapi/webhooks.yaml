@@ -1,0 +1,567 @@
+openapi: 3.1.0
+info:
+  title: EGRADX webhooks API
+  version: 1.0.0
+tags:
+- description: "The organisation's outbound webhook subscriptions, their secrets and\
+    \ deliveries"
+  name: Webhooks
+paths:
+  /egradx/webhooks/deliveries/{id}:
+    get:
+      description: With the body sent and every attempt. Needs egradx.webhooks.read.
+      operationId: delivery
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+          description: OK
+      summary: Get a delivery
+      tags:
+      - Webhooks
+  /egradx/webhooks/deliveries/{id}/redeliver:
+    post:
+      description: Queues its message again (same webhook-id and body) as a new delivery.
+        Needs egradx.webhooks.manage.
+      operationId: redeliver
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "202":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+          description: Accepted
+      summary: Redeliver a delivery
+      tags:
+      - Webhooks
+  /egradx/webhooks/event-types:
+    get:
+      description: Needs egradx.webhooks.read.
+      operationId: eventTypes
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WebhookEventType"
+          description: OK
+      summary: List the event types offered
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions:
+    get:
+      description: Needs egradx.webhooks.read.
+      operationId: list
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WebhookSubscription"
+          description: OK
+      summary: List the subscriptions
+      tags:
+      - Webhooks
+    post:
+      description: "The URL must be https and reach a public address. The answer holds\
+        \ the signing secret, shown this once. Needs egradx.webhooks.manage. Refuses\
+        \ with WEBHOOK_TARGET_NOT_ALLOWED and WEBHOOK_EVENT_TYPE_UNKNOWN (400)."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSubscriptionRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscriptionWithSecret"
+          description: Created
+      summary: Subscribe an endpoint
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}:
+    delete:
+      description: With its secrets and deliveries. Needs egradx.webhooks.manage.
+      operationId: delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Delete a subscription
+      tags:
+      - Webhooks
+    get:
+      description: Needs egradx.webhooks.read.
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscription"
+          description: OK
+      summary: Get a subscription
+      tags:
+      - Webhooks
+    patch:
+      description: Fields left out keep their values. Needs egradx.webhooks.manage.
+      operationId: update
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSubscriptionRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscription"
+          description: OK
+      summary: Change a subscription
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/deliveries:
+    get:
+      description: "Newest first. status: PENDING, SUCCEEDED or FAILED; before: only\
+        \ those created before it (the last one's createdAt, for the next page); limit\
+        \ 1 to 200, default 50. Needs egradx.webhooks.read."
+      operationId: deliveries
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: before
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WebhookDelivery"
+          description: OK
+      summary: List a subscription's deliveries
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/disable:
+    post:
+      description: Queued deliveries wait until it is enabled. Needs egradx.webhooks.manage.
+      operationId: disable
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscription"
+          description: OK
+      summary: Disable a subscription
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/enable:
+    post:
+      description: Also after it was disabled for failing; clears the failure count
+        and resumes queued deliveries. Needs egradx.webhooks.manage.
+      operationId: enable
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscription"
+          description: OK
+      summary: Enable a subscription
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/redeliver-failed:
+    post:
+      description: "Every failed delivery created since the time (at most 1,000),\
+        \ after the endpoint was down. Needs egradx.webhooks.manage."
+      operationId: redeliverFailed
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookRedeliverFailedRequest"
+        required: true
+      responses:
+        "202":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookQueued"
+          description: Accepted
+      summary: Redeliver failed deliveries
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/rotate-secret:
+    post:
+      description: "The answer holds the new secret, shown this once; the old one\
+        \ keeps signing beside it for the grace period. Needs egradx.webhooks.manage."
+      operationId: rotate
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookRotateSecretRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSubscriptionWithSecret"
+          description: OK
+      summary: Rotate the signing secret
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/secret:
+    get:
+      description: The current one. Needs egradx.webhooks.manage.
+      operationId: secret
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookSecret"
+          description: OK
+      summary: Reveal the signing secret
+      tags:
+      - Webhooks
+  /egradx/webhooks/subscriptions/{id}/test:
+    post:
+      description: "Type egradx.webhook.test.v1, queued now. Needs egradx.webhooks.manage.\
+        \ Refuses with WEBHOOK_SUBSCRIPTION_DISABLED (409)."
+      operationId: test
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "202":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+          description: Accepted
+      summary: Send a test message
+      tags:
+      - Webhooks
+components:
+  schemas:
+    WebhookAttempt:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+        error:
+          type:
+          - string
+          - "null"
+        ms:
+          type: integer
+          format: int64
+        response:
+          type:
+          - string
+          - "null"
+        status:
+          type:
+          - integer
+          - "null"
+          format: int32
+      required:
+      - at
+      - ms
+    WebhookDelivery:
+      type: object
+      properties:
+        attemptLog:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookAttempt"
+        attempts:
+          type: integer
+          format: int32
+        body:
+          type:
+          - string
+          - "null"
+        createdAt:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        lastAttemptAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lastError:
+          type:
+          - string
+          - "null"
+        messageId:
+          type: string
+        nextAttemptAt:
+          type: string
+          format: date-time
+        replayOf:
+          type:
+          - string
+          - "null"
+          format: uuid
+        responseStatus:
+          type:
+          - integer
+          - "null"
+          format: int32
+        status:
+          type: string
+        subscriptionId:
+          type: string
+          format: uuid
+      required:
+      - attemptLog
+      - attempts
+      - createdAt
+      - eventType
+      - id
+      - messageId
+      - nextAttemptAt
+      - status
+      - subscriptionId
+    WebhookEventType:
+      type: object
+      properties:
+        description:
+          type: string
+        type:
+          type: string
+      required:
+      - description
+      - type
+    WebhookQueued:
+      type: object
+      properties:
+        queued:
+          type: integer
+          format: int32
+      required:
+      - queued
+    WebhookRedeliverFailedRequest:
+      type: object
+      properties:
+        since:
+          type: string
+          format: date-time
+      required:
+      - since
+    WebhookRotateSecretRequest:
+      type: object
+      properties:
+        graceSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: "How long the old secret keeps signing beside the new one,\
+            \ 0 to 604800 seconds; default 86400"
+    WebhookSecret:
+      type: object
+      properties:
+        secret:
+          type: string
+      required:
+      - secret
+    WebhookSubscription:
+      type: object
+      properties:
+        consecutiveFailures:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+        description:
+          type:
+          - string
+          - "null"
+        disabledAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        disabledReason:
+          type:
+          - string
+          - "null"
+        enabled:
+          type: boolean
+        eventTypes:
+          type: array
+          items:
+            type: string
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+        url:
+          type: string
+      required:
+      - consecutiveFailures
+      - createdAt
+      - enabled
+      - eventTypes
+      - id
+      - organizationId
+      - updatedAt
+      - url
+    WebhookSubscriptionRequest:
+      type: object
+      properties:
+        description:
+          type:
+          - string
+          - "null"
+        eventTypes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        url:
+          type:
+          - string
+          - "null"
+    WebhookSubscriptionWithSecret:
+      type: object
+      properties:
+        secret:
+          type: string
+        subscription:
+          $ref: "#/components/schemas/WebhookSubscription"
+      required:
+      - secret
+      - subscription

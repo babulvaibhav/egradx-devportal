@@ -1,0 +1,182 @@
+---
+title: Connectors
+description: Java. egradx-connectors is the kit for your integrations with outside systems — write a connector once, and each organization adds its own connections with sealed secrets; the kit tests them, syncs them on a schedule, limits and retries calls, guards addresses, skips unchanged records and shows health.
+---
+
+<Parity id="blocks.connectors" />
+
+## What it is
+
+An ITSM, PSA, ERP or monitoring integration is the same work every time: settings and a token per customer, a test button, a sync every hour on one replica, retries, rate limits, "what changed since last time", and a health badge. `egradx-connectors` does that work; you write what is particular to the system:
+
+- **A connector** (`EgradxConnector<C>`) is a kind of system: its settings class, its secret keys, a test, a sync.
+- **A connection** is one organization's instance of it: a name, the settings as JSON, the secrets sealed in [egradx-secrets](/docs/guides/secrets), an interval.
+- **Syncs** run on [egradx-scheduler](/docs/guides/scheduler), one per connection at a time across replicas, with backoff after failures.
+- **Calls** go through one HTTP client with the connection's rate limit, retries and the same address guard as [webhooks](/docs/guides/webhooks#the-address-guard).
+- **Records** you emit are hashed: unchanged ones never reach your code; new and changed ones go to your sink, which keeps your id beside the outside one.
+- **Health** (`UNKNOWN`, `HEALTHY`, `FAILING`) and a run history per connection.
+
+It is a Java module of its own, `egradx-connectors`, added 2026-12-22; it arrives with the next republish. It ships one reference connector, `http`; vendor connectors (ServiceNow, Jira, HaloPSA, SAP) are your application's. The rules are `contracts/connectors/README.md`, with vectors for Node and Python to follow; they are not built yet.
+
+## Add it
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-connectors</artifactId>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  secrets:
+    enabled: true          # connection secrets
+  scheduler:
+    enabled: true          # scheduled syncs
+  connectors:
+    enabled: true          # off by default
+```
+
+It needs egradx-secrets on, or start-up fails with a plain message. Without egradx-scheduler, connections sync only on request (a warning says so at start). Its tables (`egradx_connector_connection`, `egradx_connector_run`, `egradx_connector_mapping`) are migrated before yours, with the history table `egradx_connectors_schema_history`.
+
+## Writing a connector
+
+```java title="HaloConnector.java"
+@Component
+class HaloConnector implements EgradxConnector<HaloConnector.Settings> {
+  record Settings(String baseUrl) {}
+
+  public EgradxConnectorInfo info() {
+    return EgradxConnectorInfo.of("halopsa", "HaloPSA", Settings.class).secretKeys("token");
+  }
+
+  public void validate(Settings s, EgradxConnectorChecks checks) {
+    checks.url("baseUrl", s.baseUrl());                 // required, and allowed by the address guard
+  }
+
+  public EgradxConnectorTestResult test(Settings s, EgradxConnectorContext ctx) {
+    int status = ctx.http().get(s.baseUrl() + "/api/status", auth(ctx)).status();
+    return status == 200 ? EgradxConnectorTestResult.ok("Connected") : EgradxConnectorTestResult.failed("Check the token");
+  }
+
+  public EgradxSyncResult sync(Settings s, EgradxSyncContext ctx) {
+    for (JsonNode t : ctx.http().getJson(s.baseUrl() + "/api/tickets", auth(ctx)).path("tickets")) {
+      if (ctx.isCancelled()) break;
+      ctx.emit("ticket", t.path("id").asText(), t);
+    }
+    return EgradxSyncResult.done();
+  }
+
+  private static Map<String, String> auth(EgradxConnectorContext ctx) {
+    return Map.of("Authorization", "Bearer " + ctx.secret("token"));
+  }
+}
+```
+
+- **`info()`** names the type (lower case, stored on connections), the settings class read from the connection's JSON, and the secret keys a connection may hold. `defaultInterval(...)` (1 hour unless set) and `requestsPerMinute(...)` (600) are its defaults.
+- **Secrets come from the context** (`ctx.secret("token")`), never from settings: settings are shown to administrators, secrets never leave the server.
+- **Calls go through `ctx.http()`:** `get`, `getJson`, `sendJson`, `send`. Another HTTP client skips the guard, the rate limit and the retries.
+- **`sync` returns a cursor** (`EgradxSyncResult.cursor(...)`) to read only what changed next time; `ctx.cursor()` gives the last one back. `done()` keeps the old cursor.
+- **Check `ctx.isCancelled()`** in long loops: it turns true when the replica lost its claim, and the run ends `ABANDONED`.
+
+## Writing records
+
+```java title="TicketSink.java"
+@Component
+class TicketSink implements EgradxConnectorRecordSink {
+  private final Tickets tickets;
+
+  TicketSink(Tickets tickets) {
+    this.tickets = tickets;
+  }
+
+  public boolean accepts(String connectorType, String entity) {
+    return entity.equals("ticket");
+  }
+
+  public String upsert(EgradxConnectorRecord record, String internalId) {
+    return tickets.save(record.organizationId(), record.data(), internalId).toString();   // your id
+  }
+}
+```
+
+`emit(entity, externalId, data)` hashes the record (SHA-256 of its JSON). The same hash as last time is `UNCHANGED` and your sink is not called, so a sync that reads everything again stays cheap. Otherwise your sink writes it, gets your id back (`internalId` is null the first time), and the mapping remembers it. `ctx.delete(entity, externalId)` tells the sink's `delete`; `ctx.failed(...)` counts a record skipped. No sink for an entity fails the sync. Syncs run as the connection's organization (with [egradx-tenancy](/docs/guides/multi-tenancy#row-level-security-java), row-level security applies to your writes).
+
+## Calling out from your code
+
+Opening a ticket in the customer's system is a call, not a sync:
+
+```java
+connectors.call(orgId, connectionId, HaloConnector.Settings.class,
+    (s, ctx) -> ctx.http().sendJson("POST", s.baseUrl() + "/api/tickets", Map.of("Authorization", "Bearer " + ctx.secret("token")), body));
+```
+
+The same client, secrets, rate limit and guard apply. A disabled connection is `CONNECTOR_DISABLED`.
+
+## Syncs, failures and health
+
+- **Who syncs:** the job `egradx.connectors.dispatch` (every 30 s) claims due connections up to each replica's free workers (`concurrency`, 4). A claim is a lease on the connection's row (`sync-lease`, 5 min, renewed while it runs), so many connections sync at once across replicas and none twice.
+- **Interval:** 60 seconds to 30 days per connection; `0` syncs on request only; left out, the connector's default.
+- **On request:** `POST /egradx/connectors/connections/{id}/sync` answers 202 and starts at once on a free worker.
+- **Failures:** the next sync waits `max(interval, min(interval × 2^(failures−1), 6 h))`, so a broken system is not hammered and recovery comes within hours.
+- **Calls:** retried on no answer, 429, 502, 503 and 504 for GET, HEAD, PUT, DELETE and OPTIONS, up to 3 times, waiting 1 s doubling to 30 s or the answer's `Retry-After`. The rate limit is a token bucket per connection and replica.
+- **Health** follows the latest test or sync. Runs (`SYNC` or `TEST`, `OK`, `FAILED` or `ABANDONED`, with created, updated, unchanged, deleted and failed counts) are kept 30 days.
+
+## The admin API
+
+Under `/egradx/connectors`, always for the caller's organization (another organization's ids answer 404). Reading needs `egradx.connectors.read`, the rest `egradx.connectors.manage`, both in every organization's Admin role. The routes belong to the licence feature `egradx.connectors`.
+
+| Method and path | What |
+|---|---|
+| `GET types` | the connectors, their secret keys and defaults |
+| `GET`, `POST connections` | list; create with `{type, name, config, secrets, intervalSeconds, requestsPerMinute, enabled}` |
+| `GET`, `PATCH`, `DELETE connections/{id}` | read, change, delete; `secrets` merges (an empty value removes a key) |
+| `POST connections/{id}/test` | run the connector's test now |
+| `POST connections/{id}/sync` | sync now (202) |
+| `GET connections/{id}/runs?limit=` | its runs, newest first |
+
+The API shows which secret keys are set, never their values. There is no test of unsaved settings: screens save, then test. Full shapes: [HTTP: connectors](/docs/reference/http/connectors).
+
+## The `http` connector
+
+Reads a JSON list from a REST endpoint, page by page, and emits each item: `baseUrl`, `path`, `auth` (`none`, `bearer` with secret `token`, `basic` with `username` and `password`, or `header`), `itemsPointer`, `idPointer` (`/id`), `nextPointer` for the next page's URL, and `maxPages` (50). It keeps no cursor: each sync reads everything and the mapping skips what did not change. `egradx.connectors.http.enabled: false` removes it.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `CONNECTOR_TYPE_UNKNOWN` | 400 | no connector of that type (`details.type`) |
+| `CONNECTOR_CONFIG_INVALID` | 400 | settings or secrets the connector refuses (`details.field`, such as `secrets.token`) |
+| `CONNECTOR_TARGET_NOT_ALLOWED` | 400 | an address refused by the guard (`details.field`, `details.reason`) |
+| `CONNECTOR_NAME_IN_USE` | 409 | the organization already has a connection of that name |
+| `CONNECTOR_DISABLED` | 409 | a sync or call on a disabled connection |
+
+## Configuration
+
+| Key (`egradx.connectors.*`) | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | turns the library on (needs `egradx.secrets.enabled`) |
+| `poll-interval` | `30s` | how often due connections are claimed |
+| `concurrency` | `4` | syncs at once per replica |
+| `sync-lease` | `5m` | a sync's claim, renewed while it runs |
+| `max-retries`, `timeout` | `3`, `30s` | per call |
+| `max-response-bytes` | `10485760` | the largest answer read |
+| `max-failure-backoff` | `6h` | the longest wait after failures |
+| `history-days` | `30` | runs kept |
+| `allow-private-targets`, `allow-http` | `false`, `false` | development and on-premises systems |
+| `allowed-networks` | none | CIDRs allowed although not public |
+| `instance-name` | the host name | this replica's name in claims |
+| `http.enabled` | `true` | offer the `http` connector |
+| `schema.migrate` | `true` | apply the tables at start |
+
+## Guarantees and limits
+
+- **One sync per connection at a time,** whatever replica or language runs it: the claim statements are in the contract.
+- **Same schedule and `http` connector in every language,** pinned by `contracts/test-vectors/connectors-schedule.json` and `connectors-http.json`.
+- **The rate limit is per replica:** with several replicas calling one connection at once, the outside system may see that many times the rate.
+- **Not yet:** vendor connectors; an event or notification when a connection turns `FAILING` (read health from the API); Node and Python.
+
+## See also
+
+- [Recipe: sync records from a REST API](/docs/recipes/sync-records-from-a-rest-api)
+- [Secrets](/docs/guides/secrets) · [Scheduled jobs](/docs/guides/scheduler) · [HTTP: connectors](/docs/reference/http/connectors) · [Configuration](/docs/reference/configuration#connectors-egradx-connectors)

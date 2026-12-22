@@ -1,0 +1,5 @@
+{
+  "description": "egradx-webhooks retry schedule (contracts/webhooks/README.md, section 3) with the defaults: max-attempts 8, retry-delays 5s, 5m, 30m, 2h, 5h, 10h, 10h. 'after' maps an attempt number (1-based) that failed to the seconds until the next attempt; null means it was the last and the delivery is FAILED. 'short' is the same rule with max-attempts 3 and retry-delays [PT10S]: past the list's end its last delay repeats.",
+  "default": { "maxAttempts": 8, "after": { "1": 5, "2": 300, "3": 1800, "4": 7200, "5": 18000, "6": 36000, "7": 36000, "8": null } },
+  "short": { "maxAttempts": 3, "delays": ["PT10S"], "after": { "1": 10, "2": 10, "3": null } }
+}

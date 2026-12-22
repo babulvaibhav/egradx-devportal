@@ -1,0 +1,34 @@
+{
+  "description": "egradx-connectors timing and change detection (contracts/connectors/README.md, sections 3 and 4). 'failureBackoff': after a failed sync that makes 'failures' in a row, the next sync waits max(interval, min(interval x 2^(failures-1), maxFailureBackoff)) seconds; interval 0 is a connection that syncs only on request (no next sync). 'retryWait': before retry number attempt+1 of a call (attempt counts from 0), the wait in seconds: 1, 2, 4 ... at most 30, or the answer's Retry-After in seconds (0 to 60, clamped) when it is a number. 'contentHash': lower-case hex sha256 of the record's compact JSON (keys in the order received, no spaces, non-ASCII and '/' as they are).",
+  "failureBackoff": {
+    "maxFailureBackoff": 21600,
+    "cases": [
+      { "interval": 3600, "failures": 1, "wait": 3600 },
+      { "interval": 3600, "failures": 2, "wait": 7200 },
+      { "interval": 3600, "failures": 3, "wait": 14400 },
+      { "interval": 3600, "failures": 4, "wait": 21600 },
+      { "interval": 3600, "failures": 30, "wait": 21600 },
+      { "interval": 60, "failures": 1, "wait": 60 },
+      { "interval": 60, "failures": 5, "wait": 960 },
+      { "interval": 86400, "failures": 3, "wait": 86400 },
+      { "interval": 0, "failures": 2, "wait": 0 }
+    ]
+  },
+  "retryWait": [
+    { "attempt": 0, "retryAfter": null, "wait": 1 },
+    { "attempt": 1, "retryAfter": null, "wait": 2 },
+    { "attempt": 2, "retryAfter": null, "wait": 4 },
+    { "attempt": 4, "retryAfter": null, "wait": 16 },
+    { "attempt": 5, "retryAfter": null, "wait": 30 },
+    { "attempt": 12, "retryAfter": null, "wait": 30 },
+    { "attempt": 0, "retryAfter": "7", "wait": 7 },
+    { "attempt": 3, "retryAfter": "120", "wait": 60 },
+    { "attempt": 0, "retryAfter": "0", "wait": 0 },
+    { "attempt": 1, "retryAfter": "Wed, 21 Oct 2026 07:28:00 GMT", "wait": 2 }
+  ],
+  "contentHash": [
+    { "json": "{\"id\":\"a\",\"n\":1}", "sha256": "ebddcace15c56ac9ac7a5499fffba4dece33724d7e2ad7ff5bdd262a10e643ef" },
+    { "json": "{\"z\":1,\"a\":[true,null,2.5],\"n\":{\"k\":\"v\"}}", "sha256": "c09469315e0519fbd3f94f9bc990b0d4d582088951df3ae49684a921b9658ee8" },
+    { "json": "{\"title\":\"Pump é/2\",\"tags\":[]}", "sha256": "6bc95b4b5992a4d00e903d88e889adb04c5b1d3ad1bf554a9fbe6d837cb0aa71" }
+  ]
+}

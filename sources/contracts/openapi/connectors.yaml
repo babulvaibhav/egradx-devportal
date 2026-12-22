@@ -1,0 +1,461 @@
+openapi: 3.1.0
+info:
+  title: EGRADX connectors API
+  version: 1.0.0
+tags:
+- description: "The organisation's connections to external systems: settings, secrets,\
+    \ tests, syncs and their runs"
+  name: Connectors
+paths:
+  /egradx/connectors/connections:
+    get:
+      description: Secrets are never shown; secretKeys names those set. Needs egradx.connectors.read.
+      operationId: list
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Connection"
+          description: OK
+      summary: List the connections
+      tags:
+      - Connectors
+    post:
+      description: "Needs egradx.connectors.manage. Refuses with CONNECTOR_TYPE_UNKNOWN,\
+        \ CONNECTOR_CONFIG_INVALID, CONNECTOR_TARGET_NOT_ALLOWED (400) and CONNECTOR_NAME_IN_USE\
+        \ (409)."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionCreateRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Connection"
+          description: Created
+      summary: Add a connection
+      tags:
+      - Connectors
+  /egradx/connectors/connections/{id}:
+    delete:
+      description: "With its secrets, runs and record mappings. Needs egradx.connectors.manage."
+      operationId: delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+      summary: Delete a connection
+      tags:
+      - Connectors
+    get:
+      description: Needs egradx.connectors.read.
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Connection"
+          description: OK
+      summary: Get a connection
+      tags:
+      - Connectors
+    patch:
+      description: Fields left out keep their values; secrets merge (an empty value
+        removes one). Needs egradx.connectors.manage.
+      operationId: update
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionUpdateRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Connection"
+          description: OK
+      summary: Change a connection
+      tags:
+      - Connectors
+  /egradx/connectors/connections/{id}/runs:
+    get:
+      description: "Syncs and tests, newest first, at most limit (1 to 200, default\
+        \ 50). Needs egradx.connectors.read."
+      operationId: runs
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConnectorRun"
+          description: OK
+      summary: List a connection's runs
+      tags:
+      - Connectors
+  /egradx/connectors/connections/{id}/sync:
+    post:
+      description: "Starts at once when the connection is free, else when the running\
+        \ sync ends. Needs egradx.connectors.manage. Refuses with CONNECTOR_DISABLED\
+        \ (409)."
+      operationId: sync
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "202":
+          description: Accepted
+      summary: Sync a connection now
+      tags:
+      - Connectors
+  /egradx/connectors/connections/{id}/test:
+    post:
+      description: Calls the system once with the saved settings and secrets; the
+        answer says whether it worked. Sets the connection's health. Needs egradx.connectors.manage.
+      operationId: test
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConnectorTestResult"
+          description: OK
+      summary: Test a connection
+      tags:
+      - Connectors
+  /egradx/connectors/types:
+    get:
+      description: The kinds of system this application connects to. Needs egradx.connectors.read.
+      operationId: types
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConnectorType"
+          description: OK
+      summary: List the connector types
+      tags:
+      - Connectors
+components:
+  schemas:
+    Connection:
+      type: object
+      properties:
+        config:
+          $ref: "#/components/schemas/JsonNode"
+        consecutiveFailures:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+          - string
+          - "null"
+        enabled:
+          type: boolean
+        health:
+          type: string
+        id:
+          type: string
+          format: uuid
+        intervalSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        lastError:
+          type:
+          - string
+          - "null"
+        lastSuccessAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lastSyncAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lastTestAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        lastTestOk:
+          type:
+          - boolean
+          - "null"
+        name:
+          type: string
+        nextSyncAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        organizationId:
+          type: string
+          format: uuid
+        requestsPerMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
+        secretKeys:
+          type: array
+          items:
+            type: string
+        syncing:
+          type: boolean
+        type:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - config
+      - consecutiveFailures
+      - createdAt
+      - enabled
+      - health
+      - id
+      - name
+      - organizationId
+      - secretKeys
+      - syncing
+      - type
+      - updatedAt
+    ConnectionCreateRequest:
+      type: object
+      properties:
+        config:
+          anyOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        enabled:
+          type:
+          - boolean
+          - "null"
+        intervalSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        name:
+          type: string
+        requestsPerMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
+        secrets:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+        type:
+          type: string
+      required:
+      - name
+      - type
+    ConnectionUpdateRequest:
+      type: object
+      properties:
+        config:
+          anyOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        enabled:
+          type:
+          - boolean
+          - "null"
+        intervalSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        name:
+          type:
+          - string
+          - "null"
+        requestsPerMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
+        secrets:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+    ConnectorRun:
+      type: object
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+        created:
+          type: integer
+          format: int32
+        deleted:
+          type: integer
+          format: int32
+        endedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        error:
+          type:
+          - string
+          - "null"
+        failed:
+          type: integer
+          format: int32
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        message:
+          type:
+          - string
+          - "null"
+        outcome:
+          type: string
+        owner:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        trigger:
+          type: string
+        triggeredBy:
+          type:
+          - string
+          - "null"
+        unchanged:
+          type: integer
+          format: int32
+        updated:
+          type: integer
+          format: int32
+      required:
+      - connectionId
+      - created
+      - deleted
+      - failed
+      - id
+      - kind
+      - outcome
+      - owner
+      - startedAt
+      - trigger
+      - unchanged
+      - updated
+    ConnectorTestResult:
+      type: object
+      properties:
+        message:
+          type: string
+        ms:
+          type: integer
+          format: int64
+        ok:
+          type: boolean
+      required:
+      - message
+      - ms
+      - ok
+    ConnectorType:
+      type: object
+      properties:
+        defaultIntervalSeconds:
+          type:
+          - integer
+          - "null"
+          format: int64
+        description:
+          type: string
+        name:
+          type: string
+        requestsPerMinute:
+          type: integer
+          format: int32
+        secretKeys:
+          type: array
+          items:
+            type: string
+        type:
+          type: string
+      required:
+      - description
+      - name
+      - requestsPerMinute
+      - secretKeys
+      - type
+    JsonNode: {}

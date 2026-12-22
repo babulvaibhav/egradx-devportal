@@ -1,0 +1,310 @@
+openapi: 3.1.0
+info:
+  title: EGRADX search API
+  version: 1.0.0
+tags:
+- description: "Search the signed-in person's organization across the application's\
+    \ searchable types, showing only what they may see; rebuild a type's index"
+  name: Search
+paths:
+  /egradx/search:
+    post:
+      description: "Ranked, highlighted results from every type the caller may search\
+        \ (or those named), only documents the caller may see. Paging: ?limit= (1\
+        \ to the maximum, default egradx.search.default-limit) and ?cursor= from the\
+        \ previous page's nextCursor. Facets are counted on the first page."
+      operationId: search
+      parameters:
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxSearchRequest"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSearchResult"
+          description: OK
+      summary: Search
+      tags:
+      - Search
+  /egradx/search/reindex:
+    get:
+      description: "The latest reindex of each of the organization's types, and the\
+        \ types that can be reindexed. Needs egradx.search.reindex."
+      operationId: reindexes
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReindexList"
+          description: OK
+      summary: List reindexes
+      tags:
+      - Search
+    post:
+      description: "Rebuilds the organization's documents of the type from the application's\
+        \ records, in the background: 202 with the running reindex. 409 SEARCH_REINDEX_RUNNING\
+        \ while one runs; 409 SEARCH_NOT_REINDEXABLE for a type without a source.\
+        \ Needs egradx.search.reindex."
+      operationId: reindex
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReindexRequest"
+        required: true
+      responses:
+        "202":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxSearchReindex"
+          description: Accepted
+      summary: Rebuild a type's index
+      tags:
+      - Search
+  /egradx/search/types:
+    get:
+      description: "The types the caller may search, with their labels."
+      operationId: types
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TypeView"
+          description: OK
+      summary: List the searchable types
+      tags:
+      - Search
+components:
+  schemas:
+    EgradxSearchHit:
+      type: object
+      properties:
+        fields:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        highlightedTitle:
+          type:
+          - string
+          - "null"
+        id:
+          type:
+          - string
+          - "null"
+        score:
+          type:
+          - integer
+          - "null"
+          format: int64
+        snippet:
+          type:
+          - string
+          - "null"
+        title:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+        updatedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+    EgradxSearchReindex:
+      type: object
+      properties:
+        endedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        error:
+          type:
+          - string
+          - "null"
+        indexed:
+          type:
+          - integer
+          - "null"
+          format: int64
+        organizationId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        removed:
+          type:
+          - integer
+          - "null"
+          format: int64
+        requestedBy:
+          type:
+          - string
+          - "null"
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        status:
+          type:
+          - string
+          - "null"
+        type:
+          type:
+          - string
+          - "null"
+    EgradxSearchRequest:
+      type: object
+      description: What to search for. Paging is ?cursor= and ?limit= (egradx-api).
+      properties:
+        facets:
+          type:
+          - array
+          - "null"
+          description: "Fields to count values of, or type. Counted on the first page\
+            \ only."
+          items:
+            type: string
+        filters:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: "Field name to accepted values: a document matches when its\
+            \ field has any of them, for every field given."
+        prefix:
+          type:
+          - boolean
+          - "null"
+          description: "Search as you type: each word matches the start of a word."
+        q:
+          type:
+          - string
+          - "null"
+          description: "The words: web-search syntax (\"quoted phrase\", or, -word).\
+            \ Empty lists newest first."
+          maxLength: 500
+        sort:
+          type:
+          - string
+          - "null"
+          description: relevance (default) or recent.
+          enum:
+          - relevance
+          - recent
+        types:
+          type:
+          - array
+          - "null"
+          description: "Only these types; none: every type the caller may search."
+          items:
+            type: string
+        updatedAfter:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Only documents updated at or after this time.
+        updatedBefore:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Only documents updated before this time.
+    EgradxSearchResult:
+      type: object
+      properties:
+        facets:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/FacetValue"
+        items:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxSearchHit"
+        nextCursor:
+          type:
+          - string
+          - "null"
+    FacetValue:
+      type: object
+      properties:
+        count:
+          type:
+          - integer
+          - "null"
+          format: int64
+        value:
+          type:
+          - string
+          - "null"
+    ReindexList:
+      type: object
+      properties:
+        items:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxSearchReindex"
+        reindexable:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+    ReindexRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          description: "The type to rebuild, e.g. dms.document."
+      required:
+      - type
+    TypeView:
+      type: object
+      properties:
+        label:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"

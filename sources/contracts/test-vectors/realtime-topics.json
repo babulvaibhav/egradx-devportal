@@ -1,0 +1,67 @@
+{
+  "description": "egradx-realtime topics (contracts/realtime/README.md, sections 1 and 2): which topics are valid, how patterns match and when two are ambiguous, and who may subscribe.",
+  "valid": [
+    "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms",
+    "a",
+    "wo/123",
+    "A.b_c~d-E",
+    "1/2/3/4/5/6/7/8/9/10/11/12",
+    "x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "invalid": [
+    { "topic": "", "why": "empty" },
+    { "topic": "org//alarms", "why": "empty segment" },
+    { "topic": "/org", "why": "leading slash" },
+    { "topic": "org/", "why": "trailing slash" },
+    { "topic": "org/a b", "why": "space" },
+    { "topic": "org/café", "why": "not ASCII" },
+    { "topic": "org/{org}", "why": "braces belong to patterns" },
+    { "topic": "org/*", "why": "no wildcards" },
+    { "topic": "org:1:alarms/x?y", "why": "colon and question mark" },
+    { "topic": "1/2/3/4/5/6/7/8/9/10/11/12/13", "why": "13 segments" },
+    { "topic": "x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "why": "65-character segment" }
+  ],
+  "patterns": [
+    { "pattern": "org/{org}/alarms", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms", "variables": { "org": "6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f" } },
+    { "pattern": "org/{org}/alarms", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarm", "variables": null },
+    { "pattern": "org/{org}/alarms", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms/x", "variables": null },
+    { "pattern": "org/{org}/site/{site}/alarms", "topic": "org/o1/site/s9/alarms", "variables": { "org": "o1", "site": "s9" } },
+    { "pattern": "status", "topic": "status", "variables": {} },
+    { "pattern": "status", "topic": "Status", "variables": null }
+  ],
+  "invalidPatterns": ["org/{org}/{org}", "org/{Org}", "org/{}", "org/*", "org//x", "org/{org-id}"],
+  "ambiguous": [
+    { "a": "org/{org}/alarms", "b": "org/{x}/alarms", "ambiguous": true },
+    { "a": "org/{org}/alarms", "b": "org/{org}/{kind}", "ambiguous": false },
+    { "a": "org/{org}/x", "b": "org/acme/{y}", "ambiguous": true },
+    { "a": "org/{org}/x", "b": "org/{org}/y", "ambiguous": false },
+    { "a": "org/{org}", "b": "org/{org}/x", "ambiguous": false }
+  ],
+  "authorisation": {
+    "rules": [
+      { "pattern": "org/{org}/alarms", "authority": "facilitq.alarm.read" },
+      { "pattern": "org/{org}/{kind}" },
+      { "pattern": "org/{org}/blocked", "authority": "nobody.has.this" },
+      { "pattern": "user/{user}/inbox" },
+      { "pattern": "status" }
+    ],
+    "callers": {
+      "reader": { "userId": "0b7d2c1e-5f4a-4e3b-8c2d-1a0b9c8d7e6f", "organizationId": "6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f", "authorities": ["facilitq.alarm.read"] },
+      "plain": { "userId": "1c8e3d2f-6a5b-4f4c-9d3e-2b1a0d9e8f7a", "organizationId": "6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f", "authorities": [] },
+      "platform": { "userId": "2d9f4e3a-7b6c-4a5d-8e4f-3c2b1e0f9a8b", "organizationId": null, "authorities": ["facilitq.alarm.read"] }
+    },
+    "cases": [
+      { "caller": "reader", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms", "allowed": true, "why": "authority and own organisation" },
+      { "caller": "plain", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms", "allowed": false, "why": "the more specific pattern decides and needs the authority" },
+      { "caller": "reader", "topic": "org/9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a/alarms", "allowed": false, "why": "another organisation" },
+      { "caller": "plain", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/work-orders", "allowed": true, "why": "{kind} pattern, any signed-in member" },
+      { "caller": "reader", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/blocked", "allowed": false, "why": "authority missing" },
+      { "caller": "reader", "topic": "org/6F1C0E4A-3B2D-4C8E-9F10-2A3B4C5D6E7F/alarms", "allowed": false, "why": "upper-case id is not the organisation" },
+      { "caller": "platform", "topic": "org/6f1c0e4a-3b2d-4c8e-9f10-2a3b4c5d6e7f/alarms", "allowed": false, "why": "no organisation" },
+      { "caller": "reader", "topic": "user/0b7d2c1e-5f4a-4e3b-8c2d-1a0b9c8d7e6f/inbox", "allowed": true, "why": "own user" },
+      { "caller": "plain", "topic": "user/0b7d2c1e-5f4a-4e3b-8c2d-1a0b9c8d7e6f/inbox", "allowed": false, "why": "someone else's" },
+      { "caller": "platform", "topic": "status", "allowed": true, "why": "no variables, no authority" },
+      { "caller": "reader", "topic": "undeclared/topic", "allowed": false, "why": "no pattern matches" }
+    ]
+  }
+}
