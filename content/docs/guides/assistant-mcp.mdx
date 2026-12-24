@@ -1,6 +1,6 @@
 ---
 title: Assistant MCP server
-description: Java and Node. egradx-assistant-mcp serves the assistant's read tools to outside agents over the Model Context Protocol — the same tools, permissions and audit as the in-app panel, as the caller, off until both the application and the organization turn it on.
+description: Java, Node and Python. egradx-assistant-mcp serves the assistant's read tools to outside agents over the Model Context Protocol — the same tools, permissions and audit as the in-app panel, as the caller, off until both the application and the organization turn it on.
 ---
 
 <Parity id="assistant.mcp" />
@@ -15,11 +15,11 @@ People increasingly work from an agent of their own (Claude Desktop, an IDE, an 
 - **Streamable HTTP, stateless:** one `POST` path, no session pinned to an instance, so it works behind nginx and on several instances.
 - **Off twice by default:** the application turns the endpoint on, and each organization's administrator decides whether its people may use it.
 
-It is a Java module of its own, `egradx-assistant-mcp` (`com.egradx:egradx-assistant-mcp`), on the official MCP Java SDK, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-assistant-mcp`, on the official `@modelcontextprotocol/sdk`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. The rules are `contracts/assistant/README.md` (section 14) and the `mcp` operation in `contracts/openapi/assistant.yaml`.
+It is a Java module of its own, `egradx-assistant-mcp` (`com.egradx:egradx-assistant-mcp`), on the official MCP Java SDK, added 2026-12-23; a Node package, `@babulvaibhav/egradx-assistant-mcp`, on the official `@modelcontextprotocol/sdk`; and a Python package, `egradx-assistant-mcp` (imported as `egradx.assistant_mcp`), with its own JSON-RPC handling on the official `mcp-types`; the last two added 2026-12-24. All three are in the repository and arrive with the next republish. The rules are `contracts/assistant/README.md` (section 14) and the `mcp` operation in `contracts/openapi/assistant.yaml`.
 
 ## Add it
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -55,6 +55,23 @@ api.use(mcpRoutes(assistant, { callsPerMinute: 60, serverName: 'orders-app' }));
 Mounting `mcpRoutes` is `enabled`. Its options are `path` (`/egradx/assistant/mcp`), `callsPerMinute` (60), `maxRequestBytes` (1 MiB) and `serverName` (`egradx-assistant`; Java uses `spring.application.name`). Mount it before any JSON body parser of your own: it admits the caller first, then reads the body itself.
 
 </Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-assistant-mcp
+```
+
+```python title="main.py"
+from egradx.assistant.fastapi import AssistantCallMarker
+from egradx.assistant_mcp.fastapi import mcp_routes
+
+app.add_middleware(AssistantCallMarker, assistant=assistant)   # inside install_egradx, once the caller is known
+app.include_router(mcp_routes(assistant, calls_per_minute=60, server_name="orders-app"))
+```
+
+Including `mcp_routes` is `enabled`. Its keywords are `path` (`/egradx/assistant/mcp`), `calls_per_minute` (60), `max_request_bytes` (1 MiB) and `server_name` (`egradx-assistant`; Java uses `spring.application.name`).
+
+</Tab>
 </Languages>
 
 Then an organization's administrator turns it on for the organization: `mcpEnabled: true` in `PUT /egradx/assistant/organizations/{orgId}/settings` (`egradx.assistant.manage`; migration V4 adds the column). The copy-in `assistant-settings` screen has no switch for it yet: add one to your settings page, or call the endpoint. The endpoint is `POST /egradx/assistant/mcp` under your base path (OIM: `/api/egradx/assistant/mcp`).
@@ -88,7 +105,7 @@ An unknown, hidden or confirm tool is `-32602`, the same answer for each, so an 
 
 ## Audit and limits
 
-- Every call is recorded as `assistant.tool.invoked` with `channel: "mcp"` and a call id `mcp_<uuid>`. A person's call carries the signed call marker, so the records your API writes show it **via assistant** (ref `mcp:<uuid>`); a service account's carries none.
+- Every call is recorded as `assistant.tool.invoked` with `channel: "mcp"` and a call id `mcp_<uuid>`. A person's call carries the signed call marker, so the records your API writes show it **via MCP** (`via: mcp`, ref `mcp:<uuid>`), in all three languages; a service account's carries none. The copy-in audit-log screen filters on it ("Via MCP") and labels such records "via MCP".
 - `egradx.assistant.mcp.calls-per-minute` (60) tool calls per caller per minute, counted in each process (no Redis needed); past it, JSON-RPC `-32029`.
 - Request bodies over `egradx.assistant.mcp.max-request-bytes` (1 MiB) are refused.
 - The routes are under `/egradx/assistant/**`, so the licence feature `egradx.assistant` covers them. No new error codes, permissions or audit actions.
@@ -107,18 +124,18 @@ Behind nginx, the endpoint is a plain JSON `POST`: no streaming settings are nee
 ## Guarantees and limits
 
 - **Never writes.** A write would need a confirmation that works outside the panel; until then MCP stays read-only.
-- **Not yet:** OAuth with consent for MCP clients; a distinct "via MCP" in the audit trail (it is `via=assistant` with an `mcp:` ref); Python.
+- **Not yet:** OAuth with consent for MCP clients.
 
 ## Differences between languages
 
-- **Turning it on:** Java with `egradx.assistant.mcp.enabled`; Node by mounting `mcpRoutes(assistant, options)`. Each organization still opts in with `mcpEnabled`, in both.
-- **The call marker:** in Node mount `assistantCallMarker(assistant)` from `@babulvaibhav/egradx-assistant/express` so a person's MCP calls carry the marker; Java wires it by itself.
-- **The server's name** in `initialize` is `serverName` in Node, `spring.application.name` in Java.
-- **Audit types:** Node's core and audit types don't list `via: 'mcp'` yet; the records are written the same, as in Java.
-- **The rate window** is per process in both; nothing is shared between instances.
-- **Python** has no port yet; it follows later.
+- **Turning it on:** Java with `egradx.assistant.mcp.enabled`; Node by mounting `mcpRoutes(assistant, options)`; Python by including `mcp_routes(assistant, …)`. Each organization still opts in with `mcpEnabled`, in all three.
+- **The call marker:** in Node mount `assistantCallMarker(assistant)` from `@babulvaibhav/egradx-assistant/express`, in Python add the `AssistantCallMarker` middleware, so a person's MCP calls carry the marker; Java wires it by itself.
+- **The server's name** in `initialize` is `serverName` in Node, `server_name` in Python, `spring.application.name` in Java.
+- **Audit:** `mcp` is a via of its own in every language's core and audit (Node and Python since 2026-12-24), so MCP calls are labelled "via MCP" everywhere.
+- **The rate window** is per process in all three; nothing is shared between instances.
+- **Python's framing** is its own, as Java's is: the official Python SDK runs its stateless transport only inside an application-lifespan task group and answers `initialize` itself, so the package handles JSON-RPC directly; clients see the same answers and status codes.
 
 ## See also
 
-- [Recipe: expose your app's tools over MCP](/docs/recipes/expose-your-apps-tools-over-mcp) · [Node API](/docs/reference/node/egradx-assistant-mcp)
+- [Recipe: expose your app's tools over MCP](/docs/recipes/expose-your-apps-tools-over-mcp) · [Node API](/docs/reference/node/egradx-assistant-mcp) · [Python API](/docs/reference/python/egradx-assistant-mcp)
 - [The assistant](/docs/guides/assistant) · [Assistant knowledge](/docs/guides/assistant-knowledge) · [Service accounts](/docs/guides/service-accounts) · [HTTP: assistant](/docs/reference/http/assistant)

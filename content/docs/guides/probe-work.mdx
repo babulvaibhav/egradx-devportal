@@ -230,6 +230,64 @@ How it differs from a person's send:
 
 Registering a script works the same way: `register(organizationId, …)`. The [recipe](/docs/recipes/ship-probe-scripts-with-your-app#4-send-work-from-your-own-code) has OIM's code in all three languages.
 
+### Checking work before it is sent
+
+Your application can check every send, whoever sends it: an administrator through the admin API, your own code, or a pack's **Try it** (in all three languages since 2026-12-24, in the repository). Each check runs in the order added, after the service's own checks of the cluster, probe and script and once the script's needs are known, **before anything is stored**. Return to let the work go; throw to refuse it: an EGRADX error is answered as such (an `AuthorizationException` is 403 with its code), and nothing is sent. A check sees who sends (`caller`), the organization, the cluster, the request, the script's `needs` (such as `bacnet.write`) and `fromApplication`, true for your own code's sends.
+
+<Languages>
+<Tab value="Java">
+
+```java
+@Bean
+EgradxProbeWorkCheck writesFromTheAppOnly() {
+  return sending -> {
+    if (sending.needs().contains("bacnet.write") && !sending.fromApplication()) {
+      throw new AuthorizationException("Writes are sent by the application only", "ACME_WRITE_REFUSED");
+    }
+  };
+}
+```
+
+Every `EgradxProbeWorkCheck` bean runs, in bean order; `EgradxProbeWorkCheck.Sending` carries `caller()`, `organizationId()`, `clusterId()`, `request()`, `needs()` and `fromApplication()`.
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { AuthorizationException } from '@babulvaibhav/egradx-core';
+import type { EgradxProbeWorkCheck } from '@babulvaibhav/egradx-probe-service';
+
+const writesFromTheAppOnly: EgradxProbeWorkCheck = (sending) => {
+  if (sending.needs.includes('bacnet.write') && !sending.fromApplication) {
+    throw new AuthorizationException('Writes are sent by the application only', 'ACME_WRITE_REFUSED');
+  }
+};
+const probes = createProbeService({ prisma, auth: egradx.auth, passphrase, workChecks: [writesFromTheAppOnly] });
+// or later: probes.work.addCheck(writesFromTheAppOnly)
+```
+
+A check may be async. It gets an `EgradxProbeWorkSending`.
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.core import AuthorizationException
+from egradx.probe_service import WorkSending
+
+def writes_from_the_app_only(sending: WorkSending) -> None:
+    if "bacnet.write" in sending.needs and not sending.from_application:
+        raise AuthorizationException("Writes are sent by the application only", "ACME_WRITE_REFUSED")
+
+probes = EgradxProbeService(engine, auth, options, work_checks=[writes_from_the_app_only])
+# or later: probes.work.add_check(writes_from_the_app_only)
+```
+
+A plain function or a coroutine function (`EgradxProbeWorkCheck`).
+
+</Tab>
+</Languages>
+
 ## Standard or lightweight
 
 The two kinds differ only when no suitable probe is connected:

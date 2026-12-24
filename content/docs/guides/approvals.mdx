@@ -303,7 +303,7 @@ Node and Python take them in code, with no environment variables:
 ## Differences between languages
 
 - **Wiring.** Java turns it on with `egradx.approvals.enabled` and finds handlers, events, egradx-auth and the scheduler by itself. Node and Python build it with `createApprovals` / `create_approvals`, pass handlers, the approver directory (`authApproverDirectory(auth, prisma)` / `auth_approver_directory(auth)`) and the events publisher, mount the routes, and give the sweep job to the scheduler. Without a directory, role approvers match no one.
-- **App roles (`app:role`) are Java only.** The Node and Python egradx-auth have no app-role grants yet, so their directories resolve organization roles by name only.
+- **App roles (`app:role`)** work in all three (Node and Python since 2026-12-24): egradx-auth's directory (`authApproverDirectory` / `auth_approver_directory`) adds `app:roleName` for each of a member's app grants (`auth.apps.listGrants` / `auth.apps.list_grants`) beside their organization role's name. With an older egradx-auth that has no `apps`, only organization roles match.
 - **Amounts** are exact everywhere: `BigDecimal` in Java, decimal text in Node, `Decimal` in Python. On the wire they are JSON numbers with the exact digits.
 - **Reading a request in Node** uses other names than the builder (`requester`, `titleText`, `money`, `values`, `expiresAtTime`), because a JavaScript method and getter can't share a name. Python keeps Java's names: `request.title()` reads, `request.title("x")` sets.
 - **Durations** are `Duration` in Java; ISO-8601 text or milliseconds in Node; the same or a `timedelta` in Python.

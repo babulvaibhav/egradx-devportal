@@ -259,8 +259,10 @@ case (`max_attempts`, `retry_delays`, …). Durations are ISO-8601 (`PT15S`), Sp
   egradx-events as handlers.
 - **Inbound verification** is `@EgradxSignedWebhook` in Java, `signedWebhook` middleware in Node, a `signed_webhook`
   dependency in Python.
-- **Replays:** Node's and Python's egradx-events have no replay, so a replayed event is re-queued as a redelivery only
-  when you pass `isReplay` / `is_replay`.
+- **Replays:** in every language a replayed event ([events replay](/docs/guides/events#replay)) is queued again as a
+  redelivery: Java reads `EgradxEventDispatcher.isReplay()`, Node and Python read egradx-events' `isReplay()` /
+  `is_replay()` by default (since 2026-12-24, so `@babulvaibhav/egradx-webhooks` and `egradx-webhooks` now depend on
+  egradx-events, as Java's depends on egradx-platform-events). The `isReplay` / `is_replay` option still overrides it.
 - **The delivery log's errors** carry Java's exception names in every language (`ConnectException: …`); the text after
   the name is Node's or Python's own.
 - **Numbers in Python event data** are written by Python's `json`: very large or small floats read `1e+20` where Java

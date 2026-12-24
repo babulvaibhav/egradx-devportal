@@ -653,6 +653,41 @@ ship(records): Promise<void>;
 
 ***
 
+### EgradxMetricCatalog
+
+The registry of names (metrics.json).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-description"></a> `description` | `string` |
+| <a id="property-metrics"></a> `metrics` | [`EgradxMetricEntry`](#egradxmetricentry)[] |
+| <a id="property-recordingrules"></a> `recordingRules` | `string`[] |
+| <a id="property-slos"></a> `slos` | `object`[] |
+| <a id="property-slowindows"></a> `sloWindows` | `string`[] |
+| <a id="property-version"></a> `version` | `number` |
+
+***
+
+### EgradxMetricEntry
+
+One meter in the registry of names (metrics.json `metrics`).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-description-1"></a> `description` | `string` | - |
+| <a id="property-labels"></a> `labels` | `string`[] | - |
+| <a id="property-module"></a> `module` | `string` | - |
+| <a id="property-name"></a> `name` | `string` | The OpenTelemetry / Micrometer name, such as `egradx.auth.login`. |
+| <a id="property-prometheus"></a> `prometheus` | `string`[] | The Prometheus series it is scraped as (Micrometer's naming). |
+| <a id="property-tags"></a> `tags` | `string`[] | - |
+| <a id="property-type"></a> `type` | `string` | `counter`, `gauge`, `timer` or another platform type. |
+
+***
+
 ### EgradxMetrics
 
 Counters, gauges and timers for what has no natural span: messages given up on, the size of a backlog, open
@@ -937,6 +972,20 @@ Runs `fn` inside this observation's span and the request id's logging context.
 
 `T`
 
+***
+
+### EgradxTimerView
+
+A view for @opentelemetry/sdk-metrics' MeterProvider (`views`), as its ViewOptions take it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-instrumentname"></a> `instrumentName` | `string` |
+| <a id="property-metername"></a> `meterName` | `string` |
+| <a id="property-name-1"></a> `name` | `string` |
+
 ## Variables
 
 ### EgradxTagRules
@@ -1169,6 +1218,83 @@ The current logging context's values.
 
 ***
 
+### metricCatalog()
+
+```ts
+function metricCatalog(): EgradxMetricCatalog;
+```
+
+The registry of names, parsed.
+
+#### Returns
+
+[`EgradxMetricCatalog`](#egradxmetriccatalog)
+
+***
+
+### operationsDir()
+
+```ts
+function operationsDir(): string;
+```
+
+Where the files are: `operations/` in the installed package, else contracts/observability in this repository (a
+workspace checkout before the copy ran).
+
+#### Returns
+
+`string`
+
+***
+
+### operationsFiles()
+
+```ts
+function operationsFiles(): Record<string, string>;
+```
+
+Every file's text, by relative path, in a stable order.
+
+#### Returns
+
+`Record`\<`string`, `string`\>
+
+***
+
+### operationsPaths()
+
+```ts
+function operationsPaths(): string[];
+```
+
+The files' paths, relative and with forward slashes: metrics.json, grafana/egradx-*.json, prometheus/*.yaml.
+
+#### Returns
+
+`string`[]
+
+***
+
+### operationsResource()
+
+```ts
+function operationsResource(path): string;
+```
+
+One file's text, by its relative path (`grafana/egradx-auth.json`).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `path` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
 ### otelMetrics()
 
 ```ts
@@ -1186,6 +1312,25 @@ EgradxMetrics over OpenTelemetry: the given meter provider, or the global one th
 #### Returns
 
 [`EgradxMetrics`](#egradxmetrics)
+
+***
+
+### prometheusTimerViews()
+
+```ts
+function prometheusTimerViews(): EgradxTimerView[];
+```
+
+Views that give every egradx timer in the registry its unit in the name (`egradx.auth.login` becomes
+`egradx.auth.login.seconds`), for a service scraped through @opentelemetry/exporter-prometheus. That exporter writes
+the unit only as a `# UNIT` comment, so without these a timer is `egradx_auth_login_bucket`, not the
+`egradx_auth_login_seconds_bucket` the dashboards and SLO rules read (Micrometer's and Python's naming). Use them only
+with that exporter: an OTLP pipeline through the OpenTelemetry Collector already adds the unit, and would add it twice.
+The buckets (TIMER_BUCKETS) stay, as the timers advise them.
+
+#### Returns
+
+[`EgradxTimerView`](#egradxtimerview)[]
 
 ***
 
@@ -1214,3 +1359,23 @@ skipped; the values before are back once `fn` (and anything it awaits) is done.
 #### Returns
 
 `T`
+
+***
+
+### writeOperations()
+
+```ts
+function writeOperations(dir): string[];
+```
+
+Writes every file under `dir` (grafana/ and prometheus/ inside it), for Grafana provisioning and Prometheus' rule_files.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `dir` | `string` |
+
+#### Returns
+
+`string`[]

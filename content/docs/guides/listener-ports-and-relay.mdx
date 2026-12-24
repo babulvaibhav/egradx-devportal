@@ -1,6 +1,6 @@
 ---
 title: Listener ports and relay mode
-description: Ports a probe opens to take traffic in, set per probe in the app and claimed by capability packs; and relay mode, where a probe in a DMZ carries the calls of probes on inner networks that can't reach the hub — over its own outbound connection, unable to read what it carries.
+description: In Java, Node and Python hubs. Ports a probe opens to take traffic in, set per probe in the app and claimed by capability packs; and relay mode, where a probe in a DMZ carries the calls of probes on inner networks that can't reach the hub — over its own outbound connection, unable to read what it carries.
 ---
 
 <Parity id="probe.relay" />
@@ -12,7 +12,9 @@ Probes connect **out** to the hub and never listen, which keeps them easy to put
 - **Listener ports.** Syslog and NetFlow sent to a probe, a camera's push events, a building controller's notifications. An administrator sets each port in the app, per probe; the probe opens only those, and a [capability pack](/docs/guides/capability-packs) only claims a port by name and handles what arrives.
 - **Relay mode.** A probe on an inner network may have no route to the hub, while a probe in the DMZ does. Turn relay mode on for the DMZ probe and point the inner probes at it: it passes their calls to the hub, unchanged, over its own outbound connection. The hub gets no new inbound port and no new kind of trust.
 
-Both are in [the probe service](/docs/guides/probes) in Java and the probe program, added 2026-12-23 and built in the repository (Node and Python hubs apply the migration but send no plans yet, so their probes see no ports). The wire rules are `contracts/probe/README.md`, "Listener ports and relay mode"; the shared checks (names, owners, ports, addresses, CIDR blocks, clashes) are pinned by `contracts/test-vectors/probe-listeners.json`.
+Both are in [the probe service](/docs/guides/probes) of every language: Java's hub since 2026-12-23 and the Node and Python hubs since 2026-12-24, in the repository and arriving with the next republish of the packages.
+
+The probe's side is in the probe program, built in the repository and distributed by your EGRADX contact or team, not in a package registry ([hand out the probe installer](/docs/recipes/hand-out-the-probe-installer)). A probe sees no difference between the three hubs. The wire rules are `contracts/probe/README.md`, "Listener ports and relay mode"; the shared checks (names, owners, ports, addresses, CIDR blocks, clashes) are pinned by `contracts/test-vectors/probe-listeners.json`.
 
 ## How it works
 
@@ -45,7 +47,7 @@ Content-Type: application/json
 
 Changing the sources or limits applies in place, losing no traffic; changing the port, address, protocol or owner closes and reopens it. `DELETE .../listeners/{name}` removes one (204). Both need `egradx.probe.manage`; `GET /egradx/probe/probes/{probeId}/network` (`egradx.probe.view`) shows every port with its state (`open`, `waiting`, `failed`, `off_here`, `pending`, `disabled`, `unsupported`), counts, the relay and the probes connected through it, and a `note` when something needs a person. A port that can't open is retried every 15 seconds and reported `failed` with an `errorCode` (`in_use`, `needs_rights`, `no_such_address`, `not_owner`, `other`) and words with the next step, such as "pick a port above 1024".
 
-There is no copy-in screen for these endpoints yet: add them to your probe page, or call them.
+There is no copy-in screen for these endpoints yet: add them to your probe page, or call them. From your own code, the same calls are Java's `EgradxProbeNetwork` bean, Node's `probes.network` (`view`, `putListener`, `removeListener`, `putRelay`) and Python's `probes.network` (`view`, `put_listener`, `remove_listener`, `put_relay`); `probes.network` is `null` / `None` when the network setting is off.
 
 ## Relay mode
 
@@ -83,15 +85,21 @@ An inner probe shows the first two as **needs attention** (an administrator must
 
 ## Settings
 
-On the hub (`egradx.probe.network.*`):
+On the hub: Java `egradx.probe.network.*`, Node `createProbeService({ network: { … } })`, Python `ProbeOptions(network=ProbeNetworkSettings(…))`:
 
-| Key | Default | What it does |
-|---|---|---|
-| `enabled` | `true` | the API, plans and relayed calls; off refuses every relayed call and sends no plans |
-| `max-listeners-per-probe` | `16` | ports per probe, the relay included |
-| `max-relay-probes` | `500` | the most probes an administrator may let one relay carry |
+| Java key | Node | Python | Default | What it does |
+|---|---|---|---|---|
+| `enabled` | `enabled` | `enabled` | `true` | the API, plans and relayed calls; off refuses every relayed call, sends no plans and mounts no routes |
+| `max-listeners-per-probe` | `maxListenersPerProbe` | `max_listeners_per_probe` | `16` | ports per probe, the relay included |
+| `max-relay-probes` | `maxRelayProbes` | `max_relay_probes` | `500` | the most probes an administrator may let one relay carry |
 
 On the probe, the machine's owner can refuse both ([settings](/docs/guides/probe-program#settings)): `EGRADX_PROBE_CLIENT_NETWORK_LISTENERS=false` keeps every pack port shut and `EGRADX_PROBE_CLIENT_NETWORK_RELAY=false` refuses relay mode; the app then shows them as `off_here`.
+
+## Differences between languages
+
+- **None on the wire:** the routes, plans, relay checks, codes and audit actions are the same in Java, Node and Python, pinned by `contracts/test-vectors/probe-listeners.json` (Node `checkListener`, `listenersClash`, `sourceAllowed`; Python `check_listener`, `listeners_clash`, `source_allowed`).
+- **Where the relay check runs:** Java in a gRPC interceptor; Node and Python in the gateway before each handler, keeping the relay in AsyncLocalStorage or a context variable. The order and answers are the same: a refused relay call fails before anything else.
+- **The relay itself** (the listener in the DMZ) is part of the probe program, which is Java only and the same whatever the hub's language.
 
 ## For pack authors
 

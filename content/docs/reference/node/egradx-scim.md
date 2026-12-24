@@ -1150,16 +1150,23 @@ its `auth` as it is.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-apps"></a> `apps?` | `object` | egradx-auth's app service: groups mapped to app roles give them (docs/auth/app-roles.md). Absent: app roles refused. |
+| `apps.listGrants` | `Promise`\<readonly `object`[]\> | - |
+| `apps.removeGrant` | `Promise`\<`void`\> | - |
+| `apps.setGrant` | `Promise`\<`unknown`\> | - |
 | <a id="property-grants"></a> `grants?` | `object` | egradx-auth's grant rule; absent: not checked. |
 | `grants.requireWithinMember` | `Promise`\<`void`\> | - |
 | `grants.requireWithinRole` | `Promise`\<`void`\> | - |
 | <a id="property-roles"></a> `roles` | `object` | - |
 | `roles.assignRoleToUser` | `Promise`\<`void`\> | - |
+| `roles.authorityNamesForRole?` | `Promise`\<`Iterable`\<`string`, `any`, `any`\>\> | - |
 | `roles.createRole` | `Promise`\<`RoleLike`\> | - |
 | `roles.getRole` | `Promise`\<`RoleLike`\> | - |
 | `roles.listRoles` | `Promise`\<`RoleLike`[]\> | - |
 | `roles.removeUserFromOrganization` | `Promise`\<`void`\> | - |
 | `roles.resolveRoleId` | `Promise`\<`string` \| `undefined`\> | - |
+| <a id="property-runas"></a> `runAs?` | `object` | egradx-auth's runAs: an app-role change runs as the system caller `scim` holding exactly the permissions involved. |
+| `runAs.system` | `T` | - |
 | <a id="property-users"></a> `users` | `object` | - |
 | `users.createUser` | `Promise`\<\{ `id`: `string`; \}\> | - |
 | `users.updateUser` | `Promise`\<`unknown`\> | - |

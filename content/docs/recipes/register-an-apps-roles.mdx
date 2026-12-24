@@ -1,11 +1,11 @@
 ---
 title: Register an app's roles
-description: Java. Declare an app's permissions and default roles in a manifest, register it with the identity service, and give members a role in the app.
+description: Java, Node and Python. Declare an app's permissions and default roles in a manifest, register it with the identity service, and give members a role in the app.
 ---
 
 <Parity id="identity.app-roles" />
 
-On a platform with one identity service and several apps, each app registers its permissions and the roles every organization starts with. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, arriving with the next republish.
+On a platform with one identity service and several apps, each app registers its permissions and the roles every organization starts with. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, Node and Python since 2026-12-24; all arrive with the next republish. The endpoints are the same in all three.
 
 ## 1. Write the manifest
 
@@ -34,6 +34,9 @@ On a platform with one identity service and several apps, each app registers its
 
 **From the app service, at start-up** (client mode): a service account of the platform organization whose role holds `egradx.app.register`, and its key in the environment:
 
+<Languages>
+<Tab value="Java">
+
 ```yaml title="application.yml"
 egradx:
   security:
@@ -44,6 +47,32 @@ egradx:
         manifest: classpath:egradx-app.json
         key: ${FACILITQ_REGISTRATION_KEY}
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const clientMode = createClientMode({
+  issuerUri: process.env.IDENTITY_ISSUER!, app: 'facilitq',
+  registration: { manifest: './egradx-app.json', key: process.env.FACILITQ_REGISTRATION_KEY! },
+});
+await clientMode.start();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+client_mode = EgradxClientMode(os.environ["IDENTITY_ISSUER"], app="facilitq",
+                               registration=ClientModeRegistration(manifest="egradx-app.json",
+                                                                   key=os.environ["FACILITQ_REGISTRATION_KEY"]))
+await client_mode.start()      # in the lifespan
+```
+
+</Tab>
+</Languages>
+
+**Or in the identity service itself**, when it is the one declaring the app: an `EgradxAppManifest` bean (Java), `appManifests: [manifest]` in `createAuth` (Node), `AuthOptions(app_manifests=[manifest])` (Python); each manifest names its `key`, and is registered at start-up.
 
 **Or by hand**, from a release script:
 
@@ -66,13 +95,40 @@ This needs `egradx.user.manage`, and the administrator must hold every permissio
 
 ## 4. Check the permission in the app
 
+<Languages>
+<Tab value="Java">
+
 ```java title="WorkOrderController.java"
 @PreAuthorize("hasAuthority('facilitq.work-order.manage')")
 @PostMapping("/work-orders")
 WorkOrder create(@RequestBody NewWorkOrder body) { ... }
 ```
 
-In client mode the caller's authorities include their organization role's and their role's in `facilitq`.
+</Tab>
+<Tab value="Node">
+
+```ts
+app.post('/work-orders', requireAuthenticated(), async (req, res) => {
+  if (!clientCallerHas(currentUser() as EgradxClientCaller, 'facilitq.work-order.manage')) throw new AuthorizationException();
+  // …
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+@app.post("/work-orders", dependencies=[Depends(require_authenticated)])
+async def create_work_order(body: NewWorkOrder):
+    if not signed_in_user().has("facilitq.work-order.manage"):
+        raise AuthorizationException()
+    ...
+```
+
+</Tab>
+</Languages>
+
+In client mode the caller's authorities include their organization role's and their role's in `facilitq`. A service that runs egradx-auth in-process and is itself the app sets `egradx.auth.app-key` (Node `appKey`, Python `app_key`) for the same.
 
 ## Rules
 

@@ -103,7 +103,7 @@ new EgradxFileException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -112,10 +112,14 @@ new EgradxFileException(
 | <a id="property-code"></a> `code` | `readonly` | `Code` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) |
 | <a id="property-details"></a> `details` | `readonly` | `unknown` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`details`](/docs/reference/node/egradx-sdk) |
 | <a id="property-status"></a> `status` | `readonly` | `number` | `undefined` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`status`](/docs/reference/node/egradx-sdk) |
+| <a id="property-file_checksum_mismatch"></a> `FILE_CHECKSUM_MISMATCH` | `readonly` | `"FILE_CHECKSUM_MISMATCH"` | `'FILE_CHECKSUM_MISMATCH'` | A staged file whose SHA-256 is not the one expected; nothing was kept. A 422. | - |
 | <a id="property-file_empty"></a> `FILE_EMPTY` | `readonly` | `"FILE_EMPTY"` | `'FILE_EMPTY'` | - | - |
+| <a id="property-file_lock_unsupported"></a> `FILE_LOCK_UNSUPPORTED` | `readonly` | `"FILE_LOCK_UNSUPPORTED"` | `'FILE_LOCK_UNSUPPORTED'` | A lock the store cannot enforce while it must, or a bucket without object lock. A 409. | - |
+| <a id="property-file_locked"></a> `FILE_LOCKED` | `readonly` | `"FILE_LOCKED"` | `'FILE_LOCKED'` | A file under a retention or legal hold: `details.retainUntil`, `details.legalHold`. A 409. | - |
 | <a id="property-file_part_checksum_mismatch"></a> `FILE_PART_CHECKSUM_MISMATCH` | `readonly` | `"FILE_PART_CHECKSUM_MISMATCH"` | `'FILE_PART_CHECKSUM_MISMATCH'` | A part whose bytes do not match the SHA-256 sent with it. A 400. | - |
 | <a id="property-file_part_invalid"></a> `FILE_PART_INVALID` | `readonly` | `"FILE_PART_INVALID"` | `'FILE_PART_INVALID'` | A part with a number outside the upload, or not the size it must be. A 400. | - |
 | <a id="property-file_rejected"></a> `FILE_REJECTED` | `readonly` | `"FILE_REJECTED"` | `'FILE_REJECTED'` | - | - |
+| <a id="property-file_staging_not_found"></a> `FILE_STAGING_NOT_FOUND` | `readonly` | `"FILE_STAGING_NOT_FOUND"` | `'FILE_STAGING_NOT_FOUND'` | No such staged file: not the caller's, discarded, or past its expiry. A 404. | - |
 | <a id="property-file_storage_unavailable"></a> `FILE_STORAGE_UNAVAILABLE` | `readonly` | `"FILE_STORAGE_UNAVAILABLE"` | `'FILE_STORAGE_UNAVAILABLE'` | - | - |
 | <a id="property-file_too_large"></a> `FILE_TOO_LARGE` | `readonly` | `"FILE_TOO_LARGE"` | `'FILE_TOO_LARGE'` | - | - |
 | <a id="property-file_type_not_allowed"></a> `FILE_TYPE_NOT_ALLOWED` | `readonly` | `"FILE_TYPE_NOT_ALLOWED"` | `'FILE_TYPE_NOT_ALLOWED'` | - | - |
@@ -147,7 +151,8 @@ new EgradxFileService(
    scanners, 
    observations, 
    log, 
-   now?
+   now?, 
+   extras?
 ): EgradxFileService;
 ```
 
@@ -163,6 +168,7 @@ new EgradxFileService(
 | `observations` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) |
 | `log` | `EgradxFileServiceLog` |
 | `now` | () => `Date` |
+| `extras` | [`EgradxFileServiceExtras`](#egradxfileserviceextras) |
 
 ###### Returns
 
@@ -240,7 +246,8 @@ Refuses with FILE_UPLOAD_INCOMPLETE (details.missingParts), FILE_UPLOAD_EXPIRED,
 delete(caller, fileId): Promise<void>;
 ```
 
-NotFoundException when there is no such file; AuthorizationException when the caller may not delete it.
+Deletes a file. A system caller may delete any file of its organization. NotFoundException when there is no such
+file; AuthorizationException when the caller may not delete it; FILE_LOCKED while a retention or legal hold keeps it.
 
 ###### Parameters
 
@@ -248,6 +255,51 @@ NotFoundException when there is no such file; AuthorizationException when the ca
 | ------ | ------ |
 | `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
 | `fileId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### deleteAsSystem()
+
+```ts
+deleteAsSystem(
+   organizationId, 
+   fileId, 
+   system
+): Promise<void>;
+```
+
+Deletes a file as the application itself, whatever the permissions and access policies say: for work no person asked
+for, such as a retention purge. A file under a retention or legal hold is still refused (FILE_LOCKED). Audited as the
+system named `system` (`egradx-retention`).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `fileId` | `string` |
+| `system` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### discard()
+
+```ts
+discard(caller, stagedId): Promise<void>;
+```
+
+Removes a staged file that will not be promoted; a no-op for one gone already. ValidationException for one promoted already.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `stagedId` | `string` |
 
 ###### Returns
 
@@ -291,6 +343,30 @@ What has arrived of an upload, so a client can send the rest. NotFoundException 
 
 `Promise`\<[`EgradxFileUploadDto`](#egradxfileuploaddto)\>
 
+##### legalHold()
+
+```ts
+legalHold(
+   caller, 
+   fileId, 
+   on
+): Promise<EgradxFileLockDto>;
+```
+
+Puts a file under a legal hold, or lifts it: held, it cannot be deleted whatever its retention. Refuses as retain.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `fileId` | `string` |
+| `on` | `boolean` |
+
+###### Returns
+
+`Promise`\<[`EgradxFileLockDto`](#egradxfilelockdto)\>
+
 ##### list()
 
 ```ts
@@ -314,6 +390,25 @@ The files attached to one record and readable by the caller, newest first, at mo
 ###### Returns
 
 `Promise`\<[`EgradxFileDto`](#egradxfiledto)[]\>
+
+##### lockOf()
+
+```ts
+lockOf(caller, fileId): Promise<EgradxFileLockDto>;
+```
+
+A file's lock.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `fileId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxFileLockDto`](#egradxfilelockdto)\>
 
 ##### open()
 
@@ -340,6 +435,34 @@ Opens a file's bytes, all of them or one range, or (with pre-signed downloads on
 ###### Returns
 
 `Promise`\<[`EgradxFileContent`](#egradxfilecontent)\>
+
+##### promote()
+
+```ts
+promote(
+   caller, 
+   stagedId, 
+   attachedType?, 
+   attachedId?
+): Promise<EgradxFileDto>;
+```
+
+Makes a staged file a file: its row is written in the caller's transaction (an egradxTransaction joined), so it exists
+if and only if that transaction commits, and after the commit its bytes move from the staging key to their own.
+Outside a transaction both happen at once. Promoting a file promoted already answers it again.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) | - |
+| `stagedId` | `string` | - |
+| `attachedType?` | `string` \| `null` | the record it belongs to, with `attachedId`, if not given when it was staged; null keeps what was given then. FILE_STAGING_NOT_FOUND: not the caller's, discarded, or past its expiry |
+| `attachedId?` | `string` \| `null` | - |
+
+###### Returns
+
+`Promise`\<[`EgradxFileDto`](#egradxfiledto)\>
 
 ##### putPart()
 
@@ -427,6 +550,82 @@ Replaces the caller's profile photo; the earlier one is deleted. Returns the new
 
 `Promise`\<[`EgradxFileDto`](#egradxfiledto)\>
 
+##### retain()
+
+```ts
+retain(
+   caller, 
+   fileId, 
+   mode, 
+   retainUntil
+): Promise<EgradxFileLockDto>;
+```
+
+Keeps a file from deletion until `retainUntil`: by this library always, and by the store itself on S3 with object
+lock. A retention may be extended, never shortened, and COMPLIANCE never relaxed to GOVERNANCE. AuthorizationException
+without egradx.file.lock; FILE_LOCK_UNSUPPORTED when the store cannot enforce it and objectLock.requireStorage is on,
+or the S3 bucket has no object lock; FILE_STORAGE_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `fileId` | `string` |
+| `mode` | [`EgradxRetentionMode`](#egradxretentionmode) |
+| `retainUntil` | `Date` |
+
+###### Returns
+
+`Promise`\<[`EgradxFileLockDto`](#egradxfilelockdto)\>
+
+##### setFileEvents()
+
+```ts
+setFileEvents(fileEvents): void;
+```
+
+Where stored and deleted files are published (egradx-events); undefined for nowhere. As Java's setFileEvents.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `fileEvents` | [`EgradxFileEvents`](#egradxfileevents) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### stage()
+
+```ts
+stage(
+   caller, 
+   upload, 
+   stage?
+): Promise<EgradxStagedFileDto>;
+```
+
+Writes a file to a staging key, before the transaction that records what it belongs to: its bytes are streamed,
+hashed and (with encryption on) encrypted on the way, and checked by the scanners. Promote it in that transaction, or
+discard it; one left alone is removed after `staging.ttlMs` (24 hours). The staging row commits at once, whatever
+becomes of the caller's transaction. Refuses with FILE_TOO_LARGE (over staging.maxSize), FILE_TYPE_NOT_ALLOWED,
+FILE_EMPTY, FILE_CHECKSUM_MISMATCH, FILE_REJECTED, FILE_STORAGE_UNAVAILABLE; AuthorizationException without
+egradx.file.write (or the record's policy allowing it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxFileCaller`](#egradxfilecaller) |
+| `upload` | [`EgradxFileUpload`](#egradxfileupload) |
+| `stage` | [`EgradxStage`](#egradxstage) |
+
+###### Returns
+
+`Promise`\<[`EgradxStagedFileDto`](#egradxstagedfiledto)\>
+
 ##### startUpload()
 
 ```ts
@@ -446,6 +645,25 @@ file's id. Refuses with FILE_EMPTY, FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED and FI
 ###### Returns
 
 `Promise`\<[`EgradxFileUploadDto`](#egradxfileuploaddto)\>
+
+##### sweepStaging()
+
+```ts
+sweepStaging(limit): Promise<number>;
+```
+
+The clean-up's part for staging, up to `limit` staged files: finishes promotions that did not run after their commit,
+and removes staged files never promoted once past their expiry. Returns how many were finished or removed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `limit` | `number` |
+
+###### Returns
+
+`Promise`\<`number`\>
 
 ##### upload()
 
@@ -535,6 +753,36 @@ Removes `key`; nothing there is not an error.
 
 [`EgradxBlobStore`](#egradxblobstore).[`delete`](#delete-3)
 
+##### move()
+
+```ts
+move(
+   from, 
+   to, 
+   _size, 
+   _contentType
+): Promise<void>;
+```
+
+A rename on the same disk: a reader sees the file under one key or the other, never half of it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `from` | `string` |
+| `to` | `string` |
+| `_size` | `number` |
+| `_contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`move`](#move-2)
+
 ##### open()
 
 ```ts
@@ -592,6 +840,63 @@ Stores `size` bytes read from `content` under `key`, replacing anything there. O
 ###### Implementation of
 
 [`EgradxBlobStore`](#egradxblobstore).[`put`](#put-2)
+
+***
+
+### EgradxLockUnsupported
+
+A store's refusal to lock an object it cannot lock (Java's UnsupportedOperationException): FILE_LOCK_UNSUPPORTED.
+
+#### Extends
+
+- `Error`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxLockUnsupported(message?): EgradxLockUnsupported;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message?` | `string` |
+
+###### Returns
+
+[`EgradxLockUnsupported`](#egradxlockunsupported)
+
+###### Inherited from
+
+```ts
+Error.constructor
+```
+
+##### Constructor
+
+```ts
+new EgradxLockUnsupported(message?, options?): EgradxLockUnsupported;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message?` | `string` |
+| `options?` | `ErrorOptions` |
+
+###### Returns
+
+[`EgradxLockUnsupported`](#egradxlockunsupported)
+
+###### Inherited from
+
+```ts
+Error.constructor
+```
 
 ***
 
@@ -725,6 +1030,60 @@ Removes `key`; nothing there is not an error.
 ###### Implementation of
 
 [`EgradxBlobStore`](#egradxblobstore).[`delete`](#delete-3)
+
+##### legalHold()
+
+```ts
+legalHold(key, on): Promise<void>;
+```
+
+Puts `key` under a legal hold, or lifts it. Rejects with an EgradxLockUnsupported as `retain`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `on` | `boolean` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`legalHold`](#legalhold-2)
+
+##### move()
+
+```ts
+move(
+   from, 
+   to, 
+   _size, 
+   _contentType
+): Promise<void>;
+```
+
+A copy within the bucket, then a delete: the bytes never pass through the application. S3 copies at most 5 GB in one
+request, the largest resumable upload by default.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `from` | `string` |
+| `to` | `string` |
+| `_size` | `number` |
+| `_contentType` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`move`](#move-2)
 
 ##### open()
 
@@ -868,6 +1227,35 @@ Loads the AWS SDK and makes the client: fails if the SDK is not installed.
   `s3`: `__module`;
 \}\>
 
+##### retain()
+
+```ts
+retain(
+   key, 
+   mode, 
+   retainUntil
+): Promise<void>;
+```
+
+Keeps `key` from being deleted or overwritten until `retainUntil` (`GOVERNANCE` or `COMPLIANCE`, as S3 Object Lock).
+Rejects with an EgradxLockUnsupported when the store, or this bucket, cannot lock objects.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `mode` | `string` |
+| `retainUntil` | `Date` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`retain`](#retain-2)
+
 ##### startParts()
 
 ```ts
@@ -890,6 +1278,22 @@ S3's own multipart upload: parts go straight to the bucket, from any instance.
 ###### Implementation of
 
 [`EgradxBlobStore`](#egradxblobstore).[`startParts`](#startparts-1)
+
+##### supportsObjectLock()
+
+```ts
+supportsObjectLock(): boolean;
+```
+
+S3 Object Lock: the bucket must have been made with object lock (and so versioning) on.
+
+###### Returns
+
+`boolean`
+
+###### Implementation of
+
+[`EgradxBlobStore`](#egradxblobstore).[`supportsObjectLock`](#supportsobjectlock-1)
 
 ## Interfaces
 
@@ -983,6 +1387,52 @@ Removes `key`; nothing there is not an error.
 | Parameter | Type |
 | ------ | ------ |
 | `key` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### legalHold()?
+
+```ts
+optional legalHold(key, on): Promise<void>;
+```
+
+Puts `key` under a legal hold, or lifts it. Rejects with an EgradxLockUnsupported as `retain`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `on` | `boolean` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### move()?
+
+```ts
+optional move(
+   from, 
+   to, 
+   size, 
+   contentType
+): Promise<void>;
+```
+
+Moves the `size` bytes under `from` to `to`, replacing anything there, and removes `from`. Optional: without it, a
+copy through the application then a delete (moveBlob below). Local disk renames; S3 copies within the bucket.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `from` | `string` |
+| `to` | `string` |
+| `size` | `number` |
+| `contentType` | `string` |
 
 ###### Returns
 
@@ -1094,6 +1544,31 @@ Stores part `number`, replacing an earlier copy of it; returns the store's tag f
 
 `Promise`\<`string` \| `null`\>
 
+##### retain()?
+
+```ts
+optional retain(
+   key, 
+   mode, 
+   retainUntil
+): Promise<void>;
+```
+
+Keeps `key` from being deleted or overwritten until `retainUntil` (`GOVERNANCE` or `COMPLIANCE`, as S3 Object Lock).
+Rejects with an EgradxLockUnsupported when the store, or this bucket, cannot lock objects.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `mode` | `string` |
+| `retainUntil` | `Date` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
 ##### startParts()?
 
 ```ts
@@ -1112,6 +1587,18 @@ Starts a file to be sent in parts and stored under `key`; returns the store's ha
 ###### Returns
 
 `Promise`\<`string` \| `null`\>
+
+##### supportsObjectLock()?
+
+```ts
+optional supportsObjectLock(): boolean;
+```
+
+Whether the store itself refuses to delete or overwrite a locked object (S3 Object Lock). Default false.
+
+###### Returns
+
+`boolean`
 
 ***
 
@@ -1170,15 +1657,17 @@ Who wants to do what, to which record. `fileId` is null when uploading or listin
 
 ### EgradxFileCaller
 
-Who is asking: who, in which organization, with which authorities.
+Who is asking: a person (or service account) in an organization with its authorities, or, with `system` set, the
+application itself (see systemFileCaller). As Java's EgradxFileService.Caller.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-authorities-1"></a> `authorities` | `ReadonlySet`\<`string`\> |
-| <a id="property-organizationid-1"></a> `organizationId` | `string` \| `null` \| `undefined` |
-| <a id="property-userid-1"></a> `userId` | `string` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-authorities-1"></a> `authorities` | `ReadonlySet`\<`string`\> | - |
+| <a id="property-organizationid-1"></a> `organizationId` | `string` \| `null` \| `undefined` | - |
+| <a id="property-system"></a> `system?` | `string` \| `null` | The name the audit trail gives a system caller (`egradx-retention`); absent or null for a person. |
+| <a id="property-userid-1"></a> `userId` | `string` \| `null` | The person; null for a system caller. |
 
 ***
 
@@ -1219,6 +1708,108 @@ A stored file, as the API answers it. `contentUrl`: where to download it, relati
 | <a id="property-sha256"></a> `sha256` | `string` |
 | <a id="property-size-1"></a> `size` | `number` |
 | <a id="property-uploadedby"></a> `uploadedBy` | `string` \| `null` |
+
+***
+
+### EgradxFileEvents
+
+Where file storage reports stored and deleted files (contracts/events/asyncapi.yaml), inside the transaction that writes
+the file's row. platformFileEvents(events) publishes them through @babulvaibhav/egradx-events. As Java's EgradxFileEvents.
+
+#### Methods
+
+##### deleted()
+
+```ts
+deleted(file, at): void | Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | [`EgradxFileDto`](#egradxfiledto) |
+| `at` | `Date` |
+
+###### Returns
+
+`void` \| `Promise`\<`void`\>
+
+##### stored()
+
+```ts
+stored(file): void | Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | [`EgradxFileDto`](#egradxfiledto) |
+
+###### Returns
+
+`void` \| `Promise`\<`void`\>
+
+***
+
+### EgradxFileKeys
+
+Seals and opens a file's own key with its organization's data key: egradx-secrets' envelope encryption. As Java's
+EgradxFileKeys; secretsFileKeys(secrets) makes one from @babulvaibhav/egradx-secrets.
+
+#### Methods
+
+##### open()
+
+```ts
+open(organizationId, sealed): Promise<Uint8Array<ArrayBufferLike>>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `sealed` | `string` |
+
+###### Returns
+
+`Promise`\<`Uint8Array`\<`ArrayBufferLike`\>\>
+
+##### seal()
+
+```ts
+seal(organizationId, fileKey): Promise<string>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `fileKey` | `Uint8Array` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+***
+
+### EgradxFileLockDto
+
+A file's lock: kept from deletion until `retainUntil`, and while under a legal hold. `storageEnforced`: the store itself
+refuses to delete it (S3 Object Lock), not only this library. As Java's EgradxFileLockDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-fileid-1"></a> `fileId` | `string` |
+| <a id="property-legalhold"></a> `legalHold` | `boolean` |
+| <a id="property-mode"></a> `mode` | [`EgradxRetentionMode`](#egradxretentionmode) \| `null` |
+| <a id="property-retainuntil"></a> `retainUntil` | `string` \| `null` |
+| <a id="property-storageenforced"></a> `storageEnforced` | `boolean` |
 
 ***
 
@@ -1275,6 +1866,20 @@ Why the file is refused, or undefined to keep it. `upload.open()` gives the stor
 
 ***
 
+### EgradxFileServiceExtras
+
+What the service may be given besides its settings.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-encryptionpolicy"></a> `encryptionPolicy?` | [`EgradxFileEncryptionPolicy`](#egradxfileencryptionpolicy) | Which organizations' files are encrypted; all of them without one. |
+| <a id="property-fileevents"></a> `fileEvents?` | [`EgradxFileEvents`](#egradxfileevents) | Where stored and deleted files are published; nowhere without one. |
+| <a id="property-keys"></a> `keys?` | [`EgradxFileKeys`](#egradxfilekeys) | Seals file keys (egradx-secrets); required when encryption is on. |
+
+***
+
 ### EgradxFileServiceSettings
 
 What the service needs to know of the settings.
@@ -1284,13 +1889,20 @@ What the service needs to know of the settings.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-allowedcontenttypes"></a> `allowedContentTypes` | readonly `string`[] | - |
+| <a id="property-encryption"></a> `encryption?` | `object` | Encrypt new files with per-organization keys (needs `keys`). Default false. |
+| `encryption.enabled` | `boolean` | - |
 | <a id="property-maxsize"></a> `maxSize` | `number` | - |
+| <a id="property-objectlock"></a> `objectLock?` | `object` | Refuse locks the storage cannot enforce. Default false. |
+| `objectLock.requireStorage` | `boolean` | - |
 | <a id="property-presigneddownloads"></a> `presignedDownloads` | `boolean` | - |
 | <a id="property-presignedttlms"></a> `presignedTtlMs` | `number` | - |
 | <a id="property-profilephoto"></a> `profilePhoto` | `object` | - |
 | `profilePhoto.contentTypes` | readonly `string`[] | - |
 | `profilePhoto.maxSize` | `number` | - |
 | <a id="property-resumable"></a> `resumable?` | [`EgradxResumableSettings`](#egradxresumablesettings) | Large files sent in parts; Java's defaults when absent: on, 8MB parts, 5GB at most, 24 hours. |
+| <a id="property-staging"></a> `staging?` | `object` | Staged files: largest (default 5GB) and how long one waits to be promoted (default 24 hours). |
+| `staging.maxSize` | `number` | - |
+| `staging.ttlMs` | `number` | - |
 
 ***
 
@@ -1362,6 +1974,40 @@ Where the S3-compatible store is, as Java's `egradx.files.s3.*`.
 
 ***
 
+### EgradxStage
+
+How a file is staged: what it will be, as for upload, and the SHA-256 it must have, when the caller knows it. The record
+it is attached to may be left to promote. As Java's EgradxFileService.Stage.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-attachedid-2"></a> `attachedId?` | `string` \| `null` |
+| <a id="property-attachedtype-3"></a> `attachedType?` | `string` \| `null` |
+| <a id="property-expectedsha256"></a> `expectedSha256?` | `string` \| `null` |
+| <a id="property-purpose-1"></a> `purpose?` | `string` \| `null` |
+
+***
+
+### EgradxStagedFileDto
+
+A file written to staging, not yet part of anything (docs/files/design.md, "Staging"). `id` is the id it will have.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-contenttype-3"></a> `contentType` | `string` |
+| <a id="property-encrypted"></a> `encrypted` | `boolean` |
+| <a id="property-expiresat-1"></a> `expiresAt` | `string` |
+| <a id="property-id-2"></a> `id` | `string` |
+| <a id="property-name-6"></a> `name` | `string` |
+| <a id="property-sha256-2"></a> `sha256` | `string` |
+| <a id="property-size-5"></a> `size` | `number` |
+
+***
+
 ### EgradxStartUpload
 
 A file to be sent in parts.
@@ -1370,12 +2016,44 @@ A file to be sent in parts.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-attachedid-2"></a> `attachedId?` | `string` \| `null` |
-| <a id="property-attachedtype-3"></a> `attachedType?` | `string` \| `null` |
-| <a id="property-contenttype-3"></a> `contentType` | `string` \| `null` \| `undefined` |
-| <a id="property-name-6"></a> `name` | `string` \| `null` \| `undefined` |
-| <a id="property-purpose-1"></a> `purpose?` | `string` \| `null` |
-| <a id="property-size-5"></a> `size` | `number` |
+| <a id="property-attachedid-3"></a> `attachedId?` | `string` \| `null` |
+| <a id="property-attachedtype-4"></a> `attachedType?` | `string` \| `null` |
+| <a id="property-contenttype-4"></a> `contentType` | `string` \| `null` \| `undefined` |
+| <a id="property-name-7"></a> `name` | `string` \| `null` \| `undefined` |
+| <a id="property-purpose-2"></a> `purpose?` | `string` \| `null` |
+| <a id="property-size-6"></a> `size` | `number` |
+
+***
+
+### EventPublisherLike
+
+What platformFileEvents needs of @babulvaibhav/egradx-events: its publish.
+
+#### Methods
+
+##### publish()
+
+```ts
+publish(
+   type, 
+   data, 
+   options?
+): Promise<unknown>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `data` | `object` |
+| `options?` | \{ `organizationId?`: `string` \| `null`; `subject?`: `string` \| `null`; \} |
+| `options.organizationId?` | `string` \| `null` |
+| `options.subject?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`unknown`\>
 
 ***
 
@@ -1386,7 +2064,7 @@ A file to be sent in parts.
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
 | <a id="property-multipartlimit"></a> `multipartLimit` | `readonly` | `number` | The largest upload the endpoints read: the larger of maxSize and profilePhoto.maxSize. |
-| <a id="property-profiles"></a> `profiles` | `readonly` | [`EgradxProfileService`](/docs/reference/node/egradx-sdk#egradxprofileservice) | - |
+| <a id="property-profiles"></a> `profiles` | `readonly` | \| [`EgradxProfileService`](/docs/reference/node/egradx-sdk#egradxprofileservice) \| `undefined` | egradx-auth's profiles; undefined without egradx-auth (no profile-photo endpoints then). |
 | <a id="property-service"></a> `service` | `readonly` | [`EgradxFileService`](#egradxfileservice) | - |
 | <a id="property-store-1"></a> `store` | `readonly` | [`EgradxBlobStore`](#egradxblobstore) | - |
 
@@ -1499,16 +2177,26 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | Property | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ |
 | <a id="property-allowedcontenttypes-1"></a> `allowedContentTypes?` | `string`[] | Content types that may be uploaded, such as `image/*` or `application/pdf`; empty (the default) allows any. | [`FilesSettings`](#filessettings).`allowedContentTypes` |
-| <a id="property-auth"></a> `auth` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\> | egradx-auth: the file permissions are contributed to it (before auth.start()), and profile photos set through its profiles. | - |
+| <a id="property-auth"></a> `auth?` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\> | egradx-auth: the file permissions are contributed to it (before auth.start()), and profile photos set through its profiles. Optional: without it (a service whose callers another process signs in), the permissions are not contributed and the profile-photo endpoints are not mounted. As Java's file storage without egradx-auth. | - |
 | <a id="property-backend"></a> `backend?` | `"local"` \| `"s3"` | `local` (a folder, the default) or `s3` (any S3-compatible store; needs @aws-sdk/client-s3 and @aws-sdk/s3-request-presigner). | [`FilesSettings`](#filessettings).`backend` |
-| <a id="property-cleanup"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, and abandoning expired uploads: on by default, hourly. | [`FilesSettings`](#filessettings).`cleanup` |
+| <a id="property-cleanup"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, abandoning expired uploads and sweeping staging: on by default, hourly. Set enabled false when an egradx-scheduler job calls `files.cleanup()` instead. | [`FilesSettings`](#filessettings).`cleanup` |
 | `cleanup.enabled?` | `boolean` | - | - |
 | `cleanup.intervalMs?` | `number` | - | - |
+| <a id="property-encryption-1"></a> `encryption?` | `object` | Encrypt new files with per-organization keys (needs `keys`, from egradx-secrets). As Java's `egradx.files.encryption.enabled`. | [`FilesSettings`](#filessettings).`encryption` |
+| `encryption.enabled?` | `boolean` | - | - |
+| <a id="property-encryptionpolicy-1"></a> `encryptionPolicy?` | [`EgradxFileEncryptionPolicy`](#egradxfileencryptionpolicy) | Which organizations' files are encrypted, when encryption is on; every organization's without one. | [`FilesSettings`](#filessettings).`encryptionPolicy` |
+| <a id="property-eventpublisher"></a> `eventPublisher?` | \| [`EventPublisherLike`](#eventpublisherlike) \| (() => [`EventPublisherLike`](#eventpublisherlike) \| `null` \| `undefined`) | @babulvaibhav/egradx-events (its `publish`), or a function giving it: file events go to its outbox. | [`FilesSettings`](#filessettings).`eventPublisher` |
+| <a id="property-events"></a> `events?` | `object` | Publish egradx.files.file.stored.v1 and .deleted.v1 when `eventPublisher` (or `fileEvents`) is given. As Java's `egradx.files.events.enabled`. | [`FilesSettings`](#filessettings).`events` |
+| `events.enabled?` | `boolean` | - | - |
+| <a id="property-fileevents-1"></a> `fileEvents?` | [`EgradxFileEvents`](#egradxfileevents) | Where file events go instead of the publisher (an application's own). | [`FilesSettings`](#filessettings).`fileEvents` |
+| <a id="property-keys-1"></a> `keys?` | [`EgradxFileKeys`](#egradxfilekeys) | Seals file keys with the organization's data key: `secretsFileKeys(secrets)`. Required when encryption is on. | [`FilesSettings`](#filessettings).`keys` |
 | <a id="property-local"></a> `local?` | `object` | - | [`FilesSettings`](#filessettings).`local` |
 | `local.root?` | `string` | - | - |
 | <a id="property-log"></a> `log?` | [`FilesLog`](#fileslog) | - | - |
 | <a id="property-maxsize-2"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). | [`FilesSettings`](#filessettings).`maxSize` |
 | <a id="property-now"></a> `now?` | () => `Date` | - | - |
+| <a id="property-objectlock-1"></a> `objectLock?` | `object` | Refuse locks the storage cannot enforce (local disk, a custom store). As Java's `egradx.files.object-lock.require-storage`. | [`FilesSettings`](#filessettings).`objectLock` |
+| `objectLock.requireStorage?` | `boolean` | - | - |
 | <a id="property-observations"></a> `observations?` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) | egradx.files.upload and egradx.files.download. By default the global OpenTelemetry providers. | - |
 | <a id="property-policies"></a> `policies?` | [`EgradxFileAccessPolicy`](#egradxfileaccesspolicy)[] | The application's access checks for files attached to its records, one per attachedType. | [`FilesSettings`](#filessettings).`policies` |
 | <a id="property-prisma"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | The application's PrismaClient. | - |
@@ -1523,6 +2211,9 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | <a id="property-s3"></a> `s3?` | `Partial`\<[`EgradxS3Settings`](#egradxs3settings)\> & `object` | - | [`FilesSettings`](#filessettings).`s3` |
 | <a id="property-s3client"></a> `s3Client?` | `unknown` | An S3Client of the application's, for the s3 backend (its to configure and destroy). | [`FilesSettings`](#filessettings).`s3Client` |
 | <a id="property-scanners"></a> `scanners?` | [`EgradxFileScanner`](#egradxfilescanner)[] | Looks at each upload before it is kept, e.g. a virus scanner. None by default. | [`FilesSettings`](#filessettings).`scanners` |
+| <a id="property-staging-1"></a> `staging?` | `object` | Staging then promote (docs/files/design.md, "Staging"). As Java's `egradx.files.staging.*`. | [`FilesSettings`](#filessettings).`staging` |
+| `staging.maxSize?` | `string` \| `number` | The largest staged file: bytes, or `5GB` (the default). | - |
+| `staging.ttlMs?` | `number` | Staged files older than this are swept by the clean-up. Default 24 hours. | - |
 | <a id="property-store-2"></a> `store?` | [`EgradxBlobStore`](#egradxblobstore) | The application's own store, instead of `backend`'s. | [`FilesSettings`](#filessettings).`store` |
 
 ***
@@ -1541,12 +2232,22 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | ------ | ------ | ------ |
 | <a id="property-allowedcontenttypes-2"></a> `allowedContentTypes?` | `string`[] | Content types that may be uploaded, such as `image/*` or `application/pdf`; empty (the default) allows any. |
 | <a id="property-backend-1"></a> `backend?` | `"local"` \| `"s3"` | `local` (a folder, the default) or `s3` (any S3-compatible store; needs @aws-sdk/client-s3 and @aws-sdk/s3-request-presigner). |
-| <a id="property-cleanup-1"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, and abandoning expired uploads: on by default, hourly. |
+| <a id="property-cleanup-1"></a> `cleanup?` | `object` | Removing the bytes of deleted files whose removal failed at the time, abandoning expired uploads and sweeping staging: on by default, hourly. Set enabled false when an egradx-scheduler job calls `files.cleanup()` instead. |
 | `cleanup.enabled?` | `boolean` | - |
 | `cleanup.intervalMs?` | `number` | - |
+| <a id="property-encryption-2"></a> `encryption?` | `object` | Encrypt new files with per-organization keys (needs `keys`, from egradx-secrets). As Java's `egradx.files.encryption.enabled`. |
+| `encryption.enabled?` | `boolean` | - |
+| <a id="property-encryptionpolicy-2"></a> `encryptionPolicy?` | [`EgradxFileEncryptionPolicy`](#egradxfileencryptionpolicy) | Which organizations' files are encrypted, when encryption is on; every organization's without one. |
+| <a id="property-eventpublisher-1"></a> `eventPublisher?` | \| [`EventPublisherLike`](#eventpublisherlike) \| (() => [`EventPublisherLike`](#eventpublisherlike) \| `null` \| `undefined`) | @babulvaibhav/egradx-events (its `publish`), or a function giving it: file events go to its outbox. |
+| <a id="property-events-1"></a> `events?` | `object` | Publish egradx.files.file.stored.v1 and .deleted.v1 when `eventPublisher` (or `fileEvents`) is given. As Java's `egradx.files.events.enabled`. |
+| `events.enabled?` | `boolean` | - |
+| <a id="property-fileevents-2"></a> `fileEvents?` | [`EgradxFileEvents`](#egradxfileevents) | Where file events go instead of the publisher (an application's own). |
+| <a id="property-keys-2"></a> `keys?` | [`EgradxFileKeys`](#egradxfilekeys) | Seals file keys with the organization's data key: `secretsFileKeys(secrets)`. Required when encryption is on. |
 | <a id="property-local-1"></a> `local?` | `object` | - |
 | `local.root?` | `string` | - |
 | <a id="property-maxsize-3"></a> `maxSize?` | `string` \| `number` | The largest file that may be uploaded: bytes, or `25MB` (the default). |
+| <a id="property-objectlock-2"></a> `objectLock?` | `object` | Refuse locks the storage cannot enforce (local disk, a custom store). As Java's `egradx.files.object-lock.require-storage`. |
+| `objectLock.requireStorage?` | `boolean` | - |
 | <a id="property-policies-1"></a> `policies?` | [`EgradxFileAccessPolicy`](#egradxfileaccesspolicy)[] | The application's access checks for files attached to its records, one per attachedType. |
 | <a id="property-profilephoto-2"></a> `profilePhoto?` | `object` | - |
 | `profilePhoto.contentTypes?` | `string`[] | - |
@@ -1559,6 +2260,9 @@ File storage's settings, as Java's `egradx.files.*`; every one has Java's defaul
 | <a id="property-s3-1"></a> `s3?` | `Partial`\<[`EgradxS3Settings`](#egradxs3settings)\> & `object` | - |
 | <a id="property-s3client-1"></a> `s3Client?` | `unknown` | An S3Client of the application's, for the s3 backend (its to configure and destroy). |
 | <a id="property-scanners-1"></a> `scanners?` | [`EgradxFileScanner`](#egradxfilescanner)[] | Looks at each upload before it is kept, e.g. a virus scanner. None by default. |
+| <a id="property-staging-2"></a> `staging?` | `object` | Staging then promote (docs/files/design.md, "Staging"). As Java's `egradx.files.staging.*`. |
+| `staging.maxSize?` | `string` \| `number` | The largest staged file: bytes, or `5GB` (the default). |
+| `staging.ttlMs?` | `number` | Staged files older than this are swept by the clean-up. Default 24 hours. |
 | <a id="property-store-3"></a> `store?` | [`EgradxBlobStore`](#egradxblobstore) | The application's own store, instead of `backend`'s. |
 
 ***
@@ -1596,8 +2300,9 @@ connect(libraries): void;
 
 | Parameter | Type |
 | ------ | ------ |
-| `libraries` | \{ `auth`: `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\>; `log?`: [`FilesLog`](#fileslog); `observations?`: [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations); `prisma`: [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike); \} |
-| `libraries.auth` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\> |
+| `libraries` | \{ `auth?`: `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\>; `eventPublisher?`: \| [`EventPublisherLike`](#eventpublisherlike) \| (() => [`EventPublisherLike`](#eventpublisherlike) \| `null` \| `undefined`); `log?`: [`FilesLog`](#fileslog); `observations?`: [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations); `prisma`: [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike); \} |
+| `libraries.auth?` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"profiles"`\> |
+| `libraries.eventPublisher?` | \| [`EventPublisherLike`](#eventpublisherlike) \| (() => [`EventPublisherLike`](#eventpublisherlike) \| `null` \| `undefined`) |
 | `libraries.log?` | [`FilesLog`](#fileslog) |
 | `libraries.observations?` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) |
 | `libraries.prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
@@ -1644,6 +2349,36 @@ type EgradxFileAccessAction = "WRITE" | "READ" | "DELETE";
 type EgradxFileAccessDecision = "ALLOW" | "DENY" | "DEFAULT";
 ```
 
+***
+
+### EgradxFileEncryptionPolicy
+
+```ts
+type EgradxFileEncryptionPolicy = (organizationId) => boolean;
+```
+
+Which organizations' files are encrypted, when encryption is on; without one, every organization's.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### EgradxRetentionMode
+
+```ts
+type EgradxRetentionMode = "GOVERNANCE" | "COMPLIANCE";
+```
+
+How strictly a retention holds, as S3 Object Lock's modes.
+
 ## Variables
 
 ### ATTACHMENT
@@ -1653,6 +2388,54 @@ const ATTACHMENT: "attachment" = 'attachment';
 ```
 
 The purpose of a file uploaded without one.
+
+***
+
+### EgradxFileCipher
+
+```ts
+const EgradxFileCipher: object;
+```
+
+Streaming encryption of a file's bytes (docs/files/design.md, "Encryption"): AES-256-GCM over segments of 64 KiB, as the
+STREAM construction does, so a file of any size is encrypted and decrypted without holding it in memory and a range of
+it is read by decrypting only the segments it touches. As Java's EgradxFileCipher, byte for byte.
+
+Segment `i` of the plaintext is stored as its ciphertext followed by its 16-byte tag, at offset `i × (65536 + 16)`. Its
+12-byte nonce is the file's 7-byte prefix, `i` as 4 bytes big-endian, and 1 for the last segment or 0 for any other.
+
+#### Type Declaration
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-encryptedsize"></a> `encryptedSize()` | (`plainSize`) => `number` | - | The stored size of `plainSize` bytes. |
+| <a id="property-key_bytes"></a> `KEY_BYTES` | `number` | `32` | A file key's length: AES-256. |
+| <a id="property-newkey"></a> `newKey()` | () => `Buffer` | - | - |
+| <a id="property-newprefix"></a> `newPrefix()` | () => `Buffer` | - | - |
+| <a id="property-prefix_bytes"></a> `PREFIX_BYTES` | `number` | `7` | The nonce prefix's length. |
+| <a id="property-segment"></a> `SEGMENT` | `number` | - | Plaintext bytes per segment. |
+| <a id="property-segmentoffset"></a> `segmentOffset()` | (`index`) => `number` | - | Where segment `index` starts in the stored bytes. |
+| <a id="property-segments"></a> `segments()` | (`plainSize`) => `number` | - | How many segments `plainSize` bytes make: at least one. |
+| <a id="property-tag-1"></a> `TAG` | `number` | `16` | The GCM tag after each segment. |
+| `decrypt()` | ( `stored`, `key`, `prefix`, `fileSize`, `firstSegment?`, `lastSegment?` ) => `Readable` | - | Decrypts stored bytes that start at segment `firstSegment` of a file of `fileSize` plaintext bytes, through segment `lastSegment` (the whole file when left out). Reading fails when a segment was altered, reordered or cut off. |
+| `encrypt()` | ( `plain`, `key`, `prefix`, `firstSegment`, `plainLength`, `endsFile` ) => `Readable` | - | Encrypts `plainLength` bytes read from `plain`, as segments numbered from `firstSegment`. |
+
+***
+
+### EgradxFileEventTypes
+
+```ts
+const EgradxFileEventTypes: object;
+```
+
+The two events' types.
+
+#### Type Declaration
+
+| Name | Type | Default value |
+| ------ | ------ | ------ |
+| <a id="property-deleted"></a> `DELETED` | `"egradx.files.file.deleted.v1"` | `'egradx.files.file.deleted.v1'` |
+| <a id="property-stored"></a> `STORED` | `"egradx.files.file.stored.v1"` | `'egradx.files.file.stored.v1'` |
 
 ***
 
@@ -1668,8 +2451,11 @@ What egradx-file-storage records. Successful reads are not recorded; refused one
 
 | Name | Type | Default value |
 | ------ | ------ | ------ |
-| <a id="property-deleted"></a> `DELETED` | `"files.file.deleted"` | `'files.file.deleted'` |
+| <a id="property-deleted-1"></a> `DELETED` | `"files.file.deleted"` | `'files.file.deleted'` |
 | <a id="property-download_denied"></a> `DOWNLOAD_DENIED` | `"files.file.download_denied"` | `'files.file.download_denied'` |
+| <a id="property-legal_hold"></a> `LEGAL_HOLD` | `"files.file.legal_hold"` | `'files.file.legal_hold'` |
+| <a id="property-locked"></a> `LOCKED` | `"files.file.locked"` | `'files.file.locked'` |
+| <a id="property-staging_swept"></a> `STAGING_SWEPT` | `"files.staging.swept"` | `'files.staging.swept'` |
 | <a id="property-uploaded"></a> `UPLOADED` | `"files.file.uploaded"` | `'files.file.uploaded'` |
 
 ***
@@ -1684,11 +2470,12 @@ The file permissions, added to egradx-auth's catalog and to every organization's
 
 #### Type Declaration
 
-| Name | Type | Default value |
-| ------ | ------ | ------ |
-| <a id="property-delete"></a> `DELETE` | `"egradx.file.delete"` | `'egradx.file.delete'` |
-| <a id="property-read"></a> `READ` | `"egradx.file.read"` | `'egradx.file.read'` |
-| <a id="property-write"></a> `WRITE` | `"egradx.file.write"` | `'egradx.file.write'` |
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-delete"></a> `DELETE` | `"egradx.file.delete"` | `'egradx.file.delete'` | - |
+| <a id="property-lock"></a> `LOCK` | `"egradx.file.lock"` | `'egradx.file.lock'` | Lock files as records: retention and legal holds (docs/files/design.md, "Locking records"). |
+| <a id="property-read"></a> `READ` | `"egradx.file.read"` | `'egradx.file.read'` | - |
+| <a id="property-write"></a> `WRITE` | `"egradx.file.write"` | `'egradx.file.write'` | - |
 
 ***
 
@@ -1708,6 +2495,21 @@ const FILES_AUDIT_ACTIONS: (
 }
   | {
   action: "files.file.download_denied";
+  description: string;
+  entityType: string;
+}
+  | {
+  action: "files.file.locked";
+  description: string;
+  entityType: string;
+}
+  | {
+  action: "files.file.legal_hold";
+  description: string;
+  entityType: string;
+}
+  | {
+  action: "files.staging.swept";
   description: string;
   entityType: string;
 })[];
@@ -1750,6 +2552,21 @@ The purpose of a profile photo.
 ```ts
 const RESUMABLE_DEFAULTS: EgradxResumableSettings;
 ```
+
+***
+
+### STAGING\_DEFAULTS
+
+```ts
+const STAGING_DEFAULTS: object;
+```
+
+#### Type Declaration
+
+| Name | Type |
+| ------ | ------ |
+| <a id="property-maxsize-4"></a> `maxSize` | `number` |
+| <a id="property-ttlms-1"></a> `ttlMs` | `number` |
 
 ## Functions
 
@@ -1974,6 +2791,27 @@ A policy from a function.
 
 ***
 
+### fileDeletedData()
+
+```ts
+function fileDeletedData(file, at): Record<string, unknown>;
+```
+
+egradx.files.file.deleted.v1's data (contracts/events/schemas/egradx.files.file.deleted.v1.json).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | [`EgradxFileDto`](#egradxfiledto) |
+| `at` | `Date` |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+***
+
 ### filesLicenseCatalog()
 
 ```ts
@@ -1989,6 +2827,26 @@ function filesLicenseCatalog(sql): EgradxLicenseCatalog;
 #### Returns
 
 [`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
+
+### fileStoredData()
+
+```ts
+function fileStoredData(file): Record<string, unknown>;
+```
+
+egradx.files.file.stored.v1's data (contracts/events/schemas/egradx.files.file.stored.v1.json).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `file` | [`EgradxFileDto`](#egradxfiledto) |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
 
 ***
 
@@ -2054,6 +2912,36 @@ Applies egradx-file-storage's migrations (the egradx_file and upload tables) int
 
 ***
 
+### moveBlob()
+
+```ts
+function moveBlob(
+   store, 
+   from, 
+   to, 
+   size, 
+   contentType
+): Promise<void>;
+```
+
+The store's own move where it has one, otherwise a copy through the application then a delete.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxBlobStore`](#egradxblobstore) |
+| `from` | `string` |
+| `to` | `string` |
+| `size` | `number` |
+| `contentType` | `string` |
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
 ### partKey()
 
 ```ts
@@ -2072,6 +2960,28 @@ Where part `number` of `key` is kept by the default implementation.
 #### Returns
 
 `string`
+
+***
+
+### platformFileEvents()
+
+```ts
+function platformFileEvents(events): EgradxFileEvents;
+```
+
+File events through @babulvaibhav/egradx-events (`events.publish`, or a function giving the publisher, asked at each
+event): written to its outbox in the file's own transaction, subject the file's id. Without a publisher nothing is
+published. As Java's EgradxPlatformFileEvents.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `events` | \| [`EventPublisherLike`](#eventpublisherlike) \| (() => [`EventPublisherLike`](#eventpublisherlike) \| `null` \| `undefined`) |
+
+#### Returns
+
+[`EgradxFileEvents`](#egradxfileevents)
 
 ***
 
@@ -2125,6 +3035,28 @@ A size for a message: `25 MB`, `64 KB`, `900 bytes`; whole when exact, else one 
 
 ***
 
+### secretsFileKeys()
+
+```ts
+function secretsFileKeys(secrets): EgradxFileKeys;
+```
+
+EgradxFileKeys by egradx-secrets (`encryptBytes`, `decryptBytes`). Removing an organization's data keys shreds its files.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `secrets` | \{ `decryptBytes`: `Promise`\<`Uint8Array`\<`ArrayBufferLike`\>\>; `encryptBytes`: `Promise`\<`string`\>; \} |
+| `secrets.decryptBytes` |
+| `secrets.encryptBytes` |
+
+#### Returns
+
+[`EgradxFileKeys`](#egradxfilekeys)
+
+***
+
 ### startParts()
 
 ```ts
@@ -2146,6 +3078,30 @@ function startParts(
 #### Returns
 
 `Promise`\<`string` \| `null`\>
+
+***
+
+### systemFileCaller()
+
+```ts
+function systemFileCaller(organizationId, name): EgradxFileCaller;
+```
+
+The application itself, in one organization: for work no person asked for (a retention purge, a scripted import's
+files). It passes every permission and access policy, leaves the uploader empty, and is audited as the system named
+`name`. A retention or legal hold still refuses its delete. Never build one from a request's input. As Java's
+Caller.system.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `name` | `string` |
+
+#### Returns
+
+[`EgradxFileCaller`](#egradxfilecaller)
 
 ***
 

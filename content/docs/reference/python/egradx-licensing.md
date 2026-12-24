@@ -110,6 +110,14 @@ async def start() -> None
 
 At start: the deployment row, the licence file or variable, the development licence, the first read.
 
+#### `stop`
+
+```python
+def stop() -> None
+```
+
+Stops the organisation licences' background pulls.
+
 #### `refresh`
 
 ```python
@@ -142,6 +150,10 @@ def is_active() -> bool
 def has(feature: str) -> bool
 ```
 
+With organisation licences on, the caller's organisation's grant must allow it too. `has` and `require` are
+synchronous: they decide on the organisation licence held (a missing one is pulled in the background, the call
+meanwhile refused 503); the route gate and `require_within` wait for a pull as Java does.
+
 #### `require`
 
 ```python
@@ -169,6 +181,72 @@ What the limit's counter counts now (0 without one).
 ```python
 async def require_within(limit: str, add: int) -> None
 ```
+
+#### `for_organisation`
+
+```python
+def for_organisation(org_id: str) -> EgradxOrgLicense
+```
+
+One organisation's view: its state (VALID, GRACE, READ_ONLY or BLOCKED) and `has`, `require`,
+`require_within` for it, the deployment licence and the organisation's grant both deciding.
+
+#### `grant_held`
+
+```python
+def grant_held(s: LicenseState) -> Callable[[str], org.Grant]
+```
+
+A function from an organisation to the grant that decides for it now, from the licences held (no waiting).
+
+#### `grant`
+
+```python
+async def grant(org_id: str, s: LicenseState) -> org.Grant
+```
+
+The grant that decides for the organisation now, pulling a missing licence (at most the pull timeout).
+
+#### `organisation_feature`
+
+```python
+def organisation_feature(s: LicenseState, org_id: str | None, feature: str, write: bool, grant_of: Callable[[str], org.Grant]) -> org.Decision
+```
+
+The organisation's part of a feature check (allowed when organisation licences are off or don't apply).
+
+#### `require_organisation`
+
+```python
+def require_organisation(s: LicenseState, org_id: str | None, feature: str, write: bool, grant_of: Callable[[str], org.Grant]) -> None
+```
+
+Raises the organisation's refusal of the feature, if any.
+
+#### `organisation_route_refusal`
+
+```python
+async def organisation_route_refusal(feature: str | None, method: str) -> EgradxLicenseException | None
+```
+
+The route gate's organisation check, once the deployment licence has allowed the route's feature: None when
+allowed. `method`: the request's (GET, HEAD, OPTIONS and TRACE read; the rest write).
+
+#### `require_organisation_within`
+
+```python
+async def require_organisation_within(s: LicenseState, org_id: str | None, limit: str, add: int) -> None
+```
+
+Raises the organisation's refusal of adding `add` to the limit, if any.
+
+#### `organisation_refusal`
+
+```python
+def organisation_refusal(d: org.Decision, org_id: str, s: LicenseState, feature: str | None, limit: str | None, extra: dict[str, Any]) -> EgradxLicenseException
+```
+
+An organisation's refusal, worded for the caller (contracts/licensing/organisation-messages.json).
 
 #### `refusal`
 
@@ -841,6 +919,301 @@ so of instances starting at once only one resets (the others wait on the row, th
 async def database_up() -> bool
 ```
 
+### `EgradxOrgLicense`
+
+```python
+class EgradxOrgLicense
+```
+
+One organisation's licence, from `license.for_organisation(org_id)`. Every check asks the deployment licence first
+and then the organisation's grant, so a call is allowed only when both allow it. With organisation licences off, the
+organisation's part always allows and `state()` follows the deployment licence. As Java's EgradxOrgLicense.
+
+    license.for_organisation(org_id).state()                       VALID, GRACE, READ_ONLY or BLOCKED
+    license.for_organisation(org_id).require("omniserve.iot")      a write unless the HTTP request in hand reads
+    license.for_organisation(org_id).require_read("omniserve.iot") allowed in READ_ONLY too
+    await license.for_organisation(org_id).require_within("omniserve.max-devices", 1)
+
+The synchronous checks decide on the licence held; `await ready()` first pulls a missing one.
+
+#### Constructor
+
+```python
+def __init__(license_: EgradxLicense, org_id: str) -> None
+```
+
+#### `ready`
+
+```python
+async def ready() -> None
+```
+
+Pulls the organisation's licence when none is held and a pull URL is set (waiting at most the pull timeout).
+
+#### `state`
+
+```python
+def state() -> str
+```
+
+VALID, GRACE, READ_ONLY or BLOCKED; BLOCKED also when no grant is held outside development (`source()` none).
+
+#### `source`
+
+```python
+def source() -> str
+```
+
+organisation, deployment, development, none, or off when organisation licences are off.
+
+#### `valid_until`
+
+```python
+def valid_until() -> int | None
+```
+
+#### `stale_seconds`
+
+```python
+def stale_seconds() -> int
+```
+
+#### `has`
+
+```python
+def has(feature: str) -> bool
+```
+
+What `require` would answer for the call in hand.
+
+#### `require`
+
+```python
+def require(feature: str) -> None
+```
+
+Refuses unless both licences allow the feature; a write unless the HTTP request in hand reads.
+
+#### `require_read`
+
+```python
+def require_read(feature: str) -> None
+```
+
+Refuses unless both licences allow reading with the feature (READ_ONLY allows it).
+
+#### `require_within`
+
+```python
+async def require_within(limit: str, add: int) -> None
+```
+
+Refuses unless both licences allow adding `add` to the limit (a write), counted by the limit's counter.
+
+#### `limit`
+
+```python
+def limit(name: str) -> int | None
+```
+
+The organisation's own limit: None for unlimited (-1), 0 when its grant doesn't list it; when its grant is not a
+licence or deployment grant (development, none, off), the deployment licence's limit.
+
+### `EgradxOrgLicenseStore`
+
+```python
+class EgradxOrgLicenseStore
+```
+
+The table egradx_license_org (contracts/db/postgresql/licensing/V2__licensing_organisations.sql).
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine) -> None
+```
+
+#### `seqs`
+
+```python
+async def seqs() -> dict[str, int]
+```
+
+Every organisation's seq: what a re-read compares with memory before reading any JWS.
+
+#### `row`
+
+```python
+async def row(org_id: str) -> OrgLicenseRow | None
+```
+
+#### `put`
+
+```python
+async def put(r: OrgLicenseRow) -> bool
+```
+
+Stores the licence unless a row with this or a higher seq is there already; True when it was stored.
+
+#### `delete_all`
+
+```python
+async def delete_all() -> None
+```
+
+Forgets every organisation licence (tests, and an operator starting over).
+
+### `EgradxOrgLicenses`
+
+```python
+class EgradxOrgLicenses
+```
+
+The organisation licences this service holds.
+
+| Field | Type | Default |
+|---|---|---|
+| `apps` | `frozenset[str]` | `frozenset(apps or {product})` |
+| `on_installed` | `Callable[[], Any]` | `lambda: None` |
+
+#### Constructor
+
+```python
+def __init__(store: EgradxOrgLicenseStore, settings: OrganisationLicenceSettings | None, product: str, now: Callable[[], int]) -> None
+```
+
+#### `trust`
+
+```python
+def trust(key: EgradxLicenseKey) -> None
+```
+
+A key the application supplies with purpose `organisation` (Java's EgradxLicenseExtraKeys).
+
+#### `trusted`
+
+```python
+def trusted() -> dict[str, EgradxLicenseKey]
+```
+
+#### `caller_organisation`
+
+```python
+def caller_organisation() -> str | None
+```
+
+The caller's organisation: egradx-auth's signed-in caller, then each resolver in order; None when none answers.
+
+#### `start`
+
+```python
+async def start() -> None
+```
+
+At start: the table into memory, then a pull for every stale licence (in the background).
+
+#### `stop`
+
+```python
+def stop() -> None
+```
+
+#### `reload`
+
+```python
+async def reload() -> None
+```
+
+Re-reads the rows whose seq differs from memory, verifying each (every instance, every refresh).
+
+#### `install`
+
+```python
+async def install(jws: str, source: str = SOURCE_CODE) -> OrgLicenseOutcome
+```
+
+Installs an organisation licence: checked, then stored when its seq is above the one held. Never raises for a
+licence refused or not newer: the outcome says so (a database failure does raise).
+
+#### `on_entitlement_changed`
+
+```python
+async def on_entitlement_changed(data: Any) -> OrgLicenseOutcome
+```
+
+The handler hook for commerce.entitlement.changed.v1: installs the licence its data carries (`{orgId, seq,
+licence}`). A licence refused or not newer is logged and dropped, so the event is not delivered again; a database
+failure raises, so it is.
+
+#### `held`
+
+```python
+def held(org_id: str) -> HeldOrgLicense | None
+```
+
+The verified licence held for the organisation, or None. Asks for a pull when it is stale (in the background).
+
+#### `for_call`
+
+```python
+async def for_call(org_id: str) -> HeldOrgLicense | None
+```
+
+The licence for a call: the one held, else (when a pull URL is set) one pulled now, waiting at most the pull
+timeout, at most once per pull interval for the organisation.
+
+#### `all`
+
+```python
+def all() -> list[HeldOrgLicense]
+```
+
+#### `max_stale_seconds`
+
+```python
+def max_stale_seconds(at: int) -> int
+```
+
+The longest any held licence is past its validUntil, in seconds (0 when none is): the stale metric.
+
+#### `pull_later`
+
+```python
+def pull_later(org_id: str) -> asyncio.Task | None
+```
+
+Starts a pull for the organisation unless one is running or the last was within the pull interval.
+
+#### `clear`
+
+```python
+async def clear() -> None
+```
+
+Forgets every held licence (tests).
+
+### `HeldOrgLicense`
+
+```python
+class HeldOrgLicense
+```
+
+A verified licence in memory.
+
+| Field | Type | Default |
+|---|---|---|
+| `org_id` | `str` |  |
+| `seq` | `int` |  |
+| `payload` | `dict` |  |
+| `kid` | `str` |  |
+| `source` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(org_id: str, seq: int, payload: dict, kid: str, source: str) -> None
+```
+
 ### `LicenseOptions`
 
 ```python
@@ -863,6 +1236,7 @@ class LicenseOptions
 | `refresh_interval_seconds` | `float` | `60` |
 | `unmapped_routes` | `str | None` | `None` |
 | `portal` | `PortalSettings` | `field(default_factory=PortalSettings)` |
+| `organisations` | `OrganisationLicenceSettings` | `field(default_factory=OrganisationLicenceSettings)` |
 
 #### `enabled_effective`
 
@@ -875,7 +1249,7 @@ enabled=False switches licensing off only together with development=True (review
 #### Constructor
 
 ```python
-def __init__(product: str = '', enabled: bool = True, app_name: str | None = None, app_version: str | None = None, development: bool = False, development_license: bool = False, development_keys: list[dict[str, str]] = list(), file: str | None = None, reset_deployment: str | None = None, refresh_interval_seconds: float = 60, unmapped_routes: str | None = None, portal: PortalSettings = PortalSettings()) -> None
+def __init__(product: str = '', enabled: bool = True, app_name: str | None = None, app_version: str | None = None, development: bool = False, development_license: bool = False, development_keys: list[dict[str, str]] = list(), file: str | None = None, reset_deployment: str | None = None, refresh_interval_seconds: float = 60, unmapped_routes: str | None = None, portal: PortalSettings = PortalSettings(), organisations: OrganisationLicenceSettings = OrganisationLicenceSettings()) -> None
 ```
 
 ### `LicenseState`
@@ -901,6 +1275,77 @@ clock and the high-water mark. `license`: the verified payload, or None.
 
 ```python
 def __init__(state: str, reason: str | None, effective_now: int, warnings: tuple[str, ...], error_code: str | None, license: dict | None) -> None
+```
+
+### `OrgLicenseOutcome`
+
+```python
+class OrgLicenseOutcome
+```
+
+What installing one licence did: installed, ignored (not newer than the one held) or refused (with the reason).
+
+| Field | Type | Default |
+|---|---|---|
+| `outcome` | `str` |  |
+| `reason` | `str | None` |  |
+| `org_id` | `str | None` |  |
+| `seq` | `int | None` |  |
+
+#### Constructor
+
+```python
+def __init__(outcome: str, reason: str | None, org_id: str | None, seq: int | None) -> None
+```
+
+### `OrgLicenseRow`
+
+```python
+class OrgLicenseRow
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `org_id` | `str` |  |
+| `seq` | `int` |  |
+| `jws` | `str` |  |
+| `kid` | `str` |  |
+| `issued_at` | `int` |  |
+| `valid_until` | `int` |  |
+| `source` | `str` |  |
+| `installed_at` | `int` |  |
+
+#### Constructor
+
+```python
+def __init__(org_id: str, seq: int, jws: str, kid: str, issued_at: int, valid_until: int, source: str, installed_at: int) -> None
+```
+
+### `OrganisationLicenceSettings`
+
+```python
+class OrganisationLicenceSettings
+```
+
+`LicenseOptions.organisations` (Java's egradx.license.organisations.*). Off by default, and then nothing about
+licensing changes.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `apps` | `list[str]` | `field(default_factory=list)` |
+| `keys` | `list[dict[str, str]]` | `field(default_factory=list)` |
+| `pull_url` | `str | None` | `None` |
+| `pull_timeout_seconds` | `float` | `3` |
+| `refresh_ahead_seconds` | `float` | `3600` |
+| `pull_interval_seconds` | `float` | `60` |
+| `resolvers` | `list[Callable[[], str | None]]` | `field(default_factory=list)` |
+| `client` | `httpx.AsyncClient | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = False, apps: list[str] = list(), keys: list[dict[str, str]] = list(), pull_url: str | None = None, pull_timeout_seconds: float = 3, refresh_ahead_seconds: float = 3600, pull_interval_seconds: float = 60, resolvers: list[Callable[[], str | None]] = list(), client: httpx.AsyncClient | None = None) -> None
 ```
 
 ### `PortalSettings`
@@ -934,6 +1379,14 @@ def caller_is_administrator() -> bool
 
 Whether the caller holds egradx.license.manage.
 
+### `current_call_writes`
+
+```python
+def current_call_writes() -> bool
+```
+
+Whether the call in hand changes anything: True unless the current HTTP request reads.
+
 ### `migrate_licensing`
 
 ```python
@@ -942,6 +1395,22 @@ async def migrate_licensing(database: str, log: Any = None) -> Any
 
 Applies egradx-licensing's migrations, into the history table the Java library uses.
 
+### `organisation_message`
+
+```python
+def organisation_message(key: str, params: dict[str, Any], administrator: bool) -> str | None
+```
+
+Everyone's words for an organisation's refusal, and the administrator's after them when the caller is one.
+
+### `writes`
+
+```python
+def writes(method: str | None) -> bool
+```
+
+Whether a method writes: everything but GET, HEAD, OPTIONS and TRACE (None: a call outside a request, a write).
+
 ## Constants
 
 | Name | Value |
@@ -949,6 +1418,7 @@ Applies egradx-licensing's migrations, into the history table the Java library u
 | `ACTUATOR_FEATURE` | `'egradx.actuator'` |
 | `AUDIT_ACTIONS` | `(EgradxAuditActionDefinition(INSTALLED, 'A licence was installed', 'license'), EgradxAuditActionDefinition(REPLACED, 'A ` |
 | `CLOCK_SKEW_MS` | `24 * 3600000` |
+| `ENTITLEMENT_EVENT_TYPE` | `'commerce.entitlement.changed.v1'` |
 | `IDENTITY_CHANGE_STATES` | `frozenset({'MISSING', 'REVOKED'})` |
 | `LICENSE_AUTHORITIES` | `EgradxAuthorityContributor(authorities=(EgradxAuthorityDefinition(READ, "See this deployment's licence: limits and their` |
 | `Licensing` | `EgradxLicense` |

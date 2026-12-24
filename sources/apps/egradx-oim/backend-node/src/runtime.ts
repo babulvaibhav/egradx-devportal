@@ -211,6 +211,8 @@ export async function createOim(databaseUrl = config.databaseUrl, overrides: { p
   const license = createOimLicense(prisma, auth, probes, redis, log);
   oim = { prisma, auth, auditor, notifications, files, probes, assistant, probeDemo, dashboard: new DashboardCache(redis?.caches), log, lowStockChannels: config.lowStockChannels, license };
   await egradx.start();
+  // The audit hash chain and SIEM export, when configured (egradx.audit.chain.*, egradx.audit.siem.*), as Java starts them.
+  const stopAudit = auditor.start();
   await license?.start();
   await probes.start();
   assistant.start();
@@ -222,6 +224,7 @@ export async function createOim(databaseUrl = config.databaseUrl, overrides: { p
       await license?.stop();
       assistant.close();
       await probes.close();
+      stopAudit();
       await egradx.close();
       await prisma.$disconnect();
     },

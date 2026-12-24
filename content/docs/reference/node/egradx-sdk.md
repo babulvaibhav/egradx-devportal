@@ -88,7 +88,7 @@ new AuthenticationException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
@@ -134,7 +134,7 @@ new AuthorizationException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
@@ -180,7 +180,7 @@ new BadRequestException(
 
 ###### Inherited from
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
@@ -280,7 +280,9 @@ stop(): Promise<void>;
 #### Extended by
 
 - [`EgradxSignupRequiredException`](#egradxsignuprequiredexception)
+- [`EgradxEscalationClosedException`](#egradxescalationclosedexception)
 - [`EgradxSignupRequiredException`](/docs/reference/node/egradx-auth#egradxsignuprequiredexception)
+- [`EgradxEscalationClosedException`](/docs/reference/node/egradx-notification#egradxescalationclosedexception)
 
 #### Constructors
 
@@ -308,7 +310,7 @@ new DuplicateResourceException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
@@ -484,6 +486,277 @@ passwordReset(token): string;
 
 ***
 
+### EgradxAppService
+
+The apps one identity service serves (docs/auth/app-roles.md): registering their manifests, their default roles in every
+organization, and the role each member holds in each app. As Java's EgradxAppService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxAppService(
+   prisma, 
+   roles, 
+   adminRoleName
+): EgradxAppService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) |
+| `roles` | [`EgradxRoleService`](#egradxroleservice) |
+| `adminRoleName` | `string` |
+
+###### Returns
+
+[`EgradxAppService`](#egradxappservice)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-onorganizationcreated"></a> `onOrganizationCreated` | `readonly` | (`created`, `tx`) => `Promise`\<`void`\> | Makes every app's default roles in an organization just created; createAuth runs it inside the creating transaction. |
+
+#### Methods
+
+##### appsOf()
+
+```ts
+appsOf(authorityNames): Promise<Set<string>>;
+```
+
+The apps the named authorities belong to.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorityNames` | `Iterable`\<`string`\> |
+
+###### Returns
+
+`Promise`\<`Set`\<`string`\>\>
+
+##### exists()
+
+```ts
+exists(key): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### get()
+
+```ts
+get(key): Promise<EgradxAppDto>;
+```
+
+NOT_FOUND for an app that is not registered.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxAppDto`](#egradxappdto)\>
+
+##### list()
+
+```ts
+list(): Promise<EgradxAppDto[]>;
+```
+
+###### Returns
+
+`Promise`\<[`EgradxAppDto`](#egradxappdto)[]\>
+
+##### listGrants()
+
+```ts
+listGrants(organizationId, userId): Promise<EgradxAppRoleGrantDto[]>;
+```
+
+The member's role in each app; NOT_FOUND for someone not in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxAppRoleGrantDto`](#egradxapprolegrantdto)[]\>
+
+##### organizationRoleOf()
+
+```ts
+organizationRoleOf(userId, organizationId): Promise<string | null>;
+```
+
+The member's organization role; null for someone not in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+##### register()
+
+```ts
+register(
+   key, 
+   manifest, 
+   actorId, 
+   actorLabel
+): Promise<EgradxAppDto>;
+```
+
+Registers or updates app `key`: its authorities join the catalogue under the app (one the deployment seeded itself is
+adopted; one of another app refuses), and its default roles are made in every organization. Registering again adds
+what is new and takes nothing away: a role's authorities added since the previous manifest are added to it, an
+admin's removals stay.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `key` | `string` | - |
+| `manifest` | [`EgradxAppManifest`](#egradxappmanifest) | - |
+| `actorId` | `string` \| `null` | the person registering, or null for a service account or start-up (recorded by actorLabel) |
+| `actorLabel` | `string` \| `null` | - |
+
+###### Returns
+
+`Promise`\<[`EgradxAppDto`](#egradxappdto)\>
+
+##### removeGrant()
+
+```ts
+removeGrant(
+   organizationId, 
+   userId, 
+   app, 
+   actorId, 
+   actorLabel
+): Promise<void>;
+```
+
+Takes away a member's own role in an app: a no-op without one; an administrator keeps the implied administrators' role.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `userId` | `string` |
+| `app` | `string` |
+| `actorId` | `string` \| `null` |
+| `actorLabel` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### resolve()
+
+```ts
+resolve(
+   userId, 
+   organizationId, 
+   app
+): Promise<EgradxAppAuthorities>;
+```
+
+What a member may do in app `app`: their own grant's role, or, for a holder of the organization's system Admin role
+without one, the role the manifest marks organizationAdmin; nothing otherwise.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` \| `null` \| `undefined` |
+| `organizationId` | `string` \| `null` \| `undefined` |
+| `app` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxAppAuthorities`](#egradxappauthorities)\>
+
+##### setGrant()
+
+```ts
+setGrant(
+   organizationId, 
+   userId, 
+   app, 
+   roleId, 
+   actorId, 
+   actorLabel
+): Promise<EgradxAppRoleGrantDto>;
+```
+
+Gives a member one of an app's roles, replacing the one they had in it. NOT_FOUND for someone not in the organization,
+an app that is not registered, or a role that is not the app's; PERMISSION_NOT_HELD when the caller is not within the
+permissions involved.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `userId` | `string` |
+| `app` | `string` |
+| `roleId` | `string` |
+| `actorId` | `string` \| `null` |
+| `actorLabel` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxAppRoleGrantDto`](#egradxapprolegrantdto)\>
+
+##### setGrantGuard()
+
+```ts
+setGrantGuard(grants): void;
+```
+
+"You can't give what you don't have" (docs/auth/access-control.md); set by createAuth.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `grants` | [`EgradxGrantGuard`](#egradxgrantguard) |
+
+###### Returns
+
+`void`
+
+***
+
 ### EgradxAttachmentStore
 
 Attachments: stored once per message, loaded per send, never by accident: listing them reads everything
@@ -580,7 +853,7 @@ new EgradxAudienceTooLargeException(audienceSize, cap): EgradxAudienceTooLargeEx
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
@@ -1340,6 +1613,24 @@ A person with no organization yet: someone else adds them to one.
 
 `Promise`\<[`EgradxUserDto`](#egradxuserdto)\>
 
+##### setSsoEnforcement()
+
+```ts
+setSsoEnforcement(enforcement): void;
+```
+
+The organization-requires-its-provider rule (docs/auth/sso.md); set by createAuth when per-organization SSO is on.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `enforcement` | [`EgradxSsoEnforcement`](#egradxssoenforcement) \| `undefined` |
+
+###### Returns
+
+`void`
+
 ##### setTwoFactor()
 
 ```ts
@@ -1365,7 +1656,8 @@ signInVerified(
    userId, 
    requestedOrganizationId, 
    method, 
-   provider
+   provider, 
+   ssoConnectionId?
 ): Promise<EgradxAuthResult>;
 ```
 
@@ -1376,12 +1668,13 @@ ORG_SELECTION_REQUIRED if they belong to several and chose none; ORG_ACCESS_DENI
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `userId` | `string` |
-| `requestedOrganizationId` | `string` \| `null` |
-| `method` | `string` |
-| `provider` | `string` \| `null` |
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `userId` | `string` | - |
+| `requestedOrganizationId` | `string` \| `null` | - |
+| `method` | `string` | - |
+| `provider` | `string` \| `null` | - |
+| `ssoConnectionId?` | `string` \| `null` | The organization's own connection signed in through (method `sso`, docs/auth/sso.md): the session records it. |
 
 ###### Returns
 
@@ -1846,7 +2139,7 @@ new EgradxChannelUnavailableException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
@@ -2031,6 +2324,388 @@ a request id: what one request sent.
 
 ***
 
+### EgradxDeliverySettings
+
+When a person wants to be told: their zone, quiet hours, daily digest time and digest rules; any may be absent.
+The same shape holds an organization's defaults and the merge of both. As Java's EgradxDeliverySettings.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDeliverySettings(
+   timeZone, 
+   quietHours, 
+   dailyDigestAt, 
+   digests
+): EgradxDeliverySettings;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `timeZone` | `string` \| `null` | An IANA zone id, or null. |
+| `quietHours` | [`EgradxQuietHours`](#egradxquiethours) \| `null` | - |
+| `dailyDigestAt` | `number` \| `null` | Minutes since midnight, or null. |
+| `digests` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] | - |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-dailydigestat"></a> `dailyDigestAt` | `readonly` | `number` \| `null` | `undefined` | Minutes since midnight, or null. |
+| <a id="property-digests"></a> `digests` | `readonly` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] | `undefined` | - |
+| <a id="property-quiethours"></a> `quietHours` | `readonly` | [`EgradxQuietHours`](#egradxquiethours) \| `null` | `undefined` | - |
+| <a id="property-timezone"></a> `timeZone` | `readonly` | `string` \| `null` | `undefined` | An IANA zone id, or null. |
+| <a id="property-max_rules"></a> `MAX_RULES` | `readonly` | `200` | `200` | - |
+| <a id="property-none"></a> `NONE` | `readonly` | [`EgradxDeliverySettings`](#egradxdeliverysettings) | `undefined` | - |
+
+#### Methods
+
+##### frequency()
+
+```ts
+frequency(notificationKey, channel): EgradxDigestFrequency | undefined;
+```
+
+The first rule matching the type on the channel decides.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `channel` | `string` |
+
+###### Returns
+
+[`EgradxDigestFrequency`](#egradxdigestfrequency) \| `undefined`
+
+##### toBody()
+
+```ts
+toBody(): Record<string, unknown>;
+```
+
+The HTTP body: every field present, null when unset.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+##### toMap()
+
+```ts
+toMap(): Record<string, unknown>;
+```
+
+The stored and answered shape: {timeZone?, quietHours?: {start, end}, dailyDigestAt?, digests: [...]}.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+##### effective()
+
+```ts
+static effective(person, organization): EgradxDeliverySettings;
+```
+
+A person's settings over their organization's: field by field, and every rule of theirs before any of the organization's.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `person` | [`EgradxDeliverySettings`](#egradxdeliverysettings) \| `null` \| `undefined` |
+| `organization` | [`EgradxDeliverySettings`](#egradxdeliverysettings) \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+##### fromMap()
+
+```ts
+static fromMap(map): EgradxDeliverySettings;
+```
+
+Reads the stored shape strictly: an unknown key, zone, time or frequency is refused, naming it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `map` | `Record`\<`string`, `unknown`\> \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+##### of()
+
+```ts
+static of(
+   timeZone, 
+   quietHours, 
+   dailyDigestAt, 
+   digests
+): EgradxDeliverySettings;
+```
+
+Checked settings: at most 200 rules, one per type and channel, the most specific first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `timeZone` | `string` \| `null` |
+| `quietHours` | [`EgradxQuietHours`](#egradxquiethours) \| `null` |
+| `dailyDigestAt` | `number` \| `null` |
+| `digests` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+***
+
+### EgradxDeliveryTiming
+
+Quiet hours and digests for the messenger: which sends they touch, and what happens to each. On only with
+`deliveryTiming.enabled`. As Java's EgradxDeliveryTiming.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDeliveryTiming(
+   settings, 
+   types, 
+   digests, 
+   defaultZone, 
+   defaultDailyAt, 
+   now
+): EgradxDeliveryTiming;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `settings` | [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource) | - |
+| `types` | [`EgradxNotificationTypeRegistry`](#egradxnotificationtyperegistry) | - |
+| `digests` | [`EgradxDigestService`](#egradxdigestservice) | - |
+| `defaultZone` | `string` | - |
+| `defaultDailyAt` | `number` | Minutes since midnight. |
+| `now` | () => `Date` | - |
+
+###### Returns
+
+[`EgradxDeliveryTiming`](#egradxdeliverytiming)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-defaultdailyat"></a> `defaultDailyAt` | `readonly` | `number` | Minutes since midnight. |
+| <a id="property-defaultzone"></a> `defaultZone` | `readonly` | `string` | - |
+| <a id="property-digests-1"></a> `digests` | `readonly` | [`EgradxDigestService`](#egradxdigestservice) | - |
+
+#### Methods
+
+##### allowed()
+
+```ts
+allowed(notificationKey, requested): EgradxDeliveryAllowed;
+```
+
+What a send may be subjected to: everything when the request asked, else what its type declares.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `requested` | `boolean` |
+
+###### Returns
+
+[`EgradxDeliveryAllowed`](#egradxdeliveryallowed)
+
+##### decide()
+
+```ts
+decide(
+   organizationId, 
+   userId, 
+   channel, 
+   notificationKey, 
+   priority, 
+   allowed
+): Promise<EgradxDeliveryDecision>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+| `channel` | `string` |
+| `notificationKey` | `string` \| `null` |
+| `priority` | [`EgradxPriority`](#egradxpriority) |
+| `allowed` | [`EgradxDeliveryAllowed`](#egradxdeliveryallowed) |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliveryDecision`](#egradxdeliverydecision)\>
+
+***
+
+### EgradxDigestService
+
+Collects digested messages, and the job egradx.notification.digests releases them: each person's due items on one
+channel become one message of the library type egradx.notification.digest. As Java's EgradxDigestService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDigestService(deps): EgradxDigestService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deps` | `DigestDependencies` |
+
+###### Returns
+
+[`EgradxDigestService`](#egradxdigestservice)
+
+#### Methods
+
+##### collect()
+
+```ts
+collect(
+   organizationId, 
+   userId, 
+   channel, 
+   notificationKey, 
+   frequency, 
+   locale, 
+   content, 
+   dueAt, 
+   tx?
+): Promise<string>;
+```
+
+Keeps one rendered message for the person's next digest.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+| `channel` | `string` |
+| `notificationKey` | `string` \| `null` |
+| `frequency` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| `locale` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+| `dueAt` | `number` |
+| `tx?` | [`SqlClient`](#sqlclient) |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### items()
+
+```ts
+items(organizationId, userId): Promise<EgradxDigestItem[]>;
+```
+
+A person's items in an organization, newest first, at most 500.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxDigestItem`](#egradxdigestitem)[]\>
+
+##### releaseDue()
+
+```ts
+releaseDue(): Promise<number>;
+```
+
+Sends every digest that is due, each in its own transaction; deletes released items past retention.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+digests queued
+
+***
+
+### EgradxDltTemplateException
+
+An SMS whose type has no registered DLT template, or whose text does not fit it: 400 DLT_TEMPLATE_UNREGISTERED.
+
+#### Extends
+
+- [`ValidationException`](#validationexception)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDltTemplateException(message): EgradxDltTemplateException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`EgradxDltTemplateException`](#egradxdlttemplateexception)
+
+###### Overrides
+
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-6"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-7"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
+| <a id="property-status-6"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
+
+***
+
 ### EgradxEmailChangeService
 
 Changing the sign-in email, confirmed by a code sent to the new address. As Java's EgradxEmailChangeService.
@@ -2209,7 +2884,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-15)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-16)
 
 ##### unavailableFor()
 
@@ -2231,7 +2906,7 @@ Checks without building a transporter, so it never decrypts a secret on the call
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -2253,7 +2928,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -2276,7 +2951,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -2544,6 +3219,7 @@ handler writes the response.
 - [`ServerUnavailableException`](#serverunavailableexception)
 - [`ValidationException`](#validationexception)
 - [`UnsupportedMediaTypeException`](#unsupportedmediatypeexception)
+- [`EgradxIdentityUnavailableException`](/docs/reference/node/egradx-security#egradxidentityunavailableexception)
 - [`EgradxFileException`](/docs/reference/node/egradx-file-storage#egradxfileexception)
 - [`EgradxProbeError`](/docs/reference/node/egradx-probe-service#egradxprobeerror)
 - [`EgradxApiException`](/docs/reference/node/egradx-api#egradxapiexception)
@@ -2598,9 +3274,428 @@ Error.constructor
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-code-6"></a> `code` | `readonly` | `Code` |
-| <a id="property-details-7"></a> `details` | `readonly` | `unknown` |
-| <a id="property-status-6"></a> `status` | `readonly` | `number` |
+| <a id="property-code-7"></a> `code` | `readonly` | `Code` |
+| <a id="property-details-8"></a> `details` | `readonly` | `unknown` |
+| <a id="property-status-7"></a> `status` | `readonly` | `number` |
+
+***
+
+### EgradxEscalationClosedException
+
+A resolved escalation cannot be acknowledged: 409 ESCALATION_CLOSED. As Java's EgradxEscalationClosedException.
+
+#### Extends
+
+- [`DuplicateResourceException`](#duplicateresourceexception)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationClosedException(message): EgradxEscalationClosedException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`EgradxEscalationClosedException`](#egradxescalationclosedexception)
+
+###### Overrides
+
+[`DuplicateResourceException`](#duplicateresourceexception).[`constructor`](#constructor-4)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-8"></a> `code` | `readonly` | `Code` | [`DuplicateResourceException`](#duplicateresourceexception).`code` |
+| <a id="property-details-9"></a> `details` | `readonly` | `unknown` | [`DuplicateResourceException`](#duplicateresourceexception).`details` |
+| <a id="property-status-8"></a> `status` | `readonly` | `number` | [`DuplicateResourceException`](#duplicateresourceexception).`status` |
+
+***
+
+### EgradxEscalationPolicy
+
+Who is told about an alert, level by level; `repeat` reruns the whole policy. As Java's EgradxEscalationPolicy.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationPolicy(
+   organizationId, 
+   key, 
+   name, 
+   levels, 
+   repeat
+): EgradxEscalationPolicy;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `name` | `string` \| `null` \| `undefined` |
+| `levels` | \| readonly [`EgradxEscalationLevel`](#egradxescalationlevel)[] \| `null` \| `undefined` |
+| `repeat` | `number` |
+
+###### Returns
+
+[`EgradxEscalationPolicy`](#egradxescalationpolicy)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-key"></a> `key` | `readonly` | `string` | `undefined` |
+| <a id="property-levels"></a> `levels` | `readonly` | readonly [`EgradxEscalationLevel`](#egradxescalationlevel)[] | `undefined` |
+| <a id="property-name"></a> `name` | `readonly` | `string` | `undefined` |
+| <a id="property-organizationid-3"></a> `organizationId` | `readonly` | `string` \| `null` | `undefined` |
+| <a id="property-repeat"></a> `repeat` | `readonly` | `number` | `undefined` |
+| <a id="property-max_levels"></a> `MAX_LEVELS` | `readonly` | `10` | `10` |
+| <a id="property-max_targets"></a> `MAX_TARGETS` | `readonly` | `20` | `20` |
+
+#### Methods
+
+##### levelsAsMaps()
+
+```ts
+levelsAsMaps(): Record<string, unknown>[];
+```
+
+The stored shape of the levels.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>[]
+
+##### levelsFromMaps()
+
+```ts
+static levelsFromMaps(maps): EgradxEscalationLevel[];
+```
+
+Reads the stored shape strictly.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `maps` | `unknown` |
+
+###### Returns
+
+[`EgradxEscalationLevel`](#egradxescalationlevel)[]
+
+***
+
+### EgradxEscalationService
+
+Escalation policies and the escalations running them, tables egradx_notification_escalation_policy, _escalation and
+_escalation_notice. trigger() tells level 1 at once (as CRITICAL); the job egradx.notification.escalations
+(advanceDue) tells the next level whenever a timeout passes unacknowledged. As Java's EgradxEscalationService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationService(deps): EgradxEscalationService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deps` | `EscalationDependencies` |
+
+###### Returns
+
+[`EgradxEscalationService`](#egradxescalationservice)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-escalation_id_variable"></a> `ESCALATION_ID_VARIABLE` | `readonly` | `"escalationId"` | `"escalationId"` | A type declaring this variable gets the escalation's id in its model. |
+| <a id="property-escalation_level_variable"></a> `ESCALATION_LEVEL_VARIABLE` | `readonly` | `"escalationLevel"` | `"escalationLevel"` | A type declaring this variable gets the level being told. |
+
+#### Methods
+
+##### acknowledge()
+
+```ts
+acknowledge(
+   organizationId, 
+   escalationId, 
+   userId, 
+   via?
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Stops the escalation telling further levels. Undefined when there is none in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+| `userId` | `string` \| `null` |
+| `via?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### acknowledgeByKeypad()
+
+```ts
+acknowledgeByKeypad(deliveryId, digits): Promise<EgradxKeypadOutcome>;
+```
+
+For a voice provider's keypad callback: the delivery whose call was answered, and the keys pressed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deliveryId` | `string` |
+| `digits` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxKeypadOutcome`](#egradxkeypadoutcome)\>
+
+##### advanceDue()
+
+```ts
+advanceDue(): Promise<number>;
+```
+
+Tells the next level of every escalation whose level timed out; the job egradx.notification.escalations.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+moved
+
+##### deletePolicy()
+
+```ts
+deletePolicy(organizationId, key): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, escalationId): Promise<EgradxEscalationView | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### findPolicy()
+
+```ts
+findPolicy(organizationId, key): Promise<EgradxEscalationPolicy | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy) \| `undefined`\>
+
+##### list()
+
+```ts
+list(
+   organizationId, 
+   status, 
+   limit
+): Promise<EgradxEscalationView[]>;
+```
+
+Newest first; `limit` clamped to 1-200.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `status` | [`EgradxEscalationStatus`](#egradxescalationstatus) \| `null` |
+| `limit` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview)[]\>
+
+##### listPolicies()
+
+```ts
+listPolicies(organizationId): Promise<EgradxEscalationPolicy[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy)[]\>
+
+##### resolve()
+
+```ts
+resolve(
+   organizationId, 
+   escalationId, 
+   userId
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Closes the escalation. Undefined when there is none in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### resolveByDedupKey()
+
+```ts
+resolveByDedupKey(
+   organizationId, 
+   dedupKey, 
+   userId
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Resolves the open escalation with this dedup key, when the alert clears.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `dedupKey` | `string` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### savePolicy()
+
+```ts
+savePolicy(policy, updatedBy): Promise<EgradxEscalationPolicy>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `policy` | [`EgradxEscalationPolicy`](#egradxescalationpolicy) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy)\>
+
+##### trigger()
+
+```ts
+trigger(request, options?): Promise<{
+  duplicate: boolean;
+  escalation: EgradxEscalationView;
+}>;
+```
+
+Starts an escalation and tells level 1, in the caller's transaction (or one of its own). With a dedup key matching
+an open escalation, nothing new starts: `duplicate` is true and the open one is returned.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxEscalationRequest`](#egradxescalationrequest) |
+| `options?` | \{ `tx?`: [`SqlClient`](#sqlclient); \} |
+| `options.tx?` | [`SqlClient`](#sqlclient) |
+
+###### Returns
+
+`Promise`\<\{
+  `duplicate`: `boolean`;
+  `escalation`: [`EgradxEscalationView`](#egradxescalationview);
+\}\>
+
+##### wasTold()
+
+```ts
+wasTold(
+   organizationId, 
+   escalationId, 
+   userId
+): Promise<boolean>;
+```
+
+Whether the escalation told this person (the self endpoints let only them see it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -2708,7 +3803,7 @@ new EgradxGoogleSignInProvider(settings, client): EgradxGoogleSignInProvider;
 
 ###### Inherited from
 
-[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-49)
+[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-60)
 
 #### Properties
 
@@ -3003,6 +4098,25 @@ Refuses unless the caller is within the permissions of `roleId`.
 
 `Promise`\<`void`\>
 
+##### setApps()
+
+```ts
+setApps(apps): void;
+```
+
+Set by createAuth: an app's authorities are held through the caller's role in that app (docs/auth/app-roles.md), so
+giving them is checked against that role too.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `apps` | [`EgradxAppService`](#egradxappservice) |
+
+###### Returns
+
+`void`
+
 ***
 
 ### EgradxHandlebarsRenderer
@@ -3078,6 +4192,90 @@ render(source, model): EgradxMessageContent;
 ###### Implementation of
 
 [`EgradxTemplateRenderer`](#egradxtemplaterenderer).[`render`](#render-2)
+
+***
+
+### EgradxImportService
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxImportService(
+   prisma, 
+   organizations, 
+   provisioning, 
+   roles, 
+   users, 
+   apps, 
+   senders, 
+   links, 
+   settings, 
+   warn
+): EgradxImportService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) |
+| `organizations` | [`EgradxOrganizationService`](#egradxorganizationservice) |
+| `provisioning` | [`EgradxOrganizationProvisioningService`](#egradxorganizationprovisioningservice) |
+| `roles` | [`EgradxRoleService`](#egradxroleservice) |
+| `users` | [`EgradxUserService`](#egradxuserservice) |
+| `apps` | [`EgradxAppService`](#egradxappservice) |
+| `senders` | `SenderHolder` |
+| `links` | [`EgradxAccountLinks`](#egradxaccountlinks) |
+| `settings` | [`ImportSettings`](#importsettings) |
+| `warn` | (`message`) => `void` |
+
+###### Returns
+
+[`EgradxImportService`](#egradximportservice)
+
+#### Methods
+
+##### importRecords()
+
+```ts
+importRecords(request, actor): Promise<EgradxImportResultDto>;
+```
+
+Imports, or with dryRun checks, the request's organizations, roles and users. ValidationException for a request wrong as a whole.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxImportRequest`](#egradximportrequest) |
+| `actor` | [`EgradxImportActor`](#egradximportactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxImportResultDto`](#egradximportresultdto)\>
+
+##### sendSetPasswordEmails()
+
+```ts
+sendSetPasswordEmails(request, actor): Promise<EgradxSetPasswordEmailsResultDto>;
+```
+
+Sends each imported user who has no password a link to set one: a password-reset link that lasts setPasswordTtlMs (7
+days), replacing any earlier link. Each in its own transaction, so a failure keeps no link and sending again retries it.
+IMPORT_DELIVERY_UNAVAILABLE when nothing sends account messages or links.baseUrl is not set.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxSetPasswordEmailsRequest`](#egradxsetpasswordemailsrequest) |
+| `actor` | [`EgradxImportActor`](#egradximportactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSetPasswordEmailsResultDto`](#egradxsetpasswordemailsresultdto)\>
 
 ***
 
@@ -3411,15 +4609,15 @@ new EgradxInternalException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-7"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-8"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-7"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-9"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-10"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-9"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -3696,7 +4894,7 @@ resolve(
 
 ###### Implementation of
 
-[`EgradxTemplateResolver`](#egradxtemplateresolver).[`resolve`](#resolve-3)
+[`EgradxTemplateResolver`](#egradxtemplateresolver).[`resolve`](#resolve-5)
 
 ***
 
@@ -3922,7 +5120,104 @@ send(request): EgradxDeliveryResult;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-15)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-16)
+
+***
+
+### EgradxLoggingVoiceProvider
+
+Places no call: logs it and keeps the last 100, provider `log`. As Java's EgradxLoggingVoiceProvider.
+
+#### Implements
+
+- [`EgradxVoiceProvider`](#egradxvoiceprovider)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxLoggingVoiceProvider(log?): EgradxLoggingVoiceProvider;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `log?` | `Pick`\<[`NotificationLog`](#notificationlog), `"info"`\> |
+
+###### Returns
+
+[`EgradxLoggingVoiceProvider`](#egradxloggingvoiceprovider)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-name-1"></a> `name` | `readonly` | `"log"` | `"log"` |
+| <a id="property-name-2"></a> `NAME` | `readonly` | `"log"` | `"log"` |
+
+#### Methods
+
+##### call()
+
+```ts
+call(call): EgradxDeliveryResult;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `call` | [`EgradxVoiceCall`](#egradxvoicecall) |
+
+###### Returns
+
+[`EgradxDeliveryResult`](#egradxdeliveryresult)
+
+###### Implementation of
+
+[`EgradxVoiceProvider`](#egradxvoiceprovider).[`call`](#call-1)
+
+##### calls()
+
+```ts
+calls(): EgradxVoiceCall[];
+```
+
+###### Returns
+
+[`EgradxVoiceCall`](#egradxvoicecall)[]
+
+##### clear()
+
+```ts
+clear(): void;
+```
+
+###### Returns
+
+`void`
+
+##### validateSettings()
+
+```ts
+validateSettings(settings): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`void`
+
+###### Implementation of
+
+[`EgradxVoiceProvider`](#egradxvoiceprovider).[`validateSettings`](#validatesettings-6)
 
 ***
 
@@ -4041,8 +5336,10 @@ or instead a whole audience, which is a bulk send. As Java's EgradxMessageReques
 | <a id="property-content"></a> `content` | `readonly` | [`EgradxMessageContent`](#egradxmessagecontent) \| `null` | - |
 | <a id="property-model"></a> `model` | `readonly` | `Record`\<`string`, `unknown`\> \| `null` | Null when the request carries ready-made content. |
 | <a id="property-notificationkey"></a> `notificationKey` | `readonly` | `string` \| `null` | - |
-| <a id="property-organizationid-3"></a> `organizationId` | `readonly` | `string` \| `null` | - |
+| <a id="property-organizationid-4"></a> `organizationId` | `readonly` | `string` \| `null` | - |
+| <a id="property-priority"></a> `priority` | `readonly` | [`EgradxPriority`](#egradxpriority) | How urgent: CRITICAL always sends, whatever the recipient's quiet hours and digests. |
 | <a id="property-replyto"></a> `replyTo` | `readonly` | `string` \| `null` | - |
+| <a id="property-respectdeliverysettings"></a> `respectDeliverySettings` | `readonly` | `boolean` | Whether the caller asked for the recipients' quiet hours and digests to apply (with delivery timing on). |
 | <a id="property-respectpreferences"></a> `respectPreferences` | `readonly` | `boolean` | Whether the caller asked for opt-outs to be honoured; a userCanOptOut() type honours them regardless. |
 | <a id="property-skipunreachable"></a> `skipUnreachable` | `readonly` | `boolean` | - |
 | <a id="property-userids"></a> `userIds` | `readonly` | readonly `string`[] | - |
@@ -4196,6 +5493,24 @@ The organization sending: whose templates, channel configuration and users apply
 
 `this`
 
+##### priority()
+
+```ts
+priority(priority): this;
+```
+
+LOW, NORMAL (the default), HIGH or CRITICAL; CRITICAL is never held or digested.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `priority` | [`EgradxPriority`](#egradxpriority) |
+
+###### Returns
+
+`this`
+
 ##### replyTo()
 
 ```ts
@@ -4207,6 +5522,19 @@ replyTo(replyTo): this;
 | Parameter | Type |
 | ------ | ------ |
 | `replyTo` | `string` \| `null` |
+
+###### Returns
+
+`this`
+
+##### respectDeliverySettings()
+
+```ts
+respectDeliverySettings(): this;
+```
+
+Apply each recipient's quiet hours and digest rules (with delivery timing on): one-to-one sends to user ids only.
+Without it, only a type declared holdDuringQuietHours() or allowDigest() is subject to them.
 
 ###### Returns
 
@@ -4414,7 +5742,7 @@ new EgradxMetaWhatsAppProvider(fetcher): EgradxMetaWhatsAppProvider;
 
 | Property | Modifier | Type | Default value |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name"></a> `name` | `readonly` | `"meta"` | `"meta"` |
+| <a id="property-name-3"></a> `name` | `readonly` | `"meta"` | `"meta"` |
 | <a id="property-default_api_base_url"></a> `DEFAULT_API_BASE_URL` | `readonly` | `"https://graph.facebook.com/v20.0"` | `"https://graph.facebook.com/v20.0"` |
 
 #### Methods
@@ -4443,7 +5771,7 @@ send(message): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-18)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-19)
 
 ##### validateSettings()
 
@@ -4464,7 +5792,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-5)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-7)
 
 ##### validateTemplate()
 
@@ -4523,6 +5851,118 @@ The mapping's languages entry for the rendered language (exact, then the languag
 ###### Returns
 
 `string`
+
+***
+
+### EgradxNodeSamlServiceProvider
+
+SAML 2.0 on @node-saml/node-saml: it checks each response's signatures against the identity provider's certificates, the
+status, issuer, audience, validity window (five minutes' leeway) and InResponseTo; on top, the assertion itself must be
+signed, and the response's Destination and the assertion's Recipient must be our assertion consumer service. The
+AuthnRequest is our own, as Java's: not signed, deflated and base64 in the redirect. Encrypted assertions are not
+accepted, and responses no request was sent for are refused. As Java's EgradxOpenSamlServiceProvider.
+
+#### Implements
+
+- [`EgradxSamlServiceProvider`](#egradxsamlserviceprovider)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxNodeSamlServiceProvider(clock?): EgradxNodeSamlServiceProvider;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `clock?` | () => `Date` |
+
+###### Returns
+
+[`EgradxNodeSamlServiceProvider`](#egradxnodesamlserviceprovider)
+
+#### Methods
+
+##### authenticationRequestUrl()
+
+```ts
+authenticationRequestUrl(
+   sp, 
+   idp, 
+   requestId, 
+   relayState
+): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+| `idp` | [`SamlIdentityProviderInfo`](#samlidentityproviderinfo) |
+| `requestId` | `string` |
+| `relayState` | `string` |
+
+###### Returns
+
+`string`
+
+###### Implementation of
+
+[`EgradxSamlServiceProvider`](#egradxsamlserviceprovider).[`authenticationRequestUrl`](#authenticationrequesturl-1)
+
+##### metadata()
+
+```ts
+metadata(sp): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+
+###### Returns
+
+`string`
+
+###### Implementation of
+
+[`EgradxSamlServiceProvider`](#egradxsamlserviceprovider).[`metadata`](#metadata-2)
+
+##### validate()
+
+```ts
+validate(
+   sp, 
+   idp, 
+   samlResponse, 
+   requestId
+): Promise<SamlAssertion>;
+```
+
+Throws EgradxSignInProviderException when anything does not check out.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+| `idp` | [`SamlIdentityProviderInfo`](#samlidentityproviderinfo) |
+| `samlResponse` | `string` \| `null` \| `undefined` |
+| `requestId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`SamlAssertion`](#samlassertion)\>
+
+###### Implementation of
+
+[`EgradxSamlServiceProvider`](#egradxsamlserviceprovider).[`validate`](#validate-1)
 
 ***
 
@@ -4859,7 +6299,9 @@ As Java's EgradxNotificationType.
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
 | <a id="property-description"></a> `description` | `readonly` | `string` \| `null` | - |
-| <a id="property-key"></a> `key` | `readonly` | `string` | - |
+| <a id="property-digestible"></a> `digestible` | `readonly` | `boolean` | Sends of it may be gathered into the person's digest (with delivery timing on). |
+| <a id="property-holdsduringquiethours"></a> `holdsDuringQuietHours` | `readonly` | `boolean` | Sends of it wait out the person's quiet hours (with delivery timing on). |
+| <a id="property-key-1"></a> `key` | `readonly` | `string` | - |
 | <a id="property-optional"></a> `optional` | `readonly` | `ReadonlySet`\<`string`\> | - |
 | <a id="property-replaceable"></a> `replaceable` | `readonly` | `boolean` | Another declaration of the same key may take this one's place (a library's default). |
 | <a id="property-required"></a> `required` | `readonly` | `ReadonlySet`\<`string`\> | - |
@@ -4935,6 +6377,18 @@ new EgradxNotificationTypeBuilder(key): EgradxNotificationTypeBuilder;
 
 #### Methods
 
+##### allowDigest()
+
+```ts
+allowDigest(): this;
+```
+
+Sends of this type may be gathered into the recipient's hourly or daily digest, when their digest rules ask.
+
+###### Returns
+
+`this`
+
 ##### build()
 
 ```ts
@@ -4956,6 +6410,19 @@ description(description): this;
 | Parameter | Type |
 | ------ | ------ |
 | `description` | `string` |
+
+###### Returns
+
+`this`
+
+##### holdDuringQuietHours()
+
+```ts
+holdDuringQuietHours(): this;
+```
+
+Sends of this type wait out the recipient's quiet hours, when delivery timing is on: one-to-one sends to user ids
+only, never a CRITICAL one.
 
 ###### Returns
 
@@ -5362,6 +6829,39 @@ Exchanges the callback's code at the token endpoint of `issuer` and verifies the
 
 `Promise`\<[`EgradxProviderIdentity`](#egradxprovideridentity)\>
 
+##### exchangeWithClaims()
+
+```ts
+exchangeWithClaims(
+   issuer, 
+   clientId, 
+   clientSecret, 
+   callback
+): Promise<{
+  claims: Record<string, unknown>;
+  identity: EgradxProviderIdentity;
+}>;
+```
+
+As exchange, also returning every claim of the verified ID token (for an organization's provider: its groups,
+docs/auth/sso.md). As Java's EgradxOidcClient.exchangeWithClaims.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `issuer` | `string` |
+| `clientId` | `string` |
+| `clientSecret` | `string` |
+| `callback` | [`EgradxSignInCallback`](#egradxsignincallback) |
+
+###### Returns
+
+`Promise`\<\{
+  `claims`: `Record`\<`string`, `unknown`\>;
+  `identity`: [`EgradxProviderIdentity`](#egradxprovideridentity);
+\}\>
+
 ***
 
 ### EgradxOidcService
@@ -5462,6 +6962,24 @@ SIGNUP_REQUIRED (409).
 ###### Returns
 
 `Promise`\<[`EgradxAuthResult`](#egradxauthresult)\>
+
+##### setSso()
+
+```ts
+setSso(sso): void;
+```
+
+Set by createAuth when per-organization SSO is on.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sso` | [`EgradxSsoService`](#egradxssoservice) \| `undefined` |
+
+###### Returns
+
+`void`
 
 ##### signInMethods()
 
@@ -5783,6 +7301,384 @@ Settings from configuration, with a provider type's defaults for what is left ou
 
 ***
 
+### EgradxOnCallSchedule
+
+An on-call rotation: participants take turns of a whole-hour shift, the first starting at a local date-time in a
+zone; a shift of whole days hands over at the same wall-clock time across daylight saving. As Java's
+EgradxOnCallSchedule; contracts/test-vectors/notification-oncall-rotation.json.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOnCallSchedule(
+   organizationId, 
+   key, 
+   name, 
+   timeZone, 
+   participants, 
+   rotationStart, 
+   shiftLength
+): EgradxOnCallSchedule;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `name` | `string` \| `null` \| `undefined` |
+| `timeZone` | `string` |
+| `participants` | readonly `string`[] \| `null` \| `undefined` |
+| `rotationStart` | [`LocalDateTime`](#localdatetime) |
+| `shiftLength` | [`Duration`](#duration) |
+
+###### Returns
+
+[`EgradxOnCallSchedule`](#egradxoncallschedule)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-key-2"></a> `key` | `readonly` | `string` | `undefined` |
+| <a id="property-name-4"></a> `name` | `readonly` | `string` | `undefined` |
+| <a id="property-organizationid-5"></a> `organizationId` | `readonly` | `string` \| `null` | `undefined` |
+| <a id="property-participants"></a> `participants` | `readonly` | readonly `string`[] | `undefined` |
+| <a id="property-rotationstart"></a> `rotationStart` | `readonly` | [`LocalDateTime`](#localdatetime) | `undefined` |
+| <a id="property-shiftlength"></a> `shiftLength` | `readonly` | [`Duration`](#duration) | `undefined` |
+| <a id="property-timezone-1"></a> `timeZone` | `readonly` | `string` | `undefined` |
+| <a id="property-max_participants"></a> `MAX_PARTICIPANTS` | `readonly` | `100` | `100` |
+
+#### Methods
+
+##### boundary()
+
+```ts
+boundary(k): number;
+```
+
+When turn k starts.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `k` | `number` |
+
+###### Returns
+
+`number`
+
+##### index()
+
+```ts
+index(at): number;
+```
+
+The turn at an instant; before the start counts backwards.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `at` | `number` |
+
+###### Returns
+
+`number`
+
+##### participantAt()
+
+```ts
+participantAt(at): string;
+```
+
+Who the rotation has on call at an instant (epoch ms), overrides aside.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `at` | `number` |
+
+###### Returns
+
+`string`
+
+##### shifts()
+
+```ts
+shifts(from, to): EgradxOnCallShift[];
+```
+
+The turns overlapping [from, to), at most 1000.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+[`EgradxOnCallShift`](#egradxoncallshift)[]
+
+***
+
+### EgradxOnCallService
+
+On-call schedules and overrides, tables egradx_notification_oncall_schedule and _override, and who is on call.
+As Java's EgradxOnCallService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOnCallService(prisma, now): EgradxOnCallService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) |
+| `now` | () => `Date` |
+
+###### Returns
+
+[`EgradxOnCallService`](#egradxoncallservice)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-max_window_days"></a> `MAX_WINDOW_DAYS` | `readonly` | `92` | `92` | The longest window a query or override spans. |
+
+#### Methods
+
+##### addOverride()
+
+```ts
+addOverride(
+   organizationId, 
+   key, 
+   userId, 
+   startsAt, 
+   endsAt, 
+   reason, 
+   createdBy
+): Promise<EgradxOnCallOverride>;
+```
+
+Puts someone on call for a window (at most 92 days), whoever the rotation says.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `userId` | `string` |
+| `startsAt` | `number` |
+| `endsAt` | `number` |
+| `reason` | `string` \| `null` |
+| `createdBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallOverride`](#egradxoncalloverride)\>
+
+##### delete()
+
+```ts
+delete(organizationId, key): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, key): Promise<EgradxOnCallSchedule | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule) \| `undefined`\>
+
+##### list()
+
+```ts
+list(organizationId): Promise<EgradxOnCallSchedule[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule)[]\>
+
+##### onCall()
+
+```ts
+onCall(
+   organizationId, 
+   key, 
+   at
+): Promise<string | undefined>;
+```
+
+Who is on call at an instant, the latest covering override first; undefined when there is no such schedule.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `at` | `number` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+##### onCallNow()
+
+```ts
+onCallNow(organizationId, key): Promise<string | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+##### overrides()
+
+```ts
+overrides(
+   organizationId, 
+   key, 
+   from, 
+   to
+): Promise<EgradxOnCallOverride[]>;
+```
+
+The overrides overlapping [from, to), oldest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallOverride`](#egradxoncalloverride)[]\>
+
+##### removeOverride()
+
+```ts
+removeOverride(
+   organizationId, 
+   key, 
+   overrideId
+): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `overrideId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### save()
+
+```ts
+save(schedule, updatedBy): Promise<EgradxOnCallSchedule>;
+```
+
+Creates or replaces the schedule under its key; its overrides are kept.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `schedule` | [`EgradxOnCallSchedule`](#egradxoncallschedule) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule)\>
+
+##### shifts()
+
+```ts
+shifts(
+   organizationId, 
+   key, 
+   from, 
+   to
+): Promise<EgradxOnCallShift[]>;
+```
+
+Consecutive periods of one person each over [from, to) (at most 92 days), overrides applied.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallShift`](#egradxoncallshift)[]\>
+
+***
+
 ### EgradxOrganizationProvisioningService
 
 Creates an organization, its Admin role (with the organization-admin authorities, never the
@@ -5864,6 +7760,26 @@ provisionOrganization(request): Promise<EgradxOrganizationDto>;
 
 `Promise`\<[`EgradxOrganizationDto`](#egradxorganizationdto)\>
 
+##### provisionWithoutAdministrator()
+
+```ts
+provisionWithoutAdministrator(name): Promise<EgradxOrganizationDto>;
+```
+
+An organization and its Admin role, with no administrator yet — for the admin import (docs/auth/import.md), whose
+users arrive in the same run with roles of their own. The listeners run as for provision, so apps' default roles are
+added too. DuplicateResourceException if the name is taken.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxOrganizationDto`](#egradxorganizationdto)\>
+
 ***
 
 ### EgradxOrganizationSelectionRequiredException
@@ -5894,16 +7810,16 @@ new EgradxOrganizationSelectionRequiredException(organizations): EgradxOrganizat
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-8"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
-| <a id="property-details-9"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
+| <a id="property-code-10"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-11"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
 | <a id="property-organizations"></a> `organizations` | `readonly` | readonly `unknown`[] | - |
-| <a id="property-status-8"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
+| <a id="property-status-10"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
 
 ***
 
@@ -6112,11 +8028,12 @@ submit(message, options?): Promise<string>;
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `message` | [`EgradxOutboundMessage`](#egradxoutboundmessage) |
-| `options?` | \{ `tx?`: [`SqlClient`](#sqlclient); \} |
-| `options.tx?` | [`SqlClient`](#sqlclient) |
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `message` | [`EgradxOutboundMessage`](#egradxoutboundmessage) | - |
+| `options?` | \{ `notBefore?`: `number` \| `Date` \| `null`; `tx?`: [`SqlClient`](#sqlclient); \} | - |
+| `options.notBefore?` | `number` \| `Date` \| `null` | epoch ms or a Date: the first attempt waits until then (a message held for the recipient's quiet hours); it is in the delivery log at once |
+| `options.tx?` | [`SqlClient`](#sqlclient) | - |
 
 ###### Returns
 
@@ -6957,6 +8874,70 @@ Whether the person wants this kind of message on this channel: the most specific
 
 ***
 
+### EgradxQuietHours
+
+A daily window in which messages wait, start inclusive, end exclusive, past midnight when start is after end; start
+equal to end is no window. Times are minutes since midnight. As Java's EgradxQuietHours.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxQuietHours(start, end): EgradxQuietHours;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `start` | `number` |
+| `end` | `number` |
+
+###### Returns
+
+[`EgradxQuietHours`](#egradxquiethours)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-end"></a> `end` | `readonly` | `number` |
+| <a id="property-start"></a> `start` | `readonly` | `number` |
+
+#### Methods
+
+##### none()
+
+```ts
+none(): boolean;
+```
+
+###### Returns
+
+`boolean`
+
+##### releaseAt()
+
+```ts
+releaseAt(now, zone): number | undefined;
+```
+
+When a message sent at `now` (epoch ms) may go, if it falls inside the window in `zone`; undefined when outside.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `now` | `number` |
+| `zone` | `Zone` |
+
+###### Returns
+
+`number` \| `undefined`
+
+***
+
 ### EgradxRoleService
 
 Roles and their authorities, and who holds which role where. A role is a named bundle of authorities;
@@ -6991,6 +8972,32 @@ new EgradxRoleService(
 [`EgradxRoleService`](#egradxroleservice)
 
 #### Methods
+
+##### addAuthoritiesToAppRole()
+
+```ts
+addAuthoritiesToAppRole(
+   organizationId, 
+   app, 
+   roleName, 
+   authorityNames
+): Promise<EgradxRoleDto>;
+```
+
+As addAuthoritiesToRole, for a role of app `app`: a default role gaining what its app added.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `app` | `string` |
+| `roleName` | `string` |
+| `authorityNames` | `Iterable`\<`string`\> |
+
+###### Returns
+
+`Promise`\<[`EgradxRoleDto`](#egradxroledto)\>
 
 ##### addAuthoritiesToRole()
 
@@ -7059,6 +9066,34 @@ egradx-role-authorities cache), and evicted when a change to the role commits.
 
 `Promise`\<`Set`\<`string`\>\>
 
+##### createAppSystemRole()
+
+```ts
+createAppSystemRole(
+   organizationId, 
+   app, 
+   name, 
+   description, 
+   authorityNames
+): Promise<EgradxRoleDto>;
+```
+
+As createSystemRole, for a default role of app `app`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `app` | `string` |
+| `name` | `string` |
+| `description` | `string` \| `null` |
+| `authorityNames` | `Iterable`\<`string`\> |
+
+###### Returns
+
+`Promise`\<[`EgradxRoleDto`](#egradxroledto)\>
+
 ##### createAuthority()
 
 ```ts
@@ -7084,12 +9119,15 @@ createAuthority(request): Promise<EgradxAuthorityDto>;
 createRole(organizationId, request): Promise<EgradxRoleDto>;
 ```
 
+With `app`, a role of that registered app, holding only its authorities (docs/auth/app-roles.md); else an organization role.
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `organizationId` | `string` |
-| `request` | \{ `authorityNames?`: readonly `string`[] \| `null`; `description?`: `string` \| `null`; `name`: `string`; \} |
+| `request` | \{ `app?`: `string` \| `null`; `authorityNames?`: readonly `string`[] \| `null`; `description?`: `string` \| `null`; `name`: `string`; \} |
+| `request.app?` | `string` \| `null` |
 | `request.authorityNames?` | readonly `string`[] \| `null` |
 | `request.description?` | `string` \| `null` |
 | `request.name` | `string` |
@@ -7196,8 +9234,16 @@ getRole(organizationId, roleId): Promise<EgradxRoleDto>;
 ##### listAuthorities()
 
 ```ts
-listAuthorities(): Promise<EgradxAuthorityDto[]>;
+listAuthorities(app?): Promise<EgradxAuthorityDto[]>;
 ```
+
+Every authority; with `app`, only that app's, by name (docs/auth/app-roles.md).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `app?` | `string` \| `null` |
 
 ###### Returns
 
@@ -7206,14 +9252,17 @@ listAuthorities(): Promise<EgradxAuthorityDto[]>;
 ##### listRoles()
 
 ```ts
-listRoles(organizationId): Promise<EgradxRoleDto[]>;
+listRoles(organizationId, app?): Promise<EgradxRoleDto[]>;
 ```
+
+The organization's own roles; with `app`, that registered app's roles in it (docs/auth/app-roles.md).
 
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `organizationId` | `string` |
+| `app?` | `string` \| `null` |
 
 ###### Returns
 
@@ -7311,11 +9360,13 @@ Replaces a role's whole permission set, by authority id: what a "check the boxes
 requireRole(
    db, 
    organizationId, 
-   roleId
+   roleId, 
+   organizationOnly?
 ): Promise<RoleRow>;
 ```
 
-The role, if it belongs to the organization; NotFoundException otherwise.
+The role, if it belongs to the organization; NotFoundException otherwise. With `organizationOnly`, an app's role is
+not found either (an invitation is to an organization role).
 
 ###### Parameters
 
@@ -7324,6 +9375,7 @@ The role, if it belongs to the organization; NotFoundException otherwise.
 | `db` | [`SqlClient`](#sqlclient) |
 | `organizationId` | `string` |
 | `roleId` | `string` |
+| `organizationOnly?` | `boolean` |
 
 ###### Returns
 
@@ -7462,7 +9514,8 @@ new EgradxServiceAccountService(
 byKey(raw): Promise<EgradxServiceCaller | undefined>;
 ```
 
-The caller an API key belongs to, if it is a working key of an active account in an active organization.
+The caller an API key belongs to, if it is a working key of an active account in an active organization. Also refused,
+exactly as a wrong key, when used from outside the account's allowed networks; the refusal is audited.
 
 ###### Parameters
 
@@ -8160,9 +10213,9 @@ new EgradxSignupRequiredException(
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-9"></a> `code` | `readonly` | `Code` | [`DuplicateResourceException`](#duplicateresourceexception).`code` |
-| <a id="property-details-10"></a> `details` | `readonly` | `unknown` | [`DuplicateResourceException`](#duplicateresourceexception).`details` |
-| <a id="property-status-9"></a> `status` | `readonly` | `number` | [`DuplicateResourceException`](#duplicateresourceexception).`status` |
+| <a id="property-code-11"></a> `code` | `readonly` | `Code` | [`DuplicateResourceException`](#duplicateresourceexception).`code` |
+| <a id="property-details-12"></a> `details` | `readonly` | `unknown` | [`DuplicateResourceException`](#duplicateresourceexception).`details` |
+| <a id="property-status-11"></a> `status` | `readonly` | `number` | [`DuplicateResourceException`](#duplicateresourceexception).`status` |
 
 ***
 
@@ -8224,7 +10277,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-15)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-16)
 
 ##### unavailableFor()
 
@@ -8246,7 +10299,7 @@ Why this channel can't send for the organization (null: platform-level) right no
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -8268,7 +10321,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -8291,7 +10344,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -8314,7 +10367,9 @@ static classify(status, body): EgradxDeliveryResult;
 
 ### EgradxSmsChannel
 
-SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters.
+SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters. An
+organization whose settings hold `dlt {entityId, header, templates}` sends only registered templates (India DLT);
+`requireDlt` makes that registration mandatory (Java: egradx.notification.channels.sms.require-dlt).
 
 #### Extends
 
@@ -8325,7 +10380,11 @@ SMS, through whichever provider the organization's configuration names. Text onl
 ##### Constructor
 
 ```ts
-new EgradxSmsChannel(configs, providers): EgradxSmsChannel;
+new EgradxSmsChannel(
+   configs, 
+   providers, 
+   requireDlt?
+): EgradxSmsChannel;
 ```
 
 ###### Parameters
@@ -8334,6 +10393,7 @@ new EgradxSmsChannel(configs, providers): EgradxSmsChannel;
 | ------ | ------ |
 | `configs` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) |
 | `providers` | readonly [`EgradxSmsProvider`](#egradxsmsprovider)[] |
+| `requireDlt?` | `boolean` |
 
 ###### Returns
 
@@ -8349,8 +10409,8 @@ ProviderBackedChannel<EgradxSmsProvider>.constructor
 
 | Property | Modifier | Type | Default value | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-channel-6"></a> `channel` | `readonly` | `string` | `undefined` | [`EgradxWhatsAppChannel`](#egradxwhatsappchannel).`channel` |
-| <a id="property-configs"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | [`EgradxWhatsAppChannel`](#egradxwhatsappchannel).`configs` |
+| <a id="property-channel-6"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
+| <a id="property-configs"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
 | <a id="property-max_length"></a> `MAX_LENGTH` | `readonly` | `1600` | `1600` | - |
 
 #### Methods
@@ -8367,7 +10427,7 @@ Settings the channel reads itself, beyond `provider`; never passed to the provid
 
 `string`[]
 
-###### Inherited from
+###### Overrides
 
 ```ts
 ProviderBackedChannel.channelSettings
@@ -8516,7 +10576,7 @@ ProviderBackedChannel.validateAddress
 ##### validateChannelSettings()
 
 ```ts
-protected validateChannelSettings(_provider, _settings): void;
+protected validateChannelSettings(_provider, settings): void;
 ```
 
 ###### Parameters
@@ -8524,13 +10584,13 @@ protected validateChannelSettings(_provider, _settings): void;
 | Parameter | Type |
 | ------ | ------ |
 | `_provider` | [`EgradxSmsProvider`](#egradxsmsprovider) |
-| `_settings` | `Record`\<`string`, `unknown`\> |
+| `settings` | `Record`\<`string`, `unknown`\> |
 
 ###### Returns
 
 `void`
 
-###### Inherited from
+###### Overrides
 
 ```ts
 ProviderBackedChannel.validateChannelSettings
@@ -8610,6 +10670,131 @@ protected validateProviderSettings(
 ```ts
 ProviderBackedChannel.validateProviderSettings
 ```
+
+##### validateSend()
+
+```ts
+validateSend(
+   organizationId, 
+   notificationKey, 
+   content
+): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `notificationKey` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### EgradxSmsDlt
+
+An organization's India DLT registration, from its SMS settings' `dlt`: the principal entity id, the 6-character
+sender header, and each notification's template (its id, optionally its registered text). As Java's EgradxSmsDlt;
+contracts/test-vectors/notification-sms-dlt.json.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSmsDlt(
+   entityId, 
+   header, 
+   templates
+): EgradxSmsDlt;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `entityId` | `string` |
+| `header` | `string` |
+| `templates` | `ReadonlyMap`\<`string`, \{ `id`: `string`; `text`: `string` \| `null`; \}\> |
+
+###### Returns
+
+[`EgradxSmsDlt`](#egradxsmsdlt)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-entityid-1"></a> `entityId` | `readonly` | `string` |
+| <a id="property-header"></a> `header` | `readonly` | `string` |
+| <a id="property-templates"></a> `templates` | `readonly` | `ReadonlyMap`\<`string`, \{ `id`: `string`; `text`: `string` \| `null`; \}\> |
+
+#### Methods
+
+##### require()
+
+```ts
+require(notificationKey, text): object;
+```
+
+The registered template for this message, or EgradxDltTemplateException.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `text` | `string` |
+
+###### Returns
+
+`object`
+
+| Name | Type |
+| ------ | ------ |
+| `id` | `string` |
+| `text` | `string` \| `null` |
+
+##### fits()
+
+```ts
+static fits(registered, text): boolean;
+```
+
+Whether text fits a registered template: each {#var#} is 0 to 30 characters, runs of whitespace are one space, ends trimmed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `registered` | `string` |
+| `text` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### read()
+
+```ts
+static read(value): EgradxSmsDlt | null;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `unknown` |
+
+###### Returns
+
+[`EgradxSmsDlt`](#egradxsmsdlt) \| `null`
+
+null when there is no `dlt` setting; throws ValidationException naming what is wrong.
 
 ***
 
@@ -8740,6 +10925,1022 @@ Sets the status and the stream's headers and sends them, so the client sees the 
 
 ***
 
+### EgradxSsoAdminService
+
+What an organization's administrators manage for single sign-on: its identity provider connections, the groups that give
+roles, and the email domains it proves it owns. Every change is recorded. As Java's EgradxSsoAdminService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSsoAdminService(
+   prisma, 
+   sealer, 
+   network, 
+   saml, 
+   dnsTxt, 
+   urls, 
+   settings
+): EgradxSsoAdminService;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) | - |
+| `sealer` | [`EgradxSsoSecretSealer`](#egradxssosecretsealer) | - |
+| `network` | [`EgradxSsoNetworkGuard`](#egradxssonetworkguard) | - |
+| `saml` | [`EgradxSamlServiceProvider`](#egradxsamlserviceprovider) \| `null` | Null: SAML connections are refused (SSO_SAML_UNAVAILABLE). |
+| `dnsTxt` | [`EgradxDnsTxtLookup`](#egradxdnstxtlookup) | - |
+| `urls` | [`EgradxSsoUrls`](#egradxssourls) | - |
+| `settings` | [`SsoSettings`](#ssosettings) | - |
+
+###### Returns
+
+[`EgradxSsoAdminService`](#egradxssoadminservice)
+
+#### Methods
+
+##### addDomain()
+
+```ts
+addDomain(
+   organizationId, 
+   request, 
+   actor
+): Promise<EgradxSsoDomainDto>;
+```
+
+Claims a domain; it counts once verified. SSO_DOMAIN_BLOCKED (400), SSO_DOMAIN_IN_USE (409), CONFLICT when already claimed here.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `request` | \{ `connectionId?`: `string` \| `null`; `domain`: `string`; \} |
+| `request.connectionId?` | `string` \| `null` |
+| `request.domain` | `string` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDomainDto`](#egradxssodomaindto)\>
+
+##### createConnection()
+
+```ts
+createConnection(
+   organizationId, 
+   request, 
+   actor
+): Promise<EgradxSsoConnectionDto>;
+```
+
+SSO_SAML_UNAVAILABLE, or a field that does not check out (400).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `request` | [`EgradxSsoConnectionRequest`](#egradxssoconnectionrequest) |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoConnectionDto`](#egradxssoconnectiondto)\>
+
+##### deleteConnection()
+
+```ts
+deleteConnection(
+   organizationId, 
+   connectionId, 
+   actor
+): Promise<void>;
+```
+
+Removes the connection, its group mappings and the sign-ins linked through it; its domains stay verified, sent to no connection.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### getConnection()
+
+```ts
+getConnection(organizationId, connectionId): Promise<EgradxSsoConnectionDto>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoConnectionDto`](#egradxssoconnectiondto)\>
+
+##### listConnections()
+
+```ts
+listConnections(organizationId): Promise<EgradxSsoConnectionDto[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoConnectionDto`](#egradxssoconnectiondto)[]\>
+
+##### listDomains()
+
+```ts
+listDomains(organizationId): Promise<EgradxSsoDomainDto[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDomainDto`](#egradxssodomaindto)[]\>
+
+##### listGroupMappings()
+
+```ts
+listGroupMappings(organizationId, connectionId): Promise<EgradxSsoGroupMappingDto[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoGroupMappingDto`](#egradxssogroupmappingdto)[]\>
+
+##### removeDomain()
+
+```ts
+removeDomain(
+   organizationId, 
+   domainId, 
+   actor
+): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `domainId` | `string` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### replaceGroupMappings()
+
+```ts
+replaceGroupMappings(
+   organizationId, 
+   connectionId, 
+   mappings, 
+   actor
+): Promise<EgradxSsoGroupMappingDto[]>;
+```
+
+Replaces the connection's group mappings. Each role must be the organization's (an organization role or an app role), within the caller's own.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+| `mappings` | `object`[] |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoGroupMappingDto`](#egradxssogroupmappingdto)[]\>
+
+##### requireConnection()
+
+```ts
+requireConnection(
+   reader, 
+   organizationId, 
+   connectionId
+): Promise<ConnectionRow>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `reader` | [`SqlClient`](#sqlclient) |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+
+###### Returns
+
+`Promise`\<`ConnectionRow`\>
+
+##### setGrantGuard()
+
+```ts
+setGrantGuard(grants): void;
+```
+
+"Can't give what you don't have": an administrator maps groups and sets a JIT role only within their own.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `grants` | [`EgradxGrantGuard`](#egradxgrantguard) |
+
+###### Returns
+
+`void`
+
+##### updateConnection()
+
+```ts
+updateConnection(
+   organizationId, 
+   connectionId, 
+   request, 
+   actor
+): Promise<EgradxSsoConnectionDto>;
+```
+
+Replaces every setting; a left-out client secret keeps the stored one. The protocol cannot change.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `connectionId` | `string` |
+| `request` | [`EgradxSsoConnectionRequest`](#egradxssoconnectionrequest) |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoConnectionDto`](#egradxssoconnectiondto)\>
+
+##### updateDomain()
+
+```ts
+updateDomain(
+   organizationId, 
+   domainId, 
+   connectionIdOrNull, 
+   actor
+): Promise<EgradxSsoDomainDto>;
+```
+
+Sends the domain to another connection, or to none.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `domainId` | `string` |
+| `connectionIdOrNull` | `string` \| `null` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDomainDto`](#egradxssodomaindto)\>
+
+##### verifyDomain()
+
+```ts
+verifyDomain(
+   organizationId, 
+   domainId, 
+   actor
+): Promise<EgradxSsoDomainDto>;
+```
+
+Checks the domain's DNS TXT record and marks it verified; one already verified answers as it is.
+SSO_DOMAIN_VERIFICATION_FAILED (400) when the record is not there; SSO_DOMAIN_IN_USE (409).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `domainId` | `string` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDomainDto`](#egradxssodomaindto)\>
+
+##### verifyDomainByPlatform()
+
+```ts
+verifyDomainByPlatform(
+   organizationId, 
+   domainId, 
+   actor
+): Promise<EgradxSsoDomainDto>;
+```
+
+A platform administrator marks any organization's domain verified without DNS.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `domainId` | `string` |
+| `actor` | [`EgradxSsoActor`](#egradxssoactor) |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDomainDto`](#egradxssodomaindto)\>
+
+***
+
+### EgradxSsoNetworkGuard
+
+Checks the address of an organization's OpenID Connect issuer before this server calls it: an organization administrator
+types it, so it must not point the server at its own network. `https` only, and every address the host resolves to must
+be public, unless the deployment allows otherwise (`allowHttp`, `allowPrivateNetworks`). Checked when a connection is
+saved and before each round trip; the address is not pinned. As Java's EgradxSsoNetworkGuard.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSsoNetworkGuard(
+   allowHttp, 
+   allowPrivate, 
+   resolve?
+): EgradxSsoNetworkGuard;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `allowHttp` | `boolean` |
+| `allowPrivate` | `boolean` |
+| `resolve?` | (`host`) => `Promise`\<`string`[]\> |
+
+###### Returns
+
+[`EgradxSsoNetworkGuard`](#egradxssonetworkguard)
+
+#### Methods
+
+##### checkIssuer()
+
+```ts
+checkIssuer(issuer): Promise<string>;
+```
+
+The issuer without a trailing slash; VALIDATION when malformed, not https, or resolving to a non-public address.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `issuer` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+***
+
+### EgradxSsoSecretSealer
+
+Seals organizations' OpenID Connect client secrets for the database and opens them: with egradx-secrets (the organization's
+data key, `egxs1:`) when given, else with the crypto passphrase (`v1:`). A stored value's prefix says which opens it. As
+Java's EgradxSsoSecretSealer and EgradxSsoSecretsSealer.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSsoSecretSealer(passphrase, secrets?): EgradxSsoSecretSealer;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `passphrase` | `string` |
+| `secrets?` | [`EgradxSsoSecrets`](#egradxssosecrets) |
+
+###### Returns
+
+[`EgradxSsoSecretSealer`](#egradxssosecretsealer)
+
+#### Methods
+
+##### open()
+
+```ts
+open(organizationId, sealed): Promise<string>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `sealed` | `string` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### seal()
+
+```ts
+seal(organizationId, plaintext): Promise<string>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `plaintext` | `string` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+***
+
+### EgradxSsoService
+
+Signing in through an organization's own identity provider. A round trip is start (the browser goes to the provider),
+oidcCallback or samlAcs (the provider sends it back; what it proved is kept under a one-time result code and the browser
+goes to the frontend's callback page), then the frontend exchanges the code at POST /egradx/auth/oidc/exchange, which hands
+it to exchange. Group mappings apply at every sign-in; requireAllowed is the organization's rule that its provider is
+required. As Java's EgradxSsoService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSsoService(
+   prisma, 
+   deps, 
+   saml, 
+   sealer, 
+   network, 
+   urls, 
+   settings, 
+   flowSettings, 
+   warn
+): EgradxSsoService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) |
+| `deps` | `SsoCollaborators` |
+| `saml` | [`EgradxSamlServiceProvider`](#egradxsamlserviceprovider) \| `null` |
+| `sealer` | [`EgradxSsoSecretSealer`](#egradxssosecretsealer) |
+| `network` | [`EgradxSsoNetworkGuard`](#egradxssonetworkguard) |
+| `urls` | [`EgradxSsoUrls`](#egradxssourls) |
+| `settings` | [`SsoSettings`](#ssosettings) |
+| `flowSettings` | `SsoFlowSettings` |
+| `warn` | (`message`) => `void` |
+
+###### Returns
+
+[`EgradxSsoService`](#egradxssoservice)
+
+#### Methods
+
+##### applyGroupMappings()
+
+```ts
+applyGroupMappings(
+   tx, 
+   connection, 
+   userId, 
+   groups
+): Promise<void>;
+```
+
+Sets the person's roles from the groups the provider sent, as egradx-scim does from SCIM groups: for each kind of role the
+connection's mappings give (the organization role, and each app's role), the role of the matching mapping with the lowest
+priority (then group name); with no match, the connection's JIT role for the organization role (or no change when it has
+none), and no role in an app. The organization's last administrator is never moved off the administrator role this way.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `tx` | [`SqlClient`](#sqlclient) |
+| `connection` | `ConnectionRow` |
+| `userId` | `string` |
+| `groups` | `string`[] |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### discover()
+
+```ts
+discover(email, returnTo): Promise<EgradxSsoDiscoveryDto>;
+```
+
+Whether `email` signs in through its organization's provider, and where to send the browser.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `email` | `string` |
+| `returnTo` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxSsoDiscoveryDto`](#egradxssodiscoverydto)\>
+
+##### exchange()
+
+```ts
+exchange(
+   tx, 
+   flowId, 
+   requestedOrganizationId
+): Promise<EgradxAuthResult>;
+```
+
+Trades a round trip's result for a session in the connection's organization: called by the OIDC exchange inside its
+transaction. OIDC_CODE_INVALID, OIDC_EMAIL_NOT_VERIFIED (400); SSO_DOMAIN_NOT_VERIFIED, AUTH_NO_ACCOUNT, ORG_ACCESS_DENIED,
+ORG_SUSPENDED (403); AUTH_INVALID_CREDENTIALS (401) for a deactivated account.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `tx` | [`SqlClient`](#sqlclient) |
+| `flowId` | `string` |
+| `requestedOrganizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxAuthResult`](#egradxauthresult)\>
+
+##### metadata()
+
+```ts
+metadata(connectionId): Promise<string>;
+```
+
+This server's SAML metadata for the connection. SSO_CONNECTION_NOT_FOUND (404), SSO_SAML_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### oidcCallback()
+
+```ts
+oidcCallback(connectionId, parameters): Promise<string>;
+```
+
+The OpenID Connect provider's callback; returns where on the frontend to send the browser. Never throws for what was sent.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+| `parameters` | `Record`\<`string`, `string`\> |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### providerName()
+
+```ts
+providerName(provider): Promise<string | null>;
+```
+
+The connection's name, for a `sso:<id>` provider of a linked identity.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `null`\>
+
+##### requireAllowed()
+
+```ts
+requireAllowed(
+   user, 
+   organizationId, 
+   viaConnectionId
+): Promise<void>;
+```
+
+SSO_REQUIRED (403, details organizationId, connectionId, connectionName, startPath) when the organization requires its
+provider for the person's email domain and the sign-in did not come through one of its connections; holders of the
+Admin role pass while adminBypass is on, and people outside the verified domains always pass.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `UserRow` \| `null` \| `undefined` |
+| `organizationId` | `string` \| `null` |
+| `viaConnectionId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### samlAcs()
+
+```ts
+samlAcs(
+   connectionId, 
+   samlResponse, 
+   relayState
+): Promise<string>;
+```
+
+The SAML assertion consumer service (HTTP-POST); returns where on the frontend to send the browser. Never throws for what was sent.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+| `samlResponse` | `string` \| `null` \| `undefined` |
+| `relayState` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### start()
+
+```ts
+start(connectionId, returnTo): Promise<string>;
+```
+
+Starts a round trip to the connection's provider and returns where to send the browser. SSO_CONNECTION_NOT_FOUND (404)
+for an unknown or turned-off connection; OIDC_FAILED (400) when the provider cannot be reached; SSO_SAML_UNAVAILABLE.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+| `returnTo` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### isSsoFlow()
+
+```ts
+static isSsoFlow(provider): boolean;
+```
+
+A round trip through an organization's connection, rather than an app-wide provider.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`boolean`
+
+***
+
+### EgradxSsoUrls
+
+The addresses of an organization's connection, from `oidc.callbackBaseUrl`: this server's public address as the browser
+and the provider reach it. As Java's EgradxSsoUrls.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSsoUrls(callbackBaseUrl): EgradxSsoUrls;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `callbackBaseUrl` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxSsoUrls`](#egradxssourls)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-issuer_prefix"></a> `ISSUER_PREFIX` | `readonly` | `"urn:egradx:sso:"` | `"urn:egradx:sso:"` | The issuer stored with identities linked through a connection: one connection's people never match another's. |
+| <a id="property-provider_prefix"></a> `PROVIDER_PREFIX` | `readonly` | `"sso:"` | `"sso:"` | The `provider` of a round trip or identity through a connection. |
+
+#### Methods
+
+##### oidcRedirectUri()
+
+```ts
+oidcRedirectUri(connectionId): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### samlAcsUrl()
+
+```ts
+samlAcsUrl(connectionId): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### samlEntityId()
+
+```ts
+samlEntityId(connectionId): string;
+```
+
+The entity id is the metadata URL, as most identity providers expect.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### samlMetadataUrl()
+
+```ts
+samlMetadataUrl(connectionId): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### issuer()
+
+```ts
+static issuer(connectionId): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### provider()
+
+```ts
+static provider(connectionId): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+##### startPath()
+
+```ts
+static startPath(connectionId): string;
+```
+
+Where a sign-in page sends the browser, after the API's base URL.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `connectionId` | `string` |
+
+###### Returns
+
+`string`
+
+***
+
+### EgradxStoredDeliverySettings
+
+The library's store of delivery settings, table egradx_notification_delivery_settings: an organization's defaults
+(user null) and each person's own. As Java's EgradxStoredDeliverySettings.
+
+#### Implements
+
+- [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxStoredDeliverySettings(prisma, now): EgradxStoredDeliverySettings;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](#prismalike) |
+| `now` | () => `Date` |
+
+###### Returns
+
+[`EgradxStoredDeliverySettings`](#egradxstoreddeliverysettings)
+
+#### Methods
+
+##### delete()
+
+```ts
+delete(organizationId, userId): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, userId): Promise<EgradxDeliverySettings | undefined>;
+```
+
+What is stored for exactly this scope (user null: the organization's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings) \| `undefined`\>
+
+##### save()
+
+```ts
+save(
+   organizationId, 
+   userId, 
+   settings, 
+   updatedBy
+): Promise<EgradxDeliverySettings>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+| `settings` | [`EgradxDeliverySettings`](#egradxdeliverysettings) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
+
+##### settingsFor()
+
+```ts
+settingsFor(organizationId, userId): Promise<EgradxDeliverySettings>;
+```
+
+The effective settings: the person's over the organization's (not yet the platform's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
+
+###### Implementation of
+
+[`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource).[`settingsFor`](#settingsfor-1)
+
+***
+
 ### EgradxTemplateEngine
 
 Renders a notification from its template: checks the model against the type, finds the best template,
@@ -8828,15 +12029,15 @@ new EgradxTemplateException(message): EgradxTemplateException;
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-10"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
-| <a id="property-details-11"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
-| <a id="property-status-10"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
+| <a id="property-code-12"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-13"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
+| <a id="property-status-12"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
 
 ***
 
@@ -9079,17 +12280,17 @@ new EgradxTooManyAttemptsException(retryAfterMs): EgradxTooManyAttemptsException
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-code-11"></a> `code` | `readonly` | `Code` | - | [`ValidationException`](#validationexception).`code` |
-| <a id="property-details-12"></a> `details` | `readonly` | `unknown` | - | [`ValidationException`](#validationexception).`details` |
+| <a id="property-code-13"></a> `code` | `readonly` | `Code` | - | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-14"></a> `details` | `readonly` | `unknown` | - | [`ValidationException`](#validationexception).`details` |
 | <a id="property-retryafterms"></a> `retryAfterMs` | `readonly` | `number` | - | - |
 | <a id="property-retryafterseconds"></a> `retryAfterSeconds` | `readonly` | `number` | Whole seconds, rounded up: what Retry-After carries. | - |
-| <a id="property-status-11"></a> `status` | `readonly` | `number` | - | [`ValidationException`](#validationexception).`status` |
+| <a id="property-status-13"></a> `status` | `readonly` | `number` | - | [`ValidationException`](#validationexception).`status` |
 
 ***
 
@@ -9457,7 +12658,7 @@ new EgradxTwilioSmsProvider(twilio): EgradxTwilioSmsProvider;
 
 | Property | Modifier | Type | Default value | Description |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-name-1"></a> `name` | `readonly` | `"twilio"` | `"twilio"` | What the provider setting names; lowercase, stable. |
+| <a id="property-name-5"></a> `name` | `readonly` | `"twilio"` | `"twilio"` | What the provider setting names; lowercase, stable. |
 
 #### Methods
 
@@ -9467,12 +12668,15 @@ new EgradxTwilioSmsProvider(twilio): EgradxTwilioSmsProvider;
 send(sms): Promise<EgradxDeliveryResult>;
 ```
 
+`dlt`: the India DLT ids for this message when the organization registered them (gateways that need them send them).
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `sms` | \{ `deliveryId`: `string`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
+| `sms` | \{ `deliveryId`: `string`; `dlt?`: [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
 | `sms.deliveryId` | `string` |
+| `sms.dlt?` | [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null` |
 | `sms.secret` | `string` \| `null` |
 | `sms.settings` | `Record`\<`string`, `unknown`\> |
 | `sms.text` | `string` |
@@ -9484,7 +12688,7 @@ send(sms): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxSmsProvider`](#egradxsmsprovider).[`send`](#send-16)
+[`EgradxSmsProvider`](#egradxsmsprovider).[`send`](#send-17)
 
 ##### validateSettings()
 
@@ -9496,7 +12700,7 @@ validateSettings(settings, hasSecret): void;
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` |
+| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` and `dlt` |
 | `hasSecret` | `boolean` | - |
 
 ###### Returns
@@ -9505,7 +12709,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxSmsProvider`](#egradxsmsprovider).[`validateSettings`](#validatesettings-4)
+[`EgradxSmsProvider`](#egradxsmsprovider).[`validateSettings`](#validatesettings-5)
 
 ***
 
@@ -9539,7 +12743,7 @@ new EgradxTwilioWhatsAppProvider(twilio): EgradxTwilioWhatsAppProvider;
 
 | Property | Modifier | Type | Default value |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name-2"></a> `name` | `readonly` | `"twilio"` | `"twilio"` |
+| <a id="property-name-6"></a> `name` | `readonly` | `"twilio"` | `"twilio"` |
 
 #### Methods
 
@@ -9567,7 +12771,7 @@ send(message): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-18)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-19)
 
 ##### validateSettings()
 
@@ -9588,7 +12792,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-5)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-7)
 
 ##### validateTemplate()
 
@@ -9652,16 +12856,16 @@ new EgradxTwoFactorRequiredException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
 | <a id="property-challenge"></a> `challenge` | `readonly` | `string` | - |
-| <a id="property-code-12"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
-| <a id="property-details-13"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
-| <a id="property-status-12"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
+| <a id="property-code-14"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-15"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
+| <a id="property-status-14"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
 
 ***
 
@@ -9766,6 +12970,44 @@ Forgets every remembered device: sign-in asks for the second factor again everyw
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### generateRecoveryCodes()
+
+```ts
+generateRecoveryCodes(userId, organizationId): Promise<EgradxRecoveryCodesDto>;
+```
+
+A new set of recovery codes, replacing the old: the answer is the only time they are shown. Only for someone with a
+second factor (else TWO_FACTOR_METHOD_UNAVAILABLE).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxRecoveryCodesDto`](#egradxrecoverycodesdto)\>
+
+##### recoveryCodesStatus()
+
+```ts
+recoveryCodesStatus(userId): Promise<EgradxRecoveryCodesStatusDto>;
+```
+
+How many of the person's recovery codes are left, and when the set was made.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxRecoveryCodesStatusDto`](#egradxrecoverycodesstatusdto)\>
 
 ##### remove()
 
@@ -10126,15 +13368,15 @@ new EgradxUnreachableRecipientsException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-13"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
-| <a id="property-details-14"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
-| <a id="property-status-13"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
+| <a id="property-code-15"></a> `code` | `readonly` | `Code` | [`ValidationException`](#validationexception).`code` |
+| <a id="property-details-16"></a> `details` | `readonly` | `unknown` | [`ValidationException`](#validationexception).`details` |
+| <a id="property-status-15"></a> `status` | `readonly` | `number` | [`ValidationException`](#validationexception).`status` |
 | <a id="property-userids-1"></a> `userIds` | `readonly` | readonly `string`[] | - |
 
 ***
@@ -10265,6 +13507,328 @@ updateUser(
 
 ***
 
+### EgradxVoiceChannel
+
+Channel `voice`: a text-to-speech call through the organization's voice provider, at most 1000 characters, with a
+keypad digit (setting `acknowledgeDigit`, default 1) that acknowledges an escalation. Never digested. As Java's
+EgradxVoiceChannel.
+
+#### Extends
+
+- `ProviderBackedChannel`\<[`EgradxVoiceProvider`](#egradxvoiceprovider)\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxVoiceChannel(configs, providers): EgradxVoiceChannel;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `configs` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) |
+| `providers` | readonly [`EgradxVoiceProvider`](#egradxvoiceprovider)[] |
+
+###### Returns
+
+[`EgradxVoiceChannel`](#egradxvoicechannel)
+
+###### Overrides
+
+```ts
+ProviderBackedChannel<EgradxVoiceProvider>.constructor
+```
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Inherited from |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-channel-7"></a> `channel` | `readonly` | `string` | `undefined` | [`EgradxSmsChannel`](#egradxsmschannel).`channel` |
+| <a id="property-configs-1"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | [`EgradxSmsChannel`](#egradxsmschannel).`configs` |
+| <a id="property-default_acknowledge_digit"></a> `DEFAULT_ACKNOWLEDGE_DIGIT` | `readonly` | `"1"` | `"1"` | - |
+| <a id="property-max_length-1"></a> `MAX_LENGTH` | `readonly` | `1000` | `1000` | - |
+
+#### Methods
+
+##### acknowledgeDigit()
+
+```ts
+acknowledgeDigit(organizationId): Promise<string>;
+```
+
+The digit that acknowledges for an organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### channelSettings()
+
+```ts
+protected channelSettings(): string[];
+```
+
+Settings the channel reads itself, beyond `provider`; never passed to the provider.
+
+###### Returns
+
+`string`[]
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.channelSettings
+```
+
+##### providerNames()
+
+```ts
+providerNames(): string;
+```
+
+###### Returns
+
+`string`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.providerNames
+```
+
+##### providerSettings()
+
+```ts
+protected providerSettings(settings): Record<string, unknown>;
+```
+
+Everything but `provider` and the channel's own settings.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.providerSettings
+```
+
+##### route()
+
+```ts
+protected route(organizationId): Promise<{
+  config?: EgradxChannelConfig;
+  provider?: EgradxVoiceProvider;
+  unavailable?: string;
+}>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<\{
+  `config?`: [`EgradxChannelConfig`](#egradxchannelconfig);
+  `provider?`: [`EgradxVoiceProvider`](#egradxvoiceprovider);
+  `unavailable?`: `string`;
+\}\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.route
+```
+
+##### send()
+
+```ts
+send(request): Promise<EgradxDeliveryResult>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxDeliveryRequest`](#egradxdeliveryrequest) |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliveryResult`](#egradxdeliveryresult)\>
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.send
+```
+
+##### unavailableFor()
+
+```ts
+unavailableFor(organizationId): Promise<string | undefined>;
+```
+
+Why this channel can't send for the organization (null: platform-level) right now; undefined if it can.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.unavailableFor
+```
+
+##### validateAddress()
+
+```ts
+validateAddress(address): void;
+```
+
+Throws if the address can never be delivered to on this channel.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `address` | `string` |
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.validateAddress
+```
+
+##### validateChannelSettings()
+
+```ts
+protected validateChannelSettings(_provider, settings): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `_provider` | [`EgradxVoiceProvider`](#egradxvoiceprovider) |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateChannelSettings
+```
+
+##### validateConfiguration()
+
+```ts
+validateConfiguration(settings, hasSecret): void;
+```
+
+Throws, naming what is wrong, if a stored configuration's settings won't do.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.validateConfiguration
+```
+
+##### validateContent()
+
+```ts
+validateContent(content): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateContent
+```
+
+##### validateProviderSettings()
+
+```ts
+protected validateProviderSettings(
+   provider, 
+   settings, 
+   hasSecret
+): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | [`EgradxVoiceProvider`](#egradxvoiceprovider) |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateProviderSettings
+```
+
+***
+
 ### EgradxWebhookChannel
 
 An HTTP POST of JSON to the address, for systems rather than people. Signed with HMAC-SHA256 over
@@ -10306,7 +13870,7 @@ new EgradxWebhookChannel(
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-channel-7"></a> `channel` | `readonly` | `"webhook"` |
+| <a id="property-channel-8"></a> `channel` | `readonly` | `"webhook"` |
 
 #### Methods
 
@@ -10328,7 +13892,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-15)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-16)
 
 ##### unavailableFor()
 
@@ -10350,7 +13914,7 @@ Available unless a configuration exists and is disabled: a webhook needs no acco
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -10372,7 +13936,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -10394,7 +13958,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -10460,9 +14024,9 @@ ProviderBackedChannel<EgradxWhatsAppProvider>.constructor
 
 | Property | Modifier | Type | Default value | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-channel-8"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
-| <a id="property-configs-1"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
-| <a id="property-max_length-1"></a> `MAX_LENGTH` | `readonly` | `4096` | `4096` | - |
+| <a id="property-channel-9"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
+| <a id="property-configs-2"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
+| <a id="property-max_length-2"></a> `MAX_LENGTH` | `readonly` | `4096` | `4096` | - |
 
 #### Methods
 
@@ -10756,7 +14320,7 @@ new EgradxZohoSignInProvider(settings, client): EgradxZohoSignInProvider;
 
 ###### Inherited from
 
-[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-49)
+[`EgradxOidcSignInProvider`](#egradxoidcsigninprovider).[`constructor`](#constructor-60)
 
 #### Properties
 
@@ -10985,15 +14549,15 @@ new NotFoundException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-14"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-15"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-14"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-16"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-17"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-16"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11031,15 +14595,15 @@ new NotImplementedException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-15"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-16"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-15"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-17"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-18"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-17"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11072,7 +14636,37 @@ new OidcException(message, options?): OidcException;
 
 ###### Inherited from
 
-[`EgradxSignInProviderException`](#egradxsigninproviderexception).[`constructor`](#constructor-63)
+[`EgradxSignInProviderException`](#egradxsigninproviderexception).[`constructor`](#constructor-77)
+
+***
+
+### RawNumber
+
+A JSON number beyond a double's range, kept as its plain decimal digits.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new RawNumber(digits): RawNumber;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `digits` | `string` |
+
+###### Returns
+
+[`RawNumber`](#rawnumber)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-digits"></a> `digits` | `readonly` | `string` |
 
 ***
 
@@ -11110,15 +14704,15 @@ new ServerAuthenticationException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-16"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-17"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-16"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-18"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-19"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-18"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11156,15 +14750,15 @@ new ServerAuthorizationException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-17"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-18"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-17"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-19"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-20"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-19"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11197,16 +14791,16 @@ new ServerException(httpResponseCode, message?): ServerException;
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-18"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-19"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-code-20"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-21"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
 | <a id="property-httpresponsecode"></a> `httpResponseCode` | `readonly` | `number` | - |
-| <a id="property-status-18"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-status-20"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11246,15 +14840,15 @@ new ServerUnavailableException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-19"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-20"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-19"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-21"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-22"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-21"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11286,15 +14880,15 @@ new UnsupportedMediaTypeException(message): UnsupportedMediaTypeException;
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-20"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-21"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-20"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-22"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-23"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-22"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ***
 
@@ -11316,11 +14910,13 @@ new UnsupportedMediaTypeException(message): UnsupportedMediaTypeException;
 - [`EgradxAudienceTooLargeException`](#egradxaudiencetoolargeexception)
 - [`EgradxChannelUnavailableException`](#egradxchannelunavailableexception)
 - [`EgradxUnreachableRecipientsException`](#egradxunreachablerecipientsexception)
+- [`EgradxDltTemplateException`](#egradxdlttemplateexception)
 - [`EgradxOrganizationSelectionRequiredException`](/docs/reference/node/egradx-auth#egradxorganizationselectionrequiredexception)
 - [`EgradxTooManyAttemptsException`](/docs/reference/node/egradx-auth#egradxtoomanyattemptsexception)
 - [`EgradxTwoFactorRequiredException`](/docs/reference/node/egradx-auth#egradxtwofactorrequiredexception)
 - [`EgradxAudienceTooLargeException`](/docs/reference/node/egradx-notification#egradxaudiencetoolargeexception)
 - [`EgradxChannelUnavailableException`](/docs/reference/node/egradx-notification#egradxchannelunavailableexception)
+- [`EgradxDltTemplateException`](/docs/reference/node/egradx-notification#egradxdlttemplateexception)
 - [`EgradxTemplateException`](/docs/reference/node/egradx-notification#egradxtemplateexception)
 - [`EgradxUnreachableRecipientsException`](/docs/reference/node/egradx-notification#egradxunreachablerecipientsexception)
 
@@ -11350,15 +14946,15 @@ new ValidationException(
 
 ###### Overrides
 
-[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-21"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-22"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-21"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-23"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-24"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-23"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ## Interfaces
 
@@ -11402,10 +14998,10 @@ Who is signed in to the current request, and what they hold.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-authorities"></a> `authorities` | `ReadonlySet`\<`string`\> | - |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
 | <a id="property-systemlabel"></a> `systemLabel?` | `string` \| `null` | Not a person: a service account or code running as a system caller, recorded as a SYSTEM actor with this label (and userId, if it has one). Null or absent for a person. As Java's EgradxAuditActorResolver.Actor.systemLabel. |
 | <a id="property-userid-1"></a> `userId` | `string` \| `null` | Who: a person's id, or a service account's; null only for a system caller with no account (systemLabel set). |
-| <a id="property-via"></a> `via?` | `string` \| `null` | Through what the person acted, when a resolver knows it (contracts/assistant/audit-via.md): `assistant` or `assistant-job`, with its conversation or job as viaRef. Without it, the request's verified via (core's request context `auditVia`, put there only by egradx-assistant's call marker check) is used. As Java's EgradxAuditActorResolver.Actor.via. |
+| <a id="property-via"></a> `via?` | `string` \| `null` | Through what the person acted, when a resolver knows it (contracts/assistant/audit-via.md): `assistant`, `assistant-job` or `mcp`, with its conversation, job or MCP call as viaRef. Without it, the request's verified via (core's request context `auditVia`, put there only by egradx-assistant's call marker check) is used. As Java's EgradxAuditActorResolver.Actor.via. |
 | <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | - |
 
 ***
@@ -11432,6 +15028,281 @@ currentActor():
   \| [`AuditActor`](#auditactor)
   \| `Promise`\<[`AuditActor`](#auditactor) \| `undefined`\>
   \| `undefined`
+
+***
+
+### AuditAnchor
+
+A signed digest of one chain's head (contracts/audit/README.md, section 3). As Java's EgradxAuditAnchor.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-algorithm"></a> `algorithm` | `string` | `Ed25519`, or `none` when no key is configured |
+| <a id="property-anchoredat"></a> `anchoredAt` | `string` | - |
+| <a id="property-chainhash"></a> `chainHash` | `string` | - |
+| <a id="property-day"></a> `day` | `string` | YYYY-MM-DD: the day that had ended when the head was signed |
+| <a id="property-id"></a> `id` | `string` | - |
+| <a id="property-keyid"></a> `keyId` | `string` \| `null` | - |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` | null for the chain of the records of no organization |
+| <a id="property-payload"></a> `payload` | `string` | - |
+| <a id="property-position"></a> `position` | `number` | - |
+| <a id="property-signature"></a> `signature` | `string` \| `null` | - |
+
+***
+
+### AuditAnchorSigner
+
+Signs anchors. The built-in one is Ed25519; an application may pass its own (a KMS or HSM signer, say).
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-algorithm-1"></a> `algorithm` | `readonly` | `string` | `Ed25519`. |
+| <a id="property-keyid-1"></a> `keyId` | `readonly` | `string` | - |
+
+#### Methods
+
+##### publicKey()
+
+```ts
+publicKey(): Buffer;
+```
+
+The public key that verifies `sign`, X.509 SubjectPublicKeyInfo DER.
+
+###### Returns
+
+`Buffer`
+
+##### sign()
+
+```ts
+sign(payload): 
+  | Buffer<ArrayBufferLike>
+| Promise<Buffer<ArrayBufferLike>>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `payload` | `Buffer` |
+
+###### Returns
+
+  \| `Buffer`\<`ArrayBufferLike`\>
+  \| `Promise`\<`Buffer`\<`ArrayBufferLike`\>\>
+
+***
+
+### AuditChain
+
+The hash chain of the audit trail: linking, anchors, the check and the signing key.
+
+#### Methods
+
+##### anchor()
+
+```ts
+anchor(day): Promise<AuditAnchor[]>;
+```
+
+Anchors, for `day` (YYYY-MM-DD), every chain that started before that day ended and has no anchor for it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `day` | `string` |
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### anchorDue()
+
+```ts
+anchorDue(): Promise<AuditAnchor[]>;
+```
+
+Anchors every chain for the day that ended most recently, if not done yet.
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### anchors()
+
+```ts
+anchors(
+   organizationId, 
+   from?, 
+   to?, 
+   limit?
+): Promise<AuditAnchor[]>;
+```
+
+A chain's anchors, newest first; `from`/`to` inclusive days.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `from?` | `string` \| `null` |
+| `to?` | `string` \| `null` |
+| `limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### chainPending()
+
+```ts
+chainPending(): Promise<number>;
+```
+
+Links everything queued now; returns how many records were linked.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### heads()
+
+```ts
+heads(): Promise<Map<string, {
+  chainHash: string;
+  position: number;
+  startedAt: Date;
+}>>;
+```
+
+Each chain's head, by chain key.
+
+###### Returns
+
+`Promise`\<`Map`\<`string`, \{
+  `chainHash`: `string`;
+  `position`: `number`;
+  `startedAt`: `Date`;
+\}\>\>
+
+##### signer()
+
+```ts
+signer(): Promise<AuditAnchorSigner | undefined>;
+```
+
+The current signer, or undefined when anchors are unsigned.
+
+###### Returns
+
+`Promise`\<[`AuditAnchorSigner`](#auditanchorsigner) \| `undefined`\>
+
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts linking and anchoring on this instance (unless `worker` is false); returns a function that stops it.
+
+###### Returns
+
+() => `void`
+
+##### verify()
+
+```ts
+verify(
+   organizationId, 
+   fromPosition?, 
+   limit?
+): Promise<AuditChainReport>;
+```
+
+Checks a chain from `fromPosition` (1: the start) for at most `limit` links (0: the maximum).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `fromPosition?` | `number` |
+| `limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`AuditChainReport`](#auditchainreport)\>
+
+***
+
+### AuditChainBreak
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-eventid"></a> `eventId` | `string` \| `null` | - |
+| <a id="property-kind"></a> `kind` | [`AuditChainBreakKind`](#auditchainbreakkind) | - |
+| <a id="property-message"></a> `message` | `string` | - |
+| <a id="property-position-1"></a> `position` | `number` | the link where it shows; for RECORD_UNCHAINED, 0 |
+
+***
+
+### AuditChainOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-anchor"></a> `anchor?` | `object` | - |
+| `anchor.checkIntervalMs?` | `number` | How often to look for chains whose anchor for the day that ended is missing. Default 10 minutes. |
+| `anchor.credential?` | `string` | Or: the name of a platform credential (the `secrets` option) holding the key as `privateKey`. |
+| `anchor.enabled?` | `boolean` | Off: no anchors. Default true. |
+| `anchor.keyId?` | `string` | Names the key in each anchor. Default `default`. |
+| `anchor.privateKey?` | `string` | The Ed25519 private key (PKCS#8 PEM or bare base64), usually from EGRADX_AUDIT_ANCHOR_KEY. Unset: unsigned. |
+| `anchor.publicKeys?` | `Record`\<`string`, `string`\> | Public keys (X.509 PEM) of earlier signing keys, by key id, to verify older anchors. |
+| `anchor.signer?` | [`AuditAnchorSigner`](#auditanchorsigner) | An application's own signer (a KMS, say); wins over the key. |
+| `anchor.verify?` | `boolean` | After anchoring a chain, check its links since the previous anchor. Default true. |
+| `anchor.zone?` | `string` | The day an anchor is for ends at midnight here (an IANA zone). Default UTC. |
+| <a id="property-batchsize"></a> `batchSize?` | `number` | Records linked per transaction. Default 500. |
+| <a id="property-enabled"></a> `enabled?` | `boolean` | On: records stored from now on are chained; earlier ones are not. Default false. |
+| <a id="property-intervalms"></a> `intervalMs?` | `number` | How often stored records are linked into their chain. Default 2000 ms. |
+| <a id="property-verify"></a> `verify?` | `object` | - |
+| `verify.maxLinks?` | `number` | Links checked in one call. Default 100000. |
+| <a id="property-worker"></a> `worker?` | `boolean` | Off on this instance: another instance links and anchors. Records are still queued for it. Default true. |
+
+***
+
+### AuditChainReport
+
+What a check of one chain found. As Java's EgradxAuditChainReport (the same JSON).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-anchorschecked"></a> `anchorsChecked` | `number` |
+| <a id="property-checkedlinks"></a> `checkedLinks` | `number` |
+| <a id="property-complete"></a> `complete` | `boolean` |
+| <a id="property-firstbreak"></a> `firstBreak` | [`AuditChainBreak`](#auditchainbreak) \| `null` |
+| <a id="property-fromposition"></a> `fromPosition` | `number` |
+| <a id="property-headhash"></a> `headHash` | `string` |
+| <a id="property-headposition"></a> `headPosition` | `number` |
+| <a id="property-lastposition"></a> `lastPosition` | `number` |
+| <a id="property-nextposition"></a> `nextPosition` | `number` \| `null` |
+| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` |
+| <a id="property-purgedrecords"></a> `purgedRecords` | `number` |
+| <a id="property-status-24"></a> `status` | `"INTACT"` \| `"BROKEN"` \| `"EMPTY"` |
+| <a id="property-unchainedrecords"></a> `unchainedRecords` | `number` |
+| <a id="property-verifiedat"></a> `verifiedAt` | `string` |
+| <a id="property-warnings"></a> `warnings` | `string`[] |
 
 ***
 
@@ -11485,10 +15356,12 @@ userNames(ids):
 
 #### Properties
 
-| Property | Modifier | Type |
-| ------ | ------ | ------ |
-| <a id="property-actors"></a> `actors` | `readonly` | [`AuditActorResolver`](#auditactorresolver) \| `undefined` |
-| <a id="property-exportmaxrows"></a> `exportMaxRows` | `readonly` | `number` |
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-actors"></a> `actors` | `readonly` | [`AuditActorResolver`](#auditactorresolver) \| `undefined` | - |
+| <a id="property-chain"></a> `chain` | `readonly` | [`AuditChain`](#auditchain) \| `undefined` | The hash chain, when `chain.enabled`; undefined otherwise. |
+| <a id="property-exportmaxrows"></a> `exportMaxRows` | `readonly` | `number` | - |
+| <a id="property-siem"></a> `siem` | `readonly` | [`AuditSiemExporter`](#auditsiemexporter) \| `undefined` | The SIEM export, when a destination is configured; undefined otherwise. |
 
 #### Methods
 
@@ -11503,6 +15376,19 @@ Every action registered: this library's, other libraries', and the application's
 ###### Returns
 
 [`EgradxAuditActionDefinition`](#egradxauditactiondefinition)[]
+
+##### checkActionNames()
+
+```ts
+checkActionNames(): string[];
+```
+
+Checks every registered action name now (as createAuditor did at start): call it once every library is set up. A bad
+one is logged as an error, or throws with `actionNames.failOnInvalid`. Returns the problems.
+
+###### Returns
+
+`string`[]
 
 ##### close()
 
@@ -11639,6 +15525,18 @@ search(
 
 `Promise`\<[`AuditPage`](#auditpage)\>
 
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts the chain's linking and anchoring and the SIEM export on this instance; returns a function that stops them.
+
+###### Returns
+
+() => `void`
+
 ##### startRetention()
 
 ```ts
@@ -11734,12 +15632,16 @@ of its records only once it commits.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-actionnames"></a> `actionNames?` | `object` | The start-up check of the registered action names: one an event would refuse is logged as an error, or, with `failOnInvalid`, createAuditor throws. As Java's egradx.audit.actions.fail-on-invalid (default false). |
+| `actionNames.failOnInvalid?` | `boolean` | - |
 | <a id="property-actions"></a> `actions?` | [`EgradxAuditActionDefinition`](#egradxauditactiondefinition)[] | Actions the application records, for audit screens. Libraries register theirs themselves. |
 | <a id="property-actors-1"></a> `actors?` | [`AuditActorResolver`](#auditactorresolver) | - |
+| <a id="property-appname"></a> `appName?` | `string` | The syslog APP-NAME and HEC source of destinations that set none (Java: spring.application.name). Default `egradx`. |
 | <a id="property-capture"></a> `capture?` | `object` | - |
 | `capture.clientAddress?` | `boolean` | - |
 | `capture.userAgent?` | `boolean` | - |
 | `capture.userAgentMaxLength?` | `number` | - |
+| <a id="property-chain-1"></a> `chain?` | [`AuditChainOptions`](#auditchainoptions) | Tamper evidence: every record linked into a hash chain per organization, each chain's head signed once a day (contracts/audit/README.md). Off by default. As Java's egradx.audit.chain.*. |
 | <a id="property-export"></a> `export?` | `object` | - |
 | `export.maxRows?` | `number` | - |
 | <a id="property-log"></a> `log?` | `object` | - |
@@ -11763,6 +15665,8 @@ of its records only once it commits.
 | `retention.defaultPeriod?` | `string` | Every category without its own period, e.g. `7y`; unset: keep for ever. |
 | `retention.enabled?` | `boolean` | - |
 | `retention.intervalMs?` | `number` | - |
+| <a id="property-secrets"></a> `secrets?` | [`AuditSecrets`](#auditsecrets) | Reads a named platform credential (egradx-secrets) for a SIEM destination's `credential` or the anchor key's. |
+| <a id="property-siem-1"></a> `siem?` | [`AuditSiemOptions`](#auditsiemoptions) | Export of every record to SIEMs, from the outbox with retries. Nothing is sent without a destination. As Java's egradx.audit.siem.*. |
 | <a id="property-sinks"></a> `sinks?` | [`AuditSink`](#auditsink)[] | - |
 | <a id="property-storepublishedevents"></a> `storePublishedEvents?` | `boolean` | Store events other libraries publish (publishAuditEvent). Default true. |
 | <a id="property-throttle"></a> `throttle?` | `object` | - |
@@ -11797,16 +15701,16 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-categories"></a> `categories?` | `string`[] | - |
 | <a id="property-changedfield"></a> `changedField?` | `string` | - |
 | <a id="property-correlationid"></a> `correlationId?` | `string` | A request id or a trace id. |
-| <a id="property-entityid-1"></a> `entityId?` | `string` | - |
+| <a id="property-entityid-2"></a> `entityId?` | `string` | - |
 | <a id="property-entitytype-1"></a> `entityType?` | `string` | - |
 | <a id="property-from-1"></a> `from?` | `Date` | Inclusive. |
-| <a id="property-organizationid-5"></a> `organizationId?` | `string` \| `null` | Required unless `platform`; with `platform`, narrows to one organization. |
+| <a id="property-organizationid-9"></a> `organizationId?` | `string` \| `null` | Required unless `platform`; with `platform`, narrows to one organization. |
 | <a id="property-outcomes"></a> `outcomes?` | [`EgradxAuditOutcome`](#egradxauditoutcome)[] | - |
 | <a id="property-platform"></a> `platform?` | `boolean` | - |
 | <a id="property-platformonly-1"></a> `platformOnly?` | `boolean` | With `platform`: only records that belong to no organization. |
 | <a id="property-text"></a> `text?` | `string` | A fragment of the entity's or actor's label, the entity id, or the action. |
 | <a id="property-to"></a> `to?` | `Date` | Exclusive. |
-| <a id="property-vias"></a> `vias?` | `string`[] | Through what: `assistant`, `assistant-job`, or `none` for direct actions (contracts/assistant/audit-via.md). |
+| <a id="property-vias"></a> `vias?` | `string`[] | Through what: `assistant`, `assistant-job`, `mcp`, or `none` for direct actions (contracts/assistant/audit-via.md). |
 
 ***
 
@@ -11830,14 +15734,14 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-category-1"></a> `category` | `string` | - |
 | <a id="property-changedfields"></a> `changedFields` | `string`[] \| `null` | - |
 | <a id="property-clientaddress"></a> `clientAddress` | `string` \| `null` | - |
-| <a id="property-details-23"></a> `details` | `unknown` | - |
+| <a id="property-details-25"></a> `details` | `unknown` | - |
 | <a id="property-entity"></a> `entity` | `object` | - |
 | `entity.id` | `string` \| `null` | - |
 | `entity.label` | `string` \| `null` | - |
 | `entity.type` | `string` \| `null` | - |
-| <a id="property-id"></a> `id` | `string` | - |
+| <a id="property-id-1"></a> `id` | `string` | - |
 | <a id="property-occurredat-1"></a> `occurredAt` | `string` | - |
-| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-organizationname-1"></a> `organizationName` | `string` \| `null` | - |
 | <a id="property-outcome-2"></a> `outcome` | [`EgradxAuditOutcome`](#egradxauditoutcome) | - |
 | <a id="property-reason-1"></a> `reason` | `string` \| `null` | - |
@@ -11849,6 +15753,122 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 
 ***
 
+### AuditSiemDestinationOptions
+
+One SIEM: syslog (RFC 5424 over TCP or TLS), HTTPS JSON, or Splunk HTTP Event Collector. As Java's Destination properties.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-appname-1"></a> `appName?` | `string` | Syslog APP-NAME, and the HEC source; default: the auditor's appName option, else `egradx`. |
+| <a id="property-batchsize-1"></a> `batchSize?` | `number` | Records per request (HTTPS, HEC) or per connection (syslog). Default 100. |
+| <a id="property-categories-1"></a> `categories?` | `string`[] | Only these categories; empty: all. |
+| <a id="property-credential"></a> `credential?` | `string` | A platform credential (the `secrets` option): `token` for Splunk, `header.<Name>` entries for HTTPS. Wins over the values above. |
+| <a id="property-enabled-1"></a> `enabled?` | `boolean` | Off: records are no longer queued for it (those already queued wait). Default true. |
+| <a id="property-facility"></a> `facility?` | `number` | Syslog facility; 13 ("log audit") by default. |
+| <a id="property-headers"></a> `headers?` | `Record`\<`string`, `string`\> | HTTPS: headers sent with every request. |
+| <a id="property-host"></a> `host?` | `string` | Syslog: the collector's host and port (default 6514). |
+| <a id="property-hostname"></a> `hostname?` | `string` | Syslog HOSTNAME and the HEC host; default: this machine's name. |
+| <a id="property-includeplatform"></a> `includePlatform?` | `boolean` | Also the records of no organization. Default true. |
+| <a id="property-index"></a> `index?` | `string` | Splunk: index (unset: the token's default) and sourcetype (default egradx:audit). |
+| <a id="property-organizations-1"></a> `organizations?` | `string`[] | Only these organizations' records; empty: every organization's. |
+| <a id="property-port"></a> `port?` | `number` | - |
+| <a id="property-retrydelaysms"></a> `retryDelaysMs?` | `number`[] | Waits before each retry, in ms; the last repeats. Default 5s, 30s, 2m, 10m, 30m, 1h. |
+| <a id="property-sourcetype"></a> `sourcetype?` | `string` | - |
+| <a id="property-timeoutms"></a> `timeoutMs?` | `number` | Connect and send timeout. Default 10000 ms. |
+| <a id="property-tls"></a> `tls?` | `boolean` | Syslog: TLS (RFC 5425), the default; false for plain TCP (RFC 6587) inside a trusted network. |
+| <a id="property-token"></a> `token?` | `string` | Splunk HEC token; usually from SPLUNK_HEC_TOKEN. Or keep it in `credential`. |
+| <a id="property-transport-1"></a> `transport?` | [`AuditSiemTransport`](#auditsiemtransport) | A transport of the application's own (tests, or another protocol); wins over `type`. |
+| <a id="property-type-1"></a> `type` | `"syslog"` \| `"https"` \| `"splunk-hec"` | - |
+| <a id="property-url"></a> `url?` | `string` | HTTPS: where records are POSTed. Splunk HEC: the collector's base URL, e.g. https://splunk:8088. |
+
+***
+
+### AuditSiemExporter
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-destinations"></a> `destinations` | `readonly` | readonly `string`[] |
+
+#### Methods
+
+##### resume()
+
+```ts
+resume(name): void;
+```
+
+Forgets a pause, so that the next call tries at once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`void`
+
+##### sendDue()
+
+```ts
+sendDue(): Promise<number>;
+```
+
+Sends what is due for every destination that is not paused; returns records accepted.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### sendDueTo()
+
+```ts
+sendDueTo(name): Promise<number>;
+```
+
+Sends what is due for one destination; 0 while it is paused after a failure.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts sending on this instance (unless `worker` is false); returns a function that stops it.
+
+###### Returns
+
+() => `void`
+
+***
+
+### AuditSiemOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-destinations-1"></a> `destinations?` | `Record`\<`string`, [`AuditSiemDestinationOptions`](#auditsiemdestinationoptions)\> | By name: lower-case letters, digits and `-`, at most 64 characters. |
+| <a id="property-pollintervalms"></a> `pollIntervalMs?` | `number` | How often each destination looks for records to send. Default 2000 ms. |
+| <a id="property-worker-1"></a> `worker?` | `boolean` | Off on this instance: another instance sends. Records are still queued for it. Default true. |
+
+***
+
 ### Auth
 
 #### Properties
@@ -11856,15 +15876,17 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
 | <a id="property-access"></a> `access` | `readonly` | [`EgradxAccess`](#egradxaccess) | Record rules: may the current caller do this action to this record? (docs/auth/access-control.md) |
+| <a id="property-apps"></a> `apps` | `readonly` | [`EgradxAppService`](#egradxappservice) | Apps on this identity service: their manifests, their roles in every organization, members' roles in each (docs/auth/app-roles.md). |
 | <a id="property-authenticatecaller"></a> `authenticateCaller` | `readonly` | [`EgradxCallerAuthenticator`](#egradxcallerauthenticator) | The caller an `Authorization` value names (a person's token, a service account's token or an API key), checked afresh: the one check behind authenticateWith() and the gRPC server, so both transports accept and refuse the same callers. |
 | <a id="property-authservice"></a> `authService` | `readonly` | [`EgradxAuthService`](#egradxauthservice) | - |
 | <a id="property-discovery"></a> `discovery` | `readonly` | `Record`\<`string`, `unknown`\> | The discovery document served at /.well-known/openid-configuration: the issuer, and the JWKS and token endpoint under it. It only helps another service when the issuer is this application's public URL. |
 | <a id="property-emailchanges"></a> `emailChanges` | `readonly` | [`EgradxEmailChangeService`](#egradxemailchangeservice) | - |
 | <a id="property-emailcodes"></a> `emailCodes` | `readonly` | [`EgradxEmailCodeService`](#egradxemailcodeservice) | Signing in by an emailed code, and signing up. |
 | <a id="property-grants"></a> `grants` | `readonly` | [`EgradxGrantGuard`](#egradxgrantguard) | "You can't give what you don't have": what the IAM endpoints check before granting or assigning permissions. |
+| <a id="property-imports"></a> `imports` | `readonly` | [`EgradxImportService`](#egradximportservice) | The admin import of organizations, users and roles from another system, and the imported users' set-password emails (docs/auth/import.md). |
 | <a id="property-invitations"></a> `invitations` | `readonly` | [`EgradxInvitationService`](#egradxinvitationservice) | - |
 | <a id="property-oidc"></a> `oidc` | `readonly` | [`EgradxOidcService`](#egradxoidcservice) | Signing in with OpenID Connect providers, and linking them from the profile. |
-| <a id="property-organizations-1"></a> `organizations` | `readonly` | [`EgradxOrganizationService`](#egradxorganizationservice) | - |
+| <a id="property-organizations-2"></a> `organizations` | `readonly` | [`EgradxOrganizationService`](#egradxorganizationservice) | - |
 | <a id="property-passwords"></a> `passwords` | `readonly` | [`EgradxPasswordService`](#egradxpasswordservice) | - |
 | <a id="property-people"></a> `people` | `readonly` | [`EgradxPeopleDirectory`](#egradxpeopledirectory) | What other libraries ask about people: names, memberships, audiences. |
 | <a id="property-platform-1"></a> `platform` | `readonly` | [`EgradxPlatformOrganization`](#egradxplatformorganization) | - |
@@ -11872,6 +15894,7 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-profiles"></a> `profiles` | `readonly` | [`EgradxProfileService`](#egradxprofileservice) | - |
 | <a id="property-provisioning"></a> `provisioning` | `readonly` | [`EgradxOrganizationProvisioningService`](#egradxorganizationprovisioningservice) | - |
 | <a id="property-resolvecaller"></a> `resolveCaller` | `readonly` | (`token`) => `Promise`\<[`EgradxCaller`](#egradxcaller) \| `null`\> | For @babulvaibhav/egradx-express's authenticate(): resolves each request's caller afresh. |
+| <a id="property-roleauthoritiescachettlseconds"></a> `roleAuthoritiesCacheTtlSeconds` | `readonly` | `number` | How long a role's authorities may be kept, in seconds: the authority API's maxAgeSeconds. |
 | <a id="property-roles"></a> `roles` | `readonly` | [`EgradxRoleService`](#egradxroleservice) | - |
 | <a id="property-runas"></a> `runAs` | `readonly` | `object` | Runs application code (a scheduled job, a queue consumer) as a named system caller: runAs.system(name, organizationId, authorities, fn). |
 | `runAs.system` | `public` | `T` | - |
@@ -11879,6 +15902,8 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-sessions"></a> `sessions` | `readonly` | [`EgradxSessionService`](#egradxsessionservice) | - |
 | <a id="property-signingkeys"></a> `signingKeys` | `readonly` | [`EgradxSigningKeys`](#egradxsigningkeys) | The keys tokens are signed with: the current one, rotating it, the JWKS (docs/auth/signing-keys.md). |
 | <a id="property-signup"></a> `signup` | `readonly` | `Readonly`\<[`SignupSettings`](#signupsettings)\> | The sign-up settings in force (with their defaults). |
+| <a id="property-sso"></a> `sso` | `readonly` | [`EgradxSsoService`](#egradxssoservice) \| `undefined` | Signing in through an organization's own provider (docs/auth/sso.md); undefined unless `sso.enabled`. |
+| <a id="property-ssoadmin"></a> `ssoAdmin` | `readonly` | [`EgradxSsoAdminService`](#egradxssoadminservice) \| `undefined` | An organization's SSO connections, group mappings and domains; undefined unless `sso.enabled`. |
 | <a id="property-tokenissuer"></a> `tokenIssuer` | `readonly` | [`EgradxTokenIssuer`](#egradxtokenissuer) | Issues access tokens: a person's at sign-in, and a probe's (issueProbeToken) for the probe service. |
 | <a id="property-twofactor"></a> `twoFactor` | `readonly` | [`EgradxTwoFactorService`](#egradxtwofactorservice) | Two-factor sign-in: challenges, a person's methods, remembered devices, the organization's rule (docs/auth/two-factor.md). |
 | <a id="property-users"></a> `users` | `readonly` | [`EgradxUserService`](#egradxuserservice) | - |
@@ -12044,6 +16069,8 @@ the cleanup.
 | <a id="property-accesstokenttlminutes"></a> `accessTokenTtlMinutes?` | `number` | - |
 | <a id="property-account"></a> `account?` | `Partial`\<[`AccountSettings`](#accountsettings)\> | - |
 | <a id="property-accountmessages"></a> `accountMessages?` | [`EgradxAccountMessageSender`](#egradxaccountmessagesender) | Account messages (reset links, invitations, email-change codes); the notification bridge provides one. |
+| <a id="property-appkey"></a> `appKey?` | `string` \| `null` | The app this service is, when it runs egradx-auth in-process and is also one of the identity service's apps (docs/auth/app-roles.md): a caller's authorities then include their role's in this app. Unset (the default), only organization roles count. Java: egradx.auth.app-key. |
+| <a id="property-appmanifests"></a> `appManifests?` | [`EgradxAppManifest`](#egradxappmanifest)[] | App manifests registered at start(), each naming its key; as Java's EgradxAppManifest beans. |
 | <a id="property-authoritycontributors"></a> `authorityContributors?` | [`EgradxAuthorityContributor`](#egradxauthoritycontributor)[] | Other libraries' authorities (also addable with contribute() before start()). |
 | <a id="property-cleanup"></a> `cleanup?` | `object` | Deleting expired sessions, refresh tokens, reset links, email-change codes, emailed codes and provider sign-ins. |
 | `cleanup.enabled?` | `boolean` | - |
@@ -12051,6 +16078,7 @@ the cleanup.
 | <a id="property-contactverification"></a> `contactVerification?` | [`EgradxContactVerificationSender`](#egradxcontactverificationsender) | Contact-verification codes; the notification bridge provides one. |
 | <a id="property-defaultadminrolename"></a> `defaultAdminRoleName?` | `string` | The role every organization has, seeded with the organization-admin authorities. |
 | <a id="property-emailcode"></a> `emailCode?` | `Partial`\<[`EmailCodeSettings`](#emailcodesettings)\> | Codes emailed for signing in without a password and for confirming a sign-up: `enabled` (default true; also needs an account-message sender that sends sign-in messages), `ttlMs` (10 minutes), `maxAttempts` (5), `resendIntervalMs` (60 s). |
+| <a id="property-import"></a> `import?` | `Partial`\<[`ImportSettings`](#importsettings)\> | The admin import (docs/auth/import.md): `maxUsers` per request (1000), `setPasswordTtlMs` (7 days). Java: egradx.auth.import.*. |
 | <a id="property-issuer-2"></a> `issuer` | `string` | The `iss` stamped on every token and required when verifying one (Java: egradx.auth.issuer-uri). |
 | <a id="property-keys"></a> `keys` | \| [`SigningKeys`](#signingkeys) \| \{ `keystorePath`: `string`; `passphrase`: `string`; \} | The signing keys, or where egradx-tls-provider keeps them (Java: egradx.security.crypto.keystorePath and .passphrase): an application of each language pointed at the same directory signs with the same key. |
 | <a id="property-limiter"></a> `limiter?` | \| [`EgradxAttemptLimiterFactory`](#egradxattemptlimiterfactory) \| [`EgradxAttemptLimiter`](#egradxattemptlimiter) | Counts wrong passwords instead of the in-memory limiter: a limiter, or a factory given `rateLimit`'s settings (and not called when `rateLimit.enabled` is false), such as `@babulvaibhav/egradx-redis`'s `attemptLimiter`. |
@@ -12067,7 +16095,7 @@ the cleanup.
 | `oidc.frontendCallbackPath?` | `string` | - |
 | `oidc.providerFactories?` | [`SignInProviderFactory`](#signinproviderfactory)[] | - |
 | `oidc.providers?` | `Record`\<`string`, [`OidcProviderSettings`](#oidcprovidersettings)\> | - |
-| <a id="property-onorganizationcreated"></a> `onOrganizationCreated?` | [`OrganizationCreatedListener`](#organizationcreatedlistener)[] | Run inside the transaction creating an organization: add the application's own default roles. |
+| <a id="property-onorganizationcreated-1"></a> `onOrganizationCreated?` | [`OrganizationCreatedListener`](#organizationcreatedlistener)[] | Run inside the transaction creating an organization: add the application's own default roles. |
 | <a id="property-passphrase"></a> `passphrase?` | `string` | Seals the signing keys kept in the database (Java: egradx.security.crypto.passphrase). Default: keys.passphrase; required when keys is a key pair. |
 | <a id="property-passwordencoder"></a> `passwordEncoder?` | [`PasswordEncoder`](#passwordencoder) | - |
 | <a id="property-platform-2"></a> `platform?` | `Partial`\<[`PlatformSettings`](#platformsettings)\> | - |
@@ -12082,10 +16110,11 @@ the cleanup.
 | `rateLimit.windowMs?` | `number` | - |
 | <a id="property-refreshtokenreusegraceseconds"></a> `refreshTokenReuseGraceSeconds?` | `number` | How long a refresh token replaced by a refresh still renews its session, in seconds, so that two callers refreshing with it at once both carry on; presented after that, it ends the session as a stolen copy. Default 30. |
 | <a id="property-refreshtokenttldays"></a> `refreshTokenTtlDays?` | `number` | How long a session lasts, in days: its refresh tokens stop working this long after sign-in, however often they rotate. |
-| <a id="property-roleauthoritiescachettlseconds"></a> `roleAuthoritiesCacheTtlSeconds?` | `number` | How long a role's authorities are cached before being read again, even without an edit evicting them. |
+| <a id="property-roleauthoritiescachettlseconds-1"></a> `roleAuthoritiesCacheTtlSeconds?` | `number` | How long a role's authorities are cached before being read again, even without an edit evicting them. |
 | <a id="property-serviceaccounts-1"></a> `serviceAccounts?` | `Partial`\<[`ServiceAccountSettings`](#serviceaccountsettings)\> | Service accounts (docs/auth/service-accounts.md): `enabled` (default true) accepts API keys and client-credentials tokens at all; `tokenTtlMs` (15 minutes) is how long a client-credentials access token lasts. Java: egradx.auth.service-accounts.*. |
 | <a id="property-signingkeys-1"></a> `signingKeys?` | `Partial`\<[`SigningKeySettings`](#signingkeysettings)\> | The keys tokens are signed with, kept in the database, rotated and published as a JWKS (docs/auth/signing-keys.md): `autoRotate` (default true), `rotationPeriodMs` (90 days), `checkIntervalMs` (1 hour). Java: egradx.auth.signing-keys.*. |
 | <a id="property-signup-1"></a> `signup?` | `Partial`\<[`SignupSettings`](#signupsettings)\> | Who may make an account of their own (docs/auth/sign-in-methods.md): `mode` `invitation` (the default) or `organization` (anyone may sign up, with a new organization they administer), `allowedEmailDomains` (empty allows any), and `legacyRegister` to keep the deprecated POST /egradx/auth/register (default false: SIGNUP_DISABLED). |
+| <a id="property-sso-1"></a> `sso?` | `Partial`\<[`SsoSettings`](#ssosettings)\> & `object` | Single sign-on per organization (docs/auth/sso.md), off by default: `enabled`, `adminBypass` (true), `dnsRecordPrefix` (`_egradx-verification`), `blockedDomains` (public mail domains), `maxConnections` (5), `maxDomains` (20), `allowHttp` (false), `allowPrivateNetworks` (false); Java: egradx.auth.sso.*. On, it needs `oidc.callbackBaseUrl` and `links.baseUrl`. Also: `secrets` (egradx-secrets' EgradxSecrets, to seal client secrets with each organization's data key; else the passphrase), `dnsTxtLookup` (replaces the system DNS for domain proofs), `samlServiceProvider` (replaces the built-in @node-saml/node-saml one; null turns SAML off). |
 | <a id="property-twofactor-1"></a> `twoFactor?` | `Partial`\<[`TwoFactorSettings`](#twofactorsettings)\> | Two-factor sign-in (docs/auth/two-factor.md): `enabled` (default true), `methods` (totp, email, sms, whatsapp), `issuer` (EGRADX, what an authenticator app shows), `challengeTtlMs` (10 minutes), `codeTtlMs` (10 minutes), `resendIntervalMs` (60 s), `maxAttempts` (5), `rememberDeviceMs` (30 days; 0 turns remembering off). Java: egradx.auth.two-factor.*. |
 | <a id="property-twofactorcodes"></a> `twoFactorCodes?` | [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender) | Sends two-factor codes by email, SMS or WhatsApp; the notification bridge provides one. Without one, only authenticator apps. |
 
@@ -12099,7 +16128,7 @@ The parts of an incoming request (Node's IncomingMessage, Express's Request) rea
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-headers"></a> `headers` | `Record`\<`string`, `string` \| `string`[] \| `undefined`\> |
+| <a id="property-headers-1"></a> `headers` | `Record`\<`string`, `string` \| `string`[] \| `undefined`\> |
 | <a id="property-method"></a> `method?` | `string` |
 
 ***
@@ -12193,12 +16222,25 @@ error(message, error?): void;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-batchsize"></a> `batchSize` | `number` | Deliveries claimed per round, sent concurrently. |
-| <a id="property-enabled"></a> `enabled` | `boolean` | Whether this instance delivers. Instances without it still accept sends; others deliver them. |
+| <a id="property-batchsize-2"></a> `batchSize` | `number` | Deliveries claimed per round, sent concurrently. |
+| <a id="property-enabled-2"></a> `enabled` | `boolean` | Whether this instance delivers. Instances without it still accept sends; others deliver them. |
 | <a id="property-leasems"></a> `leaseMs` | `number` | How long a claimed delivery stays hidden from other dispatchers. Must exceed sendTimeoutMs. |
 | <a id="property-maxattempts"></a> `maxAttempts` | `number` | Attempts before a retryable failure becomes DEAD, the first included. |
-| <a id="property-pollintervalms"></a> `pollIntervalMs` | `number` | How often to look for due deliveries when idle; a send here wakes the dispatcher at once anyway. |
+| <a id="property-pollintervalms-1"></a> `pollIntervalMs` | `number` | How often to look for due deliveries when idle; a send here wakes the dispatcher at once anyway. |
 | <a id="property-sendtimeoutms"></a> `sendTimeoutMs` | `number` | How long a batch waits for its sends; one still running is abandoned and retried when its lease lapses. |
+
+***
+
+### Duration
+
+A java.time.Duration: whole seconds and the nanoseconds beyond them (0 to 999,999,999).
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-nanos"></a> `nanos` | `readonly` | `number` |
+| <a id="property-seconds"></a> `seconds` | `readonly` | `number` |
 
 ***
 
@@ -12289,7 +16331,7 @@ Who wants to do what, to which record. As Java's EgradxAccessPolicy.Request.
 | ------ | ------ | ------ | ------ |
 | <a id="property-action-2"></a> `action` | `readonly` | `string` | What the endpoint does: read, cancel, approve … |
 | <a id="property-authorities-1"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | - |
-| <a id="property-organizationid-7"></a> `organizationId` | `readonly` | `string` | - |
+| <a id="property-organizationid-11"></a> `organizationId` | `readonly` | `string` | - |
 | <a id="property-resourceid"></a> `resourceId` | `readonly` | `string` \| `null` | The record's id, as the endpoint has it. |
 | <a id="property-resourcetype-1"></a> `resourceType` | `readonly` | `string` | - |
 | <a id="property-systemlabel-1"></a> `systemLabel` | `readonly` | `string` \| `null` | Set for a service account or a system caller, null for a person. |
@@ -12430,6 +16472,31 @@ sendPasswordReset(message): Promise<void>;
 
 `Promise`\<`void`\>
 
+##### sendPasswordSetup()?
+
+```ts
+optional sendPasswordSetup(message): Promise<void>;
+```
+
+A link with which an account made without a password, by the admin import (docs/auth/import.md), sets its first one:
+a password-reset link that lasts longer. Left out, it is sent as a password reset (sendPasswordReset), as Java's
+default method; a sender may give a welcome message of its own.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | \{ `email`: `string`; `expiresAt`: `Date`; `link`: `string`; `recipientName`: `string`; `userId`: `string`; \} |
+| `message.email` | `string` |
+| `message.expiresAt` | `Date` |
+| `message.link` | `string` |
+| `message.recipientName` | `string` |
+| `message.userId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
 ##### sendSignInCode()?
 
 ```ts
@@ -12514,6 +16581,39 @@ answers false) makes emailed codes unavailable (EMAIL_CODE_UNAVAILABLE) and send
 
 ***
 
+### EgradxAppAuthorities
+
+What a member may do in one app: the role it comes from (null for none) and that role's authorities. As Java's AppAuthorities.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-app"></a> `app` | `string` |
+| <a id="property-authorities-2"></a> `authorities` | `Set`\<`string`\> |
+| <a id="property-implied"></a> `implied` | `boolean` |
+| <a id="property-roleid"></a> `roleId` | `string` \| `null` |
+
+***
+
+### EgradxAppDto
+
+A registered app: its authorities as the catalogue holds them, and its default roles as last registered. As Java's EgradxAppDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-authorities-3"></a> `authorities` | [`EgradxAuthorityDto`](#egradxauthoritydto)[] |
+| <a id="property-description-1"></a> `description` | `string` \| `null` |
+| <a id="property-key-3"></a> `key` | `string` |
+| <a id="property-name-7"></a> `name` | `string` |
+| <a id="property-registeredat"></a> `registeredAt` | `string` |
+| <a id="property-roles-1"></a> `roles` | [`EgradxAppManifestRole`](#egradxappmanifestrole)[] |
+| <a id="property-updatedat"></a> `updatedAt` | `string` |
+
+***
+
 ### EgradxApplicationProperties
 
 `egradx.app.*`: what the application is, as Java's EgradxApplicationProperties.
@@ -12526,6 +16626,64 @@ answers false) makes emailed codes unavailable (EMAIL_CODE_UNAVAILABLE) and send
 | <a id="property-softwarename"></a> `softwareName` | `string` \| `null` | - |
 | <a id="property-softwarerepositoryname"></a> `softwareRepositoryName` | `string` \| `null` | - |
 | <a id="property-softwareversion"></a> `softwareVersion` | `number` | 0 when not set, as Java's int. |
+
+***
+
+### EgradxAppManifest
+
+What an app registers (docs/auth/app-roles.md): its authorities, named `<key>.<resource>.<action>`, and its default
+roles, made in every organization. At most one default role is `organizationAdmin`: the one an organization's Admin
+holds in the app without a grant of their own. As Java's EgradxAppManifest.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-authorities-4"></a> `authorities` | [`EgradxAppManifestAuthority`](#egradxappmanifestauthority)[] |
+| <a id="property-description-2"></a> `description?` | `string` \| `null` |
+| <a id="property-key-4"></a> `key?` | `string` \| `null` |
+| <a id="property-name-8"></a> `name` | `string` |
+| <a id="property-roles-2"></a> `roles?` | [`EgradxAppManifestRole`](#egradxappmanifestrole)[] \| `null` |
+
+***
+
+### EgradxAppManifestAuthority
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-category-2"></a> `category?` | `string` \| `null` |
+| <a id="property-description-3"></a> `description?` | `string` \| `null` |
+| <a id="property-name-9"></a> `name` | `string` |
+
+***
+
+### EgradxAppManifestRole
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-authorities-5"></a> `authorities?` | `string`[] \| `null` |
+| <a id="property-description-4"></a> `description?` | `string` \| `null` |
+| <a id="property-name-10"></a> `name` | `string` |
+| <a id="property-organizationadmin-1"></a> `organizationAdmin?` | `boolean` |
+
+***
+
+### EgradxAppRoleGrantDto
+
+A member's role in one app; `implied` when they hold it as the organization's administrator. As Java's EgradxAppRoleGrantDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-app-1"></a> `app` | `string` |
+| <a id="property-implied-1"></a> `implied` | `boolean` |
+| <a id="property-roleid-1"></a> `roleId` | `string` |
+| <a id="property-rolename"></a> `roleName` | `string` \| `null` |
 
 ***
 
@@ -12628,8 +16786,8 @@ succeeded(key, clientAddress): void | Promise<void>;
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-kind"></a> `kind` | [`EgradxAudienceKind`](#egradxaudiencekind) | - |
-| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` | ORGANIZATION_MEMBERS only. |
+| <a id="property-kind-1"></a> `kind` | [`EgradxAudienceKind`](#egradxaudiencekind) | - |
+| <a id="property-organizationid-12"></a> `organizationId` | `string` \| `null` | ORGANIZATION_MEMBERS only. |
 
 ***
 
@@ -12642,7 +16800,7 @@ One action a library or application records, described for an audit screen's lab
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-action-3"></a> `action` | `string` | - |
-| <a id="property-description-1"></a> `description` | `string` | - |
+| <a id="property-description-5"></a> `description` | `string` | - |
 | <a id="property-entitytype-2"></a> `entityType` | `string` \| `null` | What it is recorded against (e.g. `user`); null for actions about no one thing. |
 
 ***
@@ -12661,13 +16819,14 @@ How an event joins a database transaction: an object the audit library knows how
 
 ### EgradxAuditVia
 
-As Java's EgradxAuditVia: `assistant` (the in-app assistant, viaRef its conversation) or `assistant-job`.
+As Java's EgradxAuditVia: `assistant` (the in-app assistant, viaRef its conversation), `assistant-job` (a background
+agent), or `mcp` (an outside agent through the assistant's MCP server, on the user's behalf; viaRef `mcp:<call id>`).
 
 #### Properties
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-via-1"></a> `via` | `readonly` | `"assistant"` \| `"assistant-job"` |
+| <a id="property-via-1"></a> `via` | `readonly` | `"assistant"` \| `"assistant-job"` \| `"mcp"` |
 | <a id="property-viaref-1"></a> `viaRef` | `readonly` | `string` \| `null` |
 
 ***
@@ -12681,8 +16840,8 @@ application: egradx-audit's and egradx-notification's arrive this way. As Java's
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-authorities-2"></a> `authorities` | readonly [`EgradxAuthorityDefinition`](#egradxauthoritydefinition)[] | Seeded at startup, if absent. |
-| <a id="property-organizationadmin-1"></a> `organizationAdmin?` | readonly `string`[] | Of those, the ones every organization's Admin role holds. |
+| <a id="property-authorities-6"></a> `authorities` | readonly [`EgradxAuthorityDefinition`](#egradxauthoritydefinition)[] | Seeded at startup, if absent. |
+| <a id="property-organizationadmin-2"></a> `organizationAdmin?` | readonly `string`[] | Of those, the ones every organization's Admin role holds. |
 | <a id="property-platformonly-2"></a> `platformOnly?` | readonly `string`[] | Of those, the ones only a role in the platform organization may hold. |
 
 ***
@@ -12695,9 +16854,9 @@ One authority: what an admin screen lists, and groups by category.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-category-2"></a> `category` | `string` \| `null` |
-| <a id="property-description-2"></a> `description` | `string` \| `null` |
-| <a id="property-name-3"></a> `name` | `string` |
+| <a id="property-category-3"></a> `category` | `string` \| `null` |
+| <a id="property-description-6"></a> `description` | `string` \| `null` |
+| <a id="property-name-11"></a> `name` | `string` |
 
 ***
 
@@ -12705,12 +16864,13 @@ One authority: what an admin screen lists, and groups by category.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-category-3"></a> `category` | `string` \| `null` |
-| <a id="property-description-3"></a> `description` | `string` \| `null` |
-| <a id="property-id-1"></a> `id` | `string` |
-| <a id="property-name-4"></a> `name` | `string` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-app-2"></a> `app` | `string` \| `null` | The app it belongs to (docs/auth/app-roles.md); null for the platform's or the application's own. |
+| <a id="property-category-4"></a> `category` | `string` \| `null` | - |
+| <a id="property-description-7"></a> `description` | `string` \| `null` | - |
+| <a id="property-id-2"></a> `id` | `string` | - |
+| <a id="property-name-12"></a> `name` | `string` | - |
 
 ***
 
@@ -12723,14 +16883,14 @@ What sign-in, refresh and switching organization return. As Java's EgradxAuthRes
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-accesstoken"></a> `accessToken` | `string` | - |
-| <a id="property-authorities-3"></a> `authorities` | `string`[] | - |
+| <a id="property-authorities-7"></a> `authorities` | `string`[] | - |
 | <a id="property-expiresat"></a> `expiresAt` | `string` | - |
-| <a id="property-organizationid-9"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-13"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-organizationname-2"></a> `organizationName` | `string` \| `null` | - |
 | <a id="property-platformorganization"></a> `platformOrganization` | `boolean` | - |
 | <a id="property-refreshtoken"></a> `refreshToken` | `string` | - |
-| <a id="property-roleid"></a> `roleId` | `string` \| `null` | - |
-| <a id="property-rolename"></a> `roleName` | `string` \| `null` | - |
+| <a id="property-roleid-2"></a> `roleId` | `string` \| `null` | - |
+| <a id="property-rolename-1"></a> `roleName` | `string` \| `null` | - |
 | <a id="property-tokentype"></a> `tokenType` | `"Bearer"` | - |
 | <a id="property-trusteddevice"></a> `trustedDevice?` | `string` | Only after a second factor with "remember this device": the token to send as X-Egradx-Trusted-Device on later sign-ins (docs/auth/two-factor.md). Absent otherwise. |
 | <a id="property-user"></a> `user` | [`EgradxUserDto`](#egradxuserdto) | - |
@@ -12747,18 +16907,18 @@ A bulk send's progress. As Java's EgradxBulkSendView.
 | ------ | ------ | ------ |
 | <a id="property-audience-1"></a> `audience` | [`EgradxAudienceKind`](#egradxaudiencekind) | - |
 | <a id="property-audienceorganizationid"></a> `audienceOrganizationId` | `string` \| `null` | - |
-| <a id="property-channel-9"></a> `channel` | `string` | - |
+| <a id="property-channel-10"></a> `channel` | `string` | - |
 | <a id="property-createdat"></a> `createdAt` | `string` | - |
-| <a id="property-id-2"></a> `id` | `string` | - |
+| <a id="property-id-3"></a> `id` | `string` | - |
 | <a id="property-lasterror"></a> `lastError` | `string` \| `null` | - |
 | <a id="property-messageids"></a> `messageIds` | `string`[] | One per language so far; their deliveries are its log. |
 | <a id="property-notificationkey-1"></a> `notificationKey` | `string` \| `null` | - |
 | <a id="property-optedout"></a> `optedOut` | `number` | - |
-| <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-14"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-recipientsexpanded"></a> `recipientsExpanded` | `number` | - |
-| <a id="property-status-22"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
+| <a id="property-status-25"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
 | <a id="property-unreachable"></a> `unreachable` | `number` | - |
-| <a id="property-updatedat"></a> `updatedAt` | `string` | - |
+| <a id="property-updatedat-1"></a> `updatedAt` | `string` | - |
 
 ***
 
@@ -12777,20 +16937,21 @@ EgradxTenantContext together.
 | Property | Modifier | Type | Description | Overrides | Inherited from |
 | ------ | ------ | ------ | ------ | ------ | ------ |
 | <a id="property-activeaccountid"></a> `activeAccountId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`activeAccountId`](/docs/reference/node/egradx-express) |
-| <a id="property-authorities-4"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The current authorities of the caller's role in that organization; never from the token. | - | - |
+| <a id="property-app-3"></a> `app?` | `readonly` | `string` | The app a service account calls as, when its account is bound to one (docs/auth/service-accounts.md, "The calling app"). As Java's EgradxAuthenticatedPrincipal.app. Absent otherwise. | - | - |
+| <a id="property-authorities-8"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The current authorities of the caller's role in that organization; never from the token. | - | - |
 | <a id="property-claims"></a> `claims` | `readonly` | `Readonly`\<`Record`\<`string`, `unknown`\>\> | The free-form `claims` claim, or {}. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`claims`](/docs/reference/node/egradx-express) |
 | <a id="property-expiresat-1"></a> `expiresAt` | `readonly` | `Date` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`expiresAt`](/docs/reference/node/egradx-express) |
 | <a id="property-issuedat"></a> `issuedAt` | `readonly` | `Date` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`issuedAt`](/docs/reference/node/egradx-express) |
 | <a id="property-issuer-3"></a> `issuer` | `readonly` | `string` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`issuer`](/docs/reference/node/egradx-express) |
-| <a id="property-organizationid-11"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in, null if none. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`organizationId`](/docs/reference/node/egradx-express) | - |
+| <a id="property-organizationid-15"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in, null if none. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`organizationId`](/docs/reference/node/egradx-express) | - |
 | <a id="property-platformroles"></a> `platformRoles` | `readonly` | `ReadonlySet`\<`string`\> | From `platformAccess.roles`, which egradx-auth doesn't issue (see docs/architecture/restructure-log.md R2). | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`platformRoles`](/docs/reference/node/egradx-express) |
 | <a id="property-platformsession"></a> `platformSession` | `readonly` | `boolean` | Whether this session is scoped to the platform organization: platform powers are per session. | - | - |
 | <a id="property-primaryaccountid"></a> `primaryAccountId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`primaryAccountId`](/docs/reference/node/egradx-express) |
-| <a id="property-roleid-1"></a> `roleId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`roleId`](/docs/reference/node/egradx-express) |
+| <a id="property-roleid-3"></a> `roleId` | `readonly` | `string` \| `undefined` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`roleId`](/docs/reference/node/egradx-express) |
 | <a id="property-scope"></a> `scope` | `readonly` | `ReadonlySet`\<`string`\> | From the comma-delimited `scope` claim. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`scope`](/docs/reference/node/egradx-express) |
 | <a id="property-sessionid"></a> `sessionId` | `readonly` | `string` | The session the token belongs to (its sid), checked live on this request. As Java's EgradxAuthenticatedPrincipal.sessionId. | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`sessionId`](/docs/reference/node/egradx-express) | - |
 | <a id="property-systemlabel-2"></a> `systemLabel?` | `readonly` | `string` | Not a person: a service account (`service-account:<name>`; userId is its id, sessionId its key's) or code running as a system caller (runAs.system; userId is empty). The audit trail records it as a SYSTEM actor with this label. As Java's EgradxTenantContext.systemLabel. Absent for a person. | - | - |
-| <a id="property-token"></a> `token` | `readonly` | `string` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`token`](/docs/reference/node/egradx-express) |
+| <a id="property-token-1"></a> `token` | `readonly` | `string` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`token`](/docs/reference/node/egradx-express) |
 | <a id="property-userid-3"></a> `userId` | `readonly` | `string` | The `sub` claim. | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`userId`](/docs/reference/node/egradx-express) |
 | <a id="property-username"></a> `username` | `readonly` | `string` | - | - | - |
 | <a id="property-usertype"></a> `userType` | `readonly` | `"Human"` \| `"Remote"` \| `"System"` \| `"Service"` \| `"Guest"` | - | - | [`EgradxUserTokenContext`](/docs/reference/node/egradx-express#egradxusertokencontext).[`userType`](/docs/reference/node/egradx-express) |
@@ -12806,10 +16967,10 @@ A stored channel configuration, as a channel uses it.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-cachekey"></a> `cacheKey` | `string` | Changes whenever anything in the configuration does; a channel caches its provider client under it. |
-| <a id="property-enabled-1"></a> `enabled` | `boolean` | - |
+| <a id="property-enabled-3"></a> `enabled` | `boolean` | - |
 | <a id="property-hassecret"></a> `hasSecret` | `boolean` | - |
-| <a id="property-id-3"></a> `id` | `string` | - |
-| <a id="property-organizationid-12"></a> `organizationId` | `string` \| `null` | Null for the all-organizations configuration. |
+| <a id="property-id-4"></a> `id` | `string` | - |
+| <a id="property-organizationid-16"></a> `organizationId` | `string` \| `null` | Null for the all-organizations configuration. |
 | <a id="property-settings-3"></a> `settings` | `Record`\<`string`, `unknown`\> | - |
 
 #### Methods
@@ -12836,14 +16997,14 @@ A stored configuration as reported. The secret itself never is.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channel-10"></a> `channel` | `string` |
+| <a id="property-channel-11"></a> `channel` | `string` |
 | <a id="property-createdat-1"></a> `createdAt` | `string` |
-| <a id="property-enabled-2"></a> `enabled` | `boolean` |
+| <a id="property-enabled-4"></a> `enabled` | `boolean` |
 | <a id="property-hassecret-1"></a> `hasSecret` | `boolean` |
-| <a id="property-id-4"></a> `id` | `string` |
-| <a id="property-organizationid-13"></a> `organizationId` | `string` \| `null` |
+| <a id="property-id-5"></a> `id` | `string` |
+| <a id="property-organizationid-17"></a> `organizationId` | `string` \| `null` |
 | <a id="property-settings-4"></a> `settings` | `Record`\<`string`, `unknown`\> |
-| <a id="property-updatedat-1"></a> `updatedAt` | `string` |
+| <a id="property-updatedat-2"></a> `updatedAt` | `string` |
 
 ***
 
@@ -12853,8 +17014,8 @@ A stored configuration as reported. The secret itself never is.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channel-11"></a> `channel` | `string` |
-| <a id="property-enabled-3"></a> `enabled` | `boolean` |
+| <a id="property-channel-12"></a> `channel` | `string` |
+| <a id="property-enabled-5"></a> `enabled` | `boolean` |
 | <a id="property-notificationkey-2"></a> `notificationKey` | `string` \| `null` |
 | <a id="property-organizationscoped"></a> `organizationScoped` | `boolean` |
 
@@ -12867,15 +17028,15 @@ A stored configuration as reported. The secret itself never is.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-address"></a> `address` | `string` |
-| <a id="property-channel-12"></a> `channel` | `string` |
+| <a id="property-channel-13"></a> `channel` | `string` |
 | <a id="property-createdat-2"></a> `createdAt` | `string` |
-| <a id="property-id-5"></a> `id` | `string` |
+| <a id="property-id-6"></a> `id` | `string` |
 | <a id="property-label-1"></a> `label` | `string` \| `null` |
-| <a id="property-organizationid-14"></a> `organizationId` | `string` \| `null` |
+| <a id="property-organizationid-18"></a> `organizationId` | `string` \| `null` |
 | <a id="property-primary"></a> `primary` | `boolean` |
-| <a id="property-updatedat-2"></a> `updatedAt` | `string` |
+| <a id="property-updatedat-3"></a> `updatedAt` | `string` |
 | <a id="property-verified"></a> `verified` | `boolean` |
-| <a id="property-verifiedat"></a> `verifiedAt` | `string` \| `null` |
+| <a id="property-verifiedat-1"></a> `verifiedAt` | `string` \| `null` |
 
 ***
 
@@ -12976,7 +17137,7 @@ Starts in the background: never fails, nor waits, for the shared server.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-address-1"></a> `address` | `string` |
-| <a id="property-channel-13"></a> `channel` | `string` |
+| <a id="property-channel-14"></a> `channel` | `string` |
 | <a id="property-label-2"></a> `label?` | `string` \| `null` |
 | <a id="property-organizationscoped-1"></a> `organizationScoped?` | `boolean` |
 | <a id="property-primary-1"></a> `primary?` | `boolean` |
@@ -12995,7 +17156,7 @@ Starts in the background: never fails, nor waits, for the shared server.
 | `admin.name` | `string` | - |
 | `admin.password?` | `string` \| `null` | - |
 | `admin.username?` | `string` \| `null` | - |
-| <a id="property-name-5"></a> `name` | `string` | - |
+| <a id="property-name-13"></a> `name` | `string` | - |
 
 ***
 
@@ -13006,9 +17167,9 @@ Starts in the background: never fails, nor waits, for the shared server.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-email"></a> `email` | `string` | - |
-| <a id="property-name-6"></a> `name` | `string` | - |
+| <a id="property-name-14"></a> `name` | `string` | - |
 | <a id="property-password"></a> `password?` | `string` \| `null` | Optional: without one, the person signs in by an emailed code or a provider, and may set one later. |
-| <a id="property-roleid-2"></a> `roleId` | `string` | - |
+| <a id="property-roleid-4"></a> `roleId` | `string` | - |
 | <a id="property-username-1"></a> `username?` | `string` \| `null` | Defaults to the email. |
 
 ***
@@ -13017,11 +17178,13 @@ Starts in the background: never fails, nor waits, for the shared server.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-description-4"></a> `description?` | `string` \| `null` |
-| <a id="property-name-7"></a> `name` | `string` |
-| <a id="property-roleid-3"></a> `roleId` | `string` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-allowednetworks"></a> `allowedNetworks?` | `string`[] \| `null` | CIDR networks or addresses its keys may be used from; none: any address. |
+| <a id="property-app-4"></a> `app?` | `string` \| `null` | The app it calls as (an app key); blank or absent: none. |
+| <a id="property-description-8"></a> `description?` | `string` \| `null` | - |
+| <a id="property-name-15"></a> `name` | `string` | - |
+| <a id="property-roleid-5"></a> `roleId` | `string` | - |
 
 ***
 
@@ -13034,7 +17197,7 @@ Starts in the background: never fails, nor waits, for the shared server.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-expiresat-2"></a> `expiresAt?` | `string` \| `null` |
-| <a id="property-name-8"></a> `name` | `string` |
+| <a id="property-name-16"></a> `name` | `string` |
 
 ***
 
@@ -13048,6 +17211,33 @@ The key to sign with now, and its id.
 | ------ | ------ |
 | <a id="property-kid"></a> `kid` | `string` |
 | <a id="property-privatekey"></a> `privateKey` | `KeyObject` |
+
+***
+
+### EgradxDeliveryAllowed
+
+What a send may be subjected to: held during quiet hours, gathered into a digest.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-digest"></a> `digest` | `readonly` | `boolean` |
+| <a id="property-quiethours-1"></a> `quietHours` | `readonly` | `boolean` |
+
+***
+
+### EgradxDeliveryDecision
+
+What happens to one send to one person: sent now, held until `at`, or collected for a digest released at `at`.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-at"></a> `at` | `readonly` | `number` \| `null` | Epoch ms; null for SEND. |
+| <a id="property-frequency"></a> `frequency` | `readonly` | [`EgradxDigestFrequency`](#egradxdigestfrequency) \| `null` | - |
+| <a id="property-outcome-3"></a> `outcome` | `readonly` | [`EgradxDeliveryOutcome`](#egradxdeliveryoutcome) | - |
 
 ***
 
@@ -13075,15 +17265,42 @@ One delivery attempt, as handed to a channel. As Java's EgradxDeliveryRequest.
 | <a id="property-address-2"></a> `address` | `string` | - |
 | <a id="property-attachments-1"></a> `attachments` | readonly [`EgradxAttachment`](#egradxattachment)[] | - |
 | <a id="property-attempt"></a> `attempt` | `number` | 1 on the first attempt, 2 on the first retry, and so on. |
-| <a id="property-channel-14"></a> `channel` | `string` | - |
+| <a id="property-channel-15"></a> `channel` | `string` | - |
 | <a id="property-content-1"></a> `content` | [`EgradxMessageContent`](#egradxmessagecontent) | - |
 | <a id="property-deliveryid"></a> `deliveryId` | `string` | Stable across retries: pass it as an idempotency key where the provider takes one; delivery is at-least-once. |
 | <a id="property-locale"></a> `locale` | `string` \| `null` | The BCP 47 tag the content was rendered in; null for the default. |
 | <a id="property-messageid"></a> `messageId` | `string` | - |
 | <a id="property-model-1"></a> `model` | `Record`\<`string`, `unknown`\> \| `null` | - |
 | <a id="property-notificationkey-3"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-15"></a> `organizationId` | `string` \| `null` | Whose channel configuration applies; null for platform-level. |
+| <a id="property-organizationid-19"></a> `organizationId` | `string` \| `null` | Whose channel configuration applies; null for platform-level. |
 | <a id="property-replyto-2"></a> `replyTo` | `string` \| `null` | - |
+
+***
+
+### EgradxDeliverySettingsSource
+
+Where a person's and their organization's settings come from: the library's table, or the application's own.
+
+#### Methods
+
+##### settingsFor()
+
+```ts
+settingsFor(organizationId, userId): MaybePromise<EgradxDeliverySettings>;
+```
+
+The effective settings: the person's over the organization's (not yet the platform's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`MaybePromise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
 
 ***
 
@@ -13097,20 +17314,58 @@ One row of the delivery log. As Java's EgradxDeliveryView.
 | ------ | ------ | ------ |
 | <a id="property-address-3"></a> `address` | `string` | - |
 | <a id="property-attempts"></a> `attempts` | `number` | - |
-| <a id="property-channel-15"></a> `channel` | `string` | - |
+| <a id="property-channel-16"></a> `channel` | `string` | - |
 | <a id="property-createdat-3"></a> `createdAt` | `string` | - |
-| <a id="property-id-6"></a> `id` | `string` | - |
+| <a id="property-id-7"></a> `id` | `string` | - |
 | <a id="property-lasterror-1"></a> `lastError` | `string` \| `null` | - |
 | <a id="property-messageid-1"></a> `messageId` | `string` | - |
 | <a id="property-nextattemptat"></a> `nextAttemptAt` | `string` | - |
 | <a id="property-notificationkey-4"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-16"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-20"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-providermessageid"></a> `providerMessageId` | `string` \| `null` | - |
 | <a id="property-requestid-1"></a> `requestId` | `string` \| `null` | That request's X-Request-ID. |
 | <a id="property-sentat"></a> `sentAt` | `string` \| `null` | - |
-| <a id="property-status-23"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
+| <a id="property-status-26"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
 | <a id="property-traceid-1"></a> `traceId` | `string` \| `null` | The trace of the request that sent it, when the application traces. |
-| <a id="property-updatedat-3"></a> `updatedAt` | `string` | - |
+| <a id="property-updatedat-4"></a> `updatedAt` | `string` | - |
+
+***
+
+### EgradxDigestItem
+
+One message waiting for, or released in, a person's digest. As Java's EgradxDigestService.Item.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-channel-17"></a> `channel` | `string` |
+| <a id="property-createdat-4"></a> `createdAt` | `string` |
+| <a id="property-dueat"></a> `dueAt` | `string` |
+| <a id="property-frequency-1"></a> `frequency` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| <a id="property-id-8"></a> `id` | `string` |
+| <a id="property-lasterror-2"></a> `lastError` | `string` \| `null` |
+| <a id="property-messageid-2"></a> `messageId` | `string` \| `null` |
+| <a id="property-notificationkey-5"></a> `notificationKey` | `string` \| `null` |
+| <a id="property-organizationid-21"></a> `organizationId` | `string` \| `null` |
+| <a id="property-outcome-4"></a> `outcome` | `string` \| `null` |
+| <a id="property-releasedat"></a> `releasedAt` | `string` \| `null` |
+| <a id="property-title"></a> `title` | `string` |
+| <a id="property-userid-4"></a> `userId` | `string` |
+
+***
+
+### EgradxDigestRule
+
+One digest rule: a type (or `*`) on a channel (or every channel), and how often.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-channel-18"></a> `channel` | `readonly` | `string` \| `null` |
+| <a id="property-frequency-2"></a> `frequency` | `readonly` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| <a id="property-type-2"></a> `type` | `readonly` | `string` |
 
 ***
 
@@ -13137,8 +17392,8 @@ An organization's SMTP settings, parsed strictly from a stored configuration. Th
 | <a id="property-connectiontimeoutmillis"></a> `connectionTimeoutMillis` | `number` |
 | <a id="property-from-2"></a> `from` | `string` |
 | <a id="property-fromname-1"></a> `fromName` | `string` \| `null` |
-| <a id="property-host"></a> `host` | `string` |
-| <a id="property-port"></a> `port` | `number` |
+| <a id="property-host-1"></a> `host` | `string` |
+| <a id="property-port-1"></a> `port` | `number` |
 | <a id="property-protocol"></a> `protocol` | `"smtp"` \| `"smtps"` |
 | <a id="property-replyto-3"></a> `replyTo` | `string` \| `null` |
 | <a id="property-starttls"></a> `startTls` | `boolean` |
@@ -13163,6 +17418,95 @@ The body of every non-2xx response (contracts/schemas/error.json).
 | `error.timestamp` | `string` | UTC, RFC 3339. |
 | `error.traceId` | `string` \| `null` | The request's trace (W3C trace id), when the server traces requests. |
 | <a id="property-success-1"></a> `success` | `false` | - |
+
+***
+
+### EgradxEscalationLevel
+
+Who a level tells, on which channels, and how long before the next level is told.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-channels"></a> `channels` | `readonly` | readonly `string`[] |
+| <a id="property-targets"></a> `targets` | `readonly` | readonly [`EgradxEscalationTarget`](#egradxescalationtarget)[] |
+| <a id="property-timeout"></a> `timeout` | `readonly` | [`Duration`](#duration) |
+
+***
+
+### EgradxEscalationNotice
+
+One notice: someone told on a channel, or a target nobody could be found for.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-at-1"></a> `at` | `string` |
+| <a id="property-channel-19"></a> `channel` | `string` \| `null` |
+| <a id="property-detail"></a> `detail` | `string` \| `null` |
+| <a id="property-level"></a> `level` | `number` |
+| <a id="property-messageid-3"></a> `messageId` | `string` \| `null` |
+| <a id="property-outcome-5"></a> `outcome` | `string` |
+| <a id="property-round"></a> `round` | `number` |
+| <a id="property-userid-5"></a> `userId` | `string` \| `null` |
+
+***
+
+### EgradxEscalationRequest
+
+What triggers an escalation. As Java's EgradxEscalationRequest.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-dedupkey"></a> `dedupKey?` | `string` \| `null` | One open escalation per key and organization: a repeated trigger joins it. 1 to 200 characters. |
+| <a id="property-model-2"></a> `model?` | `Record`\<`string`, `unknown`\> | - |
+| <a id="property-notificationkey-6"></a> `notificationKey` | `string` | The declared notification type every level's messages are rendered from. |
+| <a id="property-organizationid-22"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-policykey"></a> `policyKey` | `string` | - |
+
+***
+
+### EgradxEscalationTarget
+
+A person or an on-call schedule, exactly one.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-schedule"></a> `schedule` | `readonly` | `string` \| `null` |
+| <a id="property-user-1"></a> `user` | `readonly` | `string` \| `null` |
+
+***
+
+### EgradxEscalationView
+
+An escalation with everyone it told. As Java's EgradxEscalationView (instants as Java prints them).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-acknowledgedat"></a> `acknowledgedAt` | `string` \| `null` |
+| <a id="property-acknowledgedby"></a> `acknowledgedBy` | `string` \| `null` |
+| <a id="property-acknowledgedvia"></a> `acknowledgedVia` | `string` \| `null` |
+| <a id="property-dedupkey-1"></a> `dedupKey` | `string` \| `null` |
+| <a id="property-id-9"></a> `id` | `string` |
+| <a id="property-level-1"></a> `level` | `number` |
+| <a id="property-nextstepat"></a> `nextStepAt` | `string` \| `null` |
+| <a id="property-notices"></a> `notices` | [`EgradxEscalationNotice`](#egradxescalationnotice)[] |
+| <a id="property-notificationkey-7"></a> `notificationKey` | `string` |
+| <a id="property-organizationid-23"></a> `organizationId` | `string` \| `null` |
+| <a id="property-policykey-1"></a> `policyKey` | `string` |
+| <a id="property-resolvedat"></a> `resolvedAt` | `string` \| `null` |
+| <a id="property-resolvedby"></a> `resolvedBy` | `string` \| `null` |
+| <a id="property-round-1"></a> `round` | `number` |
+| <a id="property-status-27"></a> `status` | [`EgradxEscalationStatus`](#egradxescalationstatus) |
+| <a id="property-triggeredat"></a> `triggeredAt` | `string` |
 
 ***
 
@@ -13240,7 +17584,7 @@ One record rule a route asks: `can(type, <path parameter idParam>, action)`, hel
 | <a id="property-action-4"></a> `action` | `readonly` | `string` |
 | <a id="property-authority"></a> `authority` | `readonly` | `string` |
 | <a id="property-idparam"></a> `idParam` | `readonly` | `string` |
-| <a id="property-type-1"></a> `type` | `readonly` | `string` |
+| <a id="property-type-3"></a> `type` | `readonly` | `string` |
 
 ***
 
@@ -13258,6 +17602,109 @@ What a guard (or a route's guards together) checks: every one of `all`, one of `
 
 ***
 
+### EgradxImportActor
+
+Who runs the import: a person (userId) or a service account (systemLabel).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-organizationid-24"></a> `organizationId` | `string` \| `null` |
+| <a id="property-systemlabel-3"></a> `systemLabel` | `string` \| `null` |
+| <a id="property-userid-6"></a> `userId` | `string` \| `null` |
+
+***
+
+### EgradxImportOrganization
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-externalid"></a> `externalId?` | `string` \| `null` | - |
+| <a id="property-name-17"></a> `name` | `string` | - |
+| <a id="property-roles-3"></a> `roles?` | [`EgradxImportRole`](#egradximportrole)[] \| `null` | Organization roles to make if missing; one that exists is left as it is. |
+| <a id="property-users-1"></a> `users?` | [`EgradxImportUser`](#egradximportuser)[] \| `null` | - |
+
+***
+
+### EgradxImportRequest
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-dryrun"></a> `dryRun?` | `boolean` | Check everything and answer what would happen, changing nothing. |
+| <a id="property-organizations-3"></a> `organizations` | [`EgradxImportOrganization`](#egradximportorganization)[] | - |
+| <a id="property-source-1"></a> `source` | `string` | Names the system the records come from (^[a-z0-9][a-z0-9_.-]{0,63}$); external ids are unique within it. |
+
+***
+
+### EgradxImportResultDto
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-dryrun-1"></a> `dryRun` | `boolean` |
+| <a id="property-rows"></a> `rows` | [`EgradxImportRow`](#egradximportrow)[] |
+| <a id="property-source-2"></a> `source` | `string` |
+| <a id="property-summary"></a> `summary` | `object` |
+| `summary.created` | `number` |
+| `summary.failed` | `number` |
+| `summary.skipped` | `number` |
+| `summary.unchanged` | `number` |
+| `summary.updated` | `number` |
+
+***
+
+### EgradxImportRole
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-description-9"></a> `description?` | `string` \| `null` | - |
+| <a id="property-name-18"></a> `name` | `string` | - |
+| <a id="property-permissions"></a> `permissions?` | `string`[] \| `null` | Authority names, which must exist. |
+
+***
+
+### EgradxImportRow
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-changes"></a> `changes` | `string`[] |
+| <a id="property-error-2"></a> `error` | \| \{ `code`: `string`; `message`: `string`; \} \| `null` |
+| <a id="property-externalid-1"></a> `externalId` | `string` \| `null` |
+| <a id="property-id-10"></a> `id` | `string` \| `null` |
+| <a id="property-key-5"></a> `key` | `string` |
+| <a id="property-kind-2"></a> `kind` | `"organization"` \| `"role"` \| `"user"` |
+| <a id="property-outcome-6"></a> `outcome` | [`EgradxImportOutcome`](#egradximportoutcome) |
+| <a id="property-ref"></a> `ref` | `string` |
+| <a id="property-warnings-1"></a> `warnings` | `string`[] |
+
+***
+
+### EgradxImportUser
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active"></a> `active?` | `boolean` \| `null` | false makes the account unable to sign in; absent leaves it as it is (active when made). |
+| <a id="property-approles"></a> `appRoles?` | `Record`\<`string`, `string`\> \| `null` | Their role in each app, by app key and role name. |
+| <a id="property-email-1"></a> `email` | `string` | - |
+| <a id="property-externalid-2"></a> `externalId?` | `string` \| `null` | - |
+| <a id="property-name-19"></a> `name?` | `string` \| `null` | - |
+| <a id="property-role"></a> `role` | `string` | Their organization role's name. |
+| <a id="property-username-3"></a> `username?` | `string` \| `null` | The email by default. |
+
+***
+
 ### EgradxInAppMessage
 
 What an in-app notification says. As Java's EgradxInAppMessage.
@@ -13268,8 +17715,8 @@ What an in-app notification says. As Java's EgradxInAppMessage.
 | ------ | ------ | ------ |
 | <a id="property-body"></a> `body?` | `string` \| `null` | - |
 | <a id="property-metadata"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | Plain JSON data for the UI, e.g. an order id to link to. |
-| <a id="property-notificationkey-5"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of notification (`inventory.low`), for a UI's icon or route. |
-| <a id="property-title"></a> `title` | `string` | Required; at most 500 characters. |
+| <a id="property-notificationkey-8"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of notification (`inventory.low`), for a UI's icon or route. |
+| <a id="property-title-1"></a> `title` | `string` | Required; at most 500 characters. |
 
 ***
 
@@ -13295,14 +17742,14 @@ One notification as its viewer sees it, in a page or pushed live.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-body-1"></a> `body` | `string` \| `null` | - |
-| <a id="property-createdat-4"></a> `createdAt` | `string` | - |
-| <a id="property-id-7"></a> `id` | `string` | - |
+| <a id="property-createdat-5"></a> `createdAt` | `string` | - |
+| <a id="property-id-11"></a> `id` | `string` | - |
 | <a id="property-metadata-1"></a> `metadata` | `Record`\<`string`, `unknown`\> | - |
-| <a id="property-notificationkey-6"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-17"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-notificationkey-9"></a> `notificationKey` | `string` \| `null` | - |
+| <a id="property-organizationid-25"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-readat"></a> `readAt` | `string` \| `null` | When this viewer read it; null while unread. |
 | <a id="property-scope-1"></a> `scope` | [`EgradxNotificationScope`](#egradxnotificationscope) | - |
-| <a id="property-title-1"></a> `title` | `string` | - |
+| <a id="property-title-2"></a> `title` | `string` | - |
 
 ***
 
@@ -13326,18 +17773,18 @@ One notification as its viewer sees it, in a page or pushed live.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-acceptedat"></a> `acceptedAt` | `string` \| `null` |
-| <a id="property-createdat-5"></a> `createdAt` | `string` |
-| <a id="property-email-1"></a> `email` | `string` |
+| <a id="property-createdat-6"></a> `createdAt` | `string` |
+| <a id="property-email-2"></a> `email` | `string` |
 | <a id="property-expiresat-4"></a> `expiresAt` | `string` |
-| <a id="property-id-8"></a> `id` | `string` |
+| <a id="property-id-12"></a> `id` | `string` |
 | <a id="property-invitedbyname"></a> `invitedByName` | `string` \| `null` |
 | <a id="property-invitedbyuserid"></a> `invitedByUserId` | `string` \| `null` |
 | <a id="property-lastsentat"></a> `lastSentAt` | `string` |
-| <a id="property-organizationid-18"></a> `organizationId` | `string` |
+| <a id="property-organizationid-26"></a> `organizationId` | `string` |
 | <a id="property-resendavailableat-1"></a> `resendAvailableAt` | `string` |
-| <a id="property-roleid-4"></a> `roleId` | `string` |
-| <a id="property-rolename-1"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-24"></a> `status` | `string` |
+| <a id="property-roleid-6"></a> `roleId` | `string` |
+| <a id="property-rolename-2"></a> `roleName` | `string` \| `null` |
+| <a id="property-status-28"></a> `status` | `string` |
 
 ***
 
@@ -13348,12 +17795,12 @@ One notification as its viewer sees it, in a page or pushed live.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-accountexists"></a> `accountExists` | `boolean` |
-| <a id="property-email-2"></a> `email` | `string` |
+| <a id="property-email-3"></a> `email` | `string` |
 | <a id="property-expiresat-5"></a> `expiresAt` | `string` |
 | <a id="property-invitername"></a> `inviterName` | `string` \| `null` |
-| <a id="property-organizationid-19"></a> `organizationId` | `string` |
+| <a id="property-organizationid-27"></a> `organizationId` | `string` |
 | <a id="property-organizationname-3"></a> `organizationName` | `string` |
-| <a id="property-rolename-2"></a> `roleName` | `string` \| `null` |
+| <a id="property-rolename-3"></a> `roleName` | `string` \| `null` |
 
 ***
 
@@ -13379,7 +17826,7 @@ A feature: its name, the words people read, and its route patterns (every method
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-label-3"></a> `label` | `readonly` | `string` |
-| <a id="property-name-9"></a> `name` | `readonly` | `string` |
+| <a id="property-name-20"></a> `name` | `readonly` | `string` |
 | <a id="property-routes"></a> `routes` | `readonly` | readonly `string`[] |
 
 ***
@@ -13475,7 +17922,7 @@ taken at the moment of the action, from the application's own data.
 | ------ | ------ | ------ |
 | <a id="property-counter"></a> `counter` | `readonly` | (() => `number` \| `Promise`\<`number`\>) \| `null` |
 | <a id="property-label-4"></a> `label` | `readonly` | `string` |
-| <a id="property-name-10"></a> `name` | `readonly` | `string` |
+| <a id="property-name-21"></a> `name` | `readonly` | `string` |
 
 ***
 
@@ -13562,18 +18009,18 @@ One log line, as shipped: what was logged, and who and what it was logged for. T
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-error-2"></a> `error` | `string` \| `null` | The stack trace of the error logged with it, cut at the shipper's maximum length. |
-| <a id="property-level"></a> `level` | `"TRACE"` \| `"DEBUG"` \| `"INFO"` \| `"WARN"` \| `"ERROR"` | - |
+| <a id="property-error-3"></a> `error` | `string` \| `null` | The stack trace of the error logged with it, cut at the shipper's maximum length. |
+| <a id="property-level-2"></a> `level` | `"TRACE"` \| `"DEBUG"` \| `"INFO"` \| `"WARN"` \| `"ERROR"` | - |
 | <a id="property-logger"></a> `logger` | `string` | - |
-| <a id="property-message"></a> `message` | `string` | - |
-| <a id="property-organizationid-20"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-message-1"></a> `message` | `string` | - |
+| <a id="property-organizationid-28"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-requestid-2"></a> `requestId` | `string` \| `null` | - |
 | <a id="property-service"></a> `service` | `string` | The application that logged it. |
 | <a id="property-spanid"></a> `spanId` | `string` \| `null` | - |
 | <a id="property-thread"></a> `thread` | `string` \| `null` | - |
 | <a id="property-time"></a> `time` | `string` | ISO-8601 in UTC, as Java's Instant writes it. |
 | <a id="property-traceid-2"></a> `traceId` | `string` \| `null` | - |
-| <a id="property-userid-4"></a> `userId` | `string` \| `null` | The signed-in person it was logged for. |
+| <a id="property-userid-7"></a> `userId` | `string` \| `null` | The signed-in person it was logged for. |
 
 ***
 
@@ -13583,7 +18030,7 @@ One log line, as shipped: what was logged, and who and what it was logged for. T
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-batchsize-1"></a> `batchSize?` | `number` | - |
+| <a id="property-batchsize-3"></a> `batchSize?` | `number` | - |
 | <a id="property-excluded"></a> `excluded?` | `string`[] | Logger name prefixes never shipped, besides the events transport's own. |
 | <a id="property-flushintervalms"></a> `flushIntervalMs?` | `number` | The longest a line waits before its batch is sent. Default 1 s. |
 | <a id="property-maxerrorlength"></a> `maxErrorLength?` | `number` | A logged error's stack trace is cut at this length. Default 8000. |
@@ -13629,6 +18076,41 @@ error surfaces at the call site rather than in a background retry. As Java's Egr
 | <a id="property-body-2"></a> `body` | `string` | - |
 | <a id="property-format"></a> `format` | [`EgradxMessageFormat`](#egradxmessageformat) | - |
 | <a id="property-subject"></a> `subject` | `string` \| `null` | For channels that have one (email); null otherwise. |
+
+***
+
+### EgradxMetricCatalog
+
+The registry of names (metrics.json).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-description-10"></a> `description` | `string` |
+| <a id="property-metrics-1"></a> `metrics` | [`EgradxMetricEntry`](#egradxmetricentry)[] |
+| <a id="property-recordingrules"></a> `recordingRules` | `string`[] |
+| <a id="property-slos"></a> `slos` | `object`[] |
+| <a id="property-slowindows"></a> `sloWindows` | `string`[] |
+| <a id="property-version-1"></a> `version` | `number` |
+
+***
+
+### EgradxMetricEntry
+
+One meter in the registry of names (metrics.json `metrics`).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-description-11"></a> `description` | `string` | - |
+| <a id="property-labels"></a> `labels` | `string`[] | - |
+| <a id="property-module"></a> `module` | `string` | - |
+| <a id="property-name-22"></a> `name` | `string` | The OpenTelemetry / Micrometer name, such as `egradx.auth.login`. |
+| <a id="property-prometheus"></a> `prometheus` | `string`[] | The Prometheus series it is scraped as (Micrometer's naming). |
+| <a id="property-tags"></a> `tags` | `string`[] | - |
+| <a id="property-type-4"></a> `type` | `string` | `counter`, `gauge`, `timer` or another platform type. |
 
 ***
 
@@ -13753,12 +18235,27 @@ An organization the person belongs to, for a picker.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-current-1"></a> `current` | `boolean` |
-| <a id="property-name-11"></a> `name` | `string` |
-| <a id="property-organizationid-21"></a> `organizationId` | `string` |
+| <a id="property-name-23"></a> `name` | `string` |
+| <a id="property-organizationid-29"></a> `organizationId` | `string` |
 | <a id="property-platformorganization-1"></a> `platformOrganization` | `boolean` |
-| <a id="property-roleid-5"></a> `roleId` | `string` |
-| <a id="property-rolename-3"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-25"></a> `status` | `string` |
+| <a id="property-roleid-7"></a> `roleId` | `string` |
+| <a id="property-rolename-4"></a> `roleName` | `string` \| `null` |
+| <a id="property-status-29"></a> `status` | `string` |
+
+***
+
+### EgradxNetwork
+
+Service accounts' IP allow-lists (docs/auth/service-accounts.md, contracts/test-vectors/auth-ip-allow-list.json): CIDR
+networks or single addresses, IPv4 and IPv6, kept canonical and comma-joined in egradx_service_account.allowed_networks.
+Only literal addresses are read, never a host name. As Java's EgradxNetworks.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-address-4"></a> `address` | `readonly` | `Uint8Array` |
+| <a id="property-prefix"></a> `prefix` | `readonly` | `number` |
 
 ***
 
@@ -13770,9 +18267,9 @@ Who is calling an admin endpoint, and what they hold. As Java's EgradxNotificati
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-authorities-5"></a> `authorities` | readonly `string`[] | - |
-| <a id="property-organizationid-22"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
-| <a id="property-userid-5"></a> `userId` | `string` | - |
+| <a id="property-authorities-9"></a> `authorities` | readonly `string`[] | - |
+| <a id="property-organizationid-30"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
+| <a id="property-userid-8"></a> `userId` | `string` | - |
 
 ***
 
@@ -13787,7 +18284,7 @@ classify failures. The optional methods let a channel refuse bad input when a me
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-channel-16"></a> `channel` | `readonly` | `string` |
+| <a id="property-channel-20"></a> `channel` | `readonly` | `string` |
 
 #### Methods
 
@@ -13883,6 +18380,31 @@ Throws if this channel can't carry the content: HTML on a text-only channel, say
 
 `void`
 
+##### validateSend()?
+
+```ts
+optional validateSend(
+   organizationId, 
+   notificationKey, 
+   content
+): void | Promise<void>;
+```
+
+Throws if this organization may not send this message on the channel at all, checked when it is submitted: an SMS
+without its registered India DLT template, say. As Java's EgradxNotificationChannel.validateSend.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `notificationKey` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`void` \| `Promise`\<`void`\>
+
 ***
 
 ### EgradxNotificationViewer
@@ -13895,9 +18417,9 @@ joined, and platform-wide ones from before their account existed, are not shown 
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-accountcreatedat"></a> `accountCreatedAt?` | `Date` \| `null` | When their account was created; null for no lower bound. |
-| <a id="property-organizationid-23"></a> `organizationId` | `string` \| `null` | The organization they act in; null: only personal and platform-wide notifications. |
+| <a id="property-organizationid-31"></a> `organizationId` | `string` \| `null` | The organization they act in; null: only personal and platform-wide notifications. |
 | <a id="property-organizationmembersince"></a> `organizationMemberSince?` | `Date` \| `null` | When they joined `organizationId`; null for no lower bound. |
-| <a id="property-userid-6"></a> `userId` | `string` | - |
+| <a id="property-userid-9"></a> `userId` | `string` | - |
 
 ***
 
@@ -13967,11 +18489,44 @@ The settings of one OpenID Connect provider. As Java's EgradxOidcSignInProvider.
 | ------ | ------ | ------ |
 | <a id="property-clientid"></a> `clientId` | `readonly` | `string` |
 | <a id="property-clientsecret"></a> `clientSecret` | `readonly` | `string` |
-| <a id="property-id-9"></a> `id` | `readonly` | `string` |
+| <a id="property-id-13"></a> `id` | `readonly` | `string` |
 | <a id="property-issuer-4"></a> `issuer` | `readonly` | `string` |
-| <a id="property-name-12"></a> `name` | `readonly` | `string` |
+| <a id="property-name-24"></a> `name` | `readonly` | `string` |
 | <a id="property-scopes"></a> `scopes` | `readonly` | readonly `string`[] |
 | <a id="property-trustemail"></a> `trustEmail` | `readonly` | `boolean` |
+
+***
+
+### EgradxOnCallOverride
+
+Someone covering a schedule for a window [startsAt, endsAt), epoch ms. As Java's EgradxOnCallOverride.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-createdat-7"></a> `createdAt` | `number` |
+| <a id="property-createdby"></a> `createdBy` | `string` \| `null` |
+| <a id="property-endsat"></a> `endsAt` | `number` |
+| <a id="property-id-14"></a> `id` | `string` |
+| <a id="property-reason-2"></a> `reason` | `string` \| `null` |
+| <a id="property-schedulekey"></a> `scheduleKey` | `string` |
+| <a id="property-startsat"></a> `startsAt` | `number` |
+| <a id="property-userid-10"></a> `userId` | `string` |
+
+***
+
+### EgradxOnCallShift
+
+One person's turn: [start, end) in epoch ms. As Java's EgradxOnCallSchedule.Shift.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-end-1"></a> `end` | `readonly` | `number` |
+| <a id="property-start-1"></a> `start` | `readonly` | `number` |
+| <a id="property-userid-11"></a> `userId` | `readonly` | `string` |
 
 ***
 
@@ -13985,7 +18540,7 @@ The settings of one OpenID Connect provider. As Java's EgradxOidcSignInProvider.
 | <a id="property-auth-1"></a> `auth` | `Omit`\<[`AuthOptions`](#authoptions), `Wired`\> | egradx-auth, as Java's `egradx.auth.*`: `issuer` (egradx.auth.issuer-uri) and `keys` (a key pair, or `{ keystorePath, passphrase }` as egradx.security.crypto.*) are required; everything else has Java's default. |
 | <a id="property-files-1"></a> `files?` | [`EgradxFileStorage`](#egradxfilestorage) | File storage: `createFileStorage({ local: { root } })` from `@babulvaibhav/egradx-file-storage`. Its permissions are contributed to egradx-auth, it is started and closed with the rest, and egradxRoutes mounts its endpoints. |
 | <a id="property-log-2"></a> `log?` | [`EgradxLog`](#egradxlog) | Default: the console. |
-| <a id="property-metrics-1"></a> `metrics?` | [`EgradxMetrics`](#egradxmetrics) | - |
+| <a id="property-metrics-2"></a> `metrics?` | [`EgradxMetrics`](#egradxmetrics) | - |
 | <a id="property-notifications-1"></a> `notifications?` | `Omit`\<[`NotificationsOptions`](#notificationsoptions), \| `Wired` \| `"actors"` \| `"viewers"` \| `"recipientResolver"` \| `"recipientDirectory"` \| `"recipientPreferences"`\> | egradx-notification, as Java's `egradx.notification.*`. Who is signed in, recipients' addresses and preferences, and the account messages (reset links, invitations, codes) come from egradx-auth. |
 | <a id="property-observations-1"></a> `observations?` | [`EgradxObservations`](#egradxobservations) | Timers and spans for every library (docs/observability/guide.md). By default the global OpenTelemetry providers: nothing is recorded until the application registers an OpenTelemetry SDK, as Java records nothing without Actuator. |
 | <a id="property-prisma-2"></a> `prisma` | [`PrismaLike`](#prismalike) | The application's PrismaClient, which every library shares and whose transactions they join. |
@@ -14002,7 +18557,7 @@ Told when an organization is created, inside its transaction: add the applicatio
 | Property | Type |
 | ------ | ------ |
 | <a id="property-adminrolename"></a> `adminRoleName` | `string` |
-| <a id="property-organizationid-24"></a> `organizationId` | `string` |
+| <a id="property-organizationid-32"></a> `organizationId` | `string` |
 | <a id="property-organizationname-4"></a> `organizationName` | `string` |
 
 ***
@@ -14013,11 +18568,11 @@ Told when an organization is created, inside its transaction: add the applicatio
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-createdat-6"></a> `createdAt` | `string` |
-| <a id="property-id-10"></a> `id` | `string` |
-| <a id="property-name-13"></a> `name` | `string` |
-| <a id="property-status-26"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
-| <a id="property-updatedat-4"></a> `updatedAt` | `string` |
+| <a id="property-createdat-8"></a> `createdAt` | `string` |
+| <a id="property-id-15"></a> `id` | `string` |
+| <a id="property-name-25"></a> `name` | `string` |
+| <a id="property-status-30"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
+| <a id="property-updatedat-5"></a> `updatedAt` | `string` |
 
 ***
 
@@ -14038,16 +18593,16 @@ Told when an organization is created, inside its transaction: add the applicatio
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-active"></a> `active` | `boolean` | - |
-| <a id="property-createdat-7"></a> `createdAt` | `string` | - |
-| <a id="property-email-3"></a> `email` | `string` | - |
-| <a id="property-id-11"></a> `id` | `string` | - |
-| <a id="property-name-14"></a> `name` | `string` | The display name, or the username when there is none. |
-| <a id="property-organizationid-25"></a> `organizationId` | `string` | - |
-| <a id="property-roleid-6"></a> `roleId` | `string` | - |
-| <a id="property-rolename-4"></a> `roleName` | `string` \| `null` | - |
-| <a id="property-updatedat-5"></a> `updatedAt` | `string` | - |
-| <a id="property-username-3"></a> `username` | `string` | - |
+| <a id="property-active-1"></a> `active` | `boolean` | - |
+| <a id="property-createdat-9"></a> `createdAt` | `string` | - |
+| <a id="property-email-4"></a> `email` | `string` | - |
+| <a id="property-id-16"></a> `id` | `string` | - |
+| <a id="property-name-26"></a> `name` | `string` | The display name, or the username when there is none. |
+| <a id="property-organizationid-33"></a> `organizationId` | `string` | - |
+| <a id="property-roleid-8"></a> `roleId` | `string` | - |
+| <a id="property-rolename-5"></a> `roleName` | `string` \| `null` | - |
+| <a id="property-updatedat-6"></a> `updatedAt` | `string` | - |
+| <a id="property-username-4"></a> `username` | `string` | - |
 
 ***
 
@@ -14063,12 +18618,12 @@ want the messenger, which builds these from user ids and templates.
 | ------ | ------ | ------ |
 | <a id="property-addresses-1"></a> `addresses` | readonly `string`[] | In the channel's own address format: an email address, an E.164 number, a Slack member id. |
 | <a id="property-attachments-2"></a> `attachments?` | readonly [`EgradxAttachment`](#egradxattachment)[] | - |
-| <a id="property-channel-17"></a> `channel` | `string` | - |
+| <a id="property-channel-21"></a> `channel` | `string` | - |
 | <a id="property-content-2"></a> `content` | [`EgradxMessageContent`](#egradxmessagecontent) | - |
 | <a id="property-locale-1"></a> `locale?` | `string` \| `null` | The BCP 47 tag the content was rendered in; null for the default. |
-| <a id="property-model-2"></a> `model?` | `Record`\<`string`, `unknown`\> \| `null` | The template model the content was rendered from, as plain data; for WhatsApp's approved templates. |
-| <a id="property-notificationkey-7"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of message, for the delivery log; may be null. |
-| <a id="property-organizationid-26"></a> `organizationId` | `string` \| `null` | The organization it is sent on behalf of, whose channel configuration sends it; null for platform-level. |
+| <a id="property-model-3"></a> `model?` | `Record`\<`string`, `unknown`\> \| `null` | The template model the content was rendered from, as plain data; for WhatsApp's approved templates. |
+| <a id="property-notificationkey-10"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of message, for the delivery log; may be null. |
+| <a id="property-organizationid-34"></a> `organizationId` | `string` \| `null` | The organization it is sent on behalf of, whose channel configuration sends it; null for platform-level. |
 | <a id="property-replyto-4"></a> `replyTo?` | `string` \| `null` | Where replies should go, for channels that have the notion; null for the configuration's default. |
 
 ***
@@ -14097,8 +18652,8 @@ A probe calling, in its live session. As Java's EgradxProbeCallers.ProbeCaller.
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-clusterid"></a> `clusterId` | `readonly` | `string` |
-| <a id="property-name-15"></a> `name` | `readonly` | `string` |
-| <a id="property-organizationid-27"></a> `organizationId` | `readonly` | `string` |
+| <a id="property-name-27"></a> `name` | `readonly` | `string` |
+| <a id="property-organizationid-35"></a> `organizationId` | `readonly` | `string` |
 | <a id="property-probeid"></a> `probeId` | `readonly` | `string` |
 | <a id="property-sessionid-1"></a> `sessionId` | `readonly` | `string` |
 
@@ -14141,10 +18696,10 @@ Who a provider says signed in. As Java's EgradxProviderIdentity.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-email-4"></a> `email` | `string` \| `null` | Their email, if the provider gives one. |
+| <a id="property-email-5"></a> `email` | `string` \| `null` | Their email, if the provider gives one. |
 | <a id="property-emailverified"></a> `emailVerified` | `boolean` \| `null` | Whether the provider says it checked the email; null if it does not say, in which case `trustEmail` decides. |
 | <a id="property-issuer-5"></a> `issuer` | `string` | Who vouches for the subject: the OpenID Connect issuer, or a fixed address for another kind of provider (`https://github.com`); with `subject`, the stable identity linked to an account. |
-| <a id="property-name-16"></a> `name` | `string` \| `null` | Their name, if given. |
+| <a id="property-name-28"></a> `name` | `string` \| `null` | Their name, if given. |
 | <a id="property-subject-1"></a> `subject` | `string` | The provider's own id for the person, never reused. |
 
 ***
@@ -14157,7 +18712,7 @@ Where to reach someone on a channel, and the language to write to them in (BCP 4
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-address-4"></a> `address` | `string` |
+| <a id="property-address-5"></a> `address` | `string` |
 | <a id="property-locale-2"></a> `locale?` | `string` \| `null` |
 
 ***
@@ -14276,6 +18831,32 @@ undefined if the user has no address on this channel, or does not exist
 
 ***
 
+### EgradxRecoveryCodesDto
+
+A new set of recovery codes; this answer is the only time they are shown. As Java's EgradxRecoveryCodesDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-codes"></a> `codes` | `string`[] |
+| <a id="property-generatedat"></a> `generatedAt` | `string` |
+
+***
+
+### EgradxRecoveryCodesStatusDto
+
+How many of the person's recovery codes are left; `generatedAt` null if there is no set. As Java's EgradxRecoveryCodesStatusDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-generatedat-1"></a> `generatedAt` | `string` \| `null` |
+| <a id="property-remaining"></a> `remaining` | `number` |
+
+***
+
 ### EgradxRequestContext
 
 What the SDK knows about the request being handled. Framework adapters create it at the start of a
@@ -14297,7 +18878,7 @@ The user is typed by whoever sets it (@babulvaibhav/egradx-security's token cont
 | <a id="property-locale-3"></a> `locale` | `readonly` | `string` \| `undefined` | - |
 | <a id="property-rejectedtoken"></a> `rejectedToken` | `public` | `boolean` | A bearer token was presented and refused (expired, bad signature): "signed out", not "never signed in". |
 | <a id="property-requestid-3"></a> `requestId` | `readonly` | `string` | The caller's X-Request-ID when well-formed, or a new UUID. In logs and on the response. |
-| <a id="property-user-1"></a> `user` | `public` | `User` \| `undefined` | The signed-in caller, when a valid token was presented. |
+| <a id="property-user-2"></a> `user` | `public` | `User` \| `undefined` | The signed-in caller, when a valid token was presented. |
 | <a id="property-useragent-1"></a> `userAgent` | `readonly` | `string` \| `undefined` | - |
 
 ***
@@ -14306,14 +18887,90 @@ The user is typed by whoever sets it (@babulvaibhav/egradx-security's token cont
 
 #### Properties
 
-| Property | Type |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-app-5"></a> `app` | `string` \| `null` | The app it is a role of (docs/auth/app-roles.md); null for an organization role. |
+| <a id="property-description-12"></a> `description` | `string` \| `null` | - |
+| <a id="property-id-17"></a> `id` | `string` | - |
+| <a id="property-issystem"></a> `isSystem` | `boolean` | - |
+| <a id="property-name-29"></a> `name` | `string` | - |
+| <a id="property-organizationid-36"></a> `organizationId` | `string` | - |
+| <a id="property-permissions-1"></a> `permissions` | [`EgradxAuthorityDto`](#egradxauthoritydto)[] | - |
+
+***
+
+### EgradxSamlServiceProvider
+
+The SAML 2.0 service provider side of a SAML connection: the AuthnRequest (HTTP-Redirect), the check of the posted response
+(HTTP-POST) and this service provider's metadata. As Java's EgradxSamlServiceProvider.
+
+#### Methods
+
+##### authenticationRequestUrl()
+
+```ts
+authenticationRequestUrl(
+   sp, 
+   idp, 
+   requestId, 
+   relayState
+): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
 | ------ | ------ |
-| <a id="property-description-5"></a> `description` | `string` \| `null` |
-| <a id="property-id-12"></a> `id` | `string` |
-| <a id="property-issystem"></a> `isSystem` | `boolean` |
-| <a id="property-name-17"></a> `name` | `string` |
-| <a id="property-organizationid-28"></a> `organizationId` | `string` |
-| <a id="property-permissions"></a> `permissions` | [`EgradxAuthorityDto`](#egradxauthoritydto)[] |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+| `idp` | [`SamlIdentityProviderInfo`](#samlidentityproviderinfo) |
+| `requestId` | `string` |
+| `relayState` | `string` |
+
+###### Returns
+
+`string`
+
+##### metadata()
+
+```ts
+metadata(sp): string;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+
+###### Returns
+
+`string`
+
+##### validate()
+
+```ts
+validate(
+   sp, 
+   idp, 
+   samlResponse, 
+   requestId
+): Promise<SamlAssertion>;
+```
+
+Throws EgradxSignInProviderException when anything does not check out.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sp` | [`SamlServiceProviderInfo`](#samlserviceproviderinfo) |
+| `idp` | [`SamlIdentityProviderInfo`](#samlidentityproviderinfo) |
+| `samlResponse` | `string` \| `null` \| `undefined` |
+| `requestId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`SamlAssertion`](#samlassertion)\>
 
 ***
 
@@ -14326,6 +18983,8 @@ What a send queued. As Java's EgradxSendReceipt.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-bulksendid"></a> `bulkSendId` | `string` \| `null` | Set for a bulk send: follow it with the delivery service's findBulkSend. |
+| <a id="property-digested"></a> `digested` | `string`[] | Users whose message was kept for their next digest instead of sent. |
+| <a id="property-held"></a> `held` | `string`[] | Users whose message was queued with its first attempt at the end of their quiet hours. |
 | <a id="property-messageids-1"></a> `messageIds` | `string`[] | One per locale the recipients were written in; empty for a bulk send, whose messages appear as it expands. |
 | <a id="property-optedout-1"></a> `optedOut` | `string`[] | Users skipped because they opted out of this kind of message on this channel. |
 | <a id="property-recipients"></a> `recipients` | `number` | Deliveries queued; for a bulk send, the audience's size now. |
@@ -14339,17 +18998,19 @@ A service account (docs/auth/service-accounts.md). As Java's EgradxServiceAccoun
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-active-1"></a> `active` | `boolean` |
-| <a id="property-createdat-8"></a> `createdAt` | `string` |
-| <a id="property-description-6"></a> `description` | `string` \| `null` |
-| <a id="property-id-13"></a> `id` | `string` |
-| <a id="property-name-18"></a> `name` | `string` |
-| <a id="property-organizationid-29"></a> `organizationId` | `string` |
-| <a id="property-roleid-7"></a> `roleId` | `string` |
-| <a id="property-rolename-5"></a> `roleName` | `string` \| `null` |
-| <a id="property-updatedat-6"></a> `updatedAt` | `string` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active-2"></a> `active` | `boolean` | - |
+| <a id="property-allowednetworks-1"></a> `allowedNetworks` | `string`[] | The networks its keys may be used from (canonical CIDR); empty: any address. |
+| <a id="property-app-6"></a> `app` | `string` \| `null` | The app it calls as (docs/auth/service-accounts.md, "The calling app"); null: none. |
+| <a id="property-createdat-10"></a> `createdAt` | `string` | - |
+| <a id="property-description-13"></a> `description` | `string` \| `null` | - |
+| <a id="property-id-18"></a> `id` | `string` | - |
+| <a id="property-name-30"></a> `name` | `string` | - |
+| <a id="property-organizationid-37"></a> `organizationId` | `string` | - |
+| <a id="property-roleid-9"></a> `roleId` | `string` | - |
+| <a id="property-rolename-6"></a> `roleName` | `string` \| `null` | - |
+| <a id="property-updatedat-7"></a> `updatedAt` | `string` | - |
 
 ***
 
@@ -14362,12 +19023,13 @@ A service account calling, with the authorities of its role now. As Java's Egrad
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-accountid"></a> `accountId` | `string` | - |
-| <a id="property-authorities-6"></a> `authorities` | `Set`\<`string`\> | - |
-| <a id="property-keyid"></a> `keyId` | `string` | - |
+| <a id="property-app-7"></a> `app` | `string` \| `null` | The app it calls as; null when the account is bound to none. |
+| <a id="property-authorities-10"></a> `authorities` | `Set`\<`string`\> | - |
+| <a id="property-keyid-2"></a> `keyId` | `string` | - |
 | <a id="property-label-5"></a> `label` | `string` | How the audit trail names it: `service-account:<name>`. |
-| <a id="property-name-19"></a> `name` | `string` | - |
-| <a id="property-organizationid-30"></a> `organizationId` | `string` | - |
-| <a id="property-roleid-8"></a> `roleId` | `string` | - |
+| <a id="property-name-31"></a> `name` | `string` | - |
+| <a id="property-organizationid-38"></a> `organizationId` | `string` | - |
+| <a id="property-roleid-10"></a> `roleId` | `string` | - |
 
 ***
 
@@ -14380,12 +19042,12 @@ in the answer that creates it (null otherwise). As Java's EgradxServiceKeyDto.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-createdat-9"></a> `createdAt` | `string` |
+| <a id="property-createdat-11"></a> `createdAt` | `string` |
 | <a id="property-expiresat-6"></a> `expiresAt` | `string` \| `null` |
-| <a id="property-id-14"></a> `id` | `string` |
+| <a id="property-id-19"></a> `id` | `string` |
 | <a id="property-lastusedat"></a> `lastUsedAt` | `string` \| `null` |
-| <a id="property-name-20"></a> `name` | `string` |
-| <a id="property-prefix"></a> `prefix` | `string` |
+| <a id="property-name-32"></a> `name` | `string` |
+| <a id="property-prefix-1"></a> `prefix` | `string` |
 | <a id="property-revokedat"></a> `revokedAt` | `string` \| `null` |
 | <a id="property-secret"></a> `secret` | `string` \| `null` |
 | <a id="property-serviceaccountid"></a> `serviceAccountId` | `string` |
@@ -14400,15 +19062,40 @@ One of a person's sessions, for a "where you're signed in" screen. As Java's Egr
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-createdat-10"></a> `createdAt` | `string` | - |
+| <a id="property-createdat-12"></a> `createdAt` | `string` | - |
 | <a id="property-current-2"></a> `current` | `boolean` | Whether it is the session of the request asking. |
 | <a id="property-expiresat-7"></a> `expiresAt` | `string` | When it ends of itself; refreshing never moves this. |
-| <a id="property-id-15"></a> `id` | `string` | - |
+| <a id="property-id-20"></a> `id` | `string` | - |
 | <a id="property-ipaddress"></a> `ipAddress` | `string` \| `null` | The address it signed in from. |
 | <a id="property-lastusedat-1"></a> `lastUsedAt` | `string` | Sign-in or its last refresh. |
-| <a id="property-organizationid-31"></a> `organizationId` | `string` \| `null` | The organization it acts in; null for a person in none. |
+| <a id="property-organizationid-39"></a> `organizationId` | `string` \| `null` | The organization it acts in; null for a person in none. |
 | <a id="property-organizationname-5"></a> `organizationName` | `string` \| `null` | That organization's name now. |
 | <a id="property-useragent-2"></a> `userAgent` | `string` \| `null` | The browser or app it was signed in from, as it said; null if it said nothing. |
+
+***
+
+### EgradxSetPasswordEmailsRequest
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-organizationexternalid"></a> `organizationExternalId?` | `string` \| `null` |
+| <a id="property-source-3"></a> `source` | `string` |
+| <a id="property-userexternalids"></a> `userExternalIds?` | `string`[] \| `null` |
+
+***
+
+### EgradxSetPasswordEmailsResultDto
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-failed"></a> `failed` | `number` |
+| <a id="property-rows-1"></a> `rows` | `object`[] |
+| <a id="property-sent"></a> `sent` | `number` |
+| <a id="property-skipped"></a> `skipped` | `number` |
 
 ***
 
@@ -14437,7 +19124,7 @@ The provider's callback. As Java's EgradxSignInProvider.Callback.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-22"></a> `code` | `readonly` | `string` | The authorization code. |
+| <a id="property-code-24"></a> `code` | `readonly` | `string` | The authorization code. |
 | <a id="property-codeverifier"></a> `codeVerifier` | `readonly` | `string` | The PKCE verifier matching EgradxSignInAuthorization.codeChallenge. |
 | <a id="property-nonce-1"></a> `nonce` | `readonly` | `string` | The nonce sent in EgradxSignInAuthorization.nonce. |
 | <a id="property-parameters"></a> `parameters` | `readonly` | `Readonly`\<`Record`\<`string`, `string`\>\> | Every query parameter of the callback, for a provider that sends more (Zoho's `accounts-server`). |
@@ -14453,8 +19140,8 @@ A key as the platform API shows it: never the private key. As Java's EgradxSigni
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-algorithm"></a> `algorithm` | `string` |
-| <a id="property-createdat-11"></a> `createdAt` | `string` |
+| <a id="property-algorithm-2"></a> `algorithm` | `string` |
+| <a id="property-createdat-13"></a> `createdAt` | `string` |
 | <a id="property-current-3"></a> `current` | `boolean` |
 | <a id="property-imported"></a> `imported` | `boolean` |
 | <a id="property-kid-1"></a> `kid` | `string` |
@@ -14506,8 +19193,8 @@ speaks OpenID Connect) and either pass it in `oidc.extraProviders`, or pass a Si
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-id-16"></a> `id` | `readonly` | `string` | The id in the URLs (`/egradx/auth/oidc/{id}/start`) and in stored identities: `google`, `github`. |
-| <a id="property-name-21"></a> `name` | `readonly` | `string` | Shown on the button: `Google`. |
+| <a id="property-id-21"></a> `id` | `readonly` | `string` | The id in the URLs (`/egradx/auth/oidc/{id}/start`) and in stored identities: `google`, `github`. |
+| <a id="property-name-33"></a> `name` | `readonly` | `string` | Shown on the button: `Google`. |
 | <a id="property-trustemail-1"></a> `trustEmail` | `readonly` | `boolean` | Whether this provider's verified emails prove ownership of the address, so that a sign-in whose email matches an existing account is linked to it automatically. Only for providers that check addresses themselves. |
 
 #### Methods
@@ -14562,9 +19249,23 @@ What starting a sign-up answers: where the code went, until when it works, and w
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-email-5"></a> `email` | `string` |
+| <a id="property-email-6"></a> `email` | `string` |
 | <a id="property-expiresat-8"></a> `expiresAt` | `string` |
 | <a id="property-resendavailableat-2"></a> `resendAvailableAt` | `string` |
+
+***
+
+### EgradxSmsDltIds
+
+The DLT ids a gateway sends with an SMS. As Java's EgradxSmsProvider.Dlt.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-entityid-3"></a> `entityId` | `string` |
+| <a id="property-header-1"></a> `header` | `string` |
+| <a id="property-templateid"></a> `templateId` | `string` |
 
 ***
 
@@ -14576,7 +19277,7 @@ An SMS gateway, chosen per organization by its configuration's `provider` settin
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name-22"></a> `name` | `readonly` | `string` | What the provider setting names; lowercase, stable. |
+| <a id="property-name-34"></a> `name` | `readonly` | `string` | What the provider setting names; lowercase, stable. |
 
 #### Methods
 
@@ -14586,12 +19287,15 @@ An SMS gateway, chosen per organization by its configuration's `provider` settin
 send(sms): Promise<EgradxDeliveryResult>;
 ```
 
+`dlt`: the India DLT ids for this message when the organization registered them (gateways that need them send them).
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `sms` | \{ `deliveryId`: `string`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
+| `sms` | \{ `deliveryId`: `string`; `dlt?`: [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
 | `sms.deliveryId` | `string` |
+| `sms.dlt?` | [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null` |
 | `sms.secret` | `string` \| `null` |
 | `sms.settings` | `Record`\<`string`, `unknown`\> |
 | `sms.text` | `string` |
@@ -14611,12 +19315,205 @@ validateSettings(settings, hasSecret): void;
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` |
+| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` and `dlt` |
 | `hasSecret` | `boolean` | - |
 
 ###### Returns
 
 `void`
+
+***
+
+### EgradxSsoActor
+
+Who made a change, for the audit: a person, or a system caller's label. As Java's EgradxSsoAdminService.Actor.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-systemlabel-4"></a> `systemLabel?` | `string` \| `null` |
+| <a id="property-userid-12"></a> `userId` | `string` \| `null` |
+
+***
+
+### EgradxSsoConnectionDto
+
+As Java's EgradxSsoConnectionDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-createdat-14"></a> `createdAt` | `string` |
+| <a id="property-emailattribute"></a> `emailAttribute` | `string` \| `null` |
+| <a id="property-enabled-6"></a> `enabled` | `boolean` |
+| <a id="property-enforced"></a> `enforced` | `boolean` |
+| <a id="property-groupsattribute"></a> `groupsAttribute` | `string` \| `null` |
+| <a id="property-id-22"></a> `id` | `string` |
+| <a id="property-jitenabled"></a> `jitEnabled` | `boolean` |
+| <a id="property-jitroleid"></a> `jitRoleId` | `string` \| `null` |
+| <a id="property-name-35"></a> `name` | `string` |
+| <a id="property-nameattribute"></a> `nameAttribute` | `string` \| `null` |
+| <a id="property-oidc-2"></a> `oidc` | \| \{ `clientId`: `string` \| `null`; `clientSecretSet`: `boolean`; `issuer`: `string` \| `null`; `redirectUri`: `string`; `scopes`: `string`[]; \} \| `null` |
+| <a id="property-protocol-1"></a> `protocol` | `string` |
+| <a id="property-saml"></a> `saml` | \| \{ `acsUrl`: `string`; `certificates`: `object`[]; `idpEntityId`: `string` \| `null`; `idpSsoUrl`: `string` \| `null`; `metadataUrl`: `string`; `spEntityId`: `string`; \} \| `null` |
+| <a id="property-startpath"></a> `startPath` | `string` |
+| <a id="property-updatedat-8"></a> `updatedAt` | `string` |
+
+***
+
+### EgradxSsoConnectionRequest
+
+As Java's EgradxSsoConnectionRequest.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-emailattribute-1"></a> `emailAttribute?` | `string` \| `null` |
+| <a id="property-enabled-7"></a> `enabled?` | `boolean` \| `null` |
+| <a id="property-enforced-1"></a> `enforced?` | `boolean` \| `null` |
+| <a id="property-groupsattribute-1"></a> `groupsAttribute?` | `string` \| `null` |
+| <a id="property-jitenabled-1"></a> `jitEnabled?` | `boolean` \| `null` |
+| <a id="property-jitroleid-1"></a> `jitRoleId?` | `string` \| `null` |
+| <a id="property-name-36"></a> `name` | `string` |
+| <a id="property-nameattribute-1"></a> `nameAttribute?` | `string` \| `null` |
+| <a id="property-oidcclientid"></a> `oidcClientId?` | `string` \| `null` |
+| <a id="property-oidcclientsecret"></a> `oidcClientSecret?` | `string` \| `null` |
+| <a id="property-oidcissuer"></a> `oidcIssuer?` | `string` \| `null` |
+| <a id="property-oidcscopes"></a> `oidcScopes?` | `string`[] \| `null` |
+| <a id="property-protocol-2"></a> `protocol` | `string` |
+| <a id="property-samlidpcertificates"></a> `samlIdpCertificates?` | `string` \| `null` |
+| <a id="property-samlidpentityid"></a> `samlIdpEntityId?` | `string` \| `null` |
+| <a id="property-samlidpssourl"></a> `samlIdpSsoUrl?` | `string` \| `null` |
+
+***
+
+### EgradxSsoDiscoveryDto
+
+As Java's EgradxSsoDiscoveryDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-connectionid"></a> `connectionId` | `string` \| `null` |
+| <a id="property-connectionname"></a> `connectionName` | `string` \| `null` |
+| <a id="property-organizationid-40"></a> `organizationId` | `string` \| `null` |
+| <a id="property-protocol-3"></a> `protocol` | `string` \| `null` |
+| <a id="property-required-1"></a> `required` | `boolean` |
+| <a id="property-sso-2"></a> `sso` | `boolean` |
+| <a id="property-startpath-1"></a> `startPath` | `string` \| `null` |
+
+***
+
+### EgradxSsoDomainDto
+
+As Java's EgradxSsoDomainDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-connectionid-1"></a> `connectionId` | `string` \| `null` |
+| <a id="property-createdat-15"></a> `createdAt` | `string` |
+| <a id="property-dnsrecordname"></a> `dnsRecordName` | `string` |
+| <a id="property-dnsrecordvalue"></a> `dnsRecordValue` | `string` |
+| <a id="property-domain"></a> `domain` | `string` |
+| <a id="property-id-23"></a> `id` | `string` |
+| <a id="property-verified-2"></a> `verified` | `boolean` |
+| <a id="property-verifiedat-2"></a> `verifiedAt` | `string` \| `null` |
+| <a id="property-verifiedby"></a> `verifiedBy` | `string` \| `null` |
+
+***
+
+### EgradxSsoEnforcement
+
+The organization-requires-its-provider rule (docs/auth/sso.md): SSO_REQUIRED unless allowed. As Java's EgradxSsoEnforcement.
+
+#### Methods
+
+##### requireAllowed()
+
+```ts
+requireAllowed(
+   user, 
+   organizationId, 
+   viaConnectionId
+): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `UserRow` |
+| `organizationId` | `string` \| `null` |
+| `viaConnectionId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### EgradxSsoGroupMappingDto
+
+As Java's EgradxSsoGroupMappingDto.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-app-8"></a> `app` | `string` \| `null` |
+| <a id="property-group"></a> `group` | `string` |
+| <a id="property-id-24"></a> `id` | `string` |
+| <a id="property-priority-1"></a> `priority` | `number` |
+| <a id="property-roleid-11"></a> `roleId` | `string` |
+| <a id="property-rolename-7"></a> `roleName` | `string` \| `null` |
+
+***
+
+### EgradxSsoSecrets
+
+egradx-secrets' EgradxSecrets as SSO uses it: an organization's data key seals (`egxs1:`) and opens.
+
+#### Methods
+
+##### decrypt()
+
+```ts
+decrypt(organizationId, token): Promise<string>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `token` | `string` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### encrypt()
+
+```ts
+encrypt(organizationId, plaintext): Promise<string>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` |
+| `plaintext` | `string` |
+
+###### Returns
+
+`Promise`\<`string`\>
 
 ***
 
@@ -14744,8 +19641,8 @@ Runs `fn` inside this observation's span and the request id's logging context.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-email-6"></a> `email` | `string` | - |
-| <a id="property-name-23"></a> `name?` | `string` \| `null` | How to address them; optional. |
+| <a id="property-email-7"></a> `email` | `string` | - |
+| <a id="property-name-37"></a> `name?` | `string` \| `null` | How to address them; optional. |
 | <a id="property-organizationname-6"></a> `organizationName` | `string` | - |
 | <a id="property-password-3"></a> `password?` | `string` \| `null` | Optional: without one, they sign in by an emailed code or a provider. |
 
@@ -14760,15 +19657,15 @@ A stored template as reported. `locale` is `und` for the default.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-body-3"></a> `body` | `string` |
-| <a id="property-channel-18"></a> `channel` | `string` |
-| <a id="property-createdat-12"></a> `createdAt` | `string` |
+| <a id="property-channel-22"></a> `channel` | `string` |
+| <a id="property-createdat-16"></a> `createdAt` | `string` |
 | <a id="property-format-1"></a> `format` | [`EgradxMessageFormat`](#egradxmessageformat) |
-| <a id="property-id-17"></a> `id` | `string` |
+| <a id="property-id-25"></a> `id` | `string` |
 | <a id="property-locale-4"></a> `locale` | `string` |
-| <a id="property-notificationkey-8"></a> `notificationKey` | `string` |
-| <a id="property-organizationid-32"></a> `organizationId` | `string` \| `null` |
+| <a id="property-notificationkey-11"></a> `notificationKey` | `string` |
+| <a id="property-organizationid-41"></a> `organizationId` | `string` \| `null` |
 | <a id="property-subject-2"></a> `subject` | `string` \| `null` |
-| <a id="property-updatedat-7"></a> `updatedAt` | `string` |
+| <a id="property-updatedat-9"></a> `updatedAt` | `string` |
 
 ***
 
@@ -14781,11 +19678,11 @@ A template to store, replacing the shipped one for its key, channel and locale.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-body-4"></a> `body` | `string` | - |
-| <a id="property-channel-19"></a> `channel` | `string` | - |
+| <a id="property-channel-23"></a> `channel` | `string` | - |
 | <a id="property-format-2"></a> `format?` | [`EgradxMessageFormat`](#egradxmessageformat) | - |
 | <a id="property-locale-5"></a> `locale?` | `string` \| `null` | BCP 47; null for the default template. |
-| <a id="property-notificationkey-9"></a> `notificationKey` | `string` | - |
-| <a id="property-organizationid-33"></a> `organizationId` | `string` \| `null` | Null: every organization without an override of its own. |
+| <a id="property-notificationkey-12"></a> `notificationKey` | `string` | - |
+| <a id="property-organizationid-42"></a> `organizationId` | `string` \| `null` | Null: every organization without an override of its own. |
 | <a id="property-subject-3"></a> `subject?` | `string` \| `null` | - |
 
 ***
@@ -14864,6 +19761,20 @@ The raw text of one template, before rendering. As Java's EgradxTemplateSource.
 
 ***
 
+### EgradxTimerView
+
+A view for @opentelemetry/sdk-metrics' MeterProvider (`views`), as its ViewOptions take it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-instrumentname"></a> `instrumentName` | `string` |
+| <a id="property-metername"></a> `meterName` | `string` |
+| <a id="property-name-38"></a> `name` | `string` |
+
+***
+
 ### EgradxTotpSetupDto
 
 An authenticator app to set up: uri as a QR code, or secret to type in. Shown this once. As Java's EgradxTotpSetupDto.
@@ -14916,14 +19827,14 @@ A two-factor code to deliver. `code` is in clear: this is the one place it exist
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-address-5"></a> `address` | `string` | - |
-| <a id="property-channel-20"></a> `channel` | `string` | email, sms or whatsapp |
-| <a id="property-code-23"></a> `code` | `string` | - |
+| <a id="property-address-6"></a> `address` | `string` | - |
+| <a id="property-channel-24"></a> `channel` | `string` | email, sms or whatsapp |
+| <a id="property-code-25"></a> `code` | `string` | - |
 | <a id="property-expiresat-9"></a> `expiresAt` | `Date` | - |
-| <a id="property-organizationid-34"></a> `organizationId` | `string` \| `null` | The organization whose channel configuration sends it; null for none. |
+| <a id="property-organizationid-43"></a> `organizationId` | `string` \| `null` | The organization whose channel configuration sends it; null for none. |
 | <a id="property-purpose"></a> `purpose` | `string` | 'sign-in' or 'set-up' |
 | <a id="property-recipientname"></a> `recipientName` | `string` \| `null` | - |
-| <a id="property-userid-7"></a> `userId` | `string` | - |
+| <a id="property-userid-13"></a> `userId` | `string` | - |
 
 ***
 
@@ -14966,7 +19877,7 @@ A code is on its way; verify with methodId. As Java's EgradxTwoFactorCodeSentDto
 | <a id="property-hint"></a> `hint` | `string` |
 | <a id="property-methodid-1"></a> `methodId` | `string` |
 | <a id="property-resendat"></a> `resendAt` | `string` |
-| <a id="property-type-2"></a> `type` | `string` |
+| <a id="property-type-5"></a> `type` | `string` |
 
 ***
 
@@ -14979,11 +19890,11 @@ One of the person's second factors. As Java's EgradxTwoFactorMethodDto.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-confirmed"></a> `confirmed` | `boolean` | False while it is being set up. |
-| <a id="property-createdat-13"></a> `createdAt` | `string` | - |
+| <a id="property-createdat-17"></a> `createdAt` | `string` | - |
 | <a id="property-hint-1"></a> `hint` | `string` | - |
-| <a id="property-id-18"></a> `id` | `string` | - |
+| <a id="property-id-26"></a> `id` | `string` | - |
 | <a id="property-lastusedat-2"></a> `lastUsedAt` | `string` \| `null` | - |
-| <a id="property-type-3"></a> `type` | `string` | - |
+| <a id="property-type-6"></a> `type` | `string` | - |
 
 ***
 
@@ -14996,8 +19907,8 @@ A method a two-factor challenge offers: `id` is what to send as methodId. As Jav
 | Property | Type |
 | ------ | ------ |
 | <a id="property-hint-2"></a> `hint` | `string` |
-| <a id="property-id-19"></a> `id` | `string` |
-| <a id="property-type-4"></a> `type` | `string` |
+| <a id="property-id-27"></a> `id` | `string` |
+| <a id="property-type-7"></a> `type` | `string` |
 
 ***
 
@@ -15005,13 +19916,14 @@ A method a two-factor challenge offers: `id` is what to send as methodId. As Jav
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-available"></a> `available` | `string`[] |
-| <a id="property-enabled-4"></a> `enabled` | `boolean` |
-| <a id="property-methods"></a> `methods` | [`EgradxTwoFactorMethodDto`](#egradxtwofactormethoddto)[] |
-| <a id="property-requiredby"></a> `requiredBy` | `string`[] |
-| <a id="property-trusteddevices"></a> `trustedDevices` | `number` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-available"></a> `available` | `string`[] | - |
+| <a id="property-enabled-8"></a> `enabled` | `boolean` | - |
+| <a id="property-methods"></a> `methods` | [`EgradxTwoFactorMethodDto`](#egradxtwofactormethoddto)[] | - |
+| <a id="property-recoverycodes"></a> `recoveryCodes` | `number` | How many unused recovery codes they have. |
+| <a id="property-requiredby"></a> `requiredBy` | `string`[] | - |
+| <a id="property-trusteddevices"></a> `trustedDevices` | `number` | - |
 
 ***
 
@@ -15021,12 +19933,12 @@ A method a two-factor challenge offers: `id` is what to send as methodId. As Jav
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-active-2"></a> `active?` | `boolean` \| `null` | - |
-| <a id="property-email-7"></a> `email?` | `string` \| `null` | - |
-| <a id="property-name-24"></a> `name?` | `string` \| `null` | - |
+| <a id="property-active-3"></a> `active?` | `boolean` \| `null` | - |
+| <a id="property-email-8"></a> `email?` | `string` \| `null` | - |
+| <a id="property-name-39"></a> `name?` | `string` \| `null` | - |
 | <a id="property-password-4"></a> `password?` | `string` \| `null` | Blank means "leave it alone". |
-| <a id="property-roleid-9"></a> `roleId?` | `string` \| `null` | - |
-| <a id="property-username-4"></a> `username?` | `string` \| `null` | - |
+| <a id="property-roleid-12"></a> `roleId?` | `string` \| `null` | - |
+| <a id="property-username-5"></a> `username?` | `string` \| `null` | - |
 
 ***
 
@@ -15036,7 +19948,7 @@ A method a two-factor challenge offers: `id` is what to send as methodId. As Jav
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-address-6"></a> `address?` | `Partial`\<[`EgradxPostalAddressDto`](#egradxpostaladdressdto)\> \| `null` |
+| <a id="property-address-7"></a> `address?` | `Partial`\<[`EgradxPostalAddressDto`](#egradxpostaladdressdto)\> \| `null` |
 | <a id="property-attributes"></a> `attributes?` | `Record`\<`string`, `unknown`\> \| `null` |
 | <a id="property-displayname"></a> `displayName?` | `string` \| `null` |
 | <a id="property-firstname"></a> `firstName?` | `string` \| `null` |
@@ -15044,7 +19956,7 @@ A method a two-factor challenge offers: `id` is what to send as methodId. As Jav
 | <a id="property-lastname"></a> `lastName?` | `string` \| `null` |
 | <a id="property-locale-6"></a> `locale?` | `string` \| `null` |
 | <a id="property-photourl"></a> `photoUrl?` | `string` \| `null` |
-| <a id="property-timezone"></a> `timeZone?` | `string` \| `null` |
+| <a id="property-timezone-2"></a> `timeZone?` | `string` \| `null` |
 
 ***
 
@@ -15054,12 +19966,14 @@ Only what is given changes.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-active-3"></a> `active?` | `boolean` \| `null` |
-| <a id="property-description-7"></a> `description?` | `string` \| `null` |
-| <a id="property-name-25"></a> `name?` | `string` \| `null` |
-| <a id="property-roleid-10"></a> `roleId?` | `string` \| `null` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-active-4"></a> `active?` | `boolean` \| `null` | - |
+| <a id="property-allowednetworks-2"></a> `allowedNetworks?` | `string`[] \| `null` | Replaces the list; an empty list allows any address. |
+| <a id="property-app-9"></a> `app?` | `string` \| `null` | Binds it to an app; empty text unbinds it. |
+| <a id="property-description-14"></a> `description?` | `string` \| `null` | - |
+| <a id="property-name-40"></a> `name?` | `string` \| `null` | - |
+| <a id="property-roleid-13"></a> `roleId?` | `string` \| `null` | - |
 
 ***
 
@@ -15069,12 +19983,12 @@ Only what is given changes.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-active-4"></a> `active` | `boolean` |
-| <a id="property-createdat-14"></a> `createdAt` | `string` |
+| <a id="property-active-5"></a> `active` | `boolean` |
+| <a id="property-createdat-18"></a> `createdAt` | `string` |
 | <a id="property-displayname-1"></a> `displayName` | `string` \| `null` |
-| <a id="property-email-8"></a> `email` | `string` |
-| <a id="property-id-20"></a> `id` | `string` |
-| <a id="property-username-5"></a> `username` | `string` |
+| <a id="property-email-9"></a> `email` | `string` |
+| <a id="property-id-28"></a> `id` | `string` |
+| <a id="property-username-6"></a> `username` | `string` |
 
 ***
 
@@ -15084,20 +19998,89 @@ Only what is given changes.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-address-7"></a> `address` | [`EgradxPostalAddressDto`](#egradxpostaladdressdto) |
+| <a id="property-address-8"></a> `address` | [`EgradxPostalAddressDto`](#egradxpostaladdressdto) |
 | <a id="property-attributes-1"></a> `attributes` | `Record`\<`string`, `unknown`\> |
 | <a id="property-contacts"></a> `contacts` | [`EgradxContactDto`](#egradxcontactdto)[] |
 | <a id="property-displayname-2"></a> `displayName` | `string` \| `null` |
-| <a id="property-email-9"></a> `email` | `string` |
+| <a id="property-email-10"></a> `email` | `string` |
 | <a id="property-firstname-1"></a> `firstName` | `string` \| `null` |
 | <a id="property-jobtitle-1"></a> `jobTitle` | `string` \| `null` |
 | <a id="property-lastname-1"></a> `lastName` | `string` \| `null` |
 | <a id="property-locale-7"></a> `locale` | `string` \| `null` |
 | <a id="property-photourl-1"></a> `photoUrl` | `string` \| `null` |
-| <a id="property-timezone-1"></a> `timeZone` | `string` \| `null` |
-| <a id="property-updatedat-8"></a> `updatedAt` | `string` \| `null` |
-| <a id="property-userid-8"></a> `userId` | `string` |
-| <a id="property-username-6"></a> `username` | `string` |
+| <a id="property-timezone-3"></a> `timeZone` | `string` \| `null` |
+| <a id="property-updatedat-10"></a> `updatedAt` | `string` \| `null` |
+| <a id="property-userid-14"></a> `userId` | `string` |
+| <a id="property-username-7"></a> `username` | `string` |
+
+***
+
+### EgradxVoiceCall
+
+A text-to-speech call with a keypad acknowledgement. As Java's EgradxVoiceProvider.Call.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-acknowledgedigit"></a> `acknowledgeDigit` | `string` | The key that acknowledges, 0-9, * or #. |
+| <a id="property-deliveryid-1"></a> `deliveryId` | `string` | - |
+| <a id="property-locale-8"></a> `locale` | `string` \| `null` | - |
+| <a id="property-secret-2"></a> `secret` | `string` \| `null` | - |
+| <a id="property-settings-5"></a> `settings` | `Record`\<`string`, `unknown`\> | - |
+| <a id="property-text-1"></a> `text` | `string` | - |
+| <a id="property-to-1"></a> `to` | `string` | - |
+
+***
+
+### EgradxVoiceProvider
+
+A voice gateway, chosen per organization by its voice configuration's `provider`. Its keypad callback calls the
+escalation service's acknowledgeByKeypad(deliveryId, digits). As Java's EgradxVoiceProvider.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-name-41"></a> `name` | `readonly` | `string` |
+
+#### Methods
+
+##### call()
+
+```ts
+call(call): 
+  | EgradxDeliveryResult
+| Promise<EgradxDeliveryResult>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `call` | [`EgradxVoiceCall`](#egradxvoicecall) |
+
+###### Returns
+
+  \| [`EgradxDeliveryResult`](#egradxdeliveryresult)
+  \| `Promise`\<[`EgradxDeliveryResult`](#egradxdeliveryresult)\>
+
+##### validateSettings()
+
+```ts
+validateSettings(settings, hasSecret): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
 
 ***
 
@@ -15109,7 +20092,7 @@ A way to send WhatsApp: Meta's Cloud API ("meta") and Twilio ("twilio") are buil
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-name-26"></a> `name` | `readonly` | `string` |
+| <a id="property-name-42"></a> `name` | `readonly` | `string` |
 
 #### Methods
 
@@ -15181,7 +20164,7 @@ An approved WhatsApp template to send instead of text, with its parameters in or
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-locale-8"></a> `locale` | `string` \| `null` | The language the message was rendered in. |
+| <a id="property-locale-9"></a> `locale` | `string` \| `null` | The language the message was rendered in. |
 | <a id="property-mapping"></a> `mapping` | `Record`\<`string`, `unknown`\> | The notification's entry of the `templates` setting, without `parameters`. |
 | <a id="property-parameters-1"></a> `parameters` | `string`[] | - |
 
@@ -15195,10 +20178,21 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-enabled-5"></a> `enabled` | `boolean` | Offer signing in with an emailed code. Needs something that delivers account messages. |
+| <a id="property-enabled-9"></a> `enabled` | `boolean` | Offer signing in with an emailed code. Needs something that delivers account messages. |
 | <a id="property-maxattempts-1"></a> `maxAttempts` | `number` | Wrong codes allowed before a new one must be asked for. |
 | <a id="property-resendintervalms"></a> `resendIntervalMs` | `number` | How soon another code may be sent to the same address. |
 | <a id="property-ttlms"></a> `ttlMs` | `number` | How long a code works. |
+
+***
+
+### ImportSettings
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-maxusers"></a> `maxUsers` | `number` | The most users one import request may carry, across its organizations. |
+| <a id="property-setpasswordttlms"></a> `setPasswordTtlMs` | `number` | How long a set-password link lasts. |
 
 ***
 
@@ -15211,6 +20205,24 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 | <a id="property-baseurl"></a> `baseUrl` | `string` \| `null` | The frontend's public origin; without it password reset and invitations can't be sent. |
 | <a id="property-invitationpath"></a> `invitationPath` | `string` | - |
 | <a id="property-passwordresetpath"></a> `passwordResetPath` | `string` | - |
+
+***
+
+### LocalDateTime
+
+A local date-time, as java.time.LocalDateTime: nano is 0 to 999,999,999.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-day-1"></a> `day` | `readonly` | `number` |
+| <a id="property-hour"></a> `hour` | `readonly` | `number` |
+| <a id="property-minute"></a> `minute` | `readonly` | `number` |
+| <a id="property-month"></a> `month` | `readonly` | `number` |
+| <a id="property-nano"></a> `nano` | `readonly` | `number` |
+| <a id="property-second"></a> `second` | `readonly` | `number` |
+| <a id="property-year"></a> `year` | `readonly` | `number` |
 
 ***
 
@@ -15250,7 +20262,7 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 | ------ | ------ | ------ |
 | <a id="property-applied"></a> `applied` | `string`[] | - |
 | <a id="property-baselined"></a> `baselined` | `string` \| `undefined` | - |
-| <a id="property-version-1"></a> `version` | `string` \| `undefined` | The version the schema is at afterwards, or undefined when nothing has been applied. |
+| <a id="property-version-2"></a> `version` | `string` \| `undefined` | The version the schema is at afterwards, or undefined when nothing has been applied. |
 
 ***
 
@@ -15261,10 +20273,10 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-checksum"></a> `checksum` | `number` | - |
-| <a id="property-description-8"></a> `description` | `string` | - |
+| <a id="property-description-15"></a> `description` | `string` | - |
 | <a id="property-script-1"></a> `script` | `string` | - |
 | <a id="property-sql"></a> `sql` | `string` | - |
-| <a id="property-version-2"></a> `version` | `string` | As Flyway writes it: `1`, `1.1`. |
+| <a id="property-version-3"></a> `version` | `string` | As Flyway writes it: `1`, `1.1`. |
 
 ***
 
@@ -15286,6 +20298,22 @@ currentActor():
   \| [`EgradxNotificationActor`](#egradxnotificationactor)
   \| `Promise`\<[`EgradxNotificationActor`](#egradxnotificationactor) \| `undefined`\>
   \| `undefined`
+
+***
+
+### NotificationJob
+
+An egradx-scheduler job definition, as createScheduler's `jobs` takes it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-every"></a> `every` | `string` |
+| <a id="property-lease"></a> `lease` | `string` |
+| <a id="property-missed"></a> `missed` | `"ONCE"` |
+| <a id="property-name-43"></a> `name` | `string` |
+| <a id="property-work"></a> `work` | () => `Promise`\<`number`\> |
 
 ***
 
@@ -15356,15 +20384,20 @@ warn(message, fields?): void;
 | <a id="property-backlog"></a> `backlog` | `readonly` | [`EgradxNotificationBacklogGauge`](#egradxnotificationbackloggauge) | The PENDING deliveries due now and waiting for a retry, as the backlog gauge reports them. |
 | <a id="property-bulk"></a> `bulk` | `readonly` | [`EgradxBulkExpander`](#egradxbulkexpander) | Expands bulk sends a page at a time; the dispatcher drives it, and so can a test or an operator. |
 | <a id="property-channelconfigs"></a> `channelConfigs` | `readonly` | [`EgradxChannelConfigService`](#egradxchannelconfigservice) | - |
-| <a id="property-channels"></a> `channels` | `readonly` | [`EgradxChannelRegistry`](#egradxchannelregistry) | - |
+| <a id="property-channels-1"></a> `channels` | `readonly` | [`EgradxChannelRegistry`](#egradxchannelregistry) | - |
 | <a id="property-connections"></a> `connections` | `readonly` | [`EgradxInboxConnections`](#egradxinboxconnections) | - |
 | <a id="property-deliveries"></a> `deliveries` | `readonly` | [`EgradxDeliveryService`](#egradxdeliveryservice) | - |
+| <a id="property-deliverysettings"></a> `deliverySettings` | `readonly` | \| [`EgradxStoredDeliverySettings`](#egradxstoreddeliverysettings) \| `undefined` | The library's settings store; undefined when timing is off or the application keeps settings itself. |
+| <a id="property-deliverytiming"></a> `deliveryTiming` | `readonly` | [`EgradxDeliveryTiming`](#egradxdeliverytiming) \| `undefined` | Quiet hours and digests; undefined unless deliveryTiming.enabled. |
 | <a id="property-dispatcher"></a> `dispatcher` | `readonly` | [`EgradxNotificationDispatcher`](#egradxnotificationdispatcher) | - |
+| <a id="property-escalations"></a> `escalations` | `readonly` | [`EgradxEscalationService`](#egradxescalationservice) \| `undefined` | Escalation policies and escalations; undefined unless oncall.enabled. |
 | <a id="property-inbox"></a> `inbox` | `readonly` | [`EgradxInboxService`](#egradxinboxservice) | - |
 | <a id="property-messenger"></a> `messenger` | `readonly` | [`EgradxMessenger`](#egradxmessenger) | Sending: to users or addresses, from templates or content. |
-| <a id="property-templates"></a> `templates` | `readonly` | [`EgradxTemplateEngine`](#egradxtemplateengine) | - |
+| <a id="property-oncall"></a> `onCall` | `readonly` | [`EgradxOnCallService`](#egradxoncallservice) \| `undefined` | On-call schedules; undefined unless oncall.enabled. |
+| <a id="property-platformdeliverydefaults"></a> `platformDeliveryDefaults` | `readonly` | [`EgradxDeliverySettings`](#egradxdeliverysettings) | The platform's defaults: the zone and daily digest time for whoever chose none. |
+| <a id="property-templates-1"></a> `templates` | `readonly` | [`EgradxTemplateEngine`](#egradxtemplateengine) | - |
 | <a id="property-templateservice"></a> `templateService` | `readonly` | [`EgradxTemplateService`](#egradxtemplateservice) | - |
-| <a id="property-transport-1"></a> `transport` | `readonly` | [`EgradxOutboxTransport`](#egradxoutboxtransport) | The level beneath the messenger: already-rendered content to resolved addresses. |
+| <a id="property-transport-2"></a> `transport` | `readonly` | [`EgradxOutboxTransport`](#egradxoutboxtransport) | The level beneath the messenger: already-rendered content to resolved addresses. |
 | <a id="property-types"></a> `types` | `readonly` | [`EgradxNotificationTypeRegistry`](#egradxnotificationtyperegistry) | - |
 | <a id="property-viewers"></a> `viewers` | `readonly` | [`NotificationViewerResolver`](#notificationviewerresolver) \| `undefined` | - |
 
@@ -15493,13 +20526,20 @@ publishToUser(
 | `builtInChannels.email?` | `false` \| [`ApplicationEmail`](#applicationemail) | - |
 | `builtInChannels.log?` | `boolean` | - |
 | `builtInChannels.slack?` | `boolean` | - |
-| `builtInChannels.sms?` | \| `false` \| \{ `providers?`: [`EgradxSmsProvider`](#egradxsmsprovider)[]; \} | - |
+| `builtInChannels.sms?` | \| `false` \| \{ `providers?`: [`EgradxSmsProvider`](#egradxsmsprovider)[]; `requireDlt?`: `boolean`; \} | `requireDlt`: every organization's SMS settings must hold an India DLT registration (Java: channels.sms.require-dlt). |
+| `builtInChannels.voice?` | \| `false` \| \{ `loggingProvider?`: `boolean`; `providers?`: [`EgradxVoiceProvider`](#egradxvoiceprovider)[]; \} | Channel `voice`, off unless given (Java: channels.voice.enabled=false): the application's voice providers, and `loggingProvider` for provider `log`, which places no call (Java: channels.voice.logging-provider). |
 | `builtInChannels.webhook?` | \| `false` \| \{ `allowHttp?`: `boolean`; \} | - |
 | `builtInChannels.whatsapp?` | \| `false` \| \{ `providers?`: [`EgradxWhatsAppProvider`](#egradxwhatsappprovider)[]; \} | - |
 | <a id="property-bulk-1"></a> `bulk?` | `object` | - |
 | `bulk.maxRecipients?` | `number` | - |
 | `bulk.pageSize?` | `number` | - |
-| <a id="property-channels-1"></a> `channels?` | [`EgradxNotificationChannel`](#egradxnotificationchannel)[] | The application's own channels. One with the id of a built-in replaces it. |
+| <a id="property-channels-2"></a> `channels?` | [`EgradxNotificationChannel`](#egradxnotificationchannel)[] | The application's own channels. One with the id of a built-in replaces it. |
+| <a id="property-deliverytiming-1"></a> `deliveryTiming?` | `object` | Quiet hours and digests (Java: egradx.notification.delivery-timing.*), off by default. Pass notificationDigestsJob(notifications) to egradx-scheduler: digests are released only by that job. |
+| `deliveryTiming.dailyDigestAt?` | `string` | HH:mm, when neither chose. Default 08:00. |
+| `deliveryTiming.defaultTimeZone?` | `string` | The zone when neither the person nor the organization chose one. Default UTC. |
+| `deliveryTiming.enabled?` | `boolean` | - |
+| `deliveryTiming.releaseBatchSize?` | `number` | Digests released per job run. Default 200. |
+| `deliveryTiming.settingsSource?` | [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource) | The application's own settings; the settings endpoints then answer 501. Default the library's table. |
 | <a id="property-dispatcher-1"></a> `dispatcher?` | `Partial`\<[`DispatcherSettings`](#dispatchersettings)\> & `object` | - |
 | <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | For the HTTP channels; the global fetch by default. |
 | <a id="property-inbox-1"></a> `inbox?` | `object` | - |
@@ -15511,9 +20551,12 @@ publishToUser(
 | `limits.maxAttachmentsPerMessage?` | `number` | - |
 | `limits.maxRecipientsPerMessage?` | `number` | - |
 | <a id="property-log-5"></a> `log?` | [`NotificationLog`](#notificationlog) | - |
-| <a id="property-metrics-2"></a> `metrics?` | [`EgradxMetrics`](#egradxmetrics) | The counters and gauges: dead and discarded deliveries, the backlog, published and open streams. Default the global meter provider. |
+| <a id="property-metrics-3"></a> `metrics?` | [`EgradxMetrics`](#egradxmetrics) | The counters and gauges: dead and discarded deliveries, the backlog, published and open streams. Default the global meter provider. |
 | <a id="property-now-1"></a> `now?` | () => `Date` | - |
 | <a id="property-observations-2"></a> `observations?` | [`EgradxObservations`](#egradxobservations) | Times sending, submitting, every delivery attempt and bulk expansion (egradx.notification.*, see docs/observability/guide.md); each message keeps the trace of the request that sent it. By default the global OpenTelemetry providers: nothing is recorded until the application registers an OpenTelemetry SDK. |
+| <a id="property-oncall-1"></a> `oncall?` | `object` | On-call schedules and escalation (Java: egradx.notification.oncall.*), off by default. Pass notificationEscalationsJob(notifications) to egradx-scheduler: later levels are told only by that job. |
+| `oncall.batchSize?` | `number` | - |
+| `oncall.enabled?` | `boolean` | - |
 | <a id="property-preferences"></a> `preferences?` | `object` | The channels a person's settings offer, in order (Java: egradx.notification.preferences.channels). |
 | `preferences.channels?` | `string`[] | - |
 | <a id="property-prisma-3"></a> `prisma` | [`PrismaLike`](#prismalike) | The application's PrismaClient. |
@@ -15521,9 +20564,9 @@ publishToUser(
 | <a id="property-recipientpreferences"></a> `recipientPreferences?` | [`EgradxRecipientPreferences`](#egradxrecipientpreferences) | Opt-outs. Without it, everyone wants everything. |
 | <a id="property-recipientresolver"></a> `recipientResolver?` | [`EgradxRecipientResolver`](#egradxrecipientresolver) | Where users are reached; with egradx-auth, its user records. Without one, no user id resolves. |
 | <a id="property-retention-1"></a> `retention?` | `Partial`\<[`RetentionSettings`](#retentionsettings)\> | - |
-| <a id="property-secrets"></a> `secrets?` | `object` | Encrypts stored channel secrets; default EGRADX_NOTIFICATION_SECRETS_PASSPHRASE, else EGRADX_SECURITY_CRYPTO_PASSPHRASE. |
+| <a id="property-secrets-1"></a> `secrets?` | `object` | Encrypts stored channel secrets; default EGRADX_NOTIFICATION_SECRETS_PASSPHRASE, else EGRADX_SECURITY_CRYPTO_PASSPHRASE. |
 | `secrets.passphrase?` | `string` \| `null` | - |
-| <a id="property-templates-1"></a> `templates?` | `object` | - |
+| <a id="property-templates-2"></a> `templates?` | `object` | - |
 | `templates.compiledCacheSize?` | `number` | - |
 | `templates.directories?` | `string`[] | The application's template directories, searched in order before the library's own. |
 | `templates.renderer?` | [`EgradxTemplateRenderer`](#egradxtemplaterenderer) | - |
@@ -15567,12 +20610,12 @@ One configured sign-in provider. As Java's egradx.auth.oidc.providers.<id>.*.
 | ------ | ------ | ------ |
 | <a id="property-clientid-1"></a> `clientId?` | `string` \| `null` | The client id the provider issued for this application. |
 | <a id="property-clientsecret-1"></a> `clientSecret?` | `string` \| `null` | The client secret the provider issued for this application. |
-| <a id="property-enabled-6"></a> `enabled?` | `boolean` | Turn the provider off without removing its settings. Default true. |
+| <a id="property-enabled-10"></a> `enabled?` | `boolean` | Turn the provider off without removing its settings. Default true. |
 | <a id="property-issuer-6"></a> `issuer?` | `string` \| `null` | The provider's issuer; its discovery document is at `{issuer}/.well-known/openid-configuration`. |
-| <a id="property-name-27"></a> `name?` | `string` \| `null` | Shown on the button. |
+| <a id="property-name-44"></a> `name?` | `string` \| `null` | Shown on the button. |
 | <a id="property-scopes-1"></a> `scopes?` | `string`[] | Scopes asked for; default `openid email profile`. |
 | <a id="property-trustemail-2"></a> `trustEmail?` | `boolean` \| `null` | Take the provider's verified emails as proof of owning the address: a sign-in whose email matches an account is linked to it. Default true for google and zoho, false otherwise. |
-| <a id="property-type-5"></a> `type?` | `string` \| `null` | Which kind of provider, so which factory makes it: `oidc` (the default: any OpenID Connect provider, from its issuer), `google`, `zoho`, or a type of the application's own (`oidc.providerFactories`). |
+| <a id="property-type-8"></a> `type?` | `string` \| `null` | Which kind of provider, so which factory makes it: `oidc` (the default: any OpenID Connect provider, from its issuer), `google`, `zoho`, or a type of the application's own (`oidc.providerFactories`). |
 
 ***
 
@@ -15672,7 +20715,7 @@ matches(raw, encoded): Promise<boolean>;
 | <a id="property-adminemail"></a> `adminEmail` | `string` |
 | <a id="property-adminpassword"></a> `adminPassword` | `string` |
 | <a id="property-adminusername"></a> `adminUsername` | `string` |
-| <a id="property-enabled-7"></a> `enabled` | `boolean` |
+| <a id="property-enabled-11"></a> `enabled` | `boolean` |
 | <a id="property-organizationname-7"></a> `organizationName` | `string` |
 
 ***
@@ -15683,7 +20726,7 @@ matches(raw, encoded): Promise<boolean>;
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channels-2"></a> `channels` | `string`[] |
+| <a id="property-channels-3"></a> `channels` | `string`[] |
 | <a id="property-types-2"></a> `types` | `object`[] |
 
 ***
@@ -15780,7 +20823,7 @@ $transaction<R>(fn, options?): Promise<R>;
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channels-3"></a> `channels` | `string`[] |
+| <a id="property-channels-4"></a> `channels` | `string`[] |
 | <a id="property-maxattributes"></a> `maxAttributes` | `number` |
 | <a id="property-maxattributevaluelength"></a> `maxAttributeValueLength` | `number` |
 | <a id="property-maxcontacts"></a> `maxContacts` | `number` |
@@ -15826,6 +20869,46 @@ $transaction<R>(fn, options?): Promise<R>;
 
 ***
 
+### SamlAssertion
+
+What a checked, signed assertion says: the NameID and every attribute's values as text.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-attributes-2"></a> `attributes` | `Record`\<`string`, `string`[]\> |
+| <a id="property-nameid"></a> `nameId` | `string` |
+
+***
+
+### SamlIdentityProviderInfo
+
+The organization's identity provider: its entity id, its single sign-on URL and the certificates (PEM) it signs with.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-certificates"></a> `certificates` | `X509Certificate`[] |
+| <a id="property-entityid-4"></a> `entityId` | `string` |
+| <a id="property-singlesignonurl"></a> `singleSignOnUrl` | `string` |
+
+***
+
+### SamlServiceProviderInfo
+
+This server as a SAML service provider for one connection.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-assertionconsumerserviceurl"></a> `assertionConsumerServiceUrl` | `string` |
+| <a id="property-entityid-5"></a> `entityId` | `string` |
+
+***
+
 ### SecretEnvelope
 
 A secret sealed under envelope encryption: its own random data key encrypts it, and a key derived from
@@ -15850,7 +20933,7 @@ Java's egradx.auth.service-accounts.*.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-enabled-8"></a> `enabled` | `boolean` | Accept API keys and client-credentials tokens at all. Default true. |
+| <a id="property-enabled-12"></a> `enabled` | `boolean` | Accept API keys and client-credentials tokens at all. Default true. |
 | <a id="property-tokenttlms"></a> `tokenTtlMs` | `number` | How long a client-credentials access token lasts. Default 15 minutes. |
 
 ***
@@ -15893,7 +20976,7 @@ As Java's EgradxSignInProviderFactory.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-type-6"></a> `type` | `readonly` | `string` | The value of `type` this factory makes providers for. |
+| <a id="property-type-9"></a> `type` | `readonly` | `string` | The value of `type` this factory makes providers for. |
 
 #### Methods
 
@@ -15926,9 +21009,9 @@ if the settings are not enough; the provider is then left out, with a warning.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-displayname-3"></a> `displayName?` | `string` \| `null` |
-| <a id="property-email-10"></a> `email` | `string` |
+| <a id="property-email-11"></a> `email` | `string` |
 | <a id="property-password-5"></a> `password` | `string` |
-| <a id="property-username-7"></a> `username` | `string` |
+| <a id="property-username-8"></a> `username` | `string` |
 
 ***
 
@@ -15942,7 +21025,7 @@ Who may make an account of their own (docs/auth/sign-in-methods.md). As Java's e
 | ------ | ------ | ------ |
 | <a id="property-allowedemaildomains"></a> `allowedEmailDomains` | `string`[] | Email domains allowed to sign up (`example.com`); empty allows any. |
 | <a id="property-legacyregister"></a> `legacyRegister` | `boolean` | Keep the deprecated POST /egradx/auth/register, which makes an account in no organization. Off, it answers SIGNUP_DISABLED. |
-| <a id="property-mode"></a> `mode` | `"invitation"` \| `"organization"` | `invitation` (the default): accounts are made only by an administrator or by accepting an invitation. `organization`: anyone may also sign up, and becomes the administrator of a new organization of their own. |
+| <a id="property-mode"></a> `mode` | `"organization"` \| `"invitation"` | `invitation` (the default): accounts are made only by an administrator or by accepting an invitation. `organization`: anyone may also sign up, and becomes the administrator of a new organization of their own. |
 
 ***
 
@@ -16032,6 +21115,62 @@ $queryRawUnsafe<T>(query, ...values): Promise<T>;
 
 ***
 
+### SsoSettings
+
+As Java's egradx.auth.sso.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-adminbypass"></a> `adminBypass` | `boolean` | Holders of the organization's Admin role may still sign in another way when SSO is required. Default true. |
+| <a id="property-allowhttp"></a> `allowHttp` | `boolean` | Allow `http://` issuers and SAML sign-on URLs (tests and local providers only). Default false. |
+| <a id="property-allowprivatenetworks"></a> `allowPrivateNetworks` | `boolean` | Allow issuers on loopback, private and link-local addresses. Default false. |
+| <a id="property-blockeddomains"></a> `blockedDomains` | `string`[] | Public email domains no organization may claim. |
+| <a id="property-dnsrecordprefix"></a> `dnsRecordPrefix` | `string` | The DNS name that proves a domain: a TXT record at `<prefix>.<domain>`. Default `_egradx-verification`. |
+| <a id="property-enabled-13"></a> `enabled` | `boolean` | Offer per-organization SSO: the endpoints, discovery by email and the required-provider rule. Default false. |
+| <a id="property-maxconnections"></a> `maxConnections` | `number` | Connections per organization. Default 5. |
+| <a id="property-maxdomains"></a> `maxDomains` | `number` | Domains per organization. Default 20. |
+
+***
+
+### StoredAuditRecord
+
+A stored record, by canonical field name, as read back from the database (times with six fractional digits).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-action-5"></a> `action` | `string` |
+| <a id="property-actorid"></a> `actorId` | `string` \| `null` |
+| <a id="property-actorlabel"></a> `actorLabel` | `string` \| `null` |
+| <a id="property-actororganizationid"></a> `actorOrganizationId` | `string` \| `null` |
+| <a id="property-actortype"></a> `actorType` | `string` |
+| <a id="property-actorvia"></a> `actorVia` | `string` \| `null` |
+| <a id="property-actorviaref"></a> `actorViaRef` | `string` \| `null` |
+| <a id="property-after-2"></a> `after` | `unknown` |
+| <a id="property-before-2"></a> `before` | `unknown` |
+| <a id="property-category-5"></a> `category` | `string` |
+| <a id="property-changedfields-1"></a> `changedFields` | `string`[] \| `null` |
+| <a id="property-clientaddress-2"></a> `clientAddress` | `string` \| `null` |
+| <a id="property-details-26"></a> `details` | `unknown` |
+| <a id="property-entityid-6"></a> `entityId` | `string` \| `null` |
+| <a id="property-entitylabel-1"></a> `entityLabel` | `string` \| `null` |
+| <a id="property-entitytype-3"></a> `entityType` | `string` \| `null` |
+| <a id="property-id-29"></a> `id` | `string` |
+| <a id="property-occurredat-2"></a> `occurredAt` | `string` |
+| <a id="property-organizationid-44"></a> `organizationId` | `string` \| `null` |
+| <a id="property-outcome-7"></a> `outcome` | `string` |
+| <a id="property-reason-3"></a> `reason` | `string` \| `null` |
+| <a id="property-recordedat-1"></a> `recordedAt` | `string` |
+| <a id="property-requestid-4"></a> `requestId` | `string` \| `null` |
+| <a id="property-seq-1"></a> `seq` | `number` |
+| <a id="property-traceid-3"></a> `traceId` | `string` \| `null` |
+| <a id="property-useragent-3"></a> `userAgent` | `string` \| `null` |
+
+***
+
 ### StreamSink
 
 Where a live stream writes: the framework adapter's response.
@@ -16076,10 +21215,11 @@ Two-factor sign-in (docs/auth/two-factor.md). As Java's egradx.auth.two-factor.*
 | ------ | ------ | ------ |
 | <a id="property-challengettlms"></a> `challengeTtlMs` | `number` | How long a sign-in waits for its second factor. |
 | <a id="property-codettlms"></a> `codeTtlMs` | `number` | How long a sent code works. |
-| <a id="property-enabled-9"></a> `enabled` | `boolean` | Offer two-factor at all. |
+| <a id="property-enabled-14"></a> `enabled` | `boolean` | Offer two-factor at all. |
 | <a id="property-issuer-7"></a> `issuer` | `string` | The name an authenticator app shows. |
 | <a id="property-maxattempts-2"></a> `maxAttempts` | `number` | Wrong codes allowed per challenge, or per method being set up. |
 | <a id="property-methods-1"></a> `methods` | `string`[] | Which types may be set up: totp, email, sms, whatsapp. |
+| <a id="property-recoverycodes-1"></a> `recoveryCodes` | `number` | How many recovery codes a set has. Java: egradx.auth.two-factor.recovery-codes. |
 | <a id="property-rememberdevicems"></a> `rememberDeviceMs` | `number` | How long a remembered device skips the second factor; zero turns remembering off. |
 | <a id="property-resendintervalms-1"></a> `resendIntervalMs` | `number` | How soon another code may be sent. |
 
@@ -16093,11 +21233,73 @@ type AssistantErrorCode = typeof ASSISTANT_ERROR_CODES[number];
 
 ***
 
+### AuditChainBreakKind
+
+```ts
+type AuditChainBreakKind = 
+  | "LINK_MISSING"
+  | "LINK_ALTERED"
+  | "RECORD_ALTERED"
+  | "RECORD_MISSING"
+  | "HEAD_MISMATCH"
+  | "ANCHOR_MISMATCH"
+  | "ANCHOR_SIGNATURE_INVALID"
+  | "CHAIN_TRUNCATED"
+  | "RECORD_UNCHAINED";
+```
+
+***
+
 ### AuditErrorCode
 
 ```ts
 type AuditErrorCode = never;
 ```
+
+***
+
+### AuditSecrets
+
+```ts
+type AuditSecrets = (name) => 
+  | Record<string, string>
+  | undefined
+| Promise<Record<string, string> | undefined>;
+```
+
+Reads a named platform credential (egradx-secrets): `{ entry: value }`, or undefined if there is none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+#### Returns
+
+  \| `Record`\<`string`, `string`\>
+  \| `undefined`
+  \| `Promise`\<`Record`\<`string`, `string`\> \| `undefined`\>
+
+***
+
+### AuditSiemTransport
+
+```ts
+type AuditSiemTransport = (records) => Promise<void>;
+```
+
+Sends a batch of records to one SIEM; rejects if it was not accepted, and the whole batch is retried.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `records` | [`StoredAuditRecord`](#storedauditrecord)[] |
+
+#### Returns
+
+`Promise`\<`void`\>
 
 ***
 
@@ -16286,6 +21488,14 @@ A known caller, with their current authorities.
 
 ***
 
+### EgradxDeliveryOutcome
+
+```ts
+type EgradxDeliveryOutcome = "SEND" | "HOLD" | "DIGEST";
+```
+
+***
+
 ### EgradxDeliveryResult
 
 ```ts
@@ -16318,6 +21528,37 @@ type EgradxDeliveryStatus = "PENDING" | "SENT" | "DEAD";
 
 ***
 
+### EgradxDigestFrequency
+
+```ts
+type EgradxDigestFrequency = "IMMEDIATE" | "HOURLY" | "DAILY";
+```
+
+How often a person wants a kind of message gathered into one: IMMEDIATE is not at all. As Java's EgradxDigestFrequency.
+
+***
+
+### EgradxDnsTxtLookup
+
+```ts
+type EgradxDnsTxtLookup = (name) => Promise<string[]>;
+```
+
+Reads the TXT records of a DNS name, for proving an email domain: each record one string (its parts joined), none when
+there are none; throws when DNS could not be asked. The default asks the system's resolvers. As Java's EgradxDnsTxtLookup.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+#### Returns
+
+`Promise`\<`string`[]\>
+
+***
+
 ### EgradxErrorCode
 
 ```ts
@@ -16333,6 +21574,14 @@ type EgradxErrorCode =
 ```
 
 Every code the SDK defines. An application may use codes of its own too.
+
+***
+
+### EgradxEscalationStatus
+
+```ts
+type EgradxEscalationStatus = "TRIGGERED" | "ACKNOWLEDGED" | "EXHAUSTED" | "RESOLVED";
+```
 
 ***
 
@@ -16384,6 +21633,29 @@ Why a route's guards can't be read: none at all, or one that isn't of a readable
 
 ***
 
+### EgradxImportOutcome
+
+```ts
+type EgradxImportOutcome = "created" | "updated" | "unchanged" | "failed" | "skipped";
+```
+
+***
+
+### EgradxKeypadOutcome
+
+```ts
+type EgradxKeypadOutcome = 
+  | "ACKNOWLEDGED"
+  | "ALREADY_ACKNOWLEDGED"
+  | "CLOSED"
+  | "WRONG_DIGITS"
+  | "NOT_AN_ESCALATION_CALL";
+```
+
+What a key pressed on an escalation's voice call did. As Java's EgradxKeypadOutcome.
+
+***
+
 ### EgradxMessageFormat
 
 ```ts
@@ -16417,6 +21689,16 @@ type EgradxOrganizationStatus = "ACTIVE" | "SUSPENDED";
 ```ts
 type EgradxOutboxEventStatus = typeof EgradxOutboxEventStatus[number];
 ```
+
+***
+
+### EgradxPriority
+
+```ts
+type EgradxPriority = "LOW" | "NORMAL" | "HIGH" | "CRITICAL";
+```
+
+How urgent a message is. CRITICAL always sends, whatever the person's quiet hours and digests. As Java's EgradxPriority.
 
 ***
 
@@ -16621,6 +21903,16 @@ verifier are stored, so a database dump yields no working link.
 
 ***
 
+### APP\_KEY
+
+```ts
+const APP_KEY: RegExp;
+```
+
+An app's key: lower-case letters, digits and hyphens, starting with a letter, at most 64 characters. As Java's EgradxAppService.APP_KEY.
+
+***
+
 ### APPLICATION\_PROPERTY\_VARIABLES
 
 ```ts
@@ -16654,6 +21946,18 @@ const argon2PasswordEncoder: PasswordEncoder;
 ```ts
 const ASSISTANT_ERROR_CODES: readonly ["ASSISTANT_NOT_CONFIGURED", "ASSISTANT_DISABLED", "ASSISTANT_KEY_REFUSED", "ASSISTANT_BUDGET_REACHED", "ASSISTANT_ACTION_USED", "ASSISTANT_ACTION_EXPIRED", "ASSISTANT_ACTION_CHANGED"];
 ```
+
+***
+
+### AUDIT\_ACTION\_PATTERN
+
+```ts
+const AUDIT_ACTION_PATTERN: "^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$" = "^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$";
+```
+
+What an action name looks like: two or more dot-separated segments, each a lower-case letter then lower-case letters,
+digits or underscores (no hyphens), at most MAX_AUDIT_ACTION characters in all. As Java's
+EgradxAuditEvent.ACTION_PATTERN.
 
 ***
 
@@ -16706,7 +22010,7 @@ Everything egradx-auth records, as Java's EgradxAuthAuditActions describes it fo
 ### AUTH\_ERROR\_CODES
 
 ```ts
-const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD"];
+const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "SERVICE_ACCOUNT_APP_INVALID", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD", "IMPORT_DELIVERY_UNAVAILABLE", "SSO_CONNECTION_NOT_FOUND", "SSO_REQUIRED", "SSO_DOMAIN_NOT_VERIFIED", "SSO_DOMAIN_IN_USE", "SSO_DOMAIN_BLOCKED", "SSO_DOMAIN_VERIFICATION_FAILED", "SSO_SAML_UNAVAILABLE"];
 ```
 
 ***
@@ -16732,6 +22036,16 @@ const AUTH_LICENSE_OIDC: "egradx.auth.oidc" = "egradx.auth.oidc";
 ```ts
 const AUTH_LICENSE_ORGANIZATIONS: "egradx.organizations" = "egradx.organizations";
 ```
+
+***
+
+### AUTH\_LICENSE\_SSO
+
+```ts
+const AUTH_LICENSE_SSO: "egradx.auth.sso" = "egradx.auth.sso";
+```
+
+Single sign-on per organization (docs/auth/sso.md): its sign-in routes and its administration.
 
 ***
 
@@ -16763,6 +22077,16 @@ egradx-auth's own factories: `oidc`, `google` and `zoho`, all talking through `c
 
 ***
 
+### CANONICAL\_VERSION
+
+```ts
+const CANONICAL_VERSION: 1 = 1;
+```
+
+Bumped only if the canonical form changes; written into every canonical record.
+
+***
+
 ### CONTACT\_FORMATS
 
 ```ts
@@ -16770,6 +22094,14 @@ const CONTACT_FORMATS: Readonly<Record<string, string>>;
 ```
 
 The address formats of the channels a person can add an address for. As Java's EgradxContactChannels.
+
+***
+
+### DEFAULT\_IMPORT\_SETTINGS
+
+```ts
+const DEFAULT_IMPORT_SETTINGS: ImportSettings;
+```
 
 ***
 
@@ -16792,10 +22124,26 @@ const DEFAULT_PLATFORM_ADMIN_PASSWORD: "change-me-platform-admin" = "change-me-p
 
 ***
 
+### DEFAULT\_RETRY\_DELAYS\_MS
+
+```ts
+const DEFAULT_RETRY_DELAYS_MS: number[];
+```
+
+***
+
 ### DEFAULT\_SIGNING\_KEY\_SETTINGS
 
 ```ts
 const DEFAULT_SIGNING_KEY_SETTINGS: Readonly<SigningKeySettings>;
+```
+
+***
+
+### DEFAULT\_SSO\_SETTINGS
+
+```ts
+const DEFAULT_SSO_SETTINGS: Readonly<SsoSettings>;
 ```
 
 ***
@@ -16876,6 +22224,24 @@ The authorities the audit endpoints check (Java: EgradxAuditAuthorities).
 
 ***
 
+### EgradxAuditChainActions
+
+```ts
+const EgradxAuditChainActions: object;
+```
+
+What the hash chain records about itself; registered only when the chain is on. As Java's EgradxAuditChainActions.
+
+#### Type Declaration
+
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-anchored"></a> `ANCHORED` | `"audit.chain.anchored"` | A chain's head was signed for the day that ended; details: day, position, chainHash, algorithm, keyId. |
+| <a id="property-broken"></a> `BROKEN` | `"audit.chain.broken"` | The daily check after anchoring found a break; details: the first break. |
+| <a id="property-verified-3"></a> `VERIFIED` | `"audit.chain.verified"` | Someone checked a chain; details: status, checked links, the first break if any. |
+
+***
+
 ### EgradxAuthErrorCodes
 
 ```ts
@@ -16917,6 +22283,7 @@ the message. As Java's EgradxAuthErrorCodes; contracts/schemas/error-codes.json 
 | <a id="property-email_unchanged"></a> `EMAIL_UNCHANGED` | `"EMAIL_UNCHANGED"` | - |
 | <a id="property-identity_in_use"></a> `IDENTITY_IN_USE` | `"IDENTITY_IN_USE"` | Another account already signs in with that provider identity. A 409. |
 | <a id="property-identity_link_required"></a> `IDENTITY_LINK_REQUIRED` | `"IDENTITY_LINK_REQUIRED"` | An account has that email, but this provider is not trusted to prove it: sign in, then link. A 409. |
+| <a id="property-import_delivery_unavailable"></a> `IMPORT_DELIVERY_UNAVAILABLE` | `"IMPORT_DELIVERY_UNAVAILABLE"` | Nothing can send the set-password emails. A 400. |
 | <a id="property-invitation_already_accepted"></a> `INVITATION_ALREADY_ACCEPTED` | `"INVITATION_ALREADY_ACCEPTED"` | - |
 | <a id="property-invitation_already_member"></a> `INVITATION_ALREADY_MEMBER` | `"INVITATION_ALREADY_MEMBER"` | - |
 | <a id="property-invitation_delivery_unavailable"></a> `INVITATION_DELIVERY_UNAVAILABLE` | `"INVITATION_DELIVERY_UNAVAILABLE"` | - |
@@ -16942,6 +22309,7 @@ the message. As Java's EgradxAuthErrorCodes; contracts/schemas/error-codes.json 
 | <a id="property-permission_not_held"></a> `PERMISSION_NOT_HELD` | `"PERMISSION_NOT_HELD"` | Granting or assigning permissions the caller does not hold: details.missing. A 403. |
 | <a id="property-profile_invalid"></a> `PROFILE_INVALID` | `"PROFILE_INVALID"` | - |
 | <a id="property-role_not_found"></a> `ROLE_NOT_FOUND` | `"ROLE_NOT_FOUND"` | No such role in the organization. A 400. |
+| <a id="property-service_account_app_invalid"></a> `SERVICE_ACCOUNT_APP_INVALID` | `"SERVICE_ACCOUNT_APP_INVALID"` | A service account's `app` is not an app key (docs/auth/service-accounts.md, "The calling app"). A 400. |
 | <a id="property-service_account_name_in_use"></a> `SERVICE_ACCOUNT_NAME_IN_USE` | `"SERVICE_ACCOUNT_NAME_IN_USE"` | Another service account of the organization has that name. A 409. |
 | <a id="property-session_expired"></a> `SESSION_EXPIRED` | `"SESSION_EXPIRED"` | The access token is missing, malformed, expired, refused, or its session was ended. |
 | <a id="property-session_revoked"></a> `SESSION_REVOKED` | `"SESSION_REVOKED"` | A refresh token valid until the person's sessions were ended (password change, reset, sign out everywhere). |
@@ -16949,6 +22317,13 @@ the message. As Java's EgradxAuthErrorCodes; contracts/schemas/error-codes.json 
 | <a id="property-signup_disabled"></a> `SIGNUP_DISABLED` | `"SIGNUP_DISABLED"` | Signing up is not open on this deployment (signup.mode is invitation), or the legacy register is off. A 403. |
 | <a id="property-signup_email_domain_not_allowed"></a> `SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED` | `"SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED"` | The email's domain is not one allowed to sign up. |
 | <a id="property-signup_required"></a> `SIGNUP_REQUIRED` | `"SIGNUP_REQUIRED"` | No account, and signing up is open: details carry the email and name to sign up with. A 409. |
+| <a id="property-sso_connection_not_found"></a> `SSO_CONNECTION_NOT_FOUND` | `"SSO_CONNECTION_NOT_FOUND"` | No such SSO connection in the organization, or it is turned off. A 404. |
+| <a id="property-sso_domain_blocked"></a> `SSO_DOMAIN_BLOCKED` | `"SSO_DOMAIN_BLOCKED"` | A public email domain no organization may claim. A 400. |
+| <a id="property-sso_domain_in_use"></a> `SSO_DOMAIN_IN_USE` | `"SSO_DOMAIN_IN_USE"` | Another organization has verified that domain. A 409. |
+| <a id="property-sso_domain_not_verified"></a> `SSO_DOMAIN_NOT_VERIFIED` | `"SSO_DOMAIN_NOT_VERIFIED"` | The provider's email is not in one of the organization's verified domains. A 403. |
+| <a id="property-sso_domain_verification_failed"></a> `SSO_DOMAIN_VERIFICATION_FAILED` | `"SSO_DOMAIN_VERIFICATION_FAILED"` | The domain's DNS TXT record was not found, or DNS could not be asked. A 400. |
+| <a id="property-sso_required"></a> `SSO_REQUIRED` | `"SSO_REQUIRED"` | The organization requires its own provider for this email: details carry connectionId, connectionName and startPath. A 403. |
+| <a id="property-sso_saml_unavailable"></a> `SSO_SAML_UNAVAILABLE` | `"SSO_SAML_UNAVAILABLE"` | SAML is not available in this application. A 400. |
 | <a id="property-two_factor_challenge_invalid"></a> `TWO_FACTOR_CHALLENGE_INVALID` | `"TWO_FACTOR_CHALLENGE_INVALID"` | The two-factor challenge is unknown, expired or used up: sign in again. A 400. |
 | <a id="property-two_factor_code_invalid"></a> `TWO_FACTOR_CODE_INVALID` | `"TWO_FACTOR_CODE_INVALID"` | Wrong code, an expired one, or an authenticator code already used. A 400. |
 | <a id="property-two_factor_method_exists"></a> `TWO_FACTOR_METHOD_EXISTS` | `"TWO_FACTOR_METHOD_EXISTS"` | That method is already set up (an authenticator app, or that address). A 409. |
@@ -16972,6 +22347,8 @@ The authorities that gate egradx-auth's own endpoints. As Java's EgradxAuthoriti
 
 | Name | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-app_register"></a> `APP_REGISTER` | `"egradx.app.register"` | Platform organization only. Register an app's manifest: its authorities and default roles (docs/auth/app-roles.md). Held by the service account an app service registers with. |
+| <a id="property-organization_import"></a> `ORGANIZATION_IMPORT` | `"egradx.organization.import"` | Platform organization only. Bring organizations, users and their roles in from another system, and send the imported users their set-password emails (docs/auth/import.md). |
 | <a id="property-organization_manage"></a> `ORGANIZATION_MANAGE` | `"egradx.organization.manage"` | Platform organization only. |
 | <a id="property-organization_read"></a> `ORGANIZATION_READ` | `"egradx.organization.read"` | Platform organization only. |
 | <a id="property-role_manage"></a> `ROLE_MANAGE` | `"egradx.role.manage"` | - |
@@ -16994,11 +22371,31 @@ const EgradxChannels: object;
 
 | Name | Type |
 | ------ | ------ |
-| <a id="property-email-11"></a> `EMAIL` | `"email"` |
+| <a id="property-email-12"></a> `EMAIL` | `"email"` |
 | <a id="property-slack"></a> `SLACK` | `"slack"` |
 | <a id="property-sms"></a> `SMS` | `"sms"` |
+| <a id="property-voice"></a> `VOICE` | `"voice"` |
 | <a id="property-webhook"></a> `WEBHOOK` | `"webhook"` |
 | <a id="property-whatsapp"></a> `WHATSAPP` | `"whatsapp"` |
+
+***
+
+### EgradxDeliveryPlanner
+
+```ts
+const EgradxDeliveryPlanner: object;
+```
+
+The rules of contracts/test-vectors/notification-delivery-timing.json. As Java's EgradxDeliveryPlanner.
+
+#### Type Declaration
+
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-send"></a> `SEND` | [`EgradxDeliveryDecision`](#egradxdeliverydecision) | - |
+| `decide()` | ( `allowed`, `priority`, `notificationKey`, `channel`, `settings`, `defaultZone`, `defaultDailyAt`, `now` ) => [`EgradxDeliveryDecision`](#egradxdeliverydecision) | - |
+| `nextDaily()` | ( `now`, `at`, `zone` ) => `number` | The next time `at` (minutes) in the zone strictly after now. |
+| `nextHour()` | (`now`, `zone`) => `number` | The next top of the hour in the zone (ZonedDateTime.truncatedTo(HOURS).plusHours(1)). |
 
 ***
 
@@ -17014,7 +22411,7 @@ EgradxDeliveryResult: object;
 | ------ | ------ | ------ |
 | <a id="property-permanent"></a> `permanent()` | (`reason`) => [`EgradxDeliveryResult`](#egradxdeliveryresult) | Not delivered, and trying again will not help: recorded DEAD at once. |
 | <a id="property-retryable"></a> `retryable()` | (`reason`) => [`EgradxDeliveryResult`](#egradxdeliveryresult) | Not delivered, but might be later: rescheduled with backoff, until attempts run out. |
-| <a id="property-sent"></a> `sent()` | (`providerMessageId?`) => [`EgradxDeliveryResult`](#egradxdeliveryresult) | Delivered: recorded SENT with the provider's id for it, if it gives one. |
+| <a id="property-sent-1"></a> `sent()` | (`providerMessageId?`) => [`EgradxDeliveryResult`](#egradxdeliveryresult) | Delivered: recorded SENT with the provider's id for it, if it gives one. |
 
 ***
 
@@ -17060,7 +22457,16 @@ What egradx-notification records, as Java's EgradxNotificationAuditActions. A ch
 | <a id="property-channel_secret_cleared"></a> `CHANNEL_SECRET_CLEARED` | `"notification.channel.secret_cleared"` |
 | <a id="property-channel_tested"></a> `CHANNEL_TESTED` | `"notification.channel.tested"` |
 | <a id="property-delivery_requeued"></a> `DELIVERY_REQUEUED` | `"notification.delivery.requeued"` |
+| <a id="property-delivery_settings_saved"></a> `DELIVERY_SETTINGS_SAVED` | `"notification.delivery_settings.saved"` |
+| <a id="property-escalation_acknowledged"></a> `ESCALATION_ACKNOWLEDGED` | `"notification.escalation.acknowledged"` |
+| <a id="property-escalation_policy_deleted"></a> `ESCALATION_POLICY_DELETED` | `"notification.escalation_policy.deleted"` |
+| <a id="property-escalation_policy_saved"></a> `ESCALATION_POLICY_SAVED` | `"notification.escalation_policy.saved"` |
+| <a id="property-escalation_resolved"></a> `ESCALATION_RESOLVED` | `"notification.escalation.resolved"` |
 | <a id="property-in_app_published"></a> `IN_APP_PUBLISHED` | `"notification.in_app.published"` |
+| <a id="property-oncall_override_added"></a> `ONCALL_OVERRIDE_ADDED` | `"notification.oncall_override.added"` |
+| <a id="property-oncall_override_removed"></a> `ONCALL_OVERRIDE_REMOVED` | `"notification.oncall_override.removed"` |
+| <a id="property-oncall_schedule_deleted"></a> `ONCALL_SCHEDULE_DELETED` | `"notification.oncall_schedule.deleted"` |
+| <a id="property-oncall_schedule_saved"></a> `ONCALL_SCHEDULE_SAVED` | `"notification.oncall_schedule.saved"` |
 | <a id="property-template_deleted"></a> `TEMPLATE_DELETED` | `"notification.template.deleted"` |
 | <a id="property-template_saved"></a> `TEMPLATE_SAVED` | `"notification.template.saved"` |
 
@@ -17094,10 +22500,12 @@ The notification types this library sends itself (Java: EgradxNotificationTypes)
 
 #### Type Declaration
 
-| Name | Type |
-| ------ | ------ |
-| <a id="property-channel_test"></a> `CHANNEL_TEST` | `"egradx.notification.channel-test"` |
-| <a id="property-channeltest"></a> `channelTest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) |
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-channel_test"></a> `CHANNEL_TEST` | `"egradx.notification.channel-test"` | - |
+| <a id="property-channeltest"></a> `channelTest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) | - |
+| <a id="property-digest-1"></a> `digest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) | - |
+| <a id="property-digest-2"></a> `DIGEST` | `"egradx.notification.digest"` | The hourly or daily digest the delivery-timing job sends: {count, groups[{key, title, count, items[{title, at, time}]}], period}. |
 
 ***
 
@@ -17106,6 +22514,28 @@ The notification types this library sends itself (Java: EgradxNotificationTypes)
 ```ts
 const EgradxOutboxEventStatus: readonly ["NEW", "PUBLISHING", "PUBLISHED", "FAILED", "DEAD"];
 ```
+
+***
+
+### EgradxRecoveryCodes
+
+```ts
+const EgradxRecoveryCodes: object;
+```
+
+Two-factor recovery codes (docs/auth/two-factor.md; contracts/test-vectors/auth-recovery-codes.json): 16 characters of
+Crockford's base32 (80 random bits), shown in groups of four — `7KQ2-M9XD-4TPA-E0RW`. Only the SHA-256 of the
+normalized code is stored; 80 bits leave nothing to guess offline, so a slow hash is not needed. As Java's
+EgradxRecoveryCodes.
+
+#### Type Declaration
+
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-alphabet"></a> `ALPHABET` | `string` | Crockford's base32: no I, L, O or U. |
+| `generate()` | () => `string` | A new code, as shown. |
+| `hash()` | (`typed`) => `string` \| `null` | What is stored: the lower-case hex SHA-256 of the normalized code; null for one that is not a code. |
+| `normalize()` | (`typed`) => `string` \| `null` | As typed to as compared: upper case, without hyphens or spaces, and the letters people confuse with digits read as those digits (O as 0, I and L as 1). Null if what remains is not 16 characters of the alphabet. |
 
 ***
 
@@ -17128,7 +22558,7 @@ are refused, and values that look like a UUID or are longer than 64 characters a
 | Name | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-max_value_length"></a> `MAX_VALUE_LENGTH` | `number` | - |
-| <a id="property-prefix-1"></a> `PREFIX` | `string` | - |
+| <a id="property-prefix-2"></a> `PREFIX` | `string` | - |
 | `checkName()` | (`name`) => `string` | A meter or observation name: `egradx.` then dot-separated lower-case words. |
 | `checkSegment()` | (`segment`) => `string` | One module or operation segment of a name, such as `notification` or `bulk.expansion`. |
 | `checkTag()` | (`key`, `value`) => `void` | - |
@@ -17149,7 +22579,7 @@ contracts/test-vectors/totp.json. As Java's EgradxTotp.
 
 | Name | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-digits"></a> `DIGITS` | `number` | - |
+| <a id="property-digits-1"></a> `DIGITS` | `number` | - |
 | <a id="property-step_seconds"></a> `STEP_SECONDS` | `number` | - |
 | <a id="property-window"></a> `WINDOW` | `number` | Steps accepted either side of now: a phone clock a little off, or a code typed as it changed. |
 | `code()` | (`base32Secret`, `step`) => `string` | The code for `step`. |
@@ -17160,10 +22590,18 @@ contracts/test-vectors/totp.json. As Java's EgradxTotp.
 
 ***
 
+### ESCALATION\_STATUSES
+
+```ts
+const ESCALATION_STATUSES: readonly EgradxEscalationStatus[];
+```
+
+***
+
 ### FILES\_ERROR\_CODES
 
 ```ts
-const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"];
+const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED", "FILE_CHECKSUM_MISMATCH", "FILE_STAGING_NOT_FOUND", "FILE_LOCKED", "FILE_LOCK_UNSUPPORTED"];
 ```
 
 ***
@@ -17173,6 +22611,16 @@ const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "F
 ```ts
 const GENERIC_ERROR_CODES: readonly ["NOT_AUTHENTICATED", "ACCESS_DENIED", "NOT_FOUND", "CONFLICT", "INVALID_REQUEST", "INTERNAL_ERROR"];
 ```
+
+***
+
+### GENESIS
+
+```ts
+const GENESIS: string;
+```
+
+The previous hash of a chain's first link.
 
 ***
 
@@ -17238,8 +22686,18 @@ The library's own templates, from contracts/notification-templates, copied into 
 ### LICENSING\_ERROR\_CODES
 
 ```ts
-const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"];
+const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED", "LICENSE_ORG_UNAVAILABLE", "LICENSE_ORG_READ_ONLY", "LICENSE_ORG_BLOCKED", "LICENSE_ORG_APP_UNAVAILABLE"];
 ```
+
+***
+
+### MAX\_AUDIT\_ACTION
+
+```ts
+const MAX_AUDIT_ACTION: 128 = 128;
+```
+
+The longest action name. As Java's EgradxAuditEvent.MAX_ACTION.
 
 ***
 
@@ -17327,6 +22785,46 @@ const microsOf: (date) => Micros;
 
 ***
 
+### networkCanonical
+
+```ts
+const networkCanonical: (network) => string;
+```
+
+The network's canonical text.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `network` | [`EgradxNetwork`](#egradxnetwork) |
+
+#### Returns
+
+`string`
+
+***
+
+### networksToColumn
+
+```ts
+const networksToColumn: (canonical) => string | null;
+```
+
+As stored: comma-separated canonical networks; null for none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `canonical` | readonly `string`[] \| `null` \| `undefined` |
+
+#### Returns
+
+`string` \| `null`
+
+***
+
 ### noAttemptLimiter
 
 ```ts
@@ -17345,11 +22843,31 @@ Records nothing, but checks every name and tag.
 
 ***
 
+### NOTIFICATION\_DIGESTS\_JOB
+
+```ts
+const NOTIFICATION_DIGESTS_JOB: "egradx.notification.digests" = "egradx.notification.digests";
+```
+
+The job releasing due digests, every minute (Java: EgradxNotificationAlertingAutoConfiguration.DIGESTS_JOB).
+
+***
+
 ### NOTIFICATION\_ERROR\_CODES
 
 ```ts
-const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE"];
+const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE", "DLT_TEMPLATE_UNREGISTERED", "ESCALATION_CLOSED"];
 ```
+
+***
+
+### NOTIFICATION\_ESCALATIONS\_JOB
+
+```ts
+const NOTIFICATION_ESCALATIONS_JOB: "egradx.notification.escalations" = "egradx.notification.escalations";
+```
+
+The job telling the next escalation level, every 30 seconds.
 
 ***
 
@@ -17377,10 +22895,28 @@ const PASSWORD_MIN_LENGTH: 8 = 8;
 
 ***
 
+### PLATFORM\_CHAIN
+
+```ts
+const PLATFORM_CHAIN: "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
+```
+
+The chain of the records that belong to no organization.
+
+***
+
+### PRIORITIES
+
+```ts
+const PRIORITIES: readonly EgradxPriority[];
+```
+
+***
+
 ### PROBE\_ERROR\_CODES
 
 ```ts
-const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"];
+const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED", "PROBE_RELAY_REFUSED", "PROBE_RELAY_SOURCE_REFUSED", "PROBE_RELAY_FULL", "PROBE_RELAY_OFFLINE"];
 ```
 
 ***
@@ -17423,6 +22959,16 @@ The characters random strings are drawn from, as Java's RandomStringGeneratorUti
 
 ***
 
+### RECOVERY
+
+```ts
+const RECOVERY: "recovery" = "recovery";
+```
+
+The `methodId`, and the session's second factor, of a recovery code (docs/auth/two-factor.md).
+
+***
+
 ### RequestStatus
 
 ```ts
@@ -17452,6 +22998,16 @@ It has no account: its `userId` is the empty string.
 | Name | Type |
 | ------ | ------ |
 | `system()` | ( `name`, `organizationId`, `authorities`, `fn` ) => `T` |
+
+***
+
+### SD\_ID
+
+```ts
+const SD_ID: "egradx@32473" = "egradx@32473";
+```
+
+The structured-data id of the syslog SD-ELEMENT. 32473 is the example enterprise number of RFC 5612.
 
 ***
 
@@ -17570,6 +23126,14 @@ The headers a stream answers with.
 
 ***
 
+### systemDnsTxtLookup
+
+```ts
+const systemDnsTxtLookup: EgradxDnsTxtLookup;
+```
+
+***
+
 ### TIMER\_BUCKETS
 
 ```ts
@@ -17608,6 +23172,24 @@ const TWO_FACTOR_SIGN_IN: "sign-in" = "sign-in";
 ```
 
 The code is for signing in.
+
+***
+
+### TXT\_PREFIX
+
+```ts
+const TXT_PREFIX: "egradx-domain-verification=" = "egradx-domain-verification=";
+```
+
+The TXT value that proves a domain: `egradx-domain-verification=<token>`.
+
+***
+
+### UNSIGNED
+
+```ts
+const UNSIGNED: "none" = "none";
+```
 
 ***
 
@@ -17685,6 +23267,38 @@ A policy from a function. As Java's EgradxAccessPolicy.of.
 
 ***
 
+### anchorPayload()
+
+```ts
+function anchorPayload(
+   chainKey, 
+   day, 
+   position, 
+   chainHash, 
+   anchoredAt, 
+   keyId
+): string;
+```
+
+The canonical JSON an anchor signs; `keyId` left out when null. `anchoredAt` is a canonical time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `chainKey` | `string` |
+| `day` | `string` |
+| `position` | `number` |
+| `chainHash` | `string` |
+| `anchoredAt` | `string` |
+| `keyId` | `string` \| `null` |
+
+#### Returns
+
+`string`
+
+***
+
 ### applicationProperties()
 
 ```ts
@@ -17729,6 +23343,30 @@ An attachment from bytes in hand.
 #### Returns
 
 [`EgradxAttachment`](#egradxattachment)
+
+***
+
+### auditActionProblems()
+
+```ts
+function auditActionProblems(definitions?): string[];
+```
+
+The declared actions an event would refuse, each as `"<action>"`, followed by ` (<source>)` when its definition names
+a source; empty when all are well formed. Every action name follows AUDIT_ACTION_PATTERN: dot-separated segments of
+lower-case letters, digits and underscores, such as `net.sidecar_key.rotated`, never a hyphen (`sidecar-key`).
+egradx-audit checks every registered action at start, so a typo shows then, not as a 400 on the first request that
+records it. As Java's EgradxAuditActionCatalog.problems.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `definitions?` | readonly [`EgradxAuditActionDefinition`](#egradxauditactiondefinition) & `object`[] |
+
+#### Returns
+
+`string`[]
 
 ***
 
@@ -17790,6 +23428,127 @@ ended session applies to the very next call.
 
 ***
 
+### canonicalFields()
+
+```ts
+function canonicalFields(record): Record<string, unknown>;
+```
+
+The record's canonical fields; nulls left out, seq not included.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+***
+
+### canonicalizeNetworks()
+
+```ts
+function canonicalizeNetworks(networks): string[];
+```
+
+The canonical networks of `networks` (blank ones skipped, duplicates once, order kept); INVALID_REQUEST for one unreadable.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `networks` | \| `Iterable`\<`string` \| `null` \| `undefined`, `any`, `any`\> \| `null` \| `undefined` |
+
+#### Returns
+
+`string`[]
+
+***
+
+### canonicalJson()
+
+```ts
+function canonicalJson(value): string;
+```
+
+Any JSON value as canonical JSON.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `unknown` |
+
+#### Returns
+
+`string`
+
+***
+
+### canonicalRecord()
+
+```ts
+function canonicalRecord(record): string;
+```
+
+The record's canonical text.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
+### canonicalTime()
+
+```ts
+function canonicalTime(micros): string;
+```
+
+Microseconds since the epoch as the canonical form writes a time: UTC, exactly six fractional digits.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `micros` | `bigint` |
+
+#### Returns
+
+`string`
+
+***
+
+### chainHash()
+
+```ts
+function chainHash(previousHash, recordHashHex): string;
+```
+
+SHA-256 of the previous chain hash's bytes followed by the record hash's bytes, as hex.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `previousHash` | `string` |
+| `recordHashHex` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
 ### channelId()
 
 ```ts
@@ -17808,6 +23567,34 @@ Stored on each outbound message, so it must stay stable. As Java's EgradxChannel
 #### Returns
 
 `string`
+
+***
+
+### checkAuditActionNames()
+
+```ts
+function checkAuditActionNames(
+   definitions, 
+   fail, 
+   log?
+): string[];
+```
+
+Logs (or, with `fail`, throws) the declared actions an event would refuse. As Java's
+EgradxAuditAutoConfiguration.checkActionNames.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `definitions` | \| readonly [`EgradxAuditActionDefinition`](#egradxauditactiondefinition) & `object`[] \| `undefined` |
+| `fail` | `boolean` |
+| `log?` | \{ `error`: `void`; \} |
+| `log.error?` |
+
+#### Returns
+
+`string`[]
 
 ***
 
@@ -18121,6 +23908,87 @@ The surrounding egradxTransaction, if any.
 
 ***
 
+### digestTitle()
+
+```ts
+function digestTitle(content): string;
+```
+
+What a digest lists a message by: its subject, else its first non-blank line, HTML stripped, at most 300 characters.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+#### Returns
+
+`string`
+
+***
+
+### domainOf()
+
+```ts
+function domainOf(email): string | null;
+```
+
+The lower-cased domain of an email, or null.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `email` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string` \| `null`
+
+***
+
+### ed25519PublicKey()
+
+```ts
+function ed25519PublicKey(pem): KeyObject;
+```
+
+An Ed25519 public key, X.509 SubjectPublicKeyInfo, PEM or bare base64 (or DER bytes).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pem` | `string` \| `Buffer`\<`ArrayBufferLike`\> |
+
+#### Returns
+
+`KeyObject`
+
+***
+
+### ed25519Signer()
+
+```ts
+function ed25519Signer(privateKeyPem, keyId): AuditAnchorSigner;
+```
+
+An Ed25519 signer from a PKCS#8 private key, PEM (`-----BEGIN PRIVATE KEY-----`) or bare base64.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `privateKeyPem` | `string` |
+| `keyId` | `string` |
+
+#### Returns
+
+[`AuditAnchorSigner`](#auditanchorsigner)
+
+***
+
 ### egradxPinoMixin()
 
 ```ts
@@ -18247,6 +24115,73 @@ function errorBody(
 
 ***
 
+### escalationLevel()
+
+```ts
+function escalationLevel(
+   targets, 
+   channels, 
+   timeout
+): EgradxEscalationLevel;
+```
+
+A level, checked: 1-20 targets, 1-5 channels (duplicates dropped), a timeout from PT1M to P1D.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `targets` | \| readonly [`EgradxEscalationTarget`](#egradxescalationtarget)[] \| `null` \| `undefined` |
+| `channels` | readonly `string`[] \| `null` \| `undefined` |
+| `timeout` | [`Duration`](#duration) \| `null` \| `undefined` |
+
+#### Returns
+
+[`EgradxEscalationLevel`](#egradxescalationlevel)
+
+***
+
+### escalationTarget()
+
+```ts
+function escalationTarget(user, schedule): EgradxEscalationTarget;
+```
+
+A target, checked: {user} or {schedule}, exactly one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `string` \| `null` \| `undefined` |
+| `schedule` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+[`EgradxEscalationTarget`](#egradxescalationtarget)
+
+***
+
+### exportedJson()
+
+```ts
+function exportedJson(record): string;
+```
+
+The exported record as canonical JSON.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
 ### flywayChecksum()
 
 ```ts
@@ -18264,6 +24199,46 @@ Flyway's checksum: CRC32 over each line's UTF-8 bytes, without line terminators,
 #### Returns
 
 `number`
+
+***
+
+### formatAddress()
+
+```ts
+function formatAddress(address): string;
+```
+
+IPv4 dotted; IPv6 by RFC 5952: lower case, no leading zeros, the longest run of two or more zero groups as ::.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `address` | `Uint8Array` |
+
+#### Returns
+
+`string`
+
+***
+
+### formatDuration()
+
+```ts
+function formatDuration(duration): string;
+```
+
+Duration.toString: hours, minutes and seconds only (P7D is PT168H), PT0S for zero.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `duration` | [`Duration`](#duration) |
+
+#### Returns
+
+`string`
 
 ***
 
@@ -18285,6 +24260,46 @@ same text for the same instant.
 #### Returns
 
 `string`
+
+***
+
+### formatLocalDateTime()
+
+```ts
+function formatLocalDateTime(local): string;
+```
+
+LocalDateTime.toString: seconds only when not zero, the fraction in groups of three.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `local` | [`LocalDateTime`](#localdatetime) |
+
+#### Returns
+
+`string`
+
+***
+
+### frame()
+
+```ts
+function frame(message): Buffer;
+```
+
+RFC 6587 octet counting: the length in bytes, a space, the message.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `Buffer` |
+
+#### Returns
+
+`Buffer`
 
 ***
 
@@ -18444,6 +24459,56 @@ Whether a request carries a body: a Transfer-Encoding, or a Content-Length other
 
 ***
 
+### hecEvent()
+
+```ts
+function hecEvent(
+   record, 
+   host, 
+   source, 
+   sourcetype, 
+   index
+): string;
+```
+
+Splunk HEC: one event object; `time` in epoch seconds with milliseconds, `index` left out when unset.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+| `host` | `string` |
+| `source` | `string` |
+| `sourcetype` | `string` |
+| `index` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string`
+
+***
+
+### httpsBody()
+
+```ts
+function httpsBody(records): string;
+```
+
+HTTPS: a JSON array of exported records.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `records` | readonly [`StoredAuditRecord`](#storedauditrecord)[] |
+
+#### Returns
+
+`string`
+
+***
+
 ### inMemoryPage()
 
 ```ts
@@ -18477,6 +24542,46 @@ and written as Spring Data writes a PageImpl.
 
 ***
 
+### isPublicAddress()
+
+```ts
+function isPublicAddress(text): boolean;
+```
+
+Whether an address is on the public internet: as Java's EgradxSsoNetworkGuard.isPublic.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### isValidAuditAction()
+
+```ts
+function isValidAuditAction(action): boolean;
+```
+
+Whether `action` is a well-formed action name (AUDIT_ACTION_PATTERN, at most MAX_AUDIT_ACTION). As Java's EgradxAuditEvent.isValidAction.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `action` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### javaHostAddress()
 
 ```ts
@@ -18497,6 +24602,27 @@ same whichever SDK served the request: an IPv4 client on a dual-stack socket as 
 #### Returns
 
 `string`
+
+***
+
+### literalAddress()
+
+```ts
+function literalAddress(text): Uint8Array<ArrayBufferLike> | null;
+```
+
+The bytes of a literal IPv4 or IPv6 address (brackets and a zone allowed; an IPv4-mapped IPv6 address read as the
+IPv4 address it is, as Java's InetAddress does); null for anything else, which is never looked up.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`Uint8Array`\<`ArrayBufferLike`\> \| `null`
 
 ***
 
@@ -18587,6 +24713,20 @@ The current logging context's values.
 #### Returns
 
 `Readonly`\<`Record`\<`string`, `string`\>\>
+
+***
+
+### metricCatalog()
+
+```ts
+function metricCatalog(): EgradxMetricCatalog;
+```
+
+The registry of names, parsed.
+
+#### Returns
+
+[`EgradxMetricCatalog`](#egradxmetriccatalog)
 
 ***
 
@@ -18701,6 +24841,69 @@ Applies egradx-notification's migrations, into the history table the Java librar
 
 ***
 
+### networkContains()
+
+```ts
+function networkContains(network, candidate): boolean;
+```
+
+Whether `candidate` is inside the network; an IPv4 address is never inside an IPv6 network, nor the reverse.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `network` | [`EgradxNetwork`](#egradxnetwork) |
+| `candidate` | `Uint8Array`\<`ArrayBufferLike`\> \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### networksAllow()
+
+```ts
+function networksAllow(column, address): boolean;
+```
+
+Whether `address` may use an account whose column is `column`: with no networks any address passes, even an unknown
+one; otherwise an unknown or unreadable address passes none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | `string` \| `null` \| `undefined` |
+| `address` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### networksFromColumn()
+
+```ts
+function networksFromColumn(column): string[];
+```
+
+As read back from the column: the list, empty for none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `column` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string`[]
+
+***
+
 ### newRequestId()
 
 ```ts
@@ -18736,6 +24939,67 @@ Trims, normalizes (a phone number's spaces and punctuation), and checks an addre
 #### Returns
 
 `string`
+
+***
+
+### normalizeDomain()
+
+```ts
+function normalizeDomain(value): string;
+```
+
+A domain name as stored: lower-case, ASCII (an internationalized name in its xn-- form), no trailing dot. VALIDATION when
+it is not a domain name. As Java's EgradxSsoAdminService.normalizeDomain.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string`
+
+***
+
+### notificationDigestsJob()
+
+```ts
+function notificationDigestsJob(notifications): NotificationJob;
+```
+
+The digest job for egradx-scheduler: every PT1M, lease 5 minutes, one replica at a time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notifications` | [`Notifications`](#notifications) |
+
+#### Returns
+
+[`NotificationJob`](#notificationjob)
+
+***
+
+### notificationEscalationsJob()
+
+```ts
+function notificationEscalationsJob(notifications): NotificationJob;
+```
+
+The escalation job for egradx-scheduler: every PT30S, lease 5 minutes, one replica at a time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notifications` | [`Notifications`](#notifications) |
+
+#### Returns
+
+[`NotificationJob`](#notificationjob)
 
 ***
 
@@ -18801,6 +25065,69 @@ Error if `sealed` is not in the text form, and as [openSecret](#opensecret) if t
 
 ***
 
+### operationsDir()
+
+```ts
+function operationsDir(): string;
+```
+
+Where the files are: `operations/` in the installed package, else contracts/observability in this repository (a
+workspace checkout before the copy ran).
+
+#### Returns
+
+`string`
+
+***
+
+### operationsFiles()
+
+```ts
+function operationsFiles(): Record<string, string>;
+```
+
+Every file's text, by relative path, in a stable order.
+
+#### Returns
+
+`Record`\<`string`, `string`\>
+
+***
+
+### operationsPaths()
+
+```ts
+function operationsPaths(): string[];
+```
+
+The files' paths, relative and with forward slashes: metrics.json, grafana/egradx-*.json, prometheus/*.yaml.
+
+#### Returns
+
+`string`[]
+
+***
+
+### operationsResource()
+
+```ts
+function operationsResource(path): string;
+```
+
+One file's text, by its relative path (`grafana/egradx-auth.json`).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `path` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
 ### otelMetrics()
 
 ```ts
@@ -18844,6 +25171,26 @@ anything else is denied. As Java's EgradxAccessRules.owner.
 
 ***
 
+### parseDuration()
+
+```ts
+function parseDuration(text): Duration | undefined;
+```
+
+Duration.parse: `PnDTnHnMn.nS`; undefined when the text is not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+[`Duration`](#duration) \| `undefined`
+
+***
+
 ### parseEmailSettings()
 
 ```ts
@@ -18860,6 +25207,108 @@ function parseEmailSettings(settings, hasSecret): EgradxEmailSettings;
 #### Returns
 
 [`EgradxEmailSettings`](#egradxemailsettings)
+
+***
+
+### parseFrequency()
+
+```ts
+function parseFrequency(text): EgradxDigestFrequency | undefined;
+```
+
+EgradxDigestFrequency.parse: trimmed, any case; undefined when unknown.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `unknown` |
+
+#### Returns
+
+[`EgradxDigestFrequency`](#egradxdigestfrequency) \| `undefined`
+
+***
+
+### parseLocalDateTime()
+
+```ts
+function parseLocalDateTime(text): LocalDateTime | undefined;
+```
+
+LocalDateTime.parse (ISO_LOCAL_DATE_TIME, also with a space as PostgreSQL writes it); undefined when it is not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+[`LocalDateTime`](#localdatetime) \| `undefined`
+
+***
+
+### parseNetwork()
+
+```ts
+function parseNetwork(text): EgradxNetwork;
+```
+
+One network, read from `address` or `address/prefix`; INVALID_REQUEST when it is not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+[`EgradxNetwork`](#egradxnetwork)
+
+***
+
+### parseSamlCertificates()
+
+```ts
+function parseSamlCertificates(pem): X509Certificate[];
+```
+
+Reads PEM certificates (one or more BEGIN CERTIFICATE blocks); a bare base64 body, as metadata shows it, is accepted too.
+Throws an Error when there is none, or one does not parse. As Java's EgradxSamlServiceProvider.parseCertificates.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pem` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`X509Certificate`[]
+
+***
+
+### parseStoredJson()
+
+```ts
+function parseStoredJson(text): unknown;
+```
+
+Stored JSON text, parsed so that a number beyond a double's range keeps its exact digits (a RawNumber), as Java reads
+it into a BigDecimal. Others are doubles, as RFC 8785 wants them.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` \| `null` |
+
+#### Returns
+
+`unknown`
 
 ***
 
@@ -18927,6 +25376,45 @@ A probe as the caller of a request or call: no authorities of a person, recorded
 #### Returns
 
 [`EgradxCaller`](#egradxcaller)
+
+***
+
+### prometheusTimerViews()
+
+```ts
+function prometheusTimerViews(): EgradxTimerView[];
+```
+
+Views that give every egradx timer in the registry its unit in the name (`egradx.auth.login` becomes
+`egradx.auth.login.seconds`), for a service scraped through @opentelemetry/exporter-prometheus. That exporter writes
+the unit only as a `# UNIT` comment, so without these a timer is `egradx_auth_login_bucket`, not the
+`egradx_auth_login_seconds_bucket` the dashboards and SLO rules read (Micrometer's and Python's naming). Use them only
+with that exporter: an OTLP pipeline through the OpenTelemetry Collector already adds the unit, and would add it twice.
+The buckets (TIMER_BUCKETS) stay, as the timers advise them.
+
+#### Returns
+
+[`EgradxTimerView`](#egradxtimerview)[]
+
+***
+
+### publicKeyPem()
+
+```ts
+function publicKeyPem(spki): string;
+```
+
+The public key as PEM.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `spki` | `Buffer` |
+
+#### Returns
+
+`string`
 
 ***
 
@@ -19051,6 +25539,26 @@ readsJsonBody for an incoming request, from its method, Content-Type and whether
 
 ***
 
+### recordHash()
+
+```ts
+function recordHash(record): string;
+```
+
+SHA-256 of the record's canonical UTF-8 bytes, as hex.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
 ### registerAuditActions()
 
 ```ts
@@ -19125,6 +25633,27 @@ SESSION_EXPIRED when a presented token was refused, NOT_AUTHENTICATED otherwise.
 #### Returns
 
 [`EgradxCaller`](#egradxcaller)
+
+***
+
+### retryDelay()
+
+```ts
+function retryDelay(delaysMs, attempts): number;
+```
+
+The wait before attempt `attempts + 1`, in ms: the delays in turn, then the last for ever.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `delaysMs` | readonly `number`[] |
+| `attempts` | `number` |
+
+#### Returns
+
+`number`
 
 ***
 
@@ -19281,6 +25810,34 @@ One event's text: `event: name` LF `data: json` LF LF. The data is one line of J
 
 ***
 
+### syslogMessage()
+
+```ts
+function syslogMessage(
+   record, 
+   facility, 
+   hostname, 
+   appName
+): Buffer;
+```
+
+One RFC 5424 message: `<PRI>1 TIMESTAMP HOSTNAME APP-NAME - MSGID [egradx@32473 ...] BOM+JSON`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+| `facility` | `number` |
+| `hostname` | `string` |
+| `appName` | `string` |
+
+#### Returns
+
+`Buffer`
+
+***
+
 ### twoFactorHint()
 
 ```ts
@@ -19382,6 +25939,32 @@ UUIDv7: time-ordered, so new rows land at the end of a primary-key index.
 
 ***
 
+### verifyAnchorSignature()
+
+```ts
+function verifyAnchorSignature(
+   key, 
+   payload, 
+   signature
+): boolean;
+```
+
+Whether `signature` is a valid Ed25519 signature of `payload`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `KeyObject` |
+| `payload` | `Buffer` |
+| `signature` | `Buffer` |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### withMdc()
 
 ```ts
@@ -19407,3 +25990,23 @@ skipped; the values before are back once `fn` (and anything it awaits) is done.
 #### Returns
 
 `T`
+
+***
+
+### writeOperations()
+
+```ts
+function writeOperations(dir): string[];
+```
+
+Writes every file under `dir` (grafana/ and prometheus/ inside it), for Grafana provisioning and Prometheus' rule_files.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `dir` | `string` |
+
+#### Returns
+
+`string`[]

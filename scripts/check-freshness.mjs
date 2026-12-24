@@ -42,6 +42,7 @@ const fail = (where, what, fix) => problems.push(`${where}: ${what}${fix ? `\n  
  */
 const NOT_PACKAGES = {
   'egradx-sdk-docs': 'the AI pack\'s own folder',
+  'egradx-audit-chain': 'the audit chain check command of the Node and Python audit packages',
   'egradx-device': 'the remembered-device cookie',
   'egradx-error-code': 'a gRPC trailer',
   'egradx-error-bin': 'a gRPC trailer',

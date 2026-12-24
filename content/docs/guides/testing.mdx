@@ -65,9 +65,64 @@ For a service on its own, give it the SDK's beans or fakes:
 
 With row-level security, the tenancy test kit checks that one organization never reads or writes another's rows: Java `egradx-tenancy-test` (`@EgradxRlsTest`, `EgradxRlsTester`), Node `@babulvaibhav/egradx-tenancy-test` (`assertRlsInPlace`, `createRlsTester`) and Python `egradx-tenancy-test` (`assert_rls_in_place`, `create_rls_tester`), the Node and Python ones added 2026-12-24. Run it against PostgreSQL as the application's role, never a superuser. See [prove it in a test](/docs/guides/multi-tenancy#prove-it-in-a-test).
 
-## Testing against probes (Java)
+## Testing against probes
 
-`egradx-probe-test` (test scope, in the repository since 2026-12-24) gives `EgradxTestProbe`, a probe that speaks the probe contract over a real gRPC connection, so an application on `egradx-probe-service` can enrol it (`enrol(token)`), sign it in (`challenge()`, `signIn(...)`), open its stream (`connect(accessToken)`) and run work in its own tests. Construct it with the gRPC port of the application under test.
+Each language has a test probe: a probe inside your test process that speaks the probe contract over a real gRPC connection, with its own keys, so an application on the probe service can enrol it, sign it in, open its stream, run work, fetch scripts and take its files in its own tests. The SDK's own probe-service tests use it, so it stays true. In the repository since 2026-12-24 (Java), and the same day for Node and Python; it arrives with the next republish.
+
+<Languages>
+<Tab value="Java">
+
+`com.egradx:egradx-probe-test` (test scope) gives `EgradxTestProbe`. Construct it with the gRPC port of the application under test (`new EgradxTestProbe(port)`, or `new EgradxTestProbe(port, relayAuthorization)` to send every call as through a relay probe), then `enrol(token)`, `challenge()` and `signIn(...)`, `connect(accessToken)` for the stream, `fetchScript(...)`, and `startFile`, `uploadPart`, `completeFile` for files.
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-probe-test</artifactId>
+  <scope>test</scope>
+</dependency>
+```
+
+</Tab>
+<Tab value="Node">
+
+`@babulvaibhav/egradx-probe-service/testing`, a subpath of the probe service (nothing more to install), gives `EgradxTestProbe` and `EgradxTestStream`, with `codeOf` and `refused` for refused calls. Import it from test files only.
+
+```ts
+import { EgradxTestProbe } from '@babulvaibhav/egradx-probe-service/testing';
+
+const probe = await EgradxTestProbe.connect(`127.0.0.1:${grpcPort}`);   // { relayAuthorization } for relay mode
+await probe.enrol(enrolmentToken);
+const signedIn = await probe.signIn(null, null);
+const stream = probe.stream(signedIn.accessToken);
+stream.hello(signedIn.sessionId, 'JavaScript');
+const welcome = await stream.nextNotAck();
+probe.close();
+```
+
+The stream has `hello`, `helloWithNetwork`, `heartbeat`, `next`, `nextNotAck` and `ackLast`.
+
+</Tab>
+<Tab value="Python">
+
+`egradx.probe_service.testing`, a module of the probe service (nothing more to install), gives `EgradxTestProbe` and `EgradxTestStream`, with `code_of`. Import it from test code only.
+
+```python
+from egradx.probe_service.testing import EgradxTestProbe
+
+async with EgradxTestProbe(grpc_port) as probe:          # EgradxTestProbe(port, relay_authorization) for relay mode
+    await probe.enrol(enrolment_token)
+    signed_in = await probe.sign_in()
+    stream = probe.connect(signed_in.access_token)
+    await stream.hello(signed_in.session_id, "JavaScript")
+    welcome = await stream.next()
+```
+
+The stream has `hello`, `hello_with_network`, `heartbeat`, `next`, `next_not_ack` and `ack_last`.
+
+</Tab>
+</Languages>
+
+In Node and Python the test probe is part of the probe-service package rather than a package of its own, as Java's is: it needs the generated messages and keys that live inside the probe service there.
 
 ## Not yet: a test kit
 

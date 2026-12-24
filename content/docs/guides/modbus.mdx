@@ -42,7 +42,7 @@ A changed setting applies to the next call. `egradx-probe doctor`'s **Modbus** l
 
 ## Point maps
 
-Scripts get `modbus` (declare `"needs": ["modbus"]`):
+Scripts get `modbus` (declare `"needs": ["modbus"]` to read, and `"needs": ["modbus", "modbus.write"]` for a script that writes, as the `write-command` sample does; [capability names](/docs/guides/capability-packs#capability-names)):
 
 | Call | What it does |
 |---|---|
@@ -88,7 +88,7 @@ Pinned by `contracts/probe/modbus-points.schema.json`: `collectedAt`, `collector
 
 - **Nothing outside the allowed networks**, and nothing written unless writes are on and the value is inside the command's envelope.
 - **Not in this pack yet:** RTU on a local serial port (use a gateway); a per-point safe value instead of the original value on watchdog release.
-- **The capability name** `modbus` is not yet in `contracts/probe/capabilities.json`.
+- **Write capability:** `modbus` and `modbus.write` are in `contracts/probe/capabilities.json` (2026-12-24). Probes whose pack was built before then report only `modbus`, so work needing `modbus.write` waits until their pack is updated. The probe does not yet stop a script that declared only `modbus` from calling `modbus.command`: the hub's capability check and your work checks guard what is sent.
 
 ## See also
 

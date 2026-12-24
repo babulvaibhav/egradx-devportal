@@ -222,6 +222,9 @@ class AuthOptions
 | `refresh_token_reuse_grace_seconds` | `float` | `30` |
 | `role_authorities_cache_ttl_seconds` | `float` | `60` |
 | `default_admin_role_name` | `str` | `'Admin'` |
+| `app_key` | `str | None` | `None` |
+| `app_manifests` | `list[dict[str, Any]]` | `field(default_factory=list)` |
+| `import_settings` | `ImportSettings` | `field(default_factory=ImportSettings)` |
 | `platform` | `PlatformSettings` | `field(default_factory=PlatformSettings)` |
 | `profile` | `ProfileSettings` | `field(default_factory=ProfileSettings)` |
 | `account` | `AccountSettings` | `field(default_factory=AccountSettings)` |
@@ -229,6 +232,7 @@ class AuthOptions
 | `signup` | `SignupSettings` | `field(default_factory=SignupSettings)` |
 | `email_code` | `EmailCodeSettings` | `field(default_factory=EmailCodeSettings)` |
 | `oidc` | `OidcSettings` | `field(default_factory=OidcSettings)` |
+| `sso` | `SsoSettings` | `field(default_factory=SsoSettings)` |
 | `service_accounts` | `ServiceAccountSettings` | `field(default_factory=ServiceAccountSettings)` |
 | `two_factor` | `TwoFactorSettings` | `field(default_factory=TwoFactorSettings)` |
 | `rate_limit` | `RateLimitSettings | None` | `field(default_factory=RateLimitSettings)` |
@@ -248,7 +252,7 @@ class AuthOptions
 #### Constructor
 
 ```python
-def __init__(issuer: str, keys: SigningKeys | None = None, keystore_path: str | Path | None = None, keystore_passphrase: str | None = None, signing_keys: SigningKeySettings = SigningKeySettings(), access_token_ttl_minutes: float = 60, refresh_token_ttl_days: float = 7, refresh_token_reuse_grace_seconds: float = 30, role_authorities_cache_ttl_seconds: float = 60, default_admin_role_name: str = 'Admin', platform: PlatformSettings = PlatformSettings(), profile: ProfileSettings = ProfileSettings(), account: AccountSettings = AccountSettings(), links: LinkSettings = LinkSettings(), signup: SignupSettings = SignupSettings(), email_code: EmailCodeSettings = EmailCodeSettings(), oidc: OidcSettings = OidcSettings(), service_accounts: ServiceAccountSettings = ServiceAccountSettings(), two_factor: TwoFactorSettings = TwoFactorSettings(), rate_limit: RateLimitSettings | None = RateLimitSettings(), limiter: EgradxAttemptLimiter | None = None, cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, password_encoder: PasswordEncoder | None = None, on_organization_created: list[OrganizationCreatedListener] = list(), authority_contributors: list[EgradxAuthorityContributor] = list(), account_messages: EgradxAccountMessageSender | None = None, contact_verification: EgradxContactVerificationSender | None = None, two_factor_codes: EgradxTwoFactorCodeSender | None = None, access_policies: list[EgradxAccessPolicy] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
+def __init__(issuer: str, keys: SigningKeys | None = None, keystore_path: str | Path | None = None, keystore_passphrase: str | None = None, signing_keys: SigningKeySettings = SigningKeySettings(), access_token_ttl_minutes: float = 60, refresh_token_ttl_days: float = 7, refresh_token_reuse_grace_seconds: float = 30, role_authorities_cache_ttl_seconds: float = 60, default_admin_role_name: str = 'Admin', app_key: str | None = None, app_manifests: list[dict[str, Any]] = list(), import_settings: ImportSettings = ImportSettings(), platform: PlatformSettings = PlatformSettings(), profile: ProfileSettings = ProfileSettings(), account: AccountSettings = AccountSettings(), links: LinkSettings = LinkSettings(), signup: SignupSettings = SignupSettings(), email_code: EmailCodeSettings = EmailCodeSettings(), oidc: OidcSettings = OidcSettings(), sso: SsoSettings = SsoSettings(), service_accounts: ServiceAccountSettings = ServiceAccountSettings(), two_factor: TwoFactorSettings = TwoFactorSettings(), rate_limit: RateLimitSettings | None = RateLimitSettings(), limiter: EgradxAttemptLimiter | None = None, cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, password_encoder: PasswordEncoder | None = None, on_organization_created: list[OrganizationCreatedListener] = list(), authority_contributors: list[EgradxAuthorityContributor] = list(), account_messages: EgradxAccountMessageSender | None = None, contact_verification: EgradxContactVerificationSender | None = None, two_factor_codes: EgradxTwoFactorCodeSender | None = None, access_policies: list[EgradxAccessPolicy] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
 ```
 
 ### `ContactChallenge`
@@ -437,6 +441,133 @@ async def send_email_change_code(message: EmailChangeCodeMessage) -> None
 async def send_email_changed(message: EmailChangedMessage) -> None
 ```
 
+### `EgradxAppAuthorities`
+
+```python
+class EgradxAppAuthorities
+```
+
+What a member may do in one app: the role it comes from (None for none) and that role's authorities; `implied`
+when they hold it as the organization's administrator. As Java's AppAuthorities.
+
+| Field | Type | Default |
+|---|---|---|
+| `app` | `str` |  |
+| `role_id` | `str | None` | `None` |
+| `authorities` | `frozenset[str]` | `field(default_factory=frozenset)` |
+| `implied` | `bool` | `False` |
+
+#### Constructor
+
+```python
+def __init__(app: str, role_id: str | None = None, authorities: frozenset[str] = frozenset(), implied: bool = False) -> None
+```
+
+### `EgradxAppService`
+
+```python
+class EgradxAppService
+```
+
+Apps, their manifests and default roles, and members' roles in them.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, roles: EgradxRoleService, admin_role_name: str) -> None
+```
+
+#### `set_grant_guard`
+
+```python
+def set_grant_guard(grants: EgradxGrantGuard) -> None
+```
+
+"You can't give what you don't have" (docs/auth/access-control.md); set by EgradxAuth.
+
+#### `register`
+
+```python
+async def register(key: str, manifest: dict[str, Any], actor_id: str | None, actor_label: str | None) -> dict[str, Any]
+```
+
+Registers or updates app `key`: its authorities join the catalogue under the app (one the deployment seeded
+itself is adopted; one of another app refuses), and its default roles are made in every organization. Registering
+again adds what is new and takes nothing away. `actor_id` None: a service account or start-up (`actor_label`).
+
+#### `on_organization_created`
+
+```python
+async def on_organization_created(created: EgradxOrganizationCreated, tx: AsyncConnection) -> None
+```
+
+Makes every app's default roles in an organization just created; EgradxAuth runs it inside the creating transaction.
+
+#### `list`
+
+```python
+async def list() -> list[dict[str, Any]]
+```
+
+#### `get`
+
+```python
+async def get(key: str) -> dict[str, Any]
+```
+
+NOT_FOUND for an app that is not registered.
+
+#### `exists`
+
+```python
+async def exists(key: str | None) -> bool
+```
+
+#### `apps_of`
+
+```python
+async def apps_of(authority_names: list[str] | set[str]) -> list[str]
+```
+
+The apps the named authorities belong to.
+
+#### `resolve`
+
+```python
+async def resolve(user_id: str | None, organization_id: str | None, app: str) -> EgradxAppAuthorities
+```
+
+What a member may do in app `app`: their own grant's role, or, for a holder of the organization's system Admin
+role without one, the role the manifest marks organizationAdmin; nothing otherwise.
+
+#### `list_grants`
+
+```python
+async def list_grants(organization_id: str, user_id: str) -> list[dict[str, Any]]
+```
+
+The member's role in each app (`app`, `roleId`, `roleName`, `implied`); NOT_FOUND for someone not in the
+organization.
+
+#### `set_grant`
+
+```python
+async def set_grant(organization_id: str, user_id: str, app: str, role_id: str, actor_id: str | None, actor_label: str | None) -> dict[str, Any]
+```
+
+Gives a member one of an app's roles, replacing the one they had in it. NOT_FOUND for someone not in the
+organization, an app that is not registered, or a role that is not the app's; PERMISSION_NOT_HELD when the caller is
+not within the permissions involved.
+
+#### `remove_grant`
+
+```python
+async def remove_grant(organization_id: str, user_id: str, app: str, actor_id: str | None, actor_label: str | None) -> None
+```
+
+Takes away a member's own role in an app: a no-op without one; an administrator keeps the implied administrators'
+role.
+
 ### `EgradxAttemptLimiter`
 
 ```python
@@ -482,6 +613,8 @@ lifespan) and `close()` at shutdown.
 | Field | Type | Default |
 |---|---|---|
 | `run_as` | `EgradxRunAs` | `run_as` |
+| `sso` | `EgradxSsoService | None` | `None` |
+| `sso_admin` | `EgradxSsoAdminService | None` | `None` |
 
 #### Constructor
 
@@ -589,6 +722,15 @@ separate service.
 def __init__(engine: AsyncEngine, passwords: PasswordEncoder, issuer: EgradxTokenIssuer, verifier: TokenVerifier, roles: EgradxRoleService, organizations: EgradxOrganizationService, platform: EgradxPlatformOrganization, refresh_ttl_days: float, limiter: EgradxAttemptLimiter, observations: EgradxObservations | None = None, refresh_token_reuse_grace_seconds: float = DEFAULT_REFRESH_TOKEN_REUSE_GRACE_SECONDS) -> None
 ```
 
+#### `set_sso_enforcement`
+
+```python
+def set_sso_enforcement(enforcement: EgradxSsoEnforcement | None) -> None
+```
+
+Sign-in, provider sign-in and organization switches ask this whether the organization requires its own
+identity provider (docs/auth/sso.md).
+
 #### `set_two_factor`
 
 ```python
@@ -619,12 +761,13 @@ once the password is proved.
 #### `sign_in_verified`
 
 ```python
-async def sign_in_verified(user_id: str, organization_id: str | None, method: str, provider: str | None) -> dict[str, Any]
+async def sign_in_verified(user_id: str, organization_id: str | None, method: str, provider: str | None, sso_connection_id: str | None = None) -> dict[str, Any]
 ```
 
-Signs in someone already proved to be who they are by another method than a password (an emailed code, or an
-OpenID Connect provider), choosing the organization as a password sign-in does, and recording `auth.login` with
-`method` (and `provider`, if given). As Java's EgradxAuthService.signInVerified.
+Signs in someone already proved to be who they are by another method than a password (an emailed code, an
+OpenID Connect provider, or an organization's own provider), choosing the organization as a password sign-in does,
+and recording `auth.login` with `method` (and `provider`, if given). `sso_connection_id`: the organization's
+SSO connection it came through, kept with the session. As Java's EgradxAuthService.signInVerified.
 
 #### `complete_second_factor`
 
@@ -832,11 +975,12 @@ what they may do right now. The Python form of Java's EgradxAuthenticatedPrincip
 | `platform_session` | `bool` | `False` |
 | `authorities` | `frozenset[str]` | `field(default_factory=frozenset)` |
 | `system_label` | `str | None` | `None` |
+| `app` | `str | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(token: str, issuer: str, user_id: str, session_id: str, user_type: UserType, primary_account_id: str | None, active_account_id: str | None, organization_id: str | None, role_id: str | None, platform_roles: frozenset[str], scope: frozenset[str], issued_at: datetime, expires_at: datetime, claims: dict[str, Any] = dict(), username: str = '', platform_session: bool = False, authorities: frozenset[str] = frozenset(), system_label: str | None = None) -> None
+def __init__(token: str, issuer: str, user_id: str, session_id: str, user_type: UserType, primary_account_id: str | None, active_account_id: str | None, organization_id: str | None, role_id: str | None, platform_roles: frozenset[str], scope: frozenset[str], issued_at: datetime, expires_at: datetime, claims: dict[str, Any] = dict(), username: str = '', platform_session: bool = False, authorities: frozenset[str] = frozenset(), system_label: str | None = None, app: str | None = None) -> None
 ```
 
 ### `EgradxCommunicationPreference`
@@ -1027,6 +1171,14 @@ checked against the authorities it runs with.
 def __init__(roles: EgradxRoleService) -> None
 ```
 
+#### `set_apps`
+
+```python
+def set_apps(apps: Any) -> None
+```
+
+The apps (docs/auth/app-roles.md): an app's authorities the caller holds through their role in that app count too.
+
 #### `require_within`
 
 ```python
@@ -1152,6 +1304,66 @@ into the readable form, such as two any-of guards).
 def __init__(metadata: EgradxGuardMetadata | None, refusal: Refusal | None = None) -> None
 ```
 
+### `EgradxImportActor`
+
+```python
+class EgradxImportActor
+```
+
+Who runs the import: a person (`user_id`) or a service account (`system_label`).
+
+| Field | Type | Default |
+|---|---|---|
+| `user_id` | `str | None` |  |
+| `organization_id` | `str | None` | `None` |
+| `system_label` | `str | None` | `None` |
+
+#### `audit`
+
+```python
+def audit() -> EgradxAuditActor
+```
+
+#### Constructor
+
+```python
+def __init__(user_id: str | None, organization_id: str | None = None, system_label: str | None = None) -> None
+```
+
+### `EgradxImportService`
+
+```python
+class EgradxImportService
+```
+
+Imports organizations, roles and users, and sends the imported users their set-password emails.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, organizations: EgradxOrganizationService, provisioning: EgradxOrganizationProvisioningService, roles: EgradxRoleService, users: EgradxUserService, apps: EgradxAppService, senders: SenderHolder, links: EgradxAccountLinks, settings: ImportSettings | None = None) -> None
+```
+
+#### `import_records`
+
+```python
+async def import_records(request: dict[str, Any], actor: EgradxImportActor) -> dict[str, Any]
+```
+
+Imports, or with `dryRun` checks, the request's organizations, roles and users (the shape of
+POST /egradx/auth/import). ValidationException for a request wrong as a whole.
+
+#### `send_set_password_emails`
+
+```python
+async def send_set_password_emails(request: dict[str, Any], actor: EgradxImportActor) -> dict[str, Any]
+```
+
+Sends each imported user who has no password a link to set one (the shape of
+POST /egradx/auth/import/set-password-emails): a password-reset link lasting `set_password_ttl_days` (7), replacing
+any earlier link. Each in its own transaction, so a failure keeps no link and sending again retries it.
+IMPORT_DELIVERY_UNAVAILABLE when nothing sends account messages or links' base URL is not set.
+
 ### `EgradxInMemoryAttemptLimiter`
 
 ```python
@@ -1253,6 +1465,34 @@ What an invitation link offers, before accepting it.
 async def accept(token: str, signed_in_user_id: str | None, name: str | None = None, password: str | None = None) -> dict[str, Any]
 ```
 
+### `EgradxNetwork`
+
+```python
+class EgradxNetwork
+```
+
+A network: its address (4 or 16 bytes, host bits cleared) and prefix length.
+
+| Field | Type | Default |
+|---|---|---|
+| `address` | `bytes` |  |
+| `prefix` | `int` |  |
+| `canonical` | `str` |  |
+
+#### `contains`
+
+```python
+def contains(candidate: bytes | None) -> bool
+```
+
+Whether `candidate` is inside; an IPv4 address is never inside an IPv6 network, nor the reverse.
+
+#### Constructor
+
+```python
+def __init__(address: bytes, prefix: int) -> None
+```
+
 ### `EgradxOidcClient`
 
 ```python
@@ -1286,6 +1526,15 @@ async def exchange(issuer: str, client_id: str, client_secret: str, callback: Si
 Exchanges the callback's code at the token endpoint of `issuer` and verifies the ID token it returns.
 OidcException if anything fails: the provider, the response, or any check on the ID token.
 
+#### `exchange_with_claims`
+
+```python
+async def exchange_with_claims(issuer: str, client_id: str, client_secret: str, callback: SignInCallback) -> tuple[EgradxProviderIdentity, dict[str, Any]]
+```
+
+exchange, also returning every claim of the verified ID token: an organization's connection reads the email,
+name and groups from the claims it is set to (docs/auth/sso.md).
+
 ### `EgradxOidcService`
 
 ```python
@@ -1303,6 +1552,14 @@ Signing in with providers, signing up through them, and linking and unlinking th
 ```python
 def __init__(engine: AsyncEngine, providers: EgradxSignInProviders, auth_service: EgradxAuthService, email_codes: EgradxEmailCodeService, invitations: EgradxInvitationService, senders: SenderHolder, settings: OidcSettings, links_base_url: str | None, signup_mode: Any, observations: EgradxObservations | None = None) -> None
 ```
+
+#### `set_sso`
+
+```python
+def set_sso(sso: EgradxSsoService | None) -> None
+```
+
+Hands round trips through an organization's connection (provider `sso:<id>`) to the SSO service.
 
 #### `sign_in_options`
 
@@ -1475,6 +1732,16 @@ async def provision(name: str, admin_email: str, admin_password: str | None, adm
 
 provision_organization, returning the administrator's user id as well, for sign-up, which signs them in. The
 administrator's password may be None: they sign in by an emailed code or a provider.
+
+#### `provision_without_administrator`
+
+```python
+async def provision_without_administrator(name: str) -> dict[str, Any]
+```
+
+An organization and its Admin role, with no administrator yet: for the admin import (docs/auth/import.md), whose
+users arrive in the same run with roles of their own. The listeners run as for provision, so apps' default roles
+are added too. DuplicateResourceException if the name is taken.
 
 ### `EgradxOrganizationSelectionRequiredException`
 
@@ -1896,6 +2163,39 @@ not say, and its `trust_email` decides.
 def __init__(issuer: str, subject: str, email: str | None, email_verified: bool | None, name: str | None) -> None
 ```
 
+### `EgradxRecoveryCodes`
+
+```python
+class EgradxRecoveryCodes
+```
+
+Making, reading and hashing recovery codes.
+
+#### `generate`
+
+```python
+def generate() -> str
+```
+
+A new code, as shown.
+
+#### `normalize`
+
+```python
+def normalize(typed: str | None) -> str | None
+```
+
+As typed to as compared: upper case, without hyphens or spaces, and the letters people confuse with digits read as
+those digits (O as 0, I and L as 1). None if what remains is not 16 characters of the alphabet.
+
+#### `hash`
+
+```python
+def hash(typed: str | None) -> str | None
+```
+
+What is stored: the lower-case hex SHA-256 of the normalized code; None for one that is not a code.
+
 ### `EgradxRoleService`
 
 ```python
@@ -1941,14 +2241,19 @@ async def create_authority(definition: EgradxAuthorityDefinition) -> dict[str, A
 #### `list_authorities`
 
 ```python
-async def list_authorities() -> list[dict[str, Any]]
+async def list_authorities(app: str | None = None) -> list[dict[str, Any]]
 ```
+
+Every authority; with `app`, only that app's, by name (docs/auth/app-roles.md).
 
 #### `create_role`
 
 ```python
-async def create_role(organization_id: str, name: str, description: str | None = None, authority_names: Iterable[str] | None = None) -> dict[str, Any]
+async def create_role(organization_id: str, name: str, description: str | None = None, authority_names: Iterable[str] | None = None, app: str | None = None) -> dict[str, Any]
 ```
+
+With `app`, a role of that registered app, holding only its authorities (docs/auth/app-roles.md); else an
+organization role.
 
 #### `create_system_role`
 
@@ -1957,6 +2262,14 @@ async def create_system_role(organization_id: str, name: str, description: str |
 ```
 
 For seeding default roles: as create_role, but marked system, which protects its name and it from deletion.
+
+#### `create_app_system_role`
+
+```python
+async def create_app_system_role(organization_id: str, app: str, name: str, description: str | None, authority_names: Iterable[str]) -> dict[str, Any]
+```
+
+As create_system_role, for a default role of app `app`.
 
 #### `get_role`
 
@@ -1967,8 +2280,10 @@ async def get_role(organization_id: str, role_id: str) -> dict[str, Any]
 #### `list_roles`
 
 ```python
-async def list_roles(organization_id: str) -> list[dict[str, Any]]
+async def list_roles(organization_id: str, app: str | None = None) -> list[dict[str, Any]]
 ```
+
+The organization's own roles; with `app`, that registered app's roles in it (docs/auth/app-roles.md).
 
 #### `replace_role_permissions`
 
@@ -1985,6 +2300,14 @@ async def add_authorities_to_role(organization_id: str, role_name: str, authorit
 ```
 
 Adds authorities by name, keeping the role's own: for an application topping up an organization's Admin role.
+
+#### `add_authorities_to_app_role`
+
+```python
+async def add_authorities_to_app_role(organization_id: str, app: str, role_name: str, authority_names: Iterable[str]) -> dict[str, Any]
+```
+
+As add_authorities_to_role, for a role of app `app`: a default role gaining what its app added.
 
 #### `rename_role`
 
@@ -2048,10 +2371,11 @@ cache), and evicted when a change to the role commits.
 #### `require_role`
 
 ```python
-async def require_role(connection: AsyncConnection, organization_id: str, role_id: str) -> dict[str, Any]
+async def require_role(connection: AsyncConnection, organization_id: str, role_id: str, organization_only: bool = False) -> dict[str, Any]
 ```
 
-The role, if it belongs to the organization; NotFoundException otherwise.
+The role, if it belongs to the organization; NotFoundException otherwise. With `organization_only`, an app's
+role is not found either (an invitation is to an organization role).
 
 ### `EgradxRunAs`
 
@@ -2082,6 +2406,35 @@ def system_sync(name: str, organization_id: str | None, authorities: Iterable[st
 ```
 
 The same, as a plain `with`.
+
+### `EgradxSamlServiceProvider`
+
+```python
+class EgradxSamlServiceProvider(Protocol)
+```
+
+The SAML 2.0 service provider side of a SAML connection: the AuthnRequest (HTTP-Redirect), the check of the posted
+response (HTTP-POST) and this service provider's metadata. As Java's EgradxSamlServiceProvider.
+
+#### `authentication_request_url`
+
+```python
+def authentication_request_url(sp: SamlServiceProviderInfo, idp: SamlIdentityProviderInfo, request_id: str, relay_state: str) -> str
+```
+
+#### `validate`
+
+```python
+async def validate(sp: SamlServiceProviderInfo, idp: SamlIdentityProviderInfo, saml_response: str | None, request_id: str | None) -> SamlAssertion
+```
+
+Raises EgradxSignInProviderException when anything does not check out.
+
+#### `metadata`
+
+```python
+def metadata(sp: SamlServiceProviderInfo) -> str
+```
 
 ### `EgradxServiceAccountService`
 
@@ -2114,18 +2467,21 @@ async def list(organization_id: str) -> list[dict[str, Any]]
 #### `create`
 
 ```python
-async def create(organization_id: str, by_user_id: str | None, name: str, role_id: str, description: str | None = None) -> dict[str, Any]
+async def create(organization_id: str, by_user_id: str | None, name: str, role_id: str, description: str | None = None, allowed_networks: Iterable[str] | None = None, app: str | None = None) -> dict[str, Any]
 ```
 
-SERVICE_ACCOUNT_NAME_IN_USE (409), ROLE_NOT_FOUND (400), PERMISSION_NOT_HELD (403).
+SERVICE_ACCOUNT_NAME_IN_USE (409), ROLE_NOT_FOUND (400), PERMISSION_NOT_HELD (403), SERVICE_ACCOUNT_APP_INVALID (400).
+`allowed_networks`: CIDR networks or addresses its keys may be used from (none: any address); `app`: the app it
+calls as.
 
 #### `update`
 
 ```python
-async def update(organization_id: str, by_user_id: str | None, account_id: str, name: str | None = None, description: str | None = None, role_id: str | None = None, active: bool | None = None) -> dict[str, Any]
+async def update(organization_id: str, by_user_id: str | None, account_id: str, name: str | None = None, description: str | None = None, role_id: str | None = None, active: bool | None = None, allowed_networks: Iterable[str] | None = None, app: str | None = None) -> dict[str, Any]
 ```
 
-Only what is given changes; `active=False` stops its keys and tokens on their next request.
+Only what is given changes; `active=False` stops its keys and tokens on their next request. `allowed_networks`
+replaces the list (empty: any address); `app` binds it to an app, empty text unbinds it.
 
 #### `delete`
 
@@ -2165,7 +2521,8 @@ Revoked at once: its API key use, and tokens issued from it, stop on their next 
 async def by_key(key: str) -> ServiceCaller | None
 ```
 
-The caller an API key belongs to, if it is a working key of an active account in an active organization.
+The caller an API key belongs to, if it is a working key of an active account in an active organization. Also
+refused, exactly as a wrong key, when used from outside the account's allowed networks; the refusal is audited.
 
 #### `by_token`
 
@@ -2439,6 +2796,456 @@ the email, name and provider to sign up with (`POST /egradx/auth/oidc/signup`).
 def __init__(email: str, name: str | None, provider: str) -> None
 ```
 
+### `EgradxSignxmlSamlServiceProvider`
+
+```python
+class EgradxSignxmlSamlServiceProvider
+```
+
+SAML 2.0 on signxml: the assertion must carry its own signature (directly inside it, covering it whole, by one of
+the identity provider's certificates, no SHA-1), and everything is read from what that signature covers, so nothing
+can be slipped in beside it. On top, our own checks: the status, the response's Destination and InResponseTo, the
+assertion's issuer, its validity window and audience (five minutes' leeway), a bearer confirmation answering our
+request at our assertion consumer service. The AuthnRequest is our own, as Java's: not signed, deflated and base64 in
+the redirect. Encrypted assertions are not accepted, and responses no request was sent for are refused. As Java's
+EgradxOpenSamlServiceProvider.
+
+#### Constructor
+
+```python
+def __init__(clock: Callable[[], datetime] | None = None) -> None
+```
+
+#### `authentication_request_url`
+
+```python
+def authentication_request_url(sp: SamlServiceProviderInfo, idp: SamlIdentityProviderInfo, request_id: str, relay_state: str) -> str
+```
+
+#### `validate`
+
+```python
+async def validate(sp: SamlServiceProviderInfo, idp: SamlIdentityProviderInfo, saml_response: str | None, request_id: str | None) -> SamlAssertion
+```
+
+#### `metadata`
+
+```python
+def metadata(sp: SamlServiceProviderInfo) -> str
+```
+
+### `EgradxSsoActor`
+
+```python
+class EgradxSsoActor
+```
+
+Who made a change, for the audit: a person, or a system caller's label. As Java's EgradxSsoAdminService.Actor.
+
+| Field | Type | Default |
+|---|---|---|
+| `user_id` | `str | None` |  |
+| `system_label` | `str | None` | `None` |
+
+#### `audit`
+
+```python
+def audit(organization_id: str) -> EgradxAuditActor
+```
+
+#### Constructor
+
+```python
+def __init__(user_id: str | None, system_label: str | None = None) -> None
+```
+
+### `EgradxSsoAdminService`
+
+```python
+class EgradxSsoAdminService
+```
+
+What an organization's administrators manage for single sign-on: its identity provider connections, the groups that
+give roles, and the email domains it proves it owns. Every change is recorded. As Java's EgradxSsoAdminService.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, sealer: EgradxSsoSecretSealer, network: EgradxSsoNetworkGuard, saml: EgradxSamlServiceProvider | None, dns_txt: EgradxDnsTxtLookup, urls: EgradxSsoUrls, settings: SsoSettings) -> None
+```
+
+#### `set_grant_guard`
+
+```python
+def set_grant_guard(grants: Any) -> None
+```
+
+"Can't give what you don't have": an administrator maps groups and sets a JIT role only within their own.
+
+#### `list_connections`
+
+```python
+async def list_connections(organization_id: str) -> list[dict[str, Any]]
+```
+
+#### `get_connection`
+
+```python
+async def get_connection(organization_id: str, connection_id: str) -> dict[str, Any]
+```
+
+#### `create_connection`
+
+```python
+async def create_connection(organization_id: str, request: Mapping[str, Any], actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+SSO_SAML_UNAVAILABLE, or a field that does not check out (400).
+
+#### `update_connection`
+
+```python
+async def update_connection(organization_id: str, connection_id: str, request: Mapping[str, Any], actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+Replaces every setting; a left-out client secret keeps the stored one. The protocol cannot change.
+
+#### `delete_connection`
+
+```python
+async def delete_connection(organization_id: str, connection_id: str, actor: EgradxSsoActor) -> None
+```
+
+Removes the connection, its group mappings and the sign-ins linked through it; its domains stay verified, sent to
+no connection.
+
+#### `list_group_mappings`
+
+```python
+async def list_group_mappings(organization_id: str, connection_id: str) -> list[dict[str, Any]]
+```
+
+#### `replace_group_mappings`
+
+```python
+async def replace_group_mappings(organization_id: str, connection_id: str, mappings: Iterable[Mapping[str, Any]], actor: EgradxSsoActor) -> list[dict[str, Any]]
+```
+
+Replaces the connection's group mappings. Each role must be the organization's (an organization role or an app
+role), within the caller's own.
+
+#### `list_domains`
+
+```python
+async def list_domains(organization_id: str) -> list[dict[str, Any]]
+```
+
+#### `add_domain`
+
+```python
+async def add_domain(organization_id: str, domain_text: str, connection_id: str | None, actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+Claims a domain; it counts once verified. SSO_DOMAIN_BLOCKED (400), SSO_DOMAIN_IN_USE (409), CONFLICT when
+already claimed here.
+
+#### `update_domain`
+
+```python
+async def update_domain(organization_id: str, domain_id: str, connection_id: str | None, actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+Sends the domain to another connection, or to none.
+
+#### `verify_domain`
+
+```python
+async def verify_domain(organization_id: str, domain_id: str, actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+Checks the domain's DNS TXT record and marks it verified; one already verified answers as it is.
+SSO_DOMAIN_VERIFICATION_FAILED (400) when the record is not there; SSO_DOMAIN_IN_USE (409).
+
+#### `verify_domain_by_platform`
+
+```python
+async def verify_domain_by_platform(organization_id: str, domain_id: str, actor: EgradxSsoActor) -> dict[str, Any]
+```
+
+A platform administrator marks any organization's domain verified without DNS.
+
+#### `remove_domain`
+
+```python
+async def remove_domain(organization_id: str, domain_id: str, actor: EgradxSsoActor) -> None
+```
+
+#### `require_connection`
+
+```python
+async def require_connection(reader: AsyncConnection, organization_id: str, connection_id: str) -> dict[str, Any]
+```
+
+### `EgradxSsoEnforcement`
+
+```python
+class EgradxSsoEnforcement(Protocol)
+```
+
+An organization's rule that its own identity provider is required (docs/auth/sso.md): EgradxSsoService. Raises
+SSO_REQUIRED (403) when the sign-in did not come through one of the organization's connections and must have.
+
+#### `require_allowed`
+
+```python
+async def require_allowed(user: UserRow | None, organization_id: str | None, via_connection_id: str | None) -> None
+```
+
+### `EgradxSsoNetworkGuard`
+
+```python
+class EgradxSsoNetworkGuard
+```
+
+Checks the address of an organization's OpenID Connect issuer before this server calls it: an organization
+administrator types it, so it must not point the server at its own network. https only, and every address the host
+resolves to must be public, unless the deployment allows otherwise (`allow_http`, `allow_private_networks`).
+Checked when a connection is saved and before each round trip; the address is not pinned. As Java's
+EgradxSsoNetworkGuard.
+
+#### Constructor
+
+```python
+def __init__(allow_http: bool, allow_private: bool, resolve: Resolver | None = None) -> None
+```
+
+#### `check_issuer`
+
+```python
+async def check_issuer(issuer: str | None) -> str
+```
+
+The issuer without a trailing slash; VALIDATION when malformed, not https, or resolving to a non-public address.
+
+### `EgradxSsoSecretSealer`
+
+```python
+class EgradxSsoSecretSealer
+```
+
+Seals organizations' OpenID Connect client secrets for the database and opens them: with egradx-secrets (the
+organization's data key, `egxs1:`) when given, else with the crypto passphrase (`v1:`). A stored value's prefix
+says which opens it. As Java's EgradxSsoSecretSealer and EgradxSsoSecretsSealer.
+
+#### Constructor
+
+```python
+def __init__(passphrase: str, secrets: EgradxSsoSecrets | None = None) -> None
+```
+
+#### `seal`
+
+```python
+async def seal(organization_id: str, plaintext: str) -> str
+```
+
+#### `open`
+
+```python
+async def open(organization_id: str, sealed: str) -> str
+```
+
+### `EgradxSsoSecrets`
+
+```python
+class EgradxSsoSecrets(Protocol)
+```
+
+egradx-secrets' EgradxSecrets as SSO uses it: an organization's data key seals (`egxs1:`) and opens.
+
+#### `encrypt`
+
+```python
+async def encrypt(organization_id: str, plaintext: str) -> str
+```
+
+#### `decrypt`
+
+```python
+async def decrypt(organization_id: str, token: str) -> str
+```
+
+### `EgradxSsoService`
+
+```python
+class EgradxSsoService
+```
+
+Signing in through an organization's own identity provider. A round trip is start (the browser goes to the
+provider), oidc_callback or saml_acs (the provider sends it back; what it proved is kept under a one-time result code
+and the browser goes to the frontend's callback page), then the frontend exchanges the code at POST
+/egradx/auth/oidc/exchange, which hands it to exchange. Group mappings apply at every sign-in; require_allowed is the
+organization's rule that its provider is required. As Java's EgradxSsoService.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, collaborators: SsoCollaborators, saml: EgradxSamlServiceProvider | None, sealer: EgradxSsoSecretSealer, network: EgradxSsoNetworkGuard, urls: EgradxSsoUrls, settings: SsoSettings, flow_settings: SsoFlowSettings) -> None
+```
+
+#### `is_sso_flow`
+
+```python
+def is_sso_flow(provider: str | None) -> bool
+```
+
+A round trip through an organization's connection, rather than an app-wide provider.
+
+#### `provider_name`
+
+```python
+async def provider_name(provider: str) -> str | None
+```
+
+The connection's name, for a `sso:<id>` provider of a linked identity.
+
+#### `discover`
+
+```python
+async def discover(email: str, return_to: str | None) -> dict[str, Any]
+```
+
+Whether `email` signs in through its organization's provider, and where to send the browser.
+
+#### `start`
+
+```python
+async def start(connection_id: str, return_to: str | None) -> str
+```
+
+Starts a round trip to the connection's provider and returns where to send the browser. SSO_CONNECTION_NOT_FOUND
+(404) for an unknown or turned-off connection; OIDC_FAILED (400) when the provider cannot be reached;
+SSO_SAML_UNAVAILABLE.
+
+#### `oidc_callback`
+
+```python
+async def oidc_callback(connection_id: str, parameters: Mapping[str, str]) -> str
+```
+
+The OpenID Connect provider's callback; returns where on the frontend to send the browser. Never raises for what
+was sent.
+
+#### `saml_acs`
+
+```python
+async def saml_acs(connection_id: str, saml_response: str | None, relay_state: str | None) -> str
+```
+
+The SAML assertion consumer service (HTTP-POST); returns where on the frontend to send the browser. Never raises
+for what was sent.
+
+#### `metadata`
+
+```python
+async def metadata(connection_id: str) -> str
+```
+
+This server's SAML metadata for the connection. SSO_CONNECTION_NOT_FOUND (404), SSO_SAML_UNAVAILABLE.
+
+#### `exchange`
+
+```python
+async def exchange(tx: AsyncConnection, flow_id: str, requested_organization_id: str | None) -> dict[str, Any]
+```
+
+Trades a round trip's result for a session in the connection's organization: called by the OIDC exchange inside
+its transaction. OIDC_CODE_INVALID, OIDC_EMAIL_NOT_VERIFIED (400); SSO_DOMAIN_NOT_VERIFIED, AUTH_NO_ACCOUNT,
+ORG_ACCESS_DENIED, ORG_SUSPENDED (403); AUTH_INVALID_CREDENTIALS (401) for a deactivated account.
+
+#### `apply_group_mappings`
+
+```python
+async def apply_group_mappings(tx: AsyncConnection, connection: Mapping[str, Any], user_id: str, groups: list[str]) -> None
+```
+
+Sets the person's roles from the groups the provider sent, as egradx-scim does from SCIM groups: for each kind of
+role the connection's mappings give (the organization role, and each app's role), the role of the matching mapping
+with the lowest priority (then group name); with no match, the connection's JIT role for the organization role (or
+no change when it has none), and no role in an app. The organization's last administrator is never moved off the
+administrator role this way.
+
+#### `require_allowed`
+
+```python
+async def require_allowed(user: UserRow | None, organization_id: str | None, via_connection_id: str | None) -> None
+```
+
+SSO_REQUIRED (403, details organizationId, connectionId, connectionName, startPath) when the organization
+requires its provider for the person's email domain and the sign-in did not come through one of its connections;
+holders of the Admin role pass while admin_bypass is on, and people outside the verified domains always pass.
+
+### `EgradxSsoUrls`
+
+```python
+class EgradxSsoUrls
+```
+
+The addresses of an organization's connection, from `oidc.callback_base_url`: this server's public address as
+the browser and the provider reach it. As Java's EgradxSsoUrls.
+
+#### Constructor
+
+```python
+def __init__(callback_base_url: str | None) -> None
+```
+
+#### `issuer`
+
+```python
+def issuer(connection_id: str) -> str
+```
+
+#### `provider`
+
+```python
+def provider(connection_id: str) -> str
+```
+
+#### `start_path`
+
+```python
+def start_path(connection_id: str) -> str
+```
+
+Where a sign-in page sends the browser, after the API's base URL.
+
+#### `oidc_redirect_uri`
+
+```python
+def oidc_redirect_uri(connection_id: str) -> str
+```
+
+#### `saml_entity_id`
+
+```python
+def saml_entity_id(connection_id: str) -> str
+```
+
+The entity id is the metadata URL, as most identity providers expect.
+
+#### `saml_acs_url`
+
+```python
+def saml_acs_url(connection_id: str) -> str
+```
+
+#### `saml_metadata_url`
+
+```python
+def saml_metadata_url(connection_id: str) -> str
+```
+
 ### `EgradxTokenIssuer`
 
 ```python
@@ -2470,11 +3277,12 @@ signed it (`kid`).
 #### `issue_service_token`
 
 ```python
-async def issue_service_token(account_id: str, organization_id: str, key_id: str, ttl: timedelta) -> tuple[str, datetime]
+async def issue_service_token(account_id: str, organization_id: str, key_id: str, ttl: timedelta, app: str | None = None) -> tuple[str, datetime]
 ```
 
 A service account's client-credentials token (docs/auth/service-accounts.md): `sub` the account, `sid` the key
-it was issued from, `userType` Service, its organization, and the signing key's `kid`.
+it was issued from, `userType` Service, its organization, the signing key's `kid`, and `app` when the account
+calls as one.
 
 #### `issue_probe_token`
 
@@ -2677,6 +3485,24 @@ async def verify(challenge_token: str, method_id: str, code: str, remember_devic
 
 Finishes signing in: checks the code, ends the challenge, and starts the session; with `remember_device`, the
 answer also carries the remembered device (`trustedDevice`).
+
+#### `generate_recovery_codes`
+
+```python
+async def generate_recovery_codes(user_id: str, organization_id: str | None) -> dict[str, Any]
+```
+
+A new set of recovery codes, replacing the old: the answer (`codes`, `generatedAt`) is the only time they are
+shown. Only for someone with a second factor (else TWO_FACTOR_METHOD_UNAVAILABLE).
+
+#### `recovery_codes_status`
+
+```python
+async def recovery_codes_status(user_id: str) -> dict[str, Any]
+```
+
+How many of the person's recovery codes are left (`remaining`), and when the set was made (`generatedAt`, None
+if there is no set).
 
 #### `options`
 
@@ -2889,6 +3715,25 @@ Emailed codes (Java: egradx.auth.email-code.*).
 
 ```python
 def __init__(enabled: bool = True, ttl_ms: float = 10 * 60000, max_attempts: int = 5, resend_interval_ms: float = 60000) -> None
+```
+
+### `ImportSettings`
+
+```python
+class ImportSettings
+```
+
+Java: egradx.auth.import.*.
+
+| Field | Type | Default |
+|---|---|---|
+| `max_users` | `int` | `1000` |
+| `set_password_ttl_days` | `float` | `7` |
+
+#### Constructor
+
+```python
+def __init__(max_users: int = 1000, set_password_ttl_days: float = 7) -> None
 ```
 
 ### `InvalidClientException`
@@ -3190,6 +4035,64 @@ class RateLimitSettings
 def __init__(max_failures_per_account: int = 5, max_failures_per_address: int = 100, window_ms: float = 15 * 60000, max_tracked: int = 100000) -> None
 ```
 
+### `SamlAssertion`
+
+```python
+class SamlAssertion
+```
+
+What a checked, signed assertion says: the NameID and every attribute's values as text.
+
+| Field | Type | Default |
+|---|---|---|
+| `name_id` | `str` |  |
+| `attributes` | `dict[str, list[str]]` |  |
+
+#### Constructor
+
+```python
+def __init__(name_id: str, attributes: dict[str, list[str]]) -> None
+```
+
+### `SamlIdentityProviderInfo`
+
+```python
+class SamlIdentityProviderInfo
+```
+
+The organization's identity provider: its entity id, its single sign-on URL and the certificates it signs with.
+
+| Field | Type | Default |
+|---|---|---|
+| `entity_id` | `str` |  |
+| `single_sign_on_url` | `str` |  |
+| `certificates` | `list[x509.Certificate]` |  |
+
+#### Constructor
+
+```python
+def __init__(entity_id: str, single_sign_on_url: str, certificates: list[x509.Certificate]) -> None
+```
+
+### `SamlServiceProviderInfo`
+
+```python
+class SamlServiceProviderInfo
+```
+
+This server as a SAML service provider for one connection.
+
+| Field | Type | Default |
+|---|---|---|
+| `entity_id` | `str` |  |
+| `assertion_consumer_service_url` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(entity_id: str, assertion_consumer_service_url: str) -> None
+```
+
 ### `ServiceAccountSettings`
 
 ```python
@@ -3224,12 +4127,14 @@ A service account calling, with the authorities of its role now.
 | `organization_id` | `str` |  |
 | `key_id` | `str` |  |
 | `authorities` | `frozenset[str]` |  |
+| `app` | `str | None` | `None` |
+| `role_id` | `str | None` | `None` |
 | `label` | `str` |  |
 
 #### Constructor
 
 ```python
-def __init__(account_id: str, name: str, organization_id: str, key_id: str, authorities: frozenset[str]) -> None
+def __init__(account_id: str, name: str, organization_id: str, key_id: str, authorities: frozenset[str], app: str | None = None, role_id: str | None = None) -> None
 ```
 
 ### `ServiceToken`
@@ -3483,6 +4388,35 @@ class SortOrder
 def __init__(property: str, direction: str = 'ASC') -> None
 ```
 
+### `SsoSettings`
+
+```python
+class SsoSettings
+```
+
+As Java's egradx.auth.sso.*. On, it needs `oidc.callback_base_url` and `links.base_url`.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `admin_bypass` | `bool` | `True` |
+| `dns_record_prefix` | `str` | `'_egradx-verification'` |
+| `blocked_domains` | `list[str]` | `field(default_factory=lambda: list(DEFAULT_BLOCKED_DOMAINS))` |
+| `max_connections` | `int` | `5` |
+| `max_domains` | `int` | `20` |
+| `allow_http` | `bool` | `False` |
+| `allow_private_networks` | `bool` | `False` |
+| `secrets` | `EgradxSsoSecrets | None` | `None` |
+| `dns_txt_lookup` | `EgradxDnsTxtLookup | None` | `None` |
+| `saml_service_provider` | `EgradxSamlServiceProvider | None` | `None` |
+| `saml_disabled` | `bool` | `False` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = False, admin_bypass: bool = True, dns_record_prefix: str = '_egradx-verification', blocked_domains: list[str] = (lambda: list(DEFAULT_BLOCKED_DOMAINS))(), max_connections: int = 5, max_domains: int = 20, allow_http: bool = False, allow_private_networks: bool = False, secrets: EgradxSsoSecrets | None = None, dns_txt_lookup: EgradxDnsTxtLookup | None = None, saml_service_provider: EgradxSamlServiceProvider | None = None, saml_disabled: bool = False) -> None
+```
+
 ### `TwoFactorCode`
 
 ```python
@@ -3527,11 +4461,12 @@ Java: egradx.auth.two-factor.*.
 | `resend_interval_ms` | `float` | `60000` |
 | `max_attempts` | `int` | `5` |
 | `remember_device_days` | `float` | `30` |
+| `recovery_codes` | `int` | `10` |
 
 #### Constructor
 
 ```python
-def __init__(enabled: bool = True, methods: tuple[str, ...] = (TOTP, EMAIL, SMS, WHATSAPP), issuer: str = 'EGRADX', challenge_ttl_ms: float = 10 * 60000, code_ttl_ms: float = 10 * 60000, resend_interval_ms: float = 60000, max_attempts: int = 5, remember_device_days: float = 30) -> None
+def __init__(enabled: bool = True, methods: tuple[str, ...] = (TOTP, EMAIL, SMS, WHATSAPP), issuer: str = 'EGRADX', challenge_ttl_ms: float = 10 * 60000, code_ttl_ms: float = 10 * 60000, resend_interval_ms: float = 60000, max_attempts: int = 5, remember_device_days: float = 30, recovery_codes: int = 10) -> None
 ```
 
 ## Functions
@@ -3550,6 +4485,14 @@ def built_in_factories(client: EgradxOidcClient) -> list[SignInProviderFactory]
 
 egradx-auth's own provider types: `oidc`, `google` and `zoho`.
 
+### `canonicalize_networks`
+
+```python
+def canonicalize_networks(networks: Iterable[str | None] | None) -> list[str]
+```
+
+The canonical networks (blank ones skipped, duplicates once, order kept); INVALID_REQUEST for one unreadable.
+
 ### `check_password`
 
 ```python
@@ -3565,6 +4508,22 @@ def current_caller() -> EgradxCaller | None
 ```
 
 The signed-in caller of the current request, as resolved by egradx-auth; None when not signed in.
+
+### `domain_of`
+
+```python
+def domain_of(email: str | None) -> str | None
+```
+
+The lower-cased domain of an email, or None.
+
+### `format_address`
+
+```python
+def format_address(address: bytes) -> str
+```
+
+IPv4 dotted; IPv6 by RFC 5952: lower case, no leading zeros, the longest run of two or more zero groups as ::.
 
 ### `holds`
 
@@ -3583,6 +4542,23 @@ def in_memory_page(items: Sequence[T], request: PageRequest, comparators: dict[s
 Sorts and pages a list in memory, by the fields allowed, ignoring others; as Java's EgradxInMemoryPage, and
 written as Spring Data writes a PageImpl.
 
+### `is_public_address`
+
+```python
+def is_public_address(text: str) -> bool
+```
+
+Whether an address is on the public internet: as Java's EgradxSsoNetworkGuard.isPublic.
+
+### `literal_address`
+
+```python
+def literal_address(text: str | None) -> bytes | None
+```
+
+The bytes of a literal IPv4 or IPv6 address (brackets and a zone allowed; an IPv4-mapped IPv6 address read as the
+IPv4 address it is, as Java's InetAddress does); None for anything else, which is never looked up.
+
 ### `migrate_auth`
 
 ```python
@@ -3592,6 +4568,31 @@ async def migrate_auth(database: str, log: Any = None) -> MigrateResult
 Applies egradx-auth's migrations, into the history table the Java library uses. Run it before the application's
 own: its tables reference egradx_organization. It adopts tables an application created itself.
 
+### `networks_allow`
+
+```python
+def networks_allow(column: str | None, address: str | None) -> bool
+```
+
+Whether `address` may use an account whose column is `column`: with no networks any address passes, even an
+unknown one; otherwise an unknown or unreadable address passes none.
+
+### `networks_from_column`
+
+```python
+def networks_from_column(column: str | None) -> list[str]
+```
+
+As read back from the column: the list, empty for none.
+
+### `networks_to_column`
+
+```python
+def networks_to_column(canonical: list[str] | None) -> str | None
+```
+
+As stored: comma-separated canonical networks; None for none.
+
 ### `normalize_address`
 
 ```python
@@ -3599,6 +4600,15 @@ def normalize_address(enabled: list[str], channel: str, address: str | None) -> 
 ```
 
 Trims, normalizes (a phone number's spaces and punctuation), and checks an address for its channel.
+
+### `normalize_domain`
+
+```python
+def normalize_domain(value: str | None) -> str
+```
+
+A domain name as stored: lower-case, ASCII (an internationalized name in its xn-- form, as Java's IDN.toASCII), no
+trailing dot. VALIDATION when it is not a domain name. As Java's EgradxSsoAdminService.normalizeDomain.
 
 ### `owner_rule`
 
@@ -3610,6 +4620,23 @@ Owner-only, with a permission that overrides it. For action `a`: holding `<type>
 record; else holding `<type>.<a>` allows it for the caller's own records only; anything else is denied.
 `owner_of(id)` (may be async) is who created the record in the caller's organization; None when there is no such
 record (it is then denied).
+
+### `parse_network`
+
+```python
+def parse_network(text: str | None) -> EgradxNetwork
+```
+
+One network, read from `address` or `address/prefix`; INVALID_REQUEST when it is not one.
+
+### `parse_saml_certificates`
+
+```python
+def parse_saml_certificates(pem: str | None) -> list[x509.Certificate]
+```
+
+Reads PEM certificates (one or more BEGIN CERTIFICATE blocks); a bare base64 body, as metadata shows it, is accepted
+too. ValueError when there is none, or one does not parse. As Java's EgradxSamlServiceProvider.parseCertificates.
 
 ### `presenting_device`
 
@@ -3656,17 +4683,29 @@ def sign_in_providers(settings: OidcSettings, links_base_url: str | None, client
 The providers in use: the configured ones, made by the application's factories or else the built-ins, and the
 application's own (`settings.extra_providers`).
 
+### `system_dns_txt_lookup`
+
+```python
+async def system_dns_txt_lookup(name: str) -> list[str]
+```
+
+The system's resolvers, through dnspython (the standard library cannot read TXT records).
+
 ## Constants
 
 | Name | Value |
 |---|---|
+| `APP_KEY` | `re.compile('[a-z][a-z0-9-]{0,63}')` |
 | `AUTH_AUDIT_ACTIONS` | `[EgradxAuditActionDefinition(action, description, entity_type) for action, description, entity_type in (('auth.login', '` |
 | `CONTACT_FORMATS` | `{'email': 'An email address', 'sms': 'A mobile number in international format, e.g. +447700900123', 'whatsapp': 'A mobil` |
 | `DEFAULT_PLATFORM_ADMIN_PASSWORD` | `'change-me-platform-admin'` |
+| `EgradxDnsTxtLookup` | `Callable[[str], Awaitable[list[str]]]` |
 | `OrganizationCreatedListener` | `Callable[[EgradxOrganizationCreated, AsyncConnection], Awaitable[None] \| None]` |
 | `PASSWORD_MAX_LENGTH` | `128` |
 | `PASSWORD_MIN_LENGTH` | `8` |
+| `RECOVERY` | `'recovery'` |
 | `TRUSTED_DEVICE_HEADER` | `'X-Egradx-Trusted-Device'` |
+| `TXT_PREFIX` | `'egradx-domain-verification='` |
 | `account_tokens` | `AccountTokens()` |
 | `argon2_password_encoder` | `Argon2PasswordEncoder()` |
 | `no_attempt_limiter` | `_NoLimit()` |

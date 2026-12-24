@@ -1,6 +1,6 @@
 ---
 title: Assistant knowledge (RAG)
-description: Java and Node. egradx-assistant-knowledge lets the assistant answer from your help pages, records and files — chunked and indexed in PostgreSQL, full text and pgvector, every chunk checked against the person's live access before the model sees it, with citations back to your screens.
+description: Java, Node and Python. egradx-assistant-knowledge lets the assistant answer from your help pages, records and files — chunked and indexed in PostgreSQL, full text and pgvector, every chunk checked against the person's live access before the model sees it, with citations back to your screens.
 ---
 
 <Parity id="assistant.knowledge" />
@@ -16,11 +16,11 @@ The [assistant](/docs/guides/assistant) works from tools: it calls your API as t
 - **Citations:** the turn's server-sent events carry a `citation` for each chunk used, with a link to your own route, so the panel shows where an answer came from.
 - **Kept current** from events, a re-index at start, and an admin endpoint.
 
-It is a Java module of its own, `egradx-assistant-knowledge` (`com.egradx:egradx-assistant-knowledge`), added 2026-12-23, and a Node package, `@babulvaibhav/egradx-assistant-knowledge`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. Node ports the chunker, the gate and the fusion line by line and writes the same chunk table, so Java and Node instances can share it. The rules are `contracts/assistant/README.md` (section 10), pinned by `contracts/test-vectors/assistant-chunker.json` and `assistant-retrieval-gate.json`.
+It is a Java module of its own, `egradx-assistant-knowledge` (`com.egradx:egradx-assistant-knowledge`), added 2026-12-23, a Node package, `@babulvaibhav/egradx-assistant-knowledge`, and a Python package, `egradx-assistant-knowledge` (imported as `egradx.assistant_knowledge`), both added 2026-12-24; all three are in the repository and arrive with the next republish. Node and Python port the chunker, the gate and the fusion line by line and write the same chunk table and vectors, so instances in any of the three languages can share it. The rules are `contracts/assistant/README.md` (section 10), pinned by `contracts/test-vectors/assistant-chunker.json` and `assistant-retrieval-gate.json`.
 
 ## Add it
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -74,6 +74,35 @@ await knowledge.start();                              // vector column, optional
 Calling `createKnowledge` and mounting `knowledgeRoutes` is `enabled`. The options are Java's keys in camelCase (`embedding.provider`, `.model`, `.dimensions`, `.sendDimensions`, `.batchSize`, `.timeout`, `chunk.maxChars`, `candidates`, `devportalDir`, `reindexOnStartup`, `links`, `vector.organizationIndexAt`, `vector.efSearch`, `rowLevelSecurity`, `events.enabled`), durations in milliseconds, with Java's defaults. The help folder is the assistant's `app.helpDir`. An embedding provider of your own goes in `embedder`.
 
 </Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-assistant-knowledge[fastapi]"
+```
+
+```python title="main.py"
+from egradx.assistant import AppSettings, AssistantOptions, EgradxAssistant, migrate_assistant
+from egradx.assistant_knowledge import create_knowledge, migrate_knowledge
+from egradx.assistant_knowledge.fastapi import knowledge_routes
+
+await migrate_assistant(database_url)                 # V1, V4
+await migrate_knowledge(database_url)                 # V2, V3, V5: the same history, either order
+assistant = EgradxAssistant(engine, auth, AssistantOptions(app=AppSettings(help_dir="./help"), ...))
+knowledge = create_knowledge(assistant, engine,
+                             auth=auth,               # auth.access.can(type, id, "read") is the record rule
+                             embedding_provider="openai", embedding_model="text-embedding-3-small",
+                             embedding_dimensions=1536,                     # an example; none: full text
+                             sources=[articles],                            # see Sources
+                             publisher=events.publisher)                    # optional: re-index requests as events
+# give knowledge.event_handlers to egradx-events
+app.include_router(knowledge_routes(assistant, knowledge))   # GET /egradx/assistant/knowledge/status, POST …/reindex
+# in the lifespan:
+await knowledge.start()                               # vector column, optional row policy, background re-index
+```
+
+Calling `create_knowledge` and including `knowledge_routes` is `enabled`; it hands the retriever to the assistant's turns (`assistant.turns.use_retriever`). The keywords are Java's keys in snake case (`embedding_provider`, `embedding_model`, `embedding_dimensions`, `embedding_send_dimensions`, `embedding_batch_size`, `embedding_timeout` in seconds, `embedding_api_version`, `chunk_max_chars`, `candidates`, `devportal_dir`, `reindex_on_startup`, `links_help`, `links_devportal`, `vector_organization_index_at`, `vector_ef_search`, `row_level_security_enabled`, `row_level_security_setting_name`, `events_enabled`), with Java's defaults. The help folder is the assistant's `AppSettings.help_dir`. An embedding provider of your own goes in `embedder`.
+
+</Tab>
 </Languages>
 
 **pgvector is optional, like Redis.** At start the module tries `CREATE EXTENSION vector`. When the server doesn't have it, or the database user may not create it, the log says what to run, and retrieval stays full text. Installing pgvector later needs no new migration: the next start picks it up.
@@ -84,9 +113,9 @@ An organization turns retrieval on in its assistant settings, `PUT /egradx/assis
 
 **Help pages** are Markdown files in `egradx.assistant.app.help-dir` (a folder, or `classpath:`). Front matter may give a `title:` and an `authority:` list; a page with authorities is retrieved only for people holding all of them. Citations link to `egradx.assistant.knowledge.links.help` (`/help/{id}`). **Portal pages** (`egradx.assistant.knowledge.devportal-dir`) are indexed the same way, app-wide; they have no link unless you set `links.devportal`, since citations only link inside the app.
 
-**Records** come from an `EgradxKnowledgeSource` of kind `record` (a bean in Java, an object in `sources` in Node), one per set of record types:
+**Records** come from an `EgradxKnowledgeSource` of kind `record` (a bean in Java, an object in `sources` in Node and Python), one per set of record types:
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="ArticleKnowledge.java"
@@ -123,6 +152,31 @@ export const articles: EgradxKnowledgeSource = {
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="article_knowledge.py"
+from egradx.assistant_knowledge import EgradxKnowledgeDocument
+
+class ArticleKnowledge:
+    kind = "record"
+    types = ("kb_article",)
+
+    async def load(self, org, type_, id_):
+        a = await article_repo.find(org, id_)
+        return a and EgradxKnowledgeDocument.of(a.title, a.markdown)
+
+    async def ids(self, org, type_):
+        return await article_repo.ids(org)
+
+    def href(self, type_, id_):
+        return f"/kb/{id_}"
+
+articles = ArticleKnowledge()
+```
+
+Each method may be plain or `async`.
+
+</Tab>
 </Languages>
 
 - `load` gives the text now, or empty when the record is gone (its chunks are then removed).
@@ -139,12 +193,13 @@ export const articles: EgradxKnowledgeSource = {
 | Start (`egradx.assistant.knowledge.reindex-on-startup`, `true`) | in the background: help and portal pages, and every organization's opted-in records and files |
 | `egradx.assistant.knowledge.record.changed.v1` | loads the record again through its source; gone or not opted in: its chunks go |
 | `egradx.assistant.knowledge.record.deleted.v1` | removes the record's chunks |
+| `egradx.files.file.stored.v1`, `egradx.files.file.deleted.v1` | from [file storage](/docs/guides/files)'s file events (all three languages since 2026-12-24): loads a stored file of an opted-in purpose through its source, or removes a deleted one's chunks |
 | `egradx.assistant.knowledge.reindex.v1` | a scope (`help`, `devportal`, `files`, `records`, `all`) for one organization or the whole app |
 | `POST /egradx/assistant/knowledge/reindex` `{"scope": "files" \| "records" \| "all"}` | the caller's organization, answered 202 (`egradx.assistant.manage`) |
 
-Publish the record events after commit, with egradx-platform-events (Java) or egradx-events (Node):
+Publish the record events after commit, with egradx-platform-events (Java) or egradx-events (Node and Python):
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java
@@ -160,6 +215,16 @@ import { recordChanged, recordDeleted } from '@babulvaibhav/egradx-assistant-kno
 
 await recordChanged(events, orgId, 'kb_article', article.id);
 await recordDeleted(events, orgId, 'kb_article', article.id);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.assistant_knowledge import record_changed, record_deleted
+
+await record_changed(events, org_id, "kb_article", str(article.id))
+await record_deleted(events, org_id, "kb_article", str(article.id))
 ```
 
 </Tab>
@@ -204,17 +269,17 @@ Also `egradx.assistant.app.help-dir` and `egradx.assistant.limits.retrieved-chun
 ## Guarantees and limits
 
 - **No new error codes, permissions or audit actions.** Re-index and status need `egradx.assistant.manage`; a bad scope is 400 `INVALID_REQUEST`.
-- **Not yet:** a text extractor for files (a file source returns text itself); egradx-file-storage publishing `egradx.files.file.stored.v1`, so file knowledge goes through your source and a re-index; one embedding model per organization; Python.
+- **Not yet:** a text extractor for files (a file source returns text itself); one embedding model per organization.
 
 ## Differences between languages
 
-- **Turning it on:** Java with `egradx.assistant.knowledge.enabled`; Node by calling `migrateKnowledge` and `createKnowledge`, mounting `knowledgeRoutes` and calling `knowledge.start()`. Events reach the indexer only when you pass `knowledge.eventHandlers` to egradx-events.
-- **Embeddings:** Java calls the model through Spring AI's OpenAI module; Node calls the same OpenAI-style and Azure endpoints with plain `fetch` (two retries on 429 and 5xx), and writes the same float4 values. Node's embedding client has been checked against a stand-in server only, not a live OpenAI or Azure account.
-- **Durations** are milliseconds in Node (`embedding.timeout`).
-- **Status and the re-index queue are per process** in Node: with several instances, a re-index runs on the instance that received the request.
-- **Python** has no port yet; it follows later, on the same tables and vectors.
+- **Turning it on:** Java with `egradx.assistant.knowledge.enabled`; Node by calling `migrateKnowledge` and `createKnowledge`, mounting `knowledgeRoutes` and calling `knowledge.start()`; Python the same in snake case (`migrate_knowledge`, `create_knowledge`, `knowledge_routes`, `await knowledge.start()`). Events reach the indexer only when you pass `knowledge.eventHandlers` (Python `knowledge.event_handlers`) to egradx-events.
+- **Embeddings:** Java calls the model through Spring AI's OpenAI module; Node calls the same OpenAI-style and Azure endpoints with plain `fetch`, Python with httpx (both two retries on 429 and 5xx), and both write the same float4 values. The Node and Python embedding clients have been checked against a stand-in server only, not a live OpenAI or Azure account.
+- **Durations** are milliseconds in Node and seconds in Python (`embedding.timeout`).
+- **Status and the re-index queue are per process** in Node and Python: with several instances, a re-index runs on the instance that received the request.
+- **Help pages in Python** come from a folder or a `file:` URL only (there is no classpath).
 
 ## See also
 
-- [Recipe: let the assistant answer from your records](/docs/recipes/let-the-assistant-answer-from-your-records) · [Node API](/docs/reference/node/egradx-assistant-knowledge)
+- [Recipe: let the assistant answer from your records](/docs/recipes/let-the-assistant-answer-from-your-records) · [Node API](/docs/reference/node/egradx-assistant-knowledge) · [Python API](/docs/reference/python/egradx-assistant-knowledge)
 - [The assistant](/docs/guides/assistant) · [Assistant MCP server](/docs/guides/assistant-mcp) · [Search](/docs/guides/search) · [HTTP: assistant](/docs/reference/http/assistant)

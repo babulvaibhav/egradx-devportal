@@ -37,7 +37,7 @@ egradx:
     fanout: auto           # Redis when egradx-redis is set up, else this instance only
 ```
 
-It reads the caller from egradx-auth (or, in client mode, the identity service's caller). With `fanout: database` its table `egradx_realtime_event` is migrated before yours (history table `egradx_realtime_schema_history`).
+It reads the caller from egradx-auth, or, in [client mode](/docs/guides/app-services), the identity service's caller (`EgradxClientCaller`), with no resolver to write. Since 2026-12-24 a platform service in client mode may leave egradx-auth out entirely: realtime needs only egradx-auth-api and egradx-web-security, both optional; an `EgradxRealtimeCallerResolver` bean of yours still wins. With `fanout: database` its table `egradx_realtime_event` is migrated before yours (history table `egradx_realtime_schema_history`).
 
 </Tab>
 <Tab value="Node">
@@ -300,7 +300,7 @@ Metrics: `egradx.realtime.connections`, `egradx.realtime.delivery.lag` and `egra
 - **Redis:** Java uses egradx-redis's connection; Node takes your node-redis client (`redis: { client }`) and Python your `redis.asyncio.Redis` (`redis=`), each opening its own subscription. Without a client, `auto` means `local`.
 - **Database fan-out:** Node takes a pg Pool or Client, or a PrismaClient (call `migrateRealtime` yourself with Prisma); Python your SQLAlchemy `AsyncEngine`.
 - **Event data JSON:** Node writes `1.0` as `1` and dates with three fraction digits; Java and Python keep `1.0`. Frames and the Redis message are byte-identical in all three.
-- **Client mode:** Java's default caller also reads the identity service's caller; Node and Python read the request context's user.
+- **Client mode:** works in all three with no resolver to write. Java's default resolver reads egradx-auth's principal, else client mode's `EgradxClientCaller`; Node and Python read the request context's user, which egradx-security's client mode fills (`createClientMode(...).authenticate()`, `EgradxClientMode.authenticator`). Client mode has no username, so topics keyed by username need a resolver of your own.
 - **Metrics:** the same names; Python's lag timer is in seconds.
 
 ## See also

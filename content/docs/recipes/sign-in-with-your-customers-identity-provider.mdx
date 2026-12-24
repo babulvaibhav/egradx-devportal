@@ -1,13 +1,16 @@
 ---
 title: Sign in with your customer's identity provider
-description: Java. A customer's people sign in with their company's Microsoft Entra ID — an OIDC connection for their organization, their email domain proved by DNS, groups mapped to roles, and SSO required.
+description: Java, Node and Python. A customer's people sign in with their company's Microsoft Entra ID — an OIDC connection for their organization, their email domain proved by DNS, groups mapped to roles, and SSO required.
 ---
 
 <Parity id="identity.sso" />
 
-Example Ltd uses Microsoft Entra ID and wants every `@example.com` person to sign in to your application with it, landing in the right role, and nobody to use a password any more. [Single sign-on per organization](/docs/guides/single-sign-on) does it, set up by Example Ltd's own administrator. It is in `egradx-auth` (Java, added 2026-12-23).
+Example Ltd uses Microsoft Entra ID and wants every `@example.com` person to sign in to your application with it, landing in the right role, and nobody to use a password any more. [Single sign-on per organization](/docs/guides/single-sign-on) does it, set up by Example Ltd's own administrator. It is in `egradx-auth` (Java, added 2026-12-23; Node and Python, added 2026-12-24); the steps after the first are the same calls in all three.
 
 ## 1. Turn it on, once for the application
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -20,7 +23,25 @@ egradx:
       base-url: https://ops.example.com
 ```
 
-The keys passphrase (`egradx.security.crypto.passphrase`) must be set too; it seals the client secrets when [egradx-secrets](/docs/guides/secrets) is not in the application.
+</Tab>
+<Tab value="Node">
+
+```ts
+createAuth({ /* … */ sso: { enabled: true }, oidc: { callbackBaseUrl: 'https://ops.example.com/api' }, links: { baseUrl: 'https://ops.example.com' } });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+AuthOptions(..., sso=SsoSettings(enabled=True), oidc=OidcSettings(callback_base_url="https://ops.example.com/api"),
+            links=LinkSettings(base_url="https://ops.example.com"))
+```
+
+</Tab>
+</Languages>
+
+The keys passphrase (`egradx.security.crypto.passphrase`; Node `passphrase`, Python `keystore_passphrase`) must be set too; it seals the client secrets when [egradx-secrets](/docs/guides/secrets) is not in the application.
 
 ## 2. The organization's administrator adds the connection
 

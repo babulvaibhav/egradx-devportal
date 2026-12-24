@@ -101,7 +101,7 @@ Flyway's checksum: CRC32 over each line's UTF-8 bytes, without line terminators,
 ### `migrate`
 
 ```python
-def migrate(database: str | psycopg.Connection, location: str | Path, table: str, baseline_version: Callable[[psycopg.Connection], int] | None = None, baseline_description: str | Callable[[int], str] | None = None, log: Log | None = None, include: Callable[[Migration], bool] | None = None) -> MigrateResult
+def migrate(database: str | psycopg.Connection, location: str | Path, table: str, baseline_version: Callable[[psycopg.Connection], int] | None = None, baseline_description: str | Callable[[int], str] | None = None, log: Log | None = None, include: Callable[[Migration], bool] | None = None, out_of_order: bool = False) -> MigrateResult
 ```
 
 Applies the migrations in `location` that `table` doesn't list yet, in version order.
@@ -113,7 +113,10 @@ are at, so only later migrations run. Default 0 (apply everything). A capability
 applications once created themselves (egradx-auth) passes a function that detects the version.
 `baseline_description`: what the baseline row says; may depend on the version detected.
 `include`: which of the folder's migrations this library owns (all by default), when it shares a contract folder
-with another library, as egradx-assistant takes only V1 of contracts/db/postgresql/assistant.
+with another library, as egradx-assistant takes only V1 and V4 of contracts/db/postgresql/assistant.
+`out_of_order`: Flyway's outOfOrder: a migration below the version already applied is applied too, instead of
+failing. For a capability whose migrations come from several packages into one history (egradx-assistant V1, V4 and
+egradx-assistant-knowledge V2, V3, V5), so they can be added in either order. Default False.
 
 ### `migrate_async`
 

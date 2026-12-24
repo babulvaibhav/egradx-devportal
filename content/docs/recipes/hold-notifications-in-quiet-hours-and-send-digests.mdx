@@ -1,13 +1,16 @@
 ---
 title: Hold notifications in quiet hours and send digests
-description: Java. Alarm-cleared messages wait for the end of each person's quiet hours and arrive as one hourly digest, while critical alarms still go out at once.
+description: Java, Node and Python. Alarm-cleared messages wait for the end of each person's quiet hours and arrive as one hourly digest, while critical alarms still go out at once.
 ---
 
 <Parity id="notifications.delivery-timing" />
 
-A building-management app sends an SMS for every alarm that clears. At 3 a.m. that wakes people for nothing, and by day it is dozens of texts. Each person should choose quiet hours and a digest; a fire alarm must still get through. [Quiet hours and digests](/docs/guides/notifications#quiet-hours-and-digests-java) in `egradx-notification` (Java, added 2026-12-23) do it.
+A building-management app sends an SMS for every alarm that clears. At 3 a.m. that wakes people for nothing, and by day it is dozens of texts. Each person should choose quiet hours and a digest; a fire alarm must still get through. [Quiet hours and digests](/docs/guides/notifications#quiet-hours-and-digests) in `egradx-notification` (Java, added 2026-12-23; Node and Python, added 2026-12-24; all arriving with the next republish) do it.
 
 ## 1. Turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -20,7 +23,36 @@ egradx:
       daily-digest-at: "08:00"
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="egradx.ts"
+const egradx = await createEgradx({ prisma, notifications: {
+  types: [alarmCleared, alarmRaised],
+  deliveryTiming: { enabled: true, defaultTimeZone: 'Asia/Kolkata', dailyDigestAt: '08:00' },
+} });
+// The digest job must be registered, or held digests never leave:
+const scheduler = createScheduler({ prisma, jobs: [notificationDigestsJob(egradx.notifications)] });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="app.py"
+sdk = EgradxSdk(engine, SdkOptions(notifications=NotificationsOptions(
+    types=[alarm_cleared, alarm_raised],
+    delivery_timing=DeliveryTimingSettings(enabled=True, default_time_zone="Asia/Kolkata", daily_digest_at="08:00"))))
+# The digest job must be registered, or held digests never leave:
+scheduler = create_scheduler(engine, jobs=[notification_digests_job(sdk.notifications)])
+```
+
+</Tab>
+</Languages>
+
 ## 2. Say which messages may wait
+
+<Languages>
+<Tab value="Java">
 
 ```java title="AlarmNotifications.java"
 @Bean
@@ -34,9 +66,37 @@ EgradxNotificationType alarmCleared() {
 }
 ```
 
-Every send of that type now respects the person's settings. For a type that only sometimes may wait, leave it plain and add `.respectDeliverySettings()` to those sends.
+</Tab>
+<Tab value="Node">
+
+```ts title="alarm-types.ts"
+export const alarmCleared = EgradxNotificationType.builder('facilitq.alarm.cleared')
+  .description('An alarm cleared').requires('site', 'point')
+  .holdDuringQuietHours()     // waits for the end of quiet hours
+  .allowDigest()              // may be gathered into a digest
+  .build();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="alarm_types.py"
+alarm_cleared = (EgradxNotificationType.builder("facilitq.alarm.cleared")
+                 .description("An alarm cleared").requires("site", "point")
+                 .hold_during_quiet_hours()   # waits for the end of quiet hours
+                 .allow_digest()              # may be gathered into a digest
+                 .build())
+```
+
+</Tab>
+</Languages>
+
+Every send of that type now respects the person's settings. For a type that only sometimes may wait, leave it plain and add `.respectDeliverySettings()` (Python `.respect_delivery_settings()`) to those sends.
 
 ## 3. Send as usual, and keep critical alarms urgent
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Alarms.java"
 EgradxSendReceipt receipt = messenger.send(EgradxMessageRequest.on(EgradxChannel.SMS)
@@ -53,6 +113,37 @@ messenger.send(EgradxMessageRequest.on(EgradxChannel.SMS)
     .priority(EgradxPriority.CRITICAL)        // never held, never digested
     .build());
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="alarms.ts"
+const receipt = await egradx.notifications.messenger.send(EgradxMessageRequest.on('sms')
+  .organization(orgId).template('facilitq.alarm.cleared', { site, point }).toUsers(...engineerIds).build());
+// receipt.held, receipt.digested: who gets it later
+
+await egradx.notifications.messenger.send(EgradxMessageRequest.on('sms')
+  .organization(orgId).template('facilitq.alarm.raised', { site, point }).toUsers(...engineerIds)
+  .priority('CRITICAL')                       // never held, never digested
+  .build());
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="alarms.py"
+receipt = await sdk.notifications.messenger.send(EgradxMessageRequest.on("sms")
+    .organization(org_id).template("facilitq.alarm.cleared", {"site": site, "point": point}).to_users(*engineer_ids).build())
+# receipt.held, receipt.digested: who gets it later
+
+await sdk.notifications.messenger.send(EgradxMessageRequest.on("sms")
+    .organization(org_id).template("facilitq.alarm.raised", {"site": site, "point": point}).to_users(*engineer_ids)
+    .priority("CRITICAL")                     # never held, never digested
+    .build())
+```
+
+</Tab>
+</Languages>
 
 Held messages are in the delivery log at once, with their first attempt at the end of quiet hours. Sends to addresses, bulk sends and in-app notices are never held.
 
@@ -78,5 +169,6 @@ Each hour (or at the daily time), the job sends one message per person and chann
 ## Rules
 
 - Never hold sign-in codes, password resets or anything a person is waiting for: leave those types plain.
-- Use `EgradxPriority.CRITICAL` for what must wake someone, not a second channel.
+- Use `CRITICAL` priority for what must wake someone, not a second channel.
 - Never queue messages for later in your own table or timer; the library holds them in its outbox.
+- In Node and Python, register `notificationDigestsJob` / `notification_digests_job` with egradx-scheduler: nothing else releases digests.

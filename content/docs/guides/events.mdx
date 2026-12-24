@@ -1,6 +1,6 @@
 ---
 title: Events between services
-description: Tell other services what happened — CloudEvents written with your change through an outbox, handled once per handler, in-process, over RabbitMQ or over Kafka by configuration.
+description: Tell other services what happened — CloudEvents written with your change through an outbox, handled once per handler, in-process, over RabbitMQ or over Kafka by configuration, kept in order per key, replayable, and subscribable at run time.
 ---
 
 <Parity id="events.outbox" />
@@ -110,7 +110,7 @@ Code doesn't change between them: set the transport.
 | Kafka | `spring-kafka` + `egradx.events.kafka.bootstrap-servers` | `@confluentinc/kafka-javascript` + `EGRADX_EVENTS_KAFKA_BROKERS` | `egradx-events[kafka]` + `EGRADX_EVENTS_KAFKA_BROKERS` |
 | Source (who publishes) | `spring.application.name` | `source` (required) | `source` (required) |
 
-RabbitMQ: a topic exchange `egradx.events`, routed by type; a quorum queue `egradx.events.<source>` per service, shared by its instances. Kafka: one topic per type, keyed by the subject (in Java, by the [ordering key](#ordering)); the consumer group is the source. In-process with two **different** services on one database loses events: a service without the handler can relay and mark them sent. Use a broker once services differ.
+RabbitMQ: a topic exchange `egradx.events`, routed by type; a quorum queue `egradx.events.<source>` per service, shared by its instances. Kafka: one topic per type, keyed by the [ordering key](#ordering) (the subject unless you give another); the consumer group is the source. In-process with two **different** services on one database loses events: a service without the handler can relay and mark them sent. Use a broker once services differ.
 
 ## Starting it (Node and Python)
 
@@ -120,9 +120,10 @@ Java starts everything when the package is on the classpath. Node and Python sta
 
 <Parity id="events.ordering" />
 
-**Node and Python promise no order.** Relays retry later and several run at once; Kafka keeps one subject's events of one type in order, no more. Where order matters there, put a sequence number in `data` and let the handler ignore or reconcile an older event.
+**One key's events arrive in order**, in all three languages (Java since 2026-12-22, Node and Python since 2026-12-24; they arrive with the next republish). An event's **ordering key** is its subject, unless you publish it with another. Use the aggregate's id, such as an order or a device, so one aggregate's events arrive in the order they were published:
 
-**Java keeps one key's events in order** (added 2026-12-22; arrives with the next republish). An event's **ordering key** is its subject, unless you publish it with another. Use the aggregate's id, such as an order or a device, so one aggregate's events arrive in the order they were published:
+<Languages>
+<Tab value="Java">
 
 ```java title="ReadingService.java"
 // Ordered by the device, not by the reading the event is about.
@@ -130,21 +131,48 @@ events.publish("acme.telemetry.reading.recorded.v1", reading.id().toString(), or
     reading.deviceId().toString(), new ReadingRecorded(reading.id(), reading.value()));
 ```
 
-| Where | Order kept | Setting |
-|---|---|---|
-| Outbox relay, in-process | per key, across types | `egradx.events.relay.ordered: true` (the default); `false` sends in any order, for the most throughput |
-| Kafka | per key, **within one type** (one topic per type) | nothing: the record key is the ordering key |
-| RabbitMQ | none by default; per key, across types, with partitions | `egradx.events.rabbitmq.partitions: 8` (1 to 64) |
+</Tab>
+<Tab value="Node">
+
+```ts title="readings.ts"
+// Ordered by the device, not by the reading the event is about.
+await events.publish('acme.telemetry.reading.recorded.v1', { readingId, value },
+  { subject: readingId, organizationId, orderingKey: deviceId });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="readings.py"
+# Ordered by the device, not by the reading the event is about.
+await events.publish("acme.telemetry.reading.recorded.v1", {"readingId": reading_id, "value": value},
+                     subject=reading_id, organization_id=org_id, ordering_key=device_id)
+```
+
+</Tab>
+</Languages>
+
+| Where | Order kept | Java | Node / Python |
+|---|---|---|---|
+| Outbox relay, in-process | per key, across types | `egradx.events.relay.ordered: true` (the default); `false` sends in any order, for the most throughput | `relay: { ordered }` / `RelaySettings(ordered=…)`, or `EGRADX_EVENTS_RELAY_ORDERED` |
+| Kafka | per key, **within one type** (one topic per type) | nothing: the record key is the ordering key | the same |
+| RabbitMQ | none by default; per key, across types, with partitions | `egradx.events.rabbitmq.partitions: 8` (1 to 64) | `rabbitmq: { partitions: 8 }` / `rabbitmq={"partitions": 8}`, or `EGRADX_EVENTS_RABBITMQ_PARTITIONS` |
 
 - **A failing event holds back its key** until it is sent or marked dead. A dead event holds back nothing, so one bad event can't stop an aggregate for ever.
-- **RabbitMQ partitions** are queues `<queue>.p0` to `<queue>.p<N-1>`, each with a single active consumer and prefetch 1. They spread work over threads; other instances are standbys. For ordered work over many instances, use Kafka. Turning partitions on or changing their number changes the broker's queues: do it in a release of its own, with the old queues drained.
+- **RabbitMQ partitions** are queues `<queue>.p0` to `<queue>.p<N-1>`, each with a single active consumer and prefetch 1, fed by the `x-egradx-shard` header every SDK writes. They spread work over threads; other instances are standbys. For ordered work over many instances, use Kafka. Turning partitions on or changing their number changes the broker's queues: do it in a release of its own, with the old queues drained.
+- **Kafka records** carry the ordering key (else the event id) as their key and a `content-type: application/cloudevents+json` header, in every language.
 - Events without a key are in no order. There is no order between events of different services.
 
-The rules are `contracts/events/README.md` (section 3) and `contracts/test-vectors/events-ordering.json`. See [keep events in order per key](/docs/recipes/keep-events-in-order-per-key).
+The rules are `contracts/events/README.md` (section 3) and `contracts/test-vectors/events-ordering.json`, which all three SDKs pass. See [keep events in order per key](/docs/recipes/keep-events-in-order-per-key).
 
-## Kafka security (Java)
+## Kafka security
 
-Java connects to Kafka over TLS, mutual TLS or SASL (added 2026-12-22; arrives with the next republish). One setting is usually enough: the protocol follows from what you set.
+<Parity id="events.kafka" />
+
+The Kafka transport connects over TLS, mutual TLS or SASL (PLAIN, SCRAM) in all three languages (Java since 2026-12-22, Node and Python since 2026-12-24; they arrive with the next republish). One setting is usually enough: the protocol follows from what you set.
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -161,21 +189,59 @@ egradx:
         trust-store-type: PEM
 ```
 
-- **Protocol:** `kafka.security-protocol` defaults to `SASL_SSL` when a SASL mechanism is set, `SSL` when a trust or key store is set, else `PLAINTEXT`.
-- **Mutual TLS:** `ssl.key-store-location`, `ssl.key-store-password`, `ssl.key-store-type`, `ssl.key-password`.
-- **Anything else** (another SASL mechanism, `ssl.truststore.certificates`): `kafka.properties.*`, by Kafka's own names, applied last.
+</Tab>
+<Tab value="Node">
+
+```ts title="events.ts"
+const events = createEvents({
+  prisma, source: 'billing', transport: 'kafka',
+  kafka: {
+    brokers: ['kafka-1.internal:9093'],
+    security: {
+      sasl: { mechanism: 'SCRAM-SHA-512', username: 'billing', password: process.env.KAFKA_PASSWORD },
+      ssl: { trustStoreLocation: '/etc/egradx/kafka-ca.pem' },
+    },
+  },
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="events.py"
+from egradx.events import EgradxEvents, KafkaSasl, KafkaSecurity, KafkaSsl
+
+events = EgradxEvents(engine, source="billing", transport="kafka", kafka={
+    "bootstrap_servers": ["kafka-1.internal:9093"],
+    "security": KafkaSecurity(
+        sasl=KafkaSasl(mechanism="SCRAM-SHA-512", username="billing", password=os.environ["KAFKA_PASSWORD"]),
+        ssl=KafkaSsl(trust_store_location="/etc/egradx/kafka-ca.pem")),
+})
+```
+
+</Tab>
+</Languages>
+
+- **Protocol:** the security protocol (Java `kafka.security-protocol`, Node `securityProtocol`, Python `security_protocol`) defaults to `SASL_SSL` when a SASL mechanism is set, `SSL` when a trust or key store is set, else `PLAINTEXT`.
+- **Mutual TLS:** the key store's location, password and type, and the key's password (Java `ssl.key-store-*`, Node `ssl.keyStoreLocation`…, Python `KafkaSsl(key_store_location=…)`).
+- **Store formats:** Java reads JKS, PKCS12 and PEM. Node (librdkafka) takes a PEM trust store and a PKCS12 or PEM key store; Python (Python's `ssl`) takes PEM for both. A store a client can't read stops start-up with the command to convert it.
+- **Anything else:** `properties`, applied last, in each client's own names: Kafka's in Java (`kafka.properties.*`), librdkafka's in Node, aiokafka's arguments in Python.
+- **Environment:** Node and Python also read `EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL`, `EGRADX_EVENTS_KAFKA_SSL_*` and `EGRADX_EVENTS_KAFKA_SASL_*`.
 - Store locations are file paths, not the classpath. Passwords come from the environment and are never logged. A setting that can't work, such as SASL without credentials, stops start-up and names the setting to fix.
 
-## Replay (Java)
+## Replay
 
 <Parity id="events.replay" />
 
-Java can run one of your handlers again on events it has already stored (added 2026-12-22; arrives with the next republish). Use it after fixing a handler that did the wrong thing, or to fill a new read model.
+You can run one of your handlers again on events already stored, in all three languages (Java since 2026-12-22, Node and Python since 2026-12-24; they arrive with the next republish). Use it after fixing a handler that did the wrong thing, or to fill a new read model.
 
-- **What is stored:** the events this application published (sent outbox rows), and the events it received from other services over a broker (`egradx_event_received`), for `egradx.events.replay.retention` (7 days).
+- **What is stored:** the events this application published (sent outbox rows), and the events it received from other services over a broker (`egradx_event_received`), for the replay retention (7 days).
 - **What a replay reaches:** the one handler you name, in this application only. Other handlers and other services see nothing again.
-- **How it runs:** in time order, each event in the handler's own transaction, past the inbox. `EgradxEventDispatcher.isReplay()` is true while it runs, so the handler can skip what must happen once, such as sending an email. When the handler fails on an event, the later events of the same ordering key in that call are skipped and reported.
-- **How to call it:** `POST /egradx/events/replay` with `handler`, `from` and `to`, optionally `types`, `organizationId`, `limit` (500, at most 5000), `dryRun`, and `after` set to the previous answer's `next` to continue. `GET /egradx/events/replay/handlers` lists the handlers. Both need `egradx.events.replay`, which only the platform organization's roles can hold. In code, call `EgradxEventReplay.replay(request, requestedBy)`.
+- **How it runs:** in time order, each event in the handler's own transaction, past the inbox. `isReplay()` is true while it runs, so the handler can skip what must happen once, such as sending an email. When the handler fails on an event, the later events of the same ordering key in that call are skipped and reported.
+- **How to call it:** `POST /egradx/events/replay` with `handler`, `from` and `to`, optionally `types`, `organizationId`, `limit` (500, at most 5000), `dryRun`, and `after` set to the previous answer's `next` to continue. `GET /egradx/events/replay/handlers` lists the handlers. Both need `egradx.events.replay`, which only the platform organization's roles can hold, and the routes belong to the licence feature `egradx.events.replay`: a licence that should allow them must list it.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="WelcomeEmailHandler.java"
 public void handle(EgradxEvent event) {
@@ -186,7 +252,107 @@ public void handle(EgradxEvent event) {
 }
 ```
 
-For very high volumes, turn off keeping received events with `egradx.events.replay.store-received: false`, or leave out some types with `egradx.events.replay.exclude-types`. See [replay events to a handler](/docs/recipes/replay-events-to-a-handler) and [HTTP: events replay](/docs/reference/http/events).
+The endpoints come with the module while `egradx.events.replay.enabled` is on; in code, call `EgradxEventReplay.replay(request, requestedBy)`. The licence feature is declared by `EgradxEventsLicensing`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+import { createEvents, eventsAuthorityContributor, isReplay } from '@babulvaibhav/egradx-events';
+import { eventsReplayRoutes } from '@babulvaibhav/egradx-events/express';
+
+const handler = { type: 'acme.user.created.v1', name: 'welcome-email', handle: async (event, tx) => {
+  await projection.apply(event, tx);           // safe to run again
+  if (!isReplay()) await mail.sendWelcome(event); // once only
+} };
+const events = createEvents({ prisma, source: 'accounts', handlers: [handler] });
+// add eventsAuthorityContributor to egradx-auth's contributors, and events.licenseCatalog() to egradx-licensing
+if (events.replay) api.use(eventsReplayRoutes(events.replay));
+```
+
+Settings: `replay: { enabled, retentionMs, storeReceived, excludeTypes, defaultLimit, maxLimit }`, or `EGRADX_EVENTS_REPLAY_ENABLED` and `EGRADX_EVENTS_REPLAY_STORE_RECEIVED`. `events.replay` is undefined when replay is off. The routes need `express` (an optional peer dependency).
+
+</Tab>
+<Tab value="Python">
+
+```python title="app.py"
+from egradx.events import EgradxEvents, event_handler, events_authority_contributor, is_replay
+from egradx.events.fastapi import events_replay_routes
+
+async def welcome(event, connection):
+    await projection.apply(event, connection)  # safe to run again
+    if not is_replay():
+        await mail.send_welcome(event)         # once only
+
+events = EgradxEvents(engine, source="accounts", handlers=[event_handler("acme.user.created.v1", "welcome-email", welcome)])
+auth.contribute(events_authority_contributor())   # and events.license_catalog() to egradx-licensing
+if events.replay:
+    app.include_router(events_replay_routes(events.replay))
+```
+
+Settings: `replay=ReplaySettings(enabled, retention, store_received, exclude_types, default_limit, max_limit)` (seconds), or `EGRADX_EVENTS_REPLAY_ENABLED` and `EGRADX_EVENTS_REPLAY_STORE_RECEIVED`. The routes need the `egradx-events[fastapi]` extra.
+
+</Tab>
+</Languages>
+
+For very high volumes, turn off keeping received events (Java `egradx.events.replay.store-received: false`, Node `storeReceived: false`, Python `store_received=False`), or leave out some types (`exclude-types` / `excludeTypes` / `exclude_types`). The in-process transport keeps no received events: its events are the outbox's own. Webhooks in all three languages read the same replay flag, so a replayed event is queued again as a redelivery. See [replay events to a handler](/docs/recipes/replay-events-to-a-handler) and [HTTP: events replay](/docs/reference/http/events).
+
+## Subscribing at run time
+
+A handler can be subscribed to a type, or a pattern of types, while the application runs, and unsubscribed again: for a service that learns at run time which events it needs, such as from app manifests published while the platform runs. Added 2026-12-24 in all three languages (in the repository; arrives with the next republish). The wire format, routing keys and queues don't change: a subscription only adds or removes what this service receives.
+
+<Languages>
+<Tab value="Java">
+
+```java title="ConnectionsIntake.java"
+EgradxEventSubscription subscription = dispatcher.subscribe(
+    EgradxEventHandler.of("acme.order.*.v1", "connections.flow", flow::receive));
+// later
+subscription.close();                          // or dispatcher.unsubscribe("acme.order.*.v1", "connections.flow")
+```
+
+`EgradxEventDispatcher` is a bean; `onSubscriptionsChanged(listener)` tells a transport of your own about changes. `EgradxEventTypePattern` checks and compiles patterns.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="intake.ts"
+const subscription = await events.dispatcher.subscribe({
+  type: 'acme.order.*.v1', name: 'connections.flow',
+  handle: async (event, tx) => flow.receive(event, tx),
+});
+// later
+await subscription.close();                    // or events.dispatcher.unsubscribe('acme.order.*.v1', 'connections.flow')
+```
+
+`eventTypeMatches(pattern, type)` and `checkEventTypePattern` are exported for your own checks.
+
+</Tab>
+<Tab value="Python">
+
+```python title="intake.py"
+from egradx.events import event_handler
+
+subscription = await events.dispatcher.subscribe(
+    event_handler("acme.order.*.v1", "connections.flow", flow.receive))
+# later
+await subscription.close()                     # or await events.dispatcher.unsubscribe("acme.order.*.v1", "connections.flow")
+```
+
+`event_type_matches(pattern, type_)` and `check_event_type_pattern` are exported for your own checks.
+
+</Tab>
+</Languages>
+
+- **Patterns** are RabbitMQ topic patterns: dot-separated words, `*` for exactly one word, `#` for zero or more. `acme.order.*.v1` matches `acme.order.shipped.v1`; `acme.#` matches every `acme` type. A pattern without `*` or `#` must be a valid type. Words are lower case, so a Kafka `.DLT` topic is never matched.
+- **What each transport does:** in-process, nothing (the dispatcher matches each event); RabbitMQ binds the type or pattern on the service's queue (or its partitions exchange), and binds it again on every new connection; Kafka resubscribes the consumer in the same group, keeping its offsets, with one regular expression once there is a pattern.
+- **Service-wide on RabbitMQ:** the binding belongs to the queue every instance of the service shares. Unsubscribing on one instance stops the type for all of them: register the same subscriptions on every instance.
+- **Kafka reads a new topic from its earliest record**, so a new subscription may receive older events of its type; topics created later that match a pattern are found at the next metadata refresh (5 minutes by default).
+- **Restarts:** subscriptions last while the application runs. Subscribe again at start-up, best before the transport starts (`events.start()` in Node and Python). A RabbitMQ binding the application no longer makes stays on the queue; its events find no handler and are acknowledged.
+- **Names:** subscribing again with the same type and name replaces the handler; a name already used by a start-up handler of that type is refused. When two subscriptions with one name match an event, only the first runs.
+- **Replay** finds a run-time handler by its name, and for a pattern replays the stored events whose type matches it.
+
+The rules are `contracts/events/README.md`, section 7.
 
 ## Dead letters
 
@@ -207,9 +373,9 @@ The inbox makes handling a replayed event safe.
 | Keep sent, keep handled | `relay.keep-sent`, `relay.keep-handled` | `keepSentMs`, `keepHandledMs` / `keep_sent`, `keep_handled` | 7 days, 30 days |
 | RabbitMQ deliveries, delay | `rabbitmq.delivery-limit`, `rabbitmq.retry-delay` | `rabbitmq: {…}` | 10, 5 s |
 | Kafka deliveries | `kafka.max-deliveries` | `kafka: {…}` | 10 |
-| Order per key | `relay.ordered`, `rabbitmq.partitions` | — | on, 0 |
-| Kafka TLS and SASL | `kafka.security-protocol`, `kafka.ssl.*`, `kafka.sasl.*`, `kafka.properties.*` | — | PLAINTEXT |
-| Replay | `replay.enabled`, `replay.retention`, `replay.store-received`, `replay.exclude-types`, `replay.default-limit`, `replay.max-limit` | — | on, 7 days, on, none, 500, 5000 |
+| Order per key | `relay.ordered`, `rabbitmq.partitions` | `relay: { ordered }`, `rabbitmq: { partitions }` / `RelaySettings(ordered)`, `rabbitmq={"partitions": …}`; `EGRADX_EVENTS_RELAY_ORDERED`, `EGRADX_EVENTS_RABBITMQ_PARTITIONS` | on, 0 |
+| Kafka TLS and SASL | `kafka.security-protocol`, `kafka.ssl.*`, `kafka.sasl.*`, `kafka.properties.*` | `kafka: { security: { securityProtocol, ssl, sasl, properties } }` / `KafkaSecurity(security_protocol, ssl, sasl, properties)`; `EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL`, `_SSL_*`, `_SASL_*` | PLAINTEXT |
+| Replay | `replay.enabled`, `replay.retention`, `replay.store-received`, `replay.exclude-types`, `replay.default-limit`, `replay.max-limit` | `replay: { enabled, retentionMs, storeReceived, excludeTypes, defaultLimit, maxLimit }` / `ReplaySettings(…)`; `EGRADX_EVENTS_REPLAY_ENABLED`, `EGRADX_EVENTS_REPLAY_STORE_RECEIVED` | on, 7 days, on, none, 500, 5000 |
 | Turn off | `enabled: false` | — | on |
 
 ## Guarantees and limits
@@ -217,7 +383,17 @@ The inbox makes handling a replayed event safe.
 - **At least once, handled once per handler and database.** A handler must cope with seeing an event late.
 - **Trace and request continue:** a handler's log lines carry the publishing request's id, and with tracing on its span is a child of the publish.
 - **Multiple instances:** every instance runs a relay; leases keep them from sending the same event at once; Java, Node and Python can share one outbox.
-- **Not yet:** ordering keys, Kafka TLS and SASL, and replay in Node and Python; replaying dead letters; metrics for dead events (watch `dead_at`, `<queue>.dead`, `.DLT`).
+- **Not built:** replaying dead letters (move them back by hand, above); metrics for dead events (watch `dead_at`, `<queue>.dead`, `.DLT`). Kafka security and run-time Kafka resubscription have not been run against a real secured broker in any language: only unit tests so far.
+
+## Differences between languages
+
+- **Starting:** Java starts with the application; Node and Python call `events.start()` and `events.close()` themselves.
+- **Kafka stores:** Java reads JKS, PKCS12 and PEM; Node a PEM trust store and a PKCS12 or PEM key store; Python PEM only. `properties` use each client's own setting names (Kafka's, librdkafka's, aiokafka's).
+- **Replay routes:** Java registers them; Node mounts `eventsReplayRoutes(events.replay)` from `@babulvaibhav/egradx-events/express`, Python includes `events_replay_routes(events.replay)` from `egradx.events.fastapi`. The permission comes from `eventsAuthorityContributor` / `events_authority_contributor()` and the licence feature from `events.licenseCatalog()` / `events.license_catalog()`.
+- **`isReplay`:** a thread-local in Java, `AsyncLocalStorage` in Node, a `ContextVar` in Python: concurrent handlers never see each other's flag.
+- **Replay requests:** a malformed `from` or `to` answers "Give a time window" (400) in Node and Python, where Java answers that the body could not be read (400): same status and code.
+- **Run-time Kafka changes:** Java and Node stop and start the consumer (a short pause and a rebalance); Python changes aiokafka's subscription in place. Same group and offsets in all three.
+- **RabbitMQ partitions** in Node and Python retry in place with a timer; stopping during the wait puts the message back.
 
 ## In OIM
 
@@ -226,4 +402,5 @@ OIM doesn't publish events: it is one service. Its low-stock alert uses the same
 ## See also
 
 - [Recipe: publish and handle an event](/docs/recipes/publish-an-event) · [move from in-process to RabbitMQ](/docs/recipes/move-to-rabbitmq) · [keep events in order per key](/docs/recipes/keep-events-in-order-per-key) · [replay events to a handler](/docs/recipes/replay-events-to-a-handler)
+- [Node API](/docs/reference/node/egradx-events) · [Python API](/docs/reference/python/egradx-events) · [Licensing](/docs/guides/licensing)
 - [Events reference](/docs/reference/events): the envelope and every type.

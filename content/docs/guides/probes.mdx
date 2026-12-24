@@ -1,6 +1,6 @@
 ---
 title: Probe service
-description: Let programs on machines in your customers' networks connect to your application over gRPC — clusters and probes per organization, enrolment, one session per probe, end-to-end encryption and signing, and an admin API — in Java, Node and Python.
+description: Let programs on machines in your customers' networks connect to your application over gRPC — clusters and probes per organization, enrolment, one session per probe, end-to-end encryption and signing, and an admin API — in Java, Node and Python, also as a hub of its own without egradx-auth.
 ---
 
 <Parity id="probe.service" />
@@ -126,7 +126,7 @@ So an activation key is the answer to both `PROBE_DEVICE_CHANGED` and a `PROBE_S
 
 ## Wiring it in
 
-The probe service needs the SDK's sign-in (`egradx-auth`, in `egradx-sdk`) and a gRPC server ([serve gRPC](/docs/guides/grpc)). It serves the gateway on that server, port 9090 by default, and the admin API under `/egradx/probe/**` beside your REST endpoints.
+The probe service needs the SDK's sign-in (`egradx-auth`, in `egradx-sdk`), or [client mode for a hub of its own](#without-egradx-auth-a-hub-of-its-own), and a gRPC server ([serve gRPC](/docs/guides/grpc)). It serves the gateway on that server, port 9090 by default, and the admin API under `/egradx/probe/**` beside your REST endpoints.
 
 The examples here are written from the SDK's own tests and package READMEs. The [example applications](/docs/get-started) don't include the probe service. [OIM](/docs/showcase/oim) does, in all three backends: the admin API under `/api/egradx/probe/**` and the gateway on `EGRADX_GRPC_PORT` (9090 by default) ([try a probe against OIM](/docs/showcase/running-oim#a-probe)). The Initializr's **Probe hub** choice ([/start?caps=probes](/start?caps=probes)) makes a project with all of it wired, in any of the three languages, with gRPC and file storage.
 
@@ -230,6 +230,104 @@ Pass the uvicorn **server** to `serve_beside`, not `rest.serve()`: gRPC then sta
 
 Every instance of your application, in any language, must have the **same database and the same passphrase**: the hub's keys are made once, under a database lock, and read by every instance.
 
+## Without egradx-auth: a hub of its own
+
+A platform service that runs as its own process, such as an edge hub beside your identity service, can host the probe service **without egradx-auth** in the process (Java since 2026-12-24, Node and Python the same day; in the repository, arriving with the next republish). People and service accounts reach its admin API through [client mode](/docs/recipes/run-an-app-service-in-client-mode), checked by the identity service; probes reach its gateway with tokens **the hub signs itself**. The hub keeps its own database: the probe tables, the hub key and file storage's tables are made there as usual, and nothing of egradx-auth's schema is needed. Probes notice nothing: they enrol, sign in and connect exactly as before.
+
+| | With egradx-auth | Without egradx-auth |
+|---|---|---|
+| A probe's access token | an egradx-auth token | a hub token `egpt.<payload>.<signature>` (Ed25519 with the hub's key) |
+| Checked on gRPC by | egradx-auth's caller check | the probe service itself |
+| Ending the session, disabling the probe | ends the token at once | ends the token at once |
+| Admin API callers | egradx-auth's caller | client mode's caller: a person by user id, a service account as `service-account:<id>`, with the session and calling app kept |
+| Permissions | egradx-auth's catalogue | the identity service's catalogue, through the app's manifest |
+
+The choice is made by what is there, not by a setting: with egradx-auth the hub issues egradx-auth tokens; without it, hub tokens. A hub token works for `egradx.probe.tokens.access-token-lifetime` (60 minutes) while the probe's session is live; the probe signs in again when it lapses, as it already does. Anything else on a gRPC call is `UNAUTHENTICATED` with `SESSION_EXPIRED`. The token format is `contracts/probe/README.md`, "Access tokens".
+
+<Languages>
+<Tab value="Java">
+
+Exclude egradx-auth (`egradx-auth-api`, the principal and permission types with no dependencies, stays). Exclude it from `egradx-file-storage` and `egradx-grpc-service` too if they arrive another way:
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-probe-service</artifactId>
+  <exclusions>
+    <exclusion><groupId>com.egradx</groupId><artifactId>egradx-auth</artifactId></exclusion>
+  </exclusions>
+</dependency>
+```
+
+```yaml title="application.yml"
+egradx:
+  security:
+    client-mode:
+      enabled: true
+      issuer-uri: https://id.example.com
+      app: edge-hub
+    crypto:
+      passphrase: ${EGRADX_SECURITY_CRYPTO_PASSPHRASE}   # seals the hub key
+  probe:
+    tokens:
+      access-token-lifetime: 60m
+spring:
+  datasource:
+    url: jdbc:postgresql://db/edge_hub                   # the hub's own database
+```
+
+`egradx-grpc-service` installs its caller check only when egradx-auth is there; without it, the probe service's own interceptor checks hub tokens. There is no `egradx-sdk` variant without egradx-auth: exclude it as above.
+
+</Tab>
+<Tab value="Node">
+
+Leave `auth` out of `createProbeService`, and give the gRPC server the hub's own check:
+
+```ts title="src/app.ts"
+import { createClientMode } from '@babulvaibhav/egradx-security';
+
+const clientMode = createClientMode({ issuerUri: 'https://id.example.com', app: 'edge-hub' });
+const probes = createProbeService({ prisma, passphrase, tokens: { accessTokenLifetimeMs: 60 * 60_000 } });  // no auth
+
+app.use(clientMode.authenticate());                      // fills the request context's caller
+app.use(probeRoutes(probes));
+const grpc = createGrpcServer({ ...grpcSettings(), authenticate: probes.authenticateCaller });
+grpc.addService(ProbeGatewayService, probes.gateway);
+```
+
+`probes.authenticateCaller` is `null` when `auth` is given (egradx-auth's `authenticateCaller` does the job then). The admin API reads whatever caller the request context holds with authorities.
+
+</Tab>
+<Tab value="Python">
+
+Pass `None` for egradx-auth, and give the gRPC server the hub's own authenticator:
+
+```python title="src/<module>/__main__.py"
+from egradx.security import EgradxClientMode, EgradxClientModeGate
+from egradx.probe_service import EgradxProbeService, ProbeOptions, ProbeTokenSettings
+
+client_mode = EgradxClientMode("https://id.example.com", app="edge-hub")
+probes = EgradxProbeService(engine, None, ProbeOptions(
+    passphrase=keys_passphrase, tokens=ProbeTokenSettings(access_token_lifetime_seconds=3600)))
+install_egradx(app, authenticator=client_mode.authenticator)
+app.add_middleware(EgradxClientModeGate, client_mode=client_mode)
+app.include_router(probe_routes(probes))
+grpc_server = EgradxGrpcServer(load_grpc_settings(), authenticator=probes.authenticator)
+```
+
+`probes.authenticator` is egradx-auth's `auth.callers` when auth is given, else the hub tokens (`EgradxProbeHubTokens`). The admin API reads the request context's caller (`probe_principal`).
+
+</Tab>
+</Languages>
+
+Client mode has no username, so audit records name people by user id on such a hub. The design is `docs/probe/client-mode.md`.
+
+### Hooks for the hosting service
+
+- **Work checks** run on every send, once the script's needs are worked out and before anything is stored; throw to refuse, for example a write script sent by a person. See [checking work before it is sent](/docs/guides/probe-work#checking-work-before-it-is-sent).
+- **More live broadcasters** get every live event beside the one the slot holds. See [more broadcasters](/docs/guides/probe-admin-screens#more-broadcasters).
+- **Write capabilities:** `bacnet.write` and `modbus.write` are separate from `bacnet` and `modbus`, so a work check can refuse writes by name ([capability names](/docs/guides/capability-packs#capability-names)).
+
 ## The admin API
 
 The same 21 calls in Java, Node and Python, under your application's base path (OIM's is `/api`), for a signed-in person in their organization. Seeing needs `egradx.probe.view`; everything else needs `egradx.probe.manage`. Every field and answer is in [HTTP: Probes](/docs/reference/http/probe). Scripts, work and runs add 10 more calls under the same path ([sending work to probes](/docs/guides/probe-work)), results and run logs 4 ([probe results](/docs/guides/probe-results#the-admin-api)), and the live stream, `GET /egradx/probe/live`, 1 ([admin screens and live status](/docs/guides/probe-admin-screens#the-live-stream)).
@@ -308,6 +406,7 @@ Defaults and bounds are the same in every language. Java uses `egradx.probe.*` (
 | `egradx.probe.tokens.activation-lifetime` | `1d` | How long an activation key works. |
 | `egradx.probe.tokens.challenge-lifetime` | `2m` | How long a sign-in challenge works. |
 | `egradx.probe.tokens.max-lifetime` | `90d` | The longest lifetime an enrolment token, cluster token or activation key may be given: whole days, at most `365d`. Node `tokens.maxLifetimeDays`, Python `ProbeTokenSettings(max_lifetime_days=…)`, and `EGRADX_PROBE_TOKENS_MAX_LIFETIME=180d` in every language. A larger value, or a default lifetime longer than it, stops the application at startup. |
+| `egradx.probe.tokens.access-token-lifetime` | `60m` | How long a probe token the hub signs itself works, [without egradx-auth](#without-egradx-auth-a-hub-of-its-own) (Node `tokens.accessTokenLifetimeMs`, Python `ProbeTokenSettings(access_token_lifetime_seconds=…)`). With egradx-auth, its own access-token lifetime applies. |
 | `egradx.probe.sessions.margin` | `1d` | Added to the cluster's offline window before an unseen session ends. |
 | `egradx.probe.sessions.sweep-interval` | `5m` | How often sessions past their window are ended and old challenges removed. Node `sessions.sweep: false` and Python `sweep_enabled=False` turn the timer off; you then call `sweep.run()` yourself. |
 | `egradx.security.crypto.passphrase` | — | Seals the hub's private keys and work's secrets (Node `passphrase`, Python `ProbeOptions(passphrase=…)`, required). |
@@ -346,6 +445,7 @@ What the probe service records in the audit trail:
 | `probe.signed_in` | A probe signs in, or resumes (with `resumed`, and `activated` when it used an activation key) |
 | `probe.sign_in.refused` | A sign-in is refused, with the code (throttled per probe and code, so a looping probe doesn't flood the trail) |
 | `probe.device.changed` | An activation key moved a probe to a new device |
+| `probe.listener.updated`, `probe.listener.removed`, `probe.relay.updated` | A listener port or relay mode is set or removed on a probe ([listener ports and relay mode](/docs/guides/listener-ports-and-relay#audit-and-permissions)) |
 | `probe.script.registered`, `probe.work.sent`, `probe.work.cancelled`, `probe.work.expired` | Scripts and work ([sending work to probes](/docs/guides/probe-work#audit)) |
 | `probe.session.ended` | A session is ended by an administrator, by disabling the probe or its cluster, by deleting the probe, or by the sweep after the offline window; with the reason. A session replaced by an activation key shows as `probe.signed_in` with `activated` |
 
@@ -399,4 +499,5 @@ The language-neutral rules are in the repository (and in the [AI context pack](/
 - [The probe program](/docs/guides/probe-program): what you install on the machine
 - [Sending work to probes](/docs/guides/probe-work) · [Probe results](/docs/guides/probe-results) · [Probe admin screens and live status](/docs/guides/probe-admin-screens) · [Writing probe scripts](/docs/guides/probe-scripts)
 - Recipes: [enrol a probe](/docs/recipes/enrol-a-probe) · [let containers enrol themselves](/docs/recipes/let-containers-enrol-themselves) · [move a probe to a new machine](/docs/recipes/move-a-probe-to-a-new-machine) · [end a probe's session](/docs/recipes/end-a-probes-session) · [put gRPC behind nginx](/docs/recipes/put-grpc-behind-nginx)
+- [Listener ports and relay mode](/docs/guides/listener-ports-and-relay) · [Capability packs](/docs/guides/capability-packs) · [Testing against probes](/docs/guides/testing#testing-against-probes) · [Run an app service in client mode](/docs/recipes/run-an-app-service-in-client-mode)
 - [Serve gRPC](/docs/guides/grpc) · [Service accounts](/docs/guides/service-accounts) · [Audit](/docs/guides/audit) · [HTTP: Probes](/docs/reference/http/probe) · [Error codes](/docs/reference/errors#probe-service)

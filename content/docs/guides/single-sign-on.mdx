@@ -1,6 +1,6 @@
 ---
 title: Single sign-on per organization
-description: Java. Each organization signs its people in with its own identity provider — OpenID Connect or SAML 2.0 — chosen by verified email domain, with optional enforcement, accounts made on first sign-in and group-to-role mapping at every sign-in.
+description: Java, Node and Python. Each organization signs its people in with its own identity provider — OpenID Connect or SAML 2.0 — chosen by verified email domain, with optional enforcement, accounts made on first sign-in and group-to-role mapping at every sign-in.
 ---
 
 <Parity id="identity.sso" />
@@ -15,9 +15,12 @@ A customer with Microsoft Entra ID, Okta, Google Workspace or Keycloak wants the
 - **Accounts made on first sign-in** (just-in-time), with a role you choose.
 - **Group to role mapping** at every sign-in, from the groups the provider sends.
 
-It is part of `egradx-auth` (Java), added 2026-12-23 and arriving with the next republish. Node and Python follow the same behaviour later. The design and its reasons are in the SDK repository's `docs/auth/sso.md`; the tables are auth migration `V15__auth_sso.sql`.
+It is part of `egradx-auth`: Java since 2026-12-23, Node (`@babulvaibhav/egradx-auth`) and Python (`egradx-auth`) since 2026-12-24, with the same tables, endpoints, rules, error codes, audit actions and licence feature (`egradx.auth.sso`); all arrive with the next republish. The design and its reasons are in the SDK repository's `docs/auth/sso.md`; the tables are auth migration `V15__auth_sso.sql`.
 
 ## Turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -36,6 +39,39 @@ egradx:
 With `sso.enabled` on, the application does not start without `egradx.auth.oidc.callback-base-url`, `egradx.auth.links.base-url` and `egradx.security.crypto.passphrase`.
 
 **SAML** needs `org.springframework.security:spring-security-saml2-service-provider` in the application, and the Shibboleth Maven repository (`https://build.shibboleth.net/maven/releases/`) for OpenSAML. Without it OIDC connections work and SAML ones are refused with `SSO_SAML_UNAVAILABLE`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+const auth = createAuth({
+  // …issuer, keys, passphrase as usual
+  sso: { enabled: true },                                        // off by default
+  oidc: { callbackBaseUrl: 'https://ops.example.com/api' },     // the public API base the providers call back
+  links: { baseUrl: 'https://ops.example.com' },                // where the browser lands afterwards
+});
+```
+
+On, it needs `oidc.callbackBaseUrl` and `links.baseUrl`. The SSO routes come with egradx-auth's routes when `sso.enabled` is on. SAML is built in, on `@node-saml/node-saml` (a dependency of `@babulvaibhav/egradx-auth`); `samlServiceProvider: null` turns SAML off (`SSO_SAML_UNAVAILABLE`). `sso.secrets` takes egradx-secrets to seal client secrets with each organization's data key; `sso.dnsTxtLookup` replaces the system DNS (`dns.resolveTxt`) for domain proofs, for tests.
+
+</Tab>
+<Tab value="Python">
+
+```python title="main.py"
+from egradx.auth import AuthOptions, LinkSettings, OidcSettings, SsoSettings
+
+auth = EgradxAuth(engine, AuthOptions(
+    # …issuer, keys as usual
+    sso=SsoSettings(enabled=True),                                       # off by default
+    oidc=OidcSettings(callback_base_url="https://ops.example.com/api"),  # the public API base the providers call back
+    links=LinkSettings(base_url="https://ops.example.com"),              # where the browser lands afterwards
+))
+```
+
+On, it needs `oidc.callback_base_url` and `links.base_url`; the SSO routes are registered only when it is on. SAML is built in, on `signxml` with checks of the SDK's own (pure Python, nothing native to install); `SsoSettings(saml_disabled=True)` refuses SAML connections (`SSO_SAML_UNAVAILABLE`). `SsoSettings(secrets=…)` takes egradx-secrets to seal client secrets with each organization's data key; `dns_txt_lookup` (an async function of a name, answering its TXT records) replaces the system DNS (`dnspython`) for domain proofs, for tests.
+
+</Tab>
+</Languages>
 
 ## Connections
 
@@ -148,15 +184,15 @@ Redirect failures are the existing `OIDC_CANCELLED`, `OIDC_STATE_INVALID` and `O
 
 ## Configuration
 
-| Key (`egradx.auth.sso.*`) | Default | What it does |
-|---|---|---|
-| `enabled` | `false` | turns on the endpoints, the enforcement and the services |
-| `admin-bypass` | `true` | the organization's Admins may still use a password when SSO is required |
-| `dns-record-prefix` | `_egradx-verification` | the TXT name checked when proving a domain |
-| `blocked-domains` | public email domains | domains no organization may claim |
-| `max-connections`, `max-domains` | `5`, `20` | per organization |
-| `allow-http` | `false` | `http://` issuers (tests and local providers only) |
-| `allow-private-networks` | `false` | issuers on private, loopback and link-local addresses |
+| Java (`egradx.auth.sso.*`) | Node (`sso`) | Python (`SsoSettings`) | Default | What it does |
+|---|---|---|---|---|
+| `enabled` | `enabled` | `enabled` | `false` | turns on the endpoints, the enforcement and the services |
+| `admin-bypass` | `adminBypass` | `admin_bypass` | `true` | the organization's Admins may still use a password when SSO is required |
+| `dns-record-prefix` | `dnsRecordPrefix` | `dns_record_prefix` | `_egradx-verification` | the TXT name checked when proving a domain |
+| `blocked-domains` | `blockedDomains` | `blocked_domains` | public email domains | domains no organization may claim |
+| `max-connections`, `max-domains` | `maxConnections`, `maxDomains` | `max_connections`, `max_domains` | `5`, `20` | per organization |
+| `allow-http` | `allowHttp` | `allow_http` | `false` | `http://` issuers (tests and local providers only) |
+| `allow-private-networks` | `allowPrivateNetworks` | `allow_private_networks` | `false` | issuers on private, loopback and link-local addresses |
 
 Reused: `egradx.auth.oidc.callback-base-url`, `egradx.auth.oidc.frontend-callback-path`, `egradx.auth.oidc.flow-ttl` and `egradx.auth.links.base-url`. Every key is on [configuration](/docs/reference/configuration).
 
@@ -164,10 +200,18 @@ Reused: `egradx.auth.oidc.callback-base-url`, `egradx.auth.oidc.frontend-callbac
 
 - **One organization per sign-in:** a connection signs people into its own organization only; asking the exchange for another is `ORG_ACCESS_DENIED`.
 - **Separate from the application-wide providers,** which keep working for everyone else.
-- **Not yet:** encrypted SAML assertions, signed AuthnRequests, SAML single logout, IdP-initiated SAML, groups fetched from a provider's API (only those in the token or assertion are read), platform endpoints for another organization's connections, and Node and Python.
+- **Not yet, in any language:** encrypted SAML assertions, signed AuthnRequests, SAML single logout, IdP-initiated SAML, groups fetched from a provider's API (only those in the token or assertion are read), platform endpoints for another organization's connections.
+
+## Differences between languages
+
+- **SAML library:** Java uses Spring Security's SAML service provider (OpenSAML), added by the application; Node uses `@node-saml/node-saml`, with the SDK's own checks of Destination, Recipient, the pending request id and a signed assertion on top; Python uses `signxml` with the SDK's own AuthnRequest and response checks (no DTDs or entities, one signed assertion, audience, time window with five minutes' leeway, no encrypted assertions). Node and Python need nothing extra installed.
+- **DNS TXT lookups:** Java JNDI, Node `dns.resolveTxt`, Python `dnspython`; each replaceable (Node `sso.dnsTxtLookup`, Python `dns_txt_lookup`).
+- **The application's pieces** are beans in Java, `sso.secrets` / `sso.dnsTxtLookup` / `sso.samlServiceProvider` in Node, and fields of `SsoSettings` (`secrets`, `dns_txt_lookup`, `saml_service_provider`, `saml_disabled`) in Python.
+- **Internationalised domain names:** Python uses IDNA 2003, as Java's `IDN.toASCII`; Node uses UTS #46 (`domainToASCII`). They differ only for a few characters, such as `ß`.
+- **SAML form size:** the assertion consumer service reads at most 2 MB of form in Node and Python; Spring's default form limit applies in Java.
 
 ## See also
 
 - [Recipe: sign in with your customer's identity provider](/docs/recipes/sign-in-with-your-customers-identity-provider)
 - [Sign-up and sign-in methods](/docs/guides/sign-in-methods) · [Sign-in & identity](/docs/guides/identity) · [SCIM provisioning](/docs/guides/scim)
-- [HTTP: sign-in & identity](/docs/reference/http/auth) · [Error codes](/docs/reference/errors) · [Configuration](/docs/reference/configuration)
+- [HTTP: sign-in & identity](/docs/reference/http/auth) · [Error codes](/docs/reference/errors) · [Configuration](/docs/reference/configuration) · [Node: egradx-auth](/docs/reference/node/egradx-auth) · [Python: egradx-auth](/docs/reference/python/egradx-auth)

@@ -207,7 +207,7 @@ new EgradxApprovalException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -1668,11 +1668,13 @@ What `authApproverDirectory` needs of egradx-auth (`createAuth(...)`): its role 
 
 #### Properties
 
-| Property | Modifier | Type |
-| ------ | ------ | ------ |
-| <a id="property-roles"></a> `roles` | `readonly` | `object` |
-| `roles.findRoleName` | `public` | `Promise`\<`string` \| `null`\> |
-| `roles.resolveRoleId` | `public` | `Promise`\<`string` \| `undefined`\> |
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-apps"></a> `apps?` | `readonly` | `object` | egradx-auth's app service: each app role the member holds is added as `app:role`. Optional, for older auth. |
+| `apps.listGrants` | `public` | `Promise`\<readonly `object`[]\> | - |
+| <a id="property-roles"></a> `roles` | `readonly` | `object` | - |
+| `roles.findRoleName` | `public` | `Promise`\<`string` \| `null`\> | - |
+| `roles.resolveRoleId` | `public` | `Promise`\<`string` \| `undefined`\> | - |
 
 ***
 
@@ -2351,8 +2353,8 @@ The sweep (expiry, escalation, reminders) as an egradx-scheduler job: pass it am
 function authApproverDirectory(auth, db): EgradxApproverDirectory;
 ```
 
-Roles from egradx-auth: the organisation role by its name; a member is someone with a role in the organisation. As
-Java's EgradxAuthApproverDirectory, without app roles (`app:role`), which the Node egradx-auth does not have yet.
+Roles from egradx-auth: the organisation role by its name, and each app role the member holds as `app:role`; a member
+is someone with a role in the organisation. As Java's EgradxAuthApproverDirectory.
 
 #### Parameters
 

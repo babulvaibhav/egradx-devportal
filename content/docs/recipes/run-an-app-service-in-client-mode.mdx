@@ -1,13 +1,16 @@
 ---
 title: Run an app service in client mode
-description: Java. A product service that trusts the platform's identity service — tokens verified by its keys, permissions read live from it, sessions ended there refused here within a minute.
+description: Java, Node and Python. A product service that trusts the platform's identity service — tokens verified by its keys, permissions read live from it, sessions ended there refused here within a minute.
 ---
 
 <Parity id="identity.client-mode" />
 
-An app service on a platform doesn't run its own sign-in. In client mode it verifies the identity service's tokens and asks it what each caller may do in this app. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, arriving with the next republish.
+An app service on a platform doesn't run its own sign-in. In client mode it verifies the identity service's tokens and asks it what each caller may do in this app. See [apps on one identity service](/docs/guides/app-services). Java has it since 2026-12-22, Node (`@babulvaibhav/egradx-security`) and Python (`egradx-security`) since 2026-12-24; all arrive with the next republish.
 
-## 1. Settings
+## 1. Turn it on and protect endpoints
+
+<Languages>
+<Tab value="Java">
 
 The service has `egradx-sdk` (which brings `egradx-web-security`), without egradx-auth's sign-in turned on in it.
 
@@ -25,10 +28,6 @@ egradx:
       app: omniserve
 ```
 
-The issuer must be the identity service's public URL, context path included, so its discovery document and keys are found under it.
-
-## 2. Protect endpoints as usual
-
 ```java title="TicketController.java"
 @PreAuthorize("hasAuthority('omniserve.ticket.read')")
 @GetMapping("/tickets")
@@ -37,9 +36,67 @@ List<Ticket> list(@AuthenticationPrincipal EgradxClientCaller caller) {
 }
 ```
 
-`EgradxClientCaller` carries `userId()`, `organizationId()`, `sessionId()`, `userType()` and `authorities()`.
+`EgradxClientCaller` carries `userId()`, `organizationId()`, `sessionId()`, `userType()`, `authorities()` and `callerApp()`.
 
-## 3. A security chain of your own (optional)
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+import { AuthorizationException } from '@babulvaibhav/egradx-core';
+import { currentUser, errorHandler, requestContext, requireAuthenticated } from '@babulvaibhav/egradx-express';
+import { clientCallerHas, createClientMode, type EgradxClientCaller } from '@babulvaibhav/egradx-security';
+
+const clientMode = createClientMode({ issuerUri: process.env.IDENTITY_ISSUER!, app: 'omniserve' });
+
+app.use(requestContext());
+app.use(clientMode.authenticate());
+app.get('/tickets', requireAuthenticated(), async (req, res) => {
+  const caller = currentUser() as EgradxClientCaller;
+  if (!clientCallerHas(caller, 'omniserve.ticket.read')) throw new AuthorizationException();
+  res.json(await tickets.forOrganization(caller.organizationId));
+});
+app.use(errorHandler());
+```
+
+The caller carries `userId`, `organizationId`, `sessionId`, `userType`, `authorities`, `roleIds` and `callerApp`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="main.py"
+import os
+
+from fastapi import Depends, FastAPI
+from egradx.core import AuthorizationException
+from egradx.fastapi import install_egradx, require_authenticated, signed_in_user
+from egradx.security import EgradxClientMode, EgradxClientModeGate
+
+client_mode = EgradxClientMode(os.environ["IDENTITY_ISSUER"], app="omniserve")
+
+app = FastAPI()
+install_egradx(app, authenticator=client_mode.authenticator)
+app.add_middleware(EgradxClientModeGate, client_mode=client_mode)   # answers an outage 503
+
+@app.get("/tickets", dependencies=[Depends(require_authenticated)])
+async def list_tickets():
+    caller = signed_in_user()
+    if not caller.has("omniserve.ticket.read"):
+        raise AuthorizationException()
+    return await tickets.for_organization(caller.organization_id)
+```
+
+The caller carries `user_id`, `organization_id`, `session_id`, `user_type`, `authorities`, `role_ids` and `caller_app`.
+
+</Tab>
+</Languages>
+
+The issuer must be the identity service's public URL, context path included, so its discovery document and keys are found under it.
+
+## 2. Which paths are open
+
+In Node and Python each route says itself whether it needs a caller (`requireAuthenticated()`, `Depends(require_authenticated)`); there is no default chain. Java has one, below.
+
+## 3. A security chain of your own (Java, optional)
 
 Without one, client mode's chain applies: `/actuator/health`, `/actuator/health/**` and `/error` are open, everything else needs a caller. To open more paths, list them in `egradx.security.client-mode.public-paths`. To write your own:
 
@@ -55,12 +112,13 @@ SecurityFilterChain api(HttpSecurity http, EgradxClientModeSecurity clientMode) 
 ## 4. What callers and operators see
 
 - A session ended at the identity service is refused here within `cache-ttl` (60 seconds), as 401 `SESSION_EXPIRED`.
-- A role changed there applies here within the same time. Call `evictRole`, `evictUser` or `evictSession` on `EgradxClientAuthorities` to apply it at once.
-- While the identity service can't be reached, calls answer **503** with `Retry-After: 5`. Put its health in your monitoring.
+- A role changed there applies here within the same time. Call `evictRole`, `evictUser` or `evictSession` on `EgradxClientAuthorities` (Node `clientMode.authorities`, Python `client_mode.authorities.evict_role` and so on) to apply it at once.
+- While the identity service can't be reached, calls answer **503** with `Retry-After: 5` (Python: with `EgradxClientModeGate` added; without it, a 500). Put its health in your monitoring.
 - Service accounts get a token from the identity service (`/egradx/auth/oauth/token`, client credentials) and call with it. API keys (`egx_…`) are refused by app services.
 
 ## Rules
 
 - Never copy users, roles or sessions into the app service's database; read the caller from `EgradxClientCaller`.
+- To know which app a service account calls as, read `callerApp` (Python `caller_app`), never a path segment ([the calling app](/docs/guides/service-accounts#the-calling-app)).
 - Keep `cache-ttl` short: it is how long a removed permission may still be honoured.
 - Register the app's permissions as [register an app's roles](/docs/recipes/register-an-apps-roles) shows.

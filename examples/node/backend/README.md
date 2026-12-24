@@ -75,7 +75,7 @@ Packages of their own that this project doesn't use yet, each added beside `@bab
 | `@babulvaibhav/egradx-retention` | Data retention. | `/docs/guides/data-retention` |
 | `@babulvaibhav/egradx-scim` | A SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth, groups mapped to roles. | `/docs/guides/scim` |
 | `@babulvaibhav/egradx-search` | One search API over PostgreSQL full text. | `/docs/guides/search` |
-| `@babulvaibhav/egradx-tenancy-test` | The test kit for egradx-tenancy. | `/docs/guides/testing` |
+| `@babulvaibhav/egradx-tenancy-test` | The test kit for egradx-tenancy. | `/docs/guides/multi-tenancy` |
 | `@babulvaibhav/egradx-timeseries` | Time-series storage on PostgreSQL or TimescaleDB. | `/docs/guides/timeseries` |
 
 ## Docker image

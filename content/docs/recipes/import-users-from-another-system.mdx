@@ -1,11 +1,11 @@
 ---
 title: Import users from another system
-description: Java. Move a customer's organizations, roles and people from the previous platform — a platform service account, a dry run, the real run, a re-run that changes nothing, then set-password emails.
+description: Java, Node and Python. Move a customer's organizations, roles and people from the previous platform — a platform service account, a dry run, the real run, a re-run that changes nothing, then set-password emails.
 ---
 
 <Parity id="identity.import" />
 
-A customer is moving from an older platform: one organization, three roles, 400 people. The [admin import](/docs/guides/importing-users) brings them across in one request, remembers the old system's ids, and lets each person set their own password. It is in egradx-auth in Java (added 2026-12-22) and arrives with the next republish.
+A customer is moving from an older platform: one organization, three roles, 400 people. The [admin import](/docs/guides/importing-users) brings them across in one request, remembers the old system's ids, and lets each person set their own password. It is in egradx-auth in Java (added 2026-12-22), Node and Python (added 2026-12-24), at the same endpoints, and arrives with the next republish. The calls below work against any of the three.
 
 ## 1. A platform service account that may import
 

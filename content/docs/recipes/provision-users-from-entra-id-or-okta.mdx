@@ -1,15 +1,15 @@
 ---
 title: Provision users from Entra ID or Okta
-description: Java and Node. A customer's identity provider creates, updates and deprovisions their people in your application over SCIM 2.0 — a service-account key as the provider's token, groups that give roles, and leavers deactivated, never erased.
+description: Java, Node and Python. A customer's identity provider creates, updates and deprovisions their people in your application over SCIM 2.0 — a service-account key as the provider's token, groups that give roles, and leavers deactivated, never erased.
 ---
 
 <Parity id="auth.scim" />
 
-A customer wants their people to appear in your application when IT adds them to the "OmniServe" group in Entra ID, get the Technician role when they are in "Field Engineers", and lose access the day they leave. [egradx-scim](/docs/guides/scim) is the SCIM 2.0 server for that, on your identity service. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-scim` added 2026-12-24) and arrives with the next republish; Python follows later.
+A customer wants their people to appear in your application when IT adds them to the "OmniServe" group in Entra ID, get the Technician role when they are in "Field Engineers", and lose access the day they leave. [egradx-scim](/docs/guides/scim) is the SCIM 2.0 server for that, on your identity service. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-scim` and Python `egradx-scim` added 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it to the identity service
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -40,7 +40,20 @@ app.use(authenticateWith(auth));
 app.use(scimRoutes(scim));
 ```
 
-Node gives organization roles only: mapping a group to an app role is Java's.
+
+</Tab>
+<Tab value="Python">
+
+```python title="main.py"
+from egradx.scim import create_scim, migrate_scim, scim_authority_contributor
+from egradx.scim.fastapi import scim_router
+
+await migrate_scim(database_url)
+auth = EgradxAuth(engine, AuthOptions(..., authority_contributors=[scim_authority_contributor()]))
+scim = create_scim(engine, auth, default_role="Member")   # for people no mapped group gives a role
+install_egradx(app, authenticator=auth.callers)
+app.include_router(scim_router(scim))
+```
 
 </Tab>
 </Languages>
@@ -77,6 +90,7 @@ export const mapGroup = (groupId: string, roleId: string | null, priority = 100)
   }).then((r) => r.json());
 ```
 
+- A group may give an organization role or an app role, in every language.
 - Someone in several mapped groups gets the role of the one with the lowest `priority`.
 - It needs `egradx.scim.manage` (Admin), and the administrator must hold the role's permissions (`PERMISSION_NOT_HELD` otherwise).
 - Until some group is mapped to an organization role, administrators keep setting roles by hand: turning SCIM on resets nothing.

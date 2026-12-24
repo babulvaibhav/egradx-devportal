@@ -62,7 +62,28 @@ await shipper.start()
 - a 60 s lease;
 - retries from 1 s, doubling to 10 min;
 - dead after 12 attempts;
-- sent rows kept 7 days, inbox rows 30.
+- sent rows kept 7 days, inbox rows 30;
+- one ordering key's events sent in the order they were published (`ordered=True`; `EGRADX_EVENTS_RELAY_ORDERED`).
+
+**Ordering** (contracts/events/README.md): `publish(type_, data, subject=..., ordering_key=...)`; the key is `ordering_key`, else
+the subject. RabbitMQ keeps a key's order with `rabbitmq={"partitions": 1..64}` (`EGRADX_EVENTS_RABBITMQ_PARTITIONS`); Kafka per
+key within a type, with the ordering key as record key and a `content-type: application/cloudevents+json` header.
+
+**Kafka security**: `kafka={"security": KafkaSecurity(security_protocol=..., ssl=KafkaSsl(...), sasl=KafkaSasl(...), properties={...})}`,
+or `EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL`, `_SSL_*`, `_SASL_*`. PEM trust and key stores (Python's `ssl`).
+
+**Replay**: `events.replay` runs one handler again on stored events (`is_replay()` is true meanwhile); include
+`events_replay_routes(events.replay)` from `egradx.events.fastapi` (extra `egradx-events[fastapi]`) for
+`GET /egradx/events/replay/handlers` and `POST /egradx/events/replay` (platform-only permission `egradx.events.replay`:
+`auth.contribute(events_authority_contributor())`; licence feature from `events.license_catalog()`). Settings
+`ReplaySettings(enabled, retention, store_received, exclude_types, default_limit, max_limit)`.
+
+**Run-time subscriptions** (contracts/events/README.md, section 7): `await events.dispatcher.subscribe(event_handler(type_, name,
+function))` subscribes a handler while the application runs, to a type or a pattern (`acme.order.*.v1`, `acme.#`: `*` one word,
+`#` any number); it returns a subscription whose `await close()` unsubscribes it (or `events.dispatcher.unsubscribe(type_, name)`).
+RabbitMQ binds the type or pattern on the service's queue (the robust connection binds it again after a reconnect), Kafka
+changes the consumers' subscription, in process needs nothing. Subscriptions do not outlive the process: subscribe again at
+start-up, before `events.start()` if you can. Replay finds a pattern handler by its name.
 
 **Tests** run against a real PostgreSQL (`EGRADX_TEST_PG_*`). The broker tests run when `EGRADX_TEST_RABBITMQ_URL` or `EGRADX_TEST_KAFKA_BOOTSTRAP` is set.
 
@@ -80,10 +101,12 @@ id: a UUIDv7, so ids sort roughly by when events were made.
 type: what happened, `<area>.<entity>.<what-happened>.v<N>`.
 source: the service that published it.
 time: when the change it reports happened, ISO-8601 in UTC as Java's Instant writes it.
-subject: what it is about (an id), or None; Kafka uses it as the key.
+subject: what it is about (an id), or None; the ordering key unless `partition_key` says otherwise.
 organization_id: the organization it belongs to, or None.
 trace: the trace and request it was published in, which a handler continues.
 data: what a handler needs to know; its shape is the type's JSON Schema in contracts/events/schemas/.
+partition_key: the ordering key when it is not the subject, or None: CloudEvents' Partitioning extension
+    (`partitionkey`). Equal to the subject, it is None, so an event reads back as it was written.
 
 | Field | Type | Default |
 |---|---|---|
@@ -95,6 +118,8 @@ data: what a handler needs to know; its shape is the type's JSON Schema in contr
 | `subject` | `str | None` | `None` |
 | `organization_id` | `str | None` | `None` |
 | `trace` | `EgradxTraceContext` | `field(default_factory=EgradxTraceContext.empty)` |
+| `partition_key` | `str | None` | `None` |
+| `ordering_key` | `str | None` |  |
 
 #### `to_json`
 
@@ -110,12 +135,14 @@ The event as CloudEvents' structured JSON.
 def from_json(json: object) -> EgradxEvent
 ```
 
-An event from CloudEvents' structured JSON, as any SDK wrote it.
+An event from CloudEvents' structured JSON, as any SDK wrote it. The SDK's profile of CloudEvents 1.0 needs id
+(a UUID), type, source and time; `datacontenttype`, when present, is JSON; attributes it does not know are
+ignored.
 
 #### Constructor
 
 ```python
-def __init__(id: str, type: str, source: str, time: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, trace: EgradxTraceContext = EgradxTraceContext.empty()) -> None
+def __init__(id: str, type: str, source: str, time: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, trace: EgradxTraceContext = EgradxTraceContext.empty(), partition_key: str | None = None) -> None
 ```
 
 ### `EgradxEventDispatcher`
@@ -128,10 +155,19 @@ Hands each event to the application's handlers of its type, each in a transactio
 the event in the inbox for that handler: a second delivery finds it there and is dropped, and a handler that raises
 leaves no record, so the event comes again. As Java's EgradxEventDispatcher.
 
+A replay (`redeliver`) is the one way past the inbox: it re-records the event for one handler and runs that handler
+again, in one transaction, while `is_replay()` is true.
+
+Run-time subscriptions: besides the handlers it starts with, a handler can be subscribed to a type or a pattern of
+types while the application runs, and unsubscribed again (`subscribe`, `unsubscribe`). The transport follows:
+RabbitMQ binds and unbinds the type on the service's queue, Kafka changes the consumers' subscription, in process
+needs nothing. A subscription lasts while the application runs: an application that needs it after a restart
+subscribes again at start-up, best before the transport starts, so no event arrives with no handler.
+
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, handlers: list[EgradxEventHandler], observations: EgradxObservations) -> None
+def __init__(engine: AsyncEngine, handlers: list[EgradxEventHandler], observations: EgradxObservations, received: ReceivedStore | None = None) -> None
 ```
 
 #### `types`
@@ -140,7 +176,52 @@ def __init__(engine: AsyncEngine, handlers: list[EgradxEventHandler], observatio
 def types() -> list[str]
 ```
 
-The types the application handles: what a transport subscribes to.
+The types the application handles, and the patterns subscribed at run time: what a transport subscribes to. It
+changes as handlers are subscribed and unsubscribed (`on_subscriptions_changed`).
+
+#### `handlers`
+
+```python
+def handlers() -> list[EventHandlerView]
+```
+
+Every handler, by name then type; one subscribed to a pattern shows the pattern as its type.
+
+#### `subscribe`
+
+```python
+async def subscribe(handler: EgradxEventHandler) -> EgradxEventSubscription
+```
+
+Subscribes `handler` to its type, which may be a pattern, from now until it is unsubscribed or the application
+stops. Subscribing a handler of the same type (or pattern) and name again replaces the earlier one, so subscribing
+again is harmless. Returns once the transport follows: on RabbitMQ the type is then bound to the service's queue,
+so events published from then on reach it (should the broker be unreachable, the binding is made when the
+connection is back, and a warning logged); on Kafka the consumers are subscribed again, and a new topic is read
+from its earliest record.
+
+The name is what the inbox records the handler by: give each handler its own. Where two subscriptions with one
+name match an event, only the first runs. Raises ValueError when the type is neither a type nor a pattern, or when
+a handler the application started with has that type and name.
+
+#### `unsubscribe`
+
+```python
+async def unsubscribe(type_: str, name: str) -> bool
+```
+
+Unsubscribes the handler named `name` that was subscribed to `type_` (a type or pattern) at run time. The
+transport stops receiving the type once no handler needs it: on RabbitMQ the binding goes from the queue, for
+every instance of the service sharing it. Returns False if no such handler was subscribed.
+
+#### `on_subscriptions_changed`
+
+```python
+def on_subscriptions_changed(listener: Callable[[], Awaitable[None] | None]) -> None
+```
+
+Calls `listener` (sync or async) after `types()` changes: a transport's way to follow run-time
+subscriptions. It must not fail.
 
 #### `deliver`
 
@@ -150,6 +231,16 @@ async def deliver(event: EgradxEvent) -> None
 
 Delivers `event` to each of its handlers that has not had it yet. Raises the first failure, after giving the
 other handlers their turn; the transport delivers the event again later, and those that succeeded skip it.
+
+#### `redeliver`
+
+```python
+async def redeliver(event: EgradxEvent, handler_name: str) -> bool
+```
+
+Runs the handler named `handler_name` of the event's type again, whether or not it handled the event before:
+its inbox row is written again (counting the replay) in the handler's transaction, so a failure leaves it as it
+was. Raises what the handler raised. Returns False if the application has no such handler of the event's type.
 
 ### `EgradxEventHandler`
 
@@ -163,7 +254,8 @@ transaction of its own (`connection`, also the ambient one every EGRADX library 
 handled the event; when it raises, both roll back and the event is delivered again later. As Java's
 EgradxEventHandler.
 
-type: the type handled, e.g. `egradx.auth.user.deactivated.v1`.
+type: the type handled, e.g. `egradx.auth.user.deactivated.v1`. A handler subscribed at run time (`subscribe`)
+    may give a pattern instead (`acme.order.*.v1`, `acme.#`; see pattern.py).
 name: what the inbox records this handler by. Two handlers of one type need different names; renaming one makes it
     see again the events it already handled.
 
@@ -212,6 +304,10 @@ a transaction) it wakes the relay, so an event usually leaves within millisecond
 Java's EgradxOutboxEventPublisher::
 
     await events.publish("acme.order.shipped.v1", {"orderId": order_id, "carrier": "DHL"}, subject=order_id)
+    # Ordered by the device rather than by the reading:
+    await events.publish("acme.telemetry.reading.recorded.v1", reading, subject=reading_id, ordering_key=device_id)
+
+The row's `seq` (taken at insert) is the order the relay keeps per ordering key.
 
 #### Constructor
 
@@ -222,11 +318,13 @@ def __init__(engine: AsyncEngine, source: str, observations: EgradxObservations,
 #### `publish`
 
 ```python
-async def publish(type_: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, connection: AsyncConnection | None = None) -> str
+async def publish(type_: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, connection: AsyncConnection | None = None, ordering_key: str | None = None) -> str
 ```
 
 Returns the event's id. `connection`: a transaction to write in that is not an egradx_transaction (which is
-joined without being passed).
+joined without being passed). `ordering_key`: what orders it among others when that is not the subject (the
+aggregate's id, a device's id); events with one ordering key are relayed and handled in the order they were
+published. None means the subject. As Java's publish(type, subject, organizationId, orderingKey, data).
 
 ### `EgradxEventRelay`
 
@@ -241,6 +339,12 @@ another instance may send the same event (delivery is at least once, and the inb
 this one records afterwards is discarded: every update names the attempt it claimed. A row whose send fails is tried
 again later, waiting longer each time, and after too many attempts is marked dead and left for someone to look at.
 Sent rows, and inbox rows, are cleared out after a while.
+
+Order: with `ordered` on (the default), one ordering key's events (contracts/events/README.md) are sent in the
+order they were published (`seq`), one at a time across every instance: a row is not claimed while an earlier row
+of its key is leased or waiting to be tried again, and a claimed row is handed back unsent if an earlier row of its
+key turns out to be unsent outside the batch (another instance's claim, in a race). A row that fails holds back the
+later rows of its key until it is sent or marked dead; a dead row holds back nothing.
 Starting it also starts the transport's delivery to this application's handlers. As Java's EgradxEventRelay.
 
 #### Constructor
@@ -282,6 +386,76 @@ async def relay_once() -> int
 ```
 
 Sends one batch of due events; returns how many it claimed. Public for tests and for a manual nudge.
+
+#### `clean_up`
+
+```python
+async def clean_up() -> int
+```
+
+Clears out sent, handled and received events past their keeping time. Public for tests and for a manual nudge.
+
+### `EgradxEventReplay`
+
+```python
+class EgradxEventReplay
+```
+
+Re-delivers stored events to one of this application's handlers: the events it published (sent rows of the
+outbox) and those it received from other services (`egradx_event_received`), for as long as
+egradx.events.replay.retention keeps them. Each event runs the handler again in this process, past the inbox
+(EgradxEventDispatcher.redeliver); other handlers and other services see nothing.
+
+Events go in time order (`occurred_at`, then the order they were stored in, then id), at most `limit` per call;
+the result's `next` continues where it stopped. When the handler fails on an event, the later events of that
+event's ordering key in the same call are skipped, so a key's order holds; the failure is reported and the inbox is
+left as it was.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, dispatcher: EgradxEventDispatcher, default_limit: int = 500, max_limit: int = 5000) -> None
+```
+
+#### `handlers`
+
+```python
+def handlers() -> list[EventHandlerView]
+```
+
+The handlers a replay can name.
+
+#### `replay`
+
+```python
+async def replay(request: EventReplayRequest | None, requested_by: str) -> EventReplayResult
+```
+
+Replays as `request` says; `requested_by` is who asked, for the log. Raises BadRequestException when the
+request is incomplete or inconsistent, NotFoundException when this application has no handler of that name.
+
+### `EgradxEventSubscription`
+
+```python
+class EgradxEventSubscription
+```
+
+A handler subscribed at run time. `await close()` unsubscribes it, as `dispatcher.unsubscribe(type, name)`
+does; closing it twice does nothing more. As Java's EgradxEventSubscription.
+
+type: the type or pattern subscribed to. name: the handler's name, what its inbox records it by.
+
+#### Constructor
+
+```python
+def __init__(type_: str, name: str, dispatcher: EgradxEventDispatcher) -> None
+```
+
+#### `close`
+
+```python
+async def close() -> None
+```
 
 ### `EgradxEventTransport`
 
@@ -341,25 +515,37 @@ variables EGRADX_EVENTS_* stand in for what is not given. Run `migrate_events` f
         await events.publish("acme.order.shipped.v1", {"orderId": order_id, "carrier": "DHL"}, subject=order_id)
 
 transport: "in-process" (the default, EGRADX_EVENTS_TRANSPORT), "rabbitmq", "kafka", or a transport of the
-application's own. rabbitmq / kafka: their settings, as keyword arguments of RabbitSettings / KafkaSettings.
+application's own. rabbitmq / kafka: their settings, as keyword arguments of RabbitSettings / KafkaSettings (kafka's
+`security` a KafkaSecurity; default from EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL, _SSL_*, _SASL_*). replay: replay's
+settings; `events.replay` is the EgradxEventReplay behind `events_replay_routes` (None when replay is off).
 
 | Field | Type | Default |
 |---|---|---|
 | `transport` | `EgradxEventTransport` | `_transport_named(transport or os.environ.get('EGRADX_EVENTS_TRANSPORT', 'in-process'), source, rabbitmq or {}, kafka or {})` |
+| `replay` | `EgradxEventReplay | None` | `EgradxEventReplay(engine, self.dispatcher, replay_settings.default_limit, replay_settings.max_limit) if replay_settings.enabled else None` |
 
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, source: str | None = None, handlers: list[EgradxEventHandler] | None = None, transport: TransportName | EgradxEventTransport | None = None, rabbitmq: dict[str, Any] | None = None, kafka: dict[str, Any] | None = None, relay: RelaySettings | None = None, observations: EgradxObservations | None = None, now: Callable[[], datetime] | None = None) -> None
+def __init__(engine: AsyncEngine, source: str | None = None, handlers: list[EgradxEventHandler] | None = None, transport: TransportName | EgradxEventTransport | None = None, rabbitmq: dict[str, Any] | None = None, kafka: dict[str, Any] | None = None, relay: RelaySettings | None = None, observations: EgradxObservations | None = None, now: Callable[[], datetime] | None = None, replay: ReplaySettings | None = None) -> None
 ```
 
 #### `publish`
 
 ```python
-async def publish(type_: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, connection: AsyncConnection | None = None) -> str
+async def publish(type_: str, data: dict[str, Any], subject: str | None = None, organization_id: str | None = None, connection: AsyncConnection | None = None, ordering_key: str | None = None) -> str
 ```
 
-Writes an event to the outbox, in the caller's transaction if there is one; returns its id.
+Writes an event to the outbox, in the caller's transaction if there is one; returns its id. `ordering_key`:
+what orders it when that is not the subject.
+
+#### `license_catalog`
+
+```python
+def license_catalog() -> EgradxLicenseCatalog | None
+```
+
+What egradx-events declares to licensing (feature egradx.events.replay), or None when replay is off.
 
 #### `start`
 
@@ -425,14 +611,22 @@ class EgradxKafkaEventTransport
 
 Events over Kafka, as Java's EgradxKafkaEventTransport, for volumes RabbitMQ is not meant for:
 
-- each type is a topic of its own (with an optional prefix); the event's subject is the key, so one subject's events
-  of one type share a partition and are read in the order they were sent. That is not always the order they were
-  published in: retries, and several relays, can send them in another. Where order matters, carry a sequence in the
-  data and let handlers cope with an older event arriving late;
+- each type is a topic of its own (with an optional prefix); the event's ordering key (its partition key, else its
+  subject, else its id) is the record key, so one key's events of one type share a partition and are read in the
+  order they were sent; the outbox relay sends one key's events in the order they were published, so that is the
+  order handlers see. Across types (topics) there is no order;
+- records are CloudEvents in structured mode: the value is the event's JSON, with a `content-type` header of
+  `application/cloudevents+json`;
+- TLS, mutual TLS and SASL (PLAIN, SCRAM) come from `security`, for every producer, consumer and admin client;
 - a service consumes as a consumer group of its own, so each event reaches one of its instances;
 - a handler that keeps failing is retried with backoff (1 s, doubling); then the record goes to the dead-letter topic
   `<topic>.DLT`, as it came, with the `kafka_dlt-*` headers Spring writes saying where from and why. So does a
-  record that is not an event. Nothing is skipped silently.
+  record that is not an event. Nothing is skipped silently;
+- run-time subscriptions (`dispatcher.subscribe`): when the types or patterns handlers need change, each consumer
+  is subscribed again (aiokafka changes a running consumer's subscription, keeping its group and committed offsets).
+  Types are subscribed as topics; once there is a pattern, the whole subscription is one regular expression
+  (`event_types_regex`), and new topics matching it are found at the consumer's next metadata refresh. A topic new
+  to the group is read from its earliest record.
 
 Needs `aiokafka`.
 
@@ -481,7 +675,21 @@ language share one broker:
 - an event a handler failed on waits in the queue's retry queue, then comes back; the transport counts deliveries
   itself (in a header), whatever the broker's version counts, and after `delivery_limit` sends the event to the
   queue's dead-letter queue;
-- sending waits for the broker's confirm, so the relay marks a row sent only once the broker has it.
+- sending waits for the broker's confirm, so the relay marks a row sent only once the broker has it;
+- every message carries the shard of its ordering key in the `x-egradx-shard` header (ordering.py).
+
+Ordered, with partitions (`partitions` above 0): the service's events go, through a headers exchange
+`<queue>.partitions`, to quorum queues `<queue>.p0` to `<queue>.p<N-1>`, shard `s` to partition `s mod N`
+(a message without a shard header, to partition 0). Each partition queue has a single active consumer across all
+instances, so one ordering key's events are handled one at a time, in the order they arrived. A failing event is
+retried in place, every `retry_delay`, holding back its partition, and after `delivery_limit` attempts goes to
+the dead-letter queue. No broker plugin is needed.
+
+Run-time subscriptions (`dispatcher.subscribe`): a type or pattern subscribed is bound to the service's queue (with
+partitions, to its partitions exchange), the routing key being the type or pattern as it is; one no handler needs any
+more is unbound. Binding is idempotent; the robust connection binds again what it had after a reconnect, and the
+transport binds once more on each reconnect, so one that failed while the broker was away is made then. Bindings
+belong to the queue, which every instance of the service shares.
 
 The connection recovers by itself (aio-pika's robust connection), declaring and consuming again. Needs `aio-pika`.
 
@@ -517,6 +725,216 @@ async def start(dispatcher: EgradxEventDispatcher) -> None
 async def close() -> None
 ```
 
+### `EventHandlerView`
+
+```python
+class EventHandlerView
+```
+
+A handler, as the replay API lists it.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+| `type` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(name: str, type: str) -> None
+```
+
+### `EventReplayFailure`
+
+```python
+class EventReplayFailure
+```
+
+An event the handler failed on, or one skipped after a failure on an earlier event of its ordering key.
+
+| Field | Type | Default |
+|---|---|---|
+| `event_id` | `str` |  |
+| `type` | `str` |  |
+| `time` | `str` |  |
+| `error` | `str` |  |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(event_id: str, type: str, time: str, error: str) -> None
+```
+
+### `EventReplayRequest`
+
+```python
+class EventReplayRequest
+```
+
+What to replay (contracts/openapi/events.yaml, EventReplayRequest).
+
+handler: the handler's name (required): EgradxEventHandler.name.
+from_: events that happened at or after this (required), ISO-8601 (`from` on the wire).
+to: and before this (required).
+types: only these types, or all the handler's own when empty.
+organization_id: only this organization's events, or every organization's when None.
+limit: at most this many events, 1 to the configured maximum; None for the default.
+after: the `next` of an earlier result, to continue it; or None.
+dry_run: only count what would be replayed.
+
+| Field | Type | Default |
+|---|---|---|
+| `handler` | `str | None` | `None` |
+| `from_` | `str | None` | `None` |
+| `to` | `str | None` | `None` |
+| `types` | `list[str] | None` | `None` |
+| `organization_id` | `str | None` | `None` |
+| `limit` | `int | None` | `None` |
+| `after` | `str | None` | `None` |
+| `dry_run` | `bool` | `False` |
+
+#### `from_json`
+
+```python
+def from_json(body: dict[str, Any]) -> EventReplayRequest
+```
+
+The request as its JSON names it (`from`, `organizationId`, `dryRun`).
+
+#### Constructor
+
+```python
+def __init__(handler: str | None = None, from_: str | None = None, to: str | None = None, types: list[str] | None = None, organization_id: str | None = None, limit: int | None = None, after: str | None = None, dry_run: bool = False) -> None
+```
+
+### `EventReplayResult`
+
+```python
+class EventReplayResult
+```
+
+matched: the events found, at most the limit. replayed: run again without failing (0 in a dry run). failed,
+skipped: left out after a failure on an earlier event of their ordering key. failures: at most 100. next: pass as
+`after` to continue, or None when nothing in the window is left.
+
+| Field | Type | Default |
+|---|---|---|
+| `handler` | `str` |  |
+| `dry_run` | `bool` |  |
+| `matched` | `int` |  |
+| `replayed` | `int` |  |
+| `failed` | `int` |  |
+| `skipped` | `int` |  |
+| `failures` | `list[EventReplayFailure]` | `field(default_factory=list)` |
+| `next` | `str | None` | `None` |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(handler: str, dry_run: bool, matched: int, replayed: int, failed: int, skipped: int, failures: list[EventReplayFailure] = list(), next: str | None = None) -> None
+```
+
+### `FunctionEventHandler`
+
+```python
+class FunctionEventHandler
+```
+
+A handler of `type` (or a pattern, to subscribe at run time) named `name`, calling `function(event,
+connection)`, sync or async: for `subscribe` without a class of its own (`event_handler`). As Java's
+EgradxEventHandler.of.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `str` |  |
+| `name` | `str` |  |
+| `function` | `Callable[[EgradxEvent, AsyncConnection], Any]` |  |
+
+#### `handle`
+
+```python
+def handle(event: EgradxEvent, connection: AsyncConnection) -> object
+```
+
+#### Constructor
+
+```python
+def __init__(type: str, name: str, function: Callable[[EgradxEvent, AsyncConnection], Any]) -> None
+```
+
+### `KafkaSasl`
+
+```python
+class KafkaSasl
+```
+
+The SASL sign-in (egradx.events.kafka.sasl.*): mechanism PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512.
+
+| Field | Type | Default |
+|---|---|---|
+| `mechanism` | `str | None` | `None` |
+| `username` | `str | None` | `None` |
+| `password` | `str | None` | `field(default=None, repr=False)` |
+
+#### Constructor
+
+```python
+def __init__(mechanism: str | None = None, username: str | None = None, password: str | None = None) -> None
+```
+
+### `KafkaSecurity`
+
+```python
+class KafkaSecurity
+```
+
+security_protocol: PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL; None to infer it: SASL_SSL with a SASL mechanism,
+SSL with a store, else PLAINTEXT. properties: further aiokafka client arguments, by aiokafka's own names, applied
+last (e.g. another SASL mechanism).
+
+| Field | Type | Default |
+|---|---|---|
+| `security_protocol` | `str | None` | `None` |
+| `ssl` | `KafkaSsl` | `field(default_factory=KafkaSsl)` |
+| `sasl` | `KafkaSasl` | `field(default_factory=KafkaSasl)` |
+| `properties` | `dict[str, Any]` | `field(default_factory=dict, repr=False)` |
+
+#### `effective_protocol`
+
+```python
+def effective_protocol() -> str
+```
+
+The protocol in effect.
+
+#### `client_arguments`
+
+```python
+def client_arguments() -> dict[str, Any]
+```
+
+The aiokafka arguments this adds to every producer, consumer and admin client. Raises, naming the setting to
+fix, when they cannot work: SASL without credentials, an unknown mechanism, stores with PLAINTEXT, or a store
+Python's ssl cannot read.
+
+#### Constructor
+
+```python
+def __init__(security_protocol: str | None = None, ssl: KafkaSsl = KafkaSsl(), sasl: KafkaSasl = KafkaSasl(), properties: dict[str, Any] = dict()) -> None
+```
+
 ### `KafkaSettings`
 
 ```python
@@ -535,11 +953,49 @@ before it goes to the dead-letter topic, `<topic>.DLT`.
 | `concurrency` | `int` | `1` |
 | `send_timeout` | `float` | `10.0` |
 | `max_deliveries` | `int` | `10` |
+| `security` | `KafkaSecurity` | `field(default_factory=KafkaSecurity)` |
 
 #### Constructor
 
 ```python
-def __init__(group_id: str, bootstrap_servers: list[str] = (lambda: ['localhost:9092'])(), topic_prefix: str = '', concurrency: int = 1, send_timeout: float = 10.0, max_deliveries: int = 10) -> None
+def __init__(group_id: str, bootstrap_servers: list[str] = (lambda: ['localhost:9092'])(), topic_prefix: str = '', concurrency: int = 1, send_timeout: float = 10.0, max_deliveries: int = 10, security: KafkaSecurity = KafkaSecurity()) -> None
+```
+
+### `KafkaSsl`
+
+```python
+class KafkaSsl
+```
+
+The trust and key stores (egradx.events.kafka.ssl.*).
+
+trust_store_location: the CAs to trust, a PEM file (Python's ssl reads no JKS or PKCS12 trust store); default the
+    system's CAs. trust_store_type: PEM; JKS and PKCS12 are refused with what to do instead.
+key_store_location: this client's certificate and key, for mutual TLS: a PEM file holding both. key_password: the
+    key's password (key_store_password is used when it is not set).
+endpoint_identification_algorithm: `https` (the default) checks the broker's host name; empty turns it off.
+
+| Field | Type | Default |
+|---|---|---|
+| `trust_store_location` | `str | None` | `None` |
+| `trust_store_password` | `str | None` | `field(default=None, repr=False)` |
+| `trust_store_type` | `str | None` | `None` |
+| `key_store_location` | `str | None` | `None` |
+| `key_store_password` | `str | None` | `field(default=None, repr=False)` |
+| `key_store_type` | `str | None` | `None` |
+| `key_password` | `str | None` | `field(default=None, repr=False)` |
+| `endpoint_identification_algorithm` | `str | None` | `None` |
+
+#### `configured`
+
+```python
+def configured() -> bool
+```
+
+#### Constructor
+
+```python
+def __init__(trust_store_location: str | None = None, trust_store_password: str | None = None, trust_store_type: str | None = None, key_store_location: str | None = None, key_store_password: str | None = None, key_store_type: str | None = None, key_password: str | None = None, endpoint_identification_algorithm: str | None = None) -> None
 ```
 
 ### `RabbitSettings`
@@ -550,7 +1006,10 @@ class RabbitSettings
 
 url: amqp://user:password@host:port/vhost. exchange: the topic exchange every service publishes to. queue: this
 service's queue. delivery_limit: deliveries of one event before it goes to the queue's dead-letter queue.
-retry_delay: seconds a failed event waits in the retry queue. concurrency: events handled at once.
+retry_delay: seconds a failed event waits before it is delivered again. concurrency: events handled at once (without
+partitions). partitions: 0 (the default) for one queue, events in any order; 1 to 64 for that many partition queues,
+each with a single active consumer, so one ordering key's events are handled in order (a failing one is retried in
+place, holding back its partition); egradx.events.rabbitmq.partitions.
 
 | Field | Type | Default |
 |---|---|---|
@@ -561,11 +1020,41 @@ retry_delay: seconds a failed event waits in the retry queue. concurrency: event
 | `retry_delay` | `float` | `5.0` |
 | `concurrency` | `int` | `1` |
 | `confirm_timeout` | `float` | `10.0` |
+| `partitions` | `int` | `0` |
 
 #### Constructor
 
 ```python
-def __init__(url: str, queue: str, exchange: str = 'egradx.events', delivery_limit: int = 10, retry_delay: float = 5.0, concurrency: int = 1, confirm_timeout: float = 10.0) -> None
+def __init__(url: str, queue: str, exchange: str = 'egradx.events', delivery_limit: int = 10, retry_delay: float = 5.0, concurrency: int = 1, confirm_timeout: float = 10.0, partitions: int = 0) -> None
+```
+
+### `ReceivedStore`
+
+```python
+class ReceivedStore
+```
+
+Whether received events are kept for replay (egradx.events.replay.store-received, .exclude-types). Off with the
+in-process transport: in one process every event comes from the outbox, which keeps it already.
+
+store_received: keep events that arrive here, in `egradx_event_received`.
+exclude_types: types never kept (log records never are).
+
+| Field | Type | Default |
+|---|---|---|
+| `store_received` | `bool` | `False` |
+| `exclude_types` | `frozenset[str]` | `field(default_factory=frozenset)` |
+
+#### `keeps`
+
+```python
+def keeps(type_: str) -> bool
+```
+
+#### Constructor
+
+```python
+def __init__(store_received: bool = False, exclude_types: frozenset[str] = frozenset()) -> None
 ```
 
 ### `RelaySettings`
@@ -586,14 +1075,54 @@ How the relay behaves; as Java's egradx.events.relay.*. Times in seconds.
 | `max_retry` | `float` | `600.0` |
 | `keep_sent` | `float` | `7 * _DAY` |
 | `keep_handled` | `float` | `30 * _DAY` |
+| `ordered` | `bool` | `True` |
+| `keep_received` | `float` | `7 * _DAY` |
 
 #### Constructor
 
 ```python
-def __init__(poll_interval: float = 2.0, batch_size: int = 100, max_attempts: int = 12, lease: float = 60.0, first_retry: float = 1.0, max_retry: float = 600.0, keep_sent: float = 7 * _DAY, keep_handled: float = 30 * _DAY) -> None
+def __init__(poll_interval: float = 2.0, batch_size: int = 100, max_attempts: int = 12, lease: float = 60.0, first_retry: float = 1.0, max_retry: float = 600.0, keep_sent: float = 7 * _DAY, keep_handled: float = 30 * _DAY, ordered: bool = True, keep_received: float = 7 * _DAY) -> None
+```
+
+### `ReplaySettings`
+
+```python
+class ReplaySettings
+```
+
+Replay (egradx.events.replay.*; contracts/events/README.md, "Replay"). Times in seconds.
+
+enabled: the replay API and keeping events for it (EGRADX_EVENTS_REPLAY_ENABLED). retention: how long delivered
+events are kept to be replayed: sent ones in the outbox, received ones beside it. store_received: keep events
+received from other services over a broker, one row per event; off for very high volumes
+(EGRADX_EVENTS_REPLAY_STORE_RECEIVED). exclude_types: types never kept as received (log records never are).
+default_limit / max_limit: events replayed per call when the request does not say, and the most one call may replay.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `True` |
+| `retention` | `float` | `7 * _DAY` |
+| `store_received` | `bool` | `True` |
+| `exclude_types` | `frozenset[str]` | `field(default_factory=frozenset)` |
+| `default_limit` | `int` | `500` |
+| `max_limit` | `int` | `5000` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = True, retention: float = 7 * _DAY, store_received: bool = True, exclude_types: frozenset[str] = frozenset(), default_limit: int = 500, max_limit: int = 5000) -> None
 ```
 
 ## Functions
+
+### `check_event_type_pattern`
+
+```python
+def check_event_type_pattern(pattern: object) -> str
+```
+
+Refuses what is neither a type nor a pattern: at most 200 characters, lower-case words or `*` or `#`, joined by
+single dots; returns it otherwise.
 
 ### `check_type`
 
@@ -603,6 +1132,77 @@ def check_type(type_: object) -> str
 
 Refuses a type that is not `<area>.<entity>.<what-happened>.v<N>` in lower case; returns it otherwise.
 
+### `event_handler`
+
+```python
+def event_handler(type_: str, name: str, function: Callable[[EgradxEvent, AsyncConnection], Any]) -> FunctionEventHandler
+```
+
+A handler made of a function: `event_handler("acme.order.*.v1", "watch", lambda event, connection: ...)`.
+
+### `event_type_matches`
+
+```python
+def event_type_matches(pattern: str, type_: str) -> bool
+```
+
+Whether `type_` is `pattern`, or matches it.
+
+### `event_type_regex`
+
+```python
+def event_type_regex(pattern: str) -> str
+```
+
+The pattern as an anchored regular expression (`^...$`), in the syntax Java, PostgreSQL (`~`), JavaScript,
+Python and librdkafka read alike: words quoted (dots escaped), `*` as `[a-z0-9-]+`, `#` as any number of words
+with their dots.
+
+### `event_types_regex`
+
+```python
+def event_types_regex(prefix: str, patterns: Iterable[str]) -> str
+```
+
+One anchored regular expression for several types and patterns, each topic being `prefix + type`.
+
+### `events_authority_contributor`
+
+```python
+def events_authority_contributor() -> Any
+```
+
+The events permissions for egradx-auth's catalogue (`auth.contribute`). A replay re-runs a handler on every
+organization's events, so it is platform-only: the platform administrator holds it. As Java's
+EgradxEventsAuthorities. Needs egradx-auth installed.
+
+### `events_license_catalog`
+
+```python
+def events_license_catalog() -> EgradxLicenseCatalog
+```
+
+What egradx-events declares to licensing: the replay admin API belongs to feature egradx.events.replay, so its
+routes are never left unmapped (and refused) under egradx-licensing. Declare it only while replay is on. Read only by
+egradx-licensing. As Java's EgradxEventsLicensing.
+
+### `is_event_type_pattern`
+
+```python
+def is_event_type_pattern(pattern: object) -> bool
+```
+
+Whether `pattern` has a wildcard (`*` or `#`).
+
+### `is_replay`
+
+```python
+def is_replay() -> bool
+```
+
+True inside a handler that a replay is running again: a handler may skip what must happen only once (an email).
+As Java's EgradxEventDispatcher.isReplay().
+
 ### `migrate_events`
 
 ```python
@@ -611,12 +1211,35 @@ async def migrate_events(database: str, log: Callable[[str], None] | None = None
 
 Applies egradx-events' migrations, into the history table the Java library uses.
 
+### `partition`
+
+```python
+def partition(shard_number: int, partitions: int) -> int
+```
+
+The partition, of `partitions`, that `shard_number` belongs to.
+
+### `shard`
+
+```python
+def shard(ordering_key: str | None) -> int
+```
+
+The shard of `ordering_key`, 0 to SHARDS - 1; 0 for None.
+
 ## Constants
 
 | Name | Value |
 |---|---|
 | `CONTENT_TYPE` | `'application/cloudevents+json'` |
+| `CONTENT_TYPE_HEADER` | `'content-type'` |
 | `DEAD_LETTER_SUFFIX` | `'.DLT'` |
 | `DELIVERIES_HEADER` | `'x-egradx-deliveries'` |
+| `EVENTS_REPLAY_AUTHORITY` | `'egradx.events.replay'` |
+| `EVENTS_REPLAY_FEATURE` | `'egradx.events.replay'` |
 | `LOG_RECORD_TYPE` | `'egradx.log.record.v1'` |
+| `MAX_KEY_LENGTH` | `400` |
+| `PARTITION_KEY` | `'partitionkey'` |
+| `SHARDS` | `64` |
+| `SHARD_HEADER` | `'x-egradx-shard'` |
 | `TransportName` | `Literal['in-process', 'rabbitmq', 'kafka']` |

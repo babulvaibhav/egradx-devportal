@@ -2736,7 +2736,7 @@ One entry of the catalog of what can be recorded: for labels and the action filt
 | <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` | The organization the actor was working in. |
 | <a id="property-type"></a> `type` | [`AuditActorType`](#auditactortype) | - |
 | <a id="property-via"></a> `via?` | [`AuditVia`](#auditvia) \| `null` | Set only from a verified assistant call marker; absent or null for a direct action and for older records. |
-| <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | The conversation id for `assistant`, the job id for `assistant-job`. |
+| <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | The conversation id for `assistant`, the job id for `assistant-job`, `mcp:<call id>` for `mcp`. |
 
 ***
 
@@ -2791,7 +2791,7 @@ are ISO-8601 instants: `from` inclusive, `to` exclusive.
 | <a id="property-platformonly"></a> `platformOnly?` | `boolean` | Platform search only: records of no organization. |
 | <a id="property-q"></a> `q?` | `string` | Part of a name or label, an id, or an action. |
 | <a id="property-to-1"></a> `to?` | `string` | - |
-| <a id="property-via-1"></a> `via?` | `"none"` \| [`AuditVia`](#auditvia) \| readonly "none" \| AuditVia[] | How the actor acted: `assistant` finds what the assistant did, `none` direct actions. |
+| <a id="property-via-1"></a> `via?` | `"none"` \| [`AuditVia`](#auditvia) \| readonly "none" \| AuditVia[] | How the actor acted: `assistant` finds what the assistant did, `mcp` what an outside agent did through MCP, `none` direct actions. |
 
 ***
 
@@ -10828,10 +10828,11 @@ type AuditOutcome = "SUCCESS" | "FAILURE" | "DENIED";
 ### AuditVia
 
 ```ts
-type AuditVia = "assistant" | "assistant-job";
+type AuditVia = "assistant" | "assistant-job" | "mcp";
 ```
 
-How the actor acted (contracts/assistant/audit-via.md): through the in-app assistant, or a background agent.
+How the actor acted (contracts/assistant/audit-via.md): through the in-app assistant, a background agent, or an outside
+agent through the assistant's MCP server (`mcp`).
 
 ***
 

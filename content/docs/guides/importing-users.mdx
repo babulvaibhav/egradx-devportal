@@ -1,6 +1,6 @@
 ---
 title: Importing users
-description: Java. Move the organizations, roles and people of another system onto egradx-auth in bulk — matched by external id, safe to run again, checked first with a dry run, then each person emailed a link to set their own password.
+description: Java, Node and Python. Move the organizations, roles and people of another system onto egradx-auth in bulk — matched by external id, safe to run again, checked first with a dry run, then each person emailed a link to set their own password.
 ---
 
 <Parity id="identity.import" />
@@ -18,7 +18,7 @@ A customer moving from an older platform, a spreadsheet or an HR export brings h
 
 Your application's own records (assets, sites, price lists) from CSV or Excel go through [CSV and Excel imports](/docs/guides/importing-records) instead.
 
-It is in egradx-auth in Java since 2026-12-22, arriving with the next republish. Node and Python follow the same behaviour (`docs/auth/import.md` in the SDK's repository, and `contracts/openapi/auth.yaml`); they don't have it yet.
+It is in egradx-auth in Java since 2026-12-22, and in Node (`@babulvaibhav/egradx-auth`) and Python (`egradx-auth`) since 2026-12-24, with the same endpoints, table and rules; all arrive with the next republish.
 
 ## Who may import
 
@@ -112,20 +112,20 @@ Imported people have no password. Once the import has landed, send each a link t
 
 Answer: `{ "sent", "skipped", "failed", "rows": [{ "externalId", "userId", "email", "outcome", "reason" }] }`.
 
-Today the email is the password-reset message: `EgradxAccountMessageSender.sendPasswordSetup` is a default method that sends it, so egradx-notification-auth works unchanged. Tell people in advance that a "set your password" email is coming, so they don't take it for phishing.
+Today the email is the password-reset message: `EgradxAccountMessageSender.sendPasswordSetup` is a default method that sends it, so egradx-notification-auth works unchanged. In Node and Python the account message sender may offer `sendPasswordSetup` / `send_password_setup`; without it the password-reset message is sent, as in Java. Tell people in advance that a "set your password" email is coming, so they don't take it for phishing.
 
-## From Java code
+## From code
 
-The endpoints call `EgradxImportService.importRecords(request, actor)` and `sendSetPasswordEmails(request, actor)`. Code inside the identity service, such as a one-off migration job, may call them itself with `new EgradxImportService.Actor(null, platformOrgId, "legacy-import")`. The service checks nothing about the caller: the permission is the endpoint's, so never expose it through an endpoint of your own without `egradx.organization.import`.
+The endpoints call `EgradxImportService.importRecords(request, actor)` and `sendSetPasswordEmails(request, actor)`. Code inside the identity service, such as a one-off migration job, may call them itself with `new EgradxImportService.Actor(null, platformOrgId, "legacy-import")`. In Node it is `auth.imports.importRecords(request, { userId: null, organizationId: platformOrgId, systemLabel: 'legacy-import' })` and `auth.imports.sendSetPasswordEmails(…)`; in Python `await auth.imports.import_records(request, EgradxImportActor(None, platform_org_id, "legacy-import"))` and `send_set_password_emails(…)`, the request as a dict. The service checks nothing about the caller: the permission is the endpoint's, so never expose it through an endpoint of your own without `egradx.organization.import`.
 
 ## Configuration
 
-| Key (`egradx.auth.import.*`) | Default | What it does |
-|---|---|---|
-| `max-users` | `1000` | the most users one request may carry, across its organizations; it keeps a dry run's one transaction bounded |
-| `set-password-ttl` | `7d` | how long a set-password link works |
+| Java (`egradx.auth.import.*`) | Node (`createAuth({ import })`) | Python (`AuthOptions(import_settings=ImportSettings(…))`) | Default | What it does |
+|---|---|---|---|---|
+| `max-users` | `maxUsers` | `max_users` | `1000` | the most users one request may carry, across its organizations; it keeps a dry run's one transaction bounded |
+| `set-password-ttl` | `setPasswordTtlMs` | `set_password_ttl_days` | 7 days | how long a set-password link works |
 
-The set-password step also needs `egradx.auth.links.base-url` (your frontend's origin) and egradx-notification-auth with a working email channel ([configure SMTP](/docs/recipes/configure-smtp)).
+The set-password step also needs `egradx.auth.links.base-url` (Node `links.baseUrl`, Python `LinkSettings(base_url=…)`: your frontend's origin) and egradx-notification-auth with a working email channel ([configure SMTP](/docs/recipes/configure-smtp)).
 
 ## Audit, licensing and data
 
@@ -147,7 +147,13 @@ The set-password step also needs `egradx.auth.links.base-url` (your frontend's o
 - **Idempotent:** the same import twice changes nothing the second time.
 - **Never overwrites** an account's email, name or username, or an existing role's permissions; differences are warnings. If the source should win for roles, change them by hand after the import.
 - **No passwords or password hashes** are taken: people set their own.
-- **Java only for now.** Node and Python follow the same endpoints; the browser packages have no screen for it, as an import is run by a script.
+- **No screen** in the browser packages, as an import is run by a script.
+
+## Differences between languages
+
+- **Dry runs are audited** (`auth.import.run`) in Node and Python, as Java's code does; the text above follows Java's documentation, which says a dry run records nothing.
+- **Node** runs a dry run in one transaction with a 10-minute timeout (Prisma's interactive transactions need one).
+- **Settings:** the link lifetime is milliseconds in Node and days in Python.
 
 ## See also
 

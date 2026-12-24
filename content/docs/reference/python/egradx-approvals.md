@@ -1077,8 +1077,8 @@ def auth_approver_directory(auth: Any) -> EgradxApproverDirectory
 ```
 
 Roles from egradx-auth (`create_auth(...)`): the organisation role by its name; a member is someone with a role
-in the organisation. As Java's EgradxAuthApproverDirectory, without app roles (`app:role`), which the Python
-egradx-auth does not have yet.
+in the organisation; each app role the member holds is added as `app:role`. As Java's
+EgradxAuthApproverDirectory.
 
 ### `check`
 

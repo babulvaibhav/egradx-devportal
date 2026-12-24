@@ -1168,6 +1168,16 @@ Built in: deletes runs older than historyDays, daily at 03:30 UTC. As Java's Egr
 
 ***
 
+### SCHEDULER\_FEATURE
+
+```ts
+const SCHEDULER_FEATURE: "egradx.scheduler" = 'egradx.scheduler';
+```
+
+The licence feature the scheduler's admin API belongs to.
+
+***
+
 ### SCHEDULER\_HISTORY\_TABLE
 
 ```ts
@@ -1309,3 +1319,19 @@ keeps nanoseconds; the scheduler's tables keep microseconds).
 #### Throws
 
 Error when the text is not such a duration
+
+***
+
+### schedulerLicenseCatalog()
+
+```ts
+function schedulerLicenseCatalog(): EgradxLicenseCatalog;
+```
+
+What egradx-scheduler declares to licensing: every route of its admin API (`/egradx/scheduler/**`) belongs to the
+feature egradx.scheduler, so the licence gate never meets an undeclared scheduler route. As Java's
+EgradxSchedulerLicensing.
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)

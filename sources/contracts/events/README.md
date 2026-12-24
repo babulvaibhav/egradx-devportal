@@ -2,7 +2,7 @@
 
 What every SDK's events library (Java `egradx-platform-events`, Node `@babulvaibhav/egradx-events`, Python `egradx-events`) does alike. The message shapes are in `asyncapi.yaml` and `schemas/`; the tables in `../db/postgresql/events/`; the admin API in `../openapi/events.yaml`; the vectors in `../test-vectors/events.json` and `../test-vectors/events-ordering.json`.
 
-Status: Java implements everything here. Node and Python implement sections 1 and 2 as before, and should follow sections 3 to 6 (see "For the ports" at the end).
+Status: Java, Node and Python implement everything here (Node and Python since 2026-12-24; run-time subscriptions, section 7, in all three since 2026-12-24; their differences in Kafka store formats are in "For the ports" at the end).
 
 ## 1. Envelope
 
@@ -94,10 +94,53 @@ Runs **one named handler** again on stored events, past its inbox, in this appli
 
 Environment variables follow the usual mapping (`EGRADX_EVENTS_RABBITMQ_PARTITIONS`, `EGRADX_EVENTS_KAFKA_SASL_PASSWORD`, ...).
 
+## 7. Run-time subscriptions
+
+A handler can be subscribed to a type, or a pattern of types, while the application runs, and unsubscribed again (Java
+`EgradxEventDispatcher.subscribe(handler)` / `unsubscribe(type, name)`, Node `dispatcher.subscribe` / `unsubscribe`, Python
+`dispatcher.subscribe` / `unsubscribe`). The wire format, routing keys and queue layout do not change: a run-time subscription
+only adds or removes what a consumer receives.
+
+**Patterns** are RabbitMQ topic binding keys: dot-separated words, `*` for exactly one word, `#` for zero or more. A word is
+`[a-z0-9][a-z0-9-]*`; a pattern is at most 200 characters; one without `*` or `#` must be a valid type (section 1). Where a
+transport cannot use the pattern as it is, every SDK turns it into the same anchored regular expression:
+
+| Pattern part | Regular expression |
+|---|---|
+| a word | the word, with `.` escaped |
+| `*` | `[a-z0-9-]+` |
+| `#` first | `([a-z0-9-]+\.)*` (and the next word brings no dot) |
+| `#` later | `(\.[a-z0-9-]+)*` |
+| `#` alone | `[a-z0-9-]+(\.[a-z0-9-]+)*` |
+
+Repeated `#`s count as one. So `acme.order.*.v1` is `^acme\.order\.[a-z0-9-]+\.v1$` and `acme.#.v1` is
+`^acme(\.[a-z0-9-]+)*\.v1$`. A word never matches upper case, so a Kafka `.DLT` topic is never matched.
+
+| Transport | Subscribing | Unsubscribing |
+|---|---|---|
+| In-process | nothing to do: the dispatcher matches each event | nothing to do |
+| RabbitMQ, `partitions` = 0 | bind the type or pattern, as it is, from the topic exchange to `<queue>` | unbind it, once no handler needs it |
+| RabbitMQ, `partitions` = N | bind it from the topic exchange to the headers exchange `<queue>.partitions` | unbind it the same way |
+| Kafka | consume the topic `prefix + type`; with any pattern, the whole subscription becomes one regular expression `^<escaped prefix>(<body>\|<body>...)$` | drop it from the subscription |
+
+- Binding is idempotent, and is made again on every new broker connection, so one that failed while the broker was away is
+  made then. A service that starts with no handler declares its queues with its first subscription.
+- **Service-wide on RabbitMQ:** bindings belong to the queue that every instance of a service shares. Unsubscribing on one
+  instance stops the type for all of them; register the same subscriptions on every instance.
+- **Kafka:** the consumer keeps its group (and committed offsets). A topic new to the group is read from its earliest record
+  (`auto.offset.reset=earliest`); topics created later that match a pattern are found at the next metadata refresh
+  (`metadata.max.age.ms`, 5 minutes by default).
+- **Restarts:** subscriptions last while the application runs; the application subscribes again at start-up, best before the
+  transport starts consuming. A RabbitMQ binding left by a subscription the application no longer makes stays on the queue
+  (AMQP cannot list bindings); the events it brings find no handler and are acknowledged.
+- **Names:** a run-time handler has a name, recorded in the inbox like any other. Subscribing again with the same type and name
+  replaces the handler. A name already used by a start-up handler of that type is refused. When two subscriptions with one
+  name match an event, only the first runs.
+- **Replay** (section 5) finds a run-time handler by its name; for a pattern it selects stored events whose type matches the
+  regular expression (`type ~ <regex>` in PostgreSQL), and `types` in the request narrows to those that match.
+
 ## For the ports (Node, Python)
 
-1. Read and write `partitionkey` (vectors: `events-ordering.json`); publish option `orderingKey`; insert `ordering_key`.
-2. Relay: the ordering rule of section 3 (`seq`, `ordering_key` are in migration V2, which their runners already apply).
-3. RabbitMQ: the `x-egradx-shard` header on publish (until then their events land in partition 0 of an ordered consumer), then partitions.
-4. Kafka: record key = ordering key; `content-type` header; security settings.
-5. Replay: `egradx_event_received`, the inbox upsert, the two endpoints as `openapi/events.yaml`, the permission.
+Done 2026-12-24 (docs/sdk-build/decisions-egradx-platform-events.md, "Node and Python ports of later changes"): `partitionkey` read and written (vectors `events-ordering.json`), publish option `orderingKey` / `ordering_key`, the ordered relay, the `x-egradx-shard` header and RabbitMQ partitions, the Kafka record key and `content-type` header, the security settings, replay with `egradx_event_received`, the two endpoints, the permission and the licence feature.
+
+Kafka stores: Java reads JKS, PKCS12 and PEM. Node (librdkafka) takes a PEM trust store and a PKCS12 or PEM key store; Python (aiokafka over Python's `ssl`) takes PEM for both. A store a client cannot read stops startup with what to convert it to. `properties.*` take each client's own setting names (librdkafka's in Node, aiokafka's arguments in Python).

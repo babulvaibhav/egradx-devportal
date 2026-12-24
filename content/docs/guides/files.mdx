@@ -16,7 +16,7 @@ People attach delivery notes to orders, invoices to tickets, a photo to their pr
 - **Two backends:** a folder on local disk, the default, or any S3-compatible store (AWS S3, MinIO, Cloudflare R2, Wasabi) through the official AWS SDK.
 - **Downloads** stream through your application after the check, with `Range`, `ETag` and the right `Content-Disposition`. On S3, they can redirect to a short-lived pre-signed URL instead.
 - **A scanning hook** to refuse a file before it is kept (a virus scanner).
-- **In Java, for records** (added 2026-12-22, arriving with the next republish): [staging](#staging-then-promote-java) a file before its record exists, [encryption per organization](#encryption-per-organization-java), and [retention and legal hold](#locking-records-java).
+- **For records** (Java since 2026-12-22, Node and Python since 2026-12-24; all arrive with the next republish): [staging](#staging-then-promote) a file before its record exists, [encryption per organization](#encryption-per-organization), [retention and legal hold](#locking-records), a [system caller](#system-caller) for your own jobs, [file events](#file-events), and running [without egradx-auth](#without-egradx-auth) in a platform service.
 
 You write none of the storage: no upload endpoint, no files table, no S3 code. You add the package, choose a backend, and register a policy for each kind of record that has files.
 
@@ -536,11 +536,11 @@ A download is a plain `GET` that needs the session. A `<img src>` sends no beare
 
 These endpoints are served by `egradx-file-storage`, not by sign-in: without the package, `photoUrl` is an `http(s)` URL only. See [let people set a profile photo](/docs/recipes/set-a-profile-photo).
 
-## Staging then promote (Java)
+## Staging then promote
 
 <Parity id="files.staging" />
 
-A file sometimes arrives before the record it belongs to: a form filled in over several steps, an import being checked, a file your server fetches for a record it is about to save. Uploading it attached to nothing and fixing it up later leaves orphans when the save fails. **Stage** it instead, and **promote** it in the transaction that saves the record. Java API only, on `EgradxFileService`; no new endpoints, because the flows that need it already have their own.
+A file sometimes arrives before the record it belongs to: a form filled in over several steps, an import being checked, a file your server fetches for a record it is about to save. Uploading it attached to nothing and fixing it up later leaves orphans when the save fails. **Stage** it instead, and **promote** it in the transaction that saves the record. A server API only, on the file service, in every language; no new endpoints, because the flows that need it already have their own.
 
 ```java title="OrderDrafts.java"
 // When the file arrives (outside a transaction, or in one of its own):
@@ -558,19 +558,49 @@ Order save(OrderForm form) {
 }
 ```
 
+In Node and Python the same calls, on `files.service`, inside core's transaction (`egradxTransaction` / `egradx_transaction`), whose after-commit callback moves the bytes:
+
+<Languages items={['Node', 'Python']}>
+<Tab value="Node">
+
+```ts
+const staged = await files.service.stage(caller, upload, { purpose: 'attachment' });   // EgradxStage: purpose, attachedType, attachedId, expectedSha256
+await egradxTransaction(prisma, async () => {
+  const order = await saveOrder(form);
+  await files.service.promote(caller, staged.id, 'order', order.id);
+});
+await files.service.discard(caller, otherStagedId);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.files import Stage
+
+staged = await files.service.stage(caller, upload, Stage(purpose="attachment"))
+async with egradx_transaction(engine):
+    order = await save_order(form)
+    await files.service.promote(caller, staged["id"], "order", order.id)
+await files.service.discard(caller, other_staged_id)
+```
+
+</Tab>
+</Languages>
+
 - **`stage(caller, upload, stage)`** streams the bytes to the configured store under `staging/{organizationId}/{id}`, counting size and SHA-256 on the way, runs the scanners, and answers `EgradxStagedFileDto (id, name, contentType, size, sha256, encrypted, expiresAt)`. It is checked as an upload is (the permission or the record's policy, the content type), with a size limit of its own, `staging.max-size` (5 GB). `new Stage(purpose, attachedType, attachedId, expectedSha256)` gives the rest; `Stage.attachment()` is a plain attachment, attached to nothing yet.
 - **`expectedSha256`**, when you know it (a file fetched by a signed URL with its hash): if the bytes differ, they are removed and the call fails with `FILE_CHECKSUM_MISMATCH` (422).
 - **The staging row commits at once**, whatever becomes of the caller's transaction, so the clean-up always finds the bytes. A staged file is its stager's alone.
 - **`promote(caller, stagedId, attachedType, attachedId)`** writes the file's row and its `files.file.uploaded` audit record (with `staged: true`) **in your transaction**, and moves the bytes to their final key **after it commits**. `attachedType` and `attachedId` may be `null` to keep what was staged; given, they are checked as an upload's are. A rollback leaves the staged file there, to be promoted again; promoting the same staged file twice answers the same file. Unknown, someone else's or expired: `FILE_STAGING_NOT_FOUND` (404).
 - **The file reads at once:** until the move, its row points at the staging key. A move that fails after the commit is finished by the clean-up.
 - **`discard(caller, stagedId)`** removes a staged file that won't be used. A promoted one is refused: delete the file instead.
-- **The sweeper:** staged files older than `staging.ttl` (24 hours) are removed by the files clean-up, audited as `files.staging.swept` with the count. With [egradx-scheduler](/docs/guides/scheduler) on the classpath and `egradx.scheduler.enabled: true`, the clean-up runs as the scheduler job `egradx.files.cleanup`, on one instance at a time, every `cleanup.interval`; otherwise it keeps its own timer.
+- **The sweeper:** staged files older than `staging.ttl` (24 hours) are removed by the files clean-up, audited as `files.staging.swept` with the count. With [egradx-scheduler](/docs/guides/scheduler) on the classpath and `egradx.scheduler.enabled: true`, the clean-up runs as the scheduler job `egradx.files.cleanup`, on one instance at a time, every `cleanup.interval`; otherwise it keeps its own timer. Node and Python have no built-in scheduler wiring: keep their timer, or turn it off (`cleanup: { enabled: false }` / `cleanup_enabled=False`) and call `files.cleanup()` / `await files.clean_up()` from an egradx-scheduler job named `egradx.files.cleanup`.
 
 Staged files are in `egradx_file_staging` (files migration V3). See [attach a file to a record created later](/docs/recipes/attach-a-file-to-a-record-created-later).
 
 **Every store path hashes on the way.** A single upload, a part and a staged file all compute their SHA-256 while the bytes stream to the store, never reading a file twice or holding it in memory. `sha256` is always the hash of the plain bytes, also for encrypted files, so ETags and checksums don't depend on encryption.
 
-## Encryption per organization (Java)
+## Encryption per organization
 
 <Parity id="files.encryption" />
 
@@ -585,14 +615,16 @@ egradx:
       enabled: true        # new files only; off by default
 ```
 
-- **Every organization's** new files are encrypted, unless you declare an `EgradxFileEncryptionPolicy` bean (`encrypts(organizationId)`) to choose.
+In Node, `createFileStorage({ encryption: { enabled: true }, keys: secretsFileKeys(secrets) })` (and `encryptionPolicy` to choose organizations); in Python, `FilesOptions(encryption_enabled=True, keys=secrets_file_keys(secrets), encryption_policy=...)`, with `secrets` from [egradx-secrets](/docs/guides/secrets). The layout is the same in all three, so a file stored by one reads in the others.
+
+- **Every organization's** new files are encrypted, unless you declare an `EgradxFileEncryptionPolicy` bean (`encrypts(organizationId)`) to choose (Node `encryptionPolicy`, Python `encryption_policy`: a function of the organization id).
 - **How:** each file gets its own random 256-bit key. The bytes are encrypted with AES-256-GCM in 64 KiB segments, each with its own tag, and a counter and last-segment flag in the nonce, so segments can't be cut, reordered or truncated without the read failing. The file's key is sealed with the organization's data key and kept in the file's row. Rotating the organization's key in egradx-secrets keeps old files readable; one leaked file key exposes one file.
-- **Without egradx-secrets and a key provider, the application refuses to start:** a setting that promises encryption must never store plain bytes silently.
+- **Without egradx-secrets and a key provider (Node and Python: without `keys`), the application refuses to start:** a setting that promises encryption must never store plain bytes silently.
 - **Downloads** decrypt as they stream; a `Range` decrypts only the segments it covers. **Pre-signed S3 downloads are not used for encrypted files** (S3 would hand out cipher text), so their bytes go through your application.
 - **Resumable uploads** encrypt each part; `resumable.part-size` must be a multiple of 64 KiB, checked at start-up (the 8 MB default is).
 - **Files stored before** encryption was turned on stay as they are, and readable.
 
-## Locking records (Java)
+## Locking records
 
 <Parity id="files.locks" />
 
@@ -608,26 +640,59 @@ files.legalHold(caller, fileId, false);
 EgradxFileLockDto lock = files.lockOf(caller, fileId);   // fileId, mode, retainUntil, legalHold, storageEnforced
 ```
 
+Node: `files.service.retain(caller, fileId, 'COMPLIANCE', until)`, `legalHold(caller, fileId, true)`, `lockOf(caller, fileId)`. Python: `await files.service.retain(caller, file_id, RetentionMode.COMPLIANCE, until)`, `legal_hold(...)`, `lock_of(...)`.
+
 For retention by policy (delete after a time, per organization) and legal holds over files and records alike, see [data retention](/docs/guides/data-retention).
 
 - **Who:** the permission `egradx.file.lock`, on every organization's Admin role. Locking is a records decision, not an uploader's. Audit `files.file.locked` and `files.file.legal_hold`.
 - **Retention only extends,** and `COMPLIANCE` never goes back to `GOVERNANCE`. Profile photos can't be locked.
-- **A locked file can't be deleted** while its retention hasn't passed or its legal hold is on: `DELETE /egradx/files/{id}` and `EgradxFileService.delete` answer `FILE_LOCKED` (409, `details.retainUntil`, `details.legalHold`).
+- **A locked file can't be deleted** while its retention hasn't passed or its legal hold is on: `DELETE /egradx/files/{id}` and the service's `delete` answer `FILE_LOCKED` (409, `details.retainUntil`, `details.legalHold`).
 - **On S3** the lock is also set on the object (retention and legal hold), so not even someone with the bucket's keys can remove it; the bucket must be created with Object Lock enabled. A bucket that refuses answers `FILE_LOCK_UNSUPPORTED` (409) and nothing is recorded. `storageEnforced: true`.
-- **On local disk or a store of your own** only the library enforces it: the row is checked on every delete, but anyone with disk access can still remove the bytes. `storageEnforced: false` says so. Set `egradx.files.object-lock.require-storage: true` to refuse such locks with `FILE_LOCK_UNSUPPORTED` instead.
+- **On local disk or a store of your own** only the library enforces it: the row is checked on every delete, but anyone with disk access can still remove the bytes. `storageEnforced: false` says so. Set `egradx.files.object-lock.require-storage: true` (Node `objectLock: { requireStorage: true }`, Python `object_lock_require_storage=True`) to refuse such locks with `FILE_LOCK_UNSUPPORTED` instead.
 
 Expose locking on your own records' endpoints, behind `egradx.file.lock`; there is no lock endpoint of the SDK's.
 
-### New settings
+## System caller
 
-| Key (`egradx.files.*`) | Default | What it does |
-|---|---|---|
-| `staging.max-size` | `5GB` | the largest staged file; server code streams it, so the request size limits don't hold it |
-| `staging.ttl` | `24h` | how long a staged file waits to be promoted before the clean-up removes it |
-| `encryption.enabled` | `false` | encrypt new files with per-organization keys (needs egradx-secrets) |
-| `object-lock.require-storage` | `false` | refuse locks the store can't enforce |
+Your own jobs (a retention purge, a scripted import) act on files without a person. Give them the **system caller**: `EgradxFileService.Caller.system(organizationId, name)` in Java, `systemFileCaller(organizationId, name)` in Node, `system_caller(organization_id, name)` in Python. To delete, `deleteAsSystem(organizationId, fileId, name)` (Python `delete_as_system`).
 
-The files migration V3 adds `encryption_key`, `encryption_nonce`, `retention_mode`, `retain_until` and `legal_hold` to `egradx_file`, the encryption columns to `egradx_file_upload`, and the table `egradx_file_staging` ([database](/docs/reference/database#file-storage)). `egradx-secrets` and `egradx-scheduler` are optional dependencies of the module: add them only when you turn encryption on or want the clean-up as a scheduler job.
+- **Every permission and policy passes,** but a retention or legal hold **still refuses** the delete (`FILE_LOCKED`): a lock exists to stop exactly an automated purge.
+- **Audited as `SYSTEM`** with its name as the label (`egradx-retention`); a file it stores or stages has no uploader.
+- It may upload, stage and promote, but not set a profile photo or start a resumable upload.
+- It is a server-side object only: never build one from request input.
+
+[Data retention](/docs/guides/data-retention) deletes with it, and [CSV and Excel imports](/docs/guides/importing-records) keep a service account's upload and errors CSV as the system's.
+
+## File events
+
+File storage publishes `egradx.files.file.stored.v1` when a file is kept (a promotion included) and `egradx.files.file.deleted.v1` when it is deleted, in the row's transaction through the [events](/docs/guides/events) outbox, so an event is never sent for a change that rolled back. The subject is the file id; the deleted event also carries the record it was attached to (`attachedType`, `attachedId`), so a consumer can drop derived data without a lookup. [Assistant knowledge](/docs/guides/assistant-knowledge) re-indexes file sources on them.
+
+- **Java:** on when egradx-platform-events is present; `egradx.files.events.enabled` (`true`) turns it off.
+- **Node:** `eventPublisher: events` (egradx-events, or a function giving it) in `createFileStorage`; `fileEvents` for an application's own; `events: { enabled: false }` turns it off.
+- **Python:** `FilesOptions(event_publisher=events)`; `file_events` for your own; `events_enabled=False` turns it off.
+
+Events are published for every purpose, profile photos included; filter by purpose in the consumer.
+
+## Without egradx-auth
+
+A [platform service](/docs/guides/app-services#platform-services-without-egradx-auth) that runs as its own process, with its callers read through client mode, may use file storage with egradx-auth left out:
+
+- **Java:** exclude `com.egradx:egradx-auth` from egradx-file-storage. The REST API reads the caller from egradx-auth's principal or client mode's `EgradxClientCaller`; a refused token still answers 401 `SESSION_EXPIRED`. `EgradxPlatformFileEvents` is public, for a service that builds `EgradxFileService` by hand (`setFileEvents`).
+- **Node:** leave `auth` out of `createFiles`. **Python:** `EgradxFiles(engine, None, options)`. The endpoints read the caller from core's request context, so any sign-in that fills it works.
+
+In all three, the file permissions are then not contributed (the identity service lists them through its own catalogue), and **profile photos are not offered**: they live in egradx-auth's profile store.
+
+### Settings for records
+
+| Java (`egradx.files.*`) | Node (`createFileStorage({…})`) | Python (`FilesOptions(...)`) | Default | What it does |
+|---|---|---|---|---|
+| `staging.max-size` | `staging.maxSize` | `staging=StagingSettings(max_size=…)` | `5GB` | the largest staged file; server code streams it, so the request size limits don't hold it |
+| `staging.ttl` | `staging.ttlMs` | `StagingSettings(ttl_seconds=…)` | 24 hours | how long a staged file waits to be promoted before the clean-up removes it |
+| `encryption.enabled` | `encryption.enabled` (with `keys`) | `encryption_enabled` (with `keys`) | `false` | encrypt new files with per-organization keys (needs egradx-secrets) |
+| `object-lock.require-storage` | `objectLock.requireStorage` | `object_lock_require_storage` | `false` | refuse locks the store can't enforce |
+| `events.enabled` | `events.enabled` (with `eventPublisher`) | `events_enabled` (with `event_publisher`) | `true` | publish the file events |
+
+The files migrations V3 and V4 (applied by all three languages, so they share one schema) add `encryption_key`, `encryption_nonce`, `retention_mode`, `retain_until` and `legal_hold` to `egradx_file`, the encryption columns to `egradx_file_upload`, and the table `egradx_file_staging`, with a nullable uploader for system files ([database](/docs/reference/database#file-storage)). In Java, `egradx-secrets` and `egradx-scheduler` are optional dependencies of the module: add them only when you turn encryption on or want the clean-up as a scheduler job.
 
 ## The frontend
 
@@ -683,9 +748,9 @@ npx shadcn@latest add https://<this portal>/r/attachments.json https://<this por
 | `FILE_UPLOAD_INCOMPLETE` (409) | finishing with parts missing; `details.missingParts` names them (the first 1,000) | send those, then finish again |
 | `FILE_UPLOAD_EXPIRED` (410) | no part for `resumable.ttl` (24 hours) | start again; the client does, once |
 | `FILE_LOCKED` (409) | deleting a file under retention or legal hold; `details.retainUntil`, `details.legalHold` | say until when, or that it is on hold |
-| `FILE_CHECKSUM_MISMATCH` (422) | Java `stage`: the bytes aren't the `expectedSha256` given; they were removed | fetch or send the file again |
-| `FILE_STAGING_NOT_FOUND` (404) | Java `promote` or `discard`: an unknown, someone else's or expired staged file | stage it again |
-| `FILE_LOCK_UNSUPPORTED` (409) | Java `retain` or `legalHold`: an S3 bucket without Object Lock, or local disk with `object-lock.require-storage` on | create the bucket with Object Lock, or accept library-only locks |
+| `FILE_CHECKSUM_MISMATCH` (422) | `stage`: the bytes aren't the `expectedSha256` given; they were removed | fetch or send the file again |
+| `FILE_STAGING_NOT_FOUND` (404) | `promote` or `discard`: an unknown, someone else's or expired staged file | stage it again |
+| `FILE_LOCK_UNSUPPORTED` (409) | `retain` or `legalHold`: an S3 bucket without Object Lock, or local disk with `object-lock.require-storage` on | create the bucket with Object Lock, or accept library-only locks |
 
 The [error codes reference](/docs/reference/errors#file-storage) has them all.
 
@@ -696,9 +761,9 @@ The [error codes reference](/docs/reference/errors#file-storage) has them all.
 | `files.file.uploaded` | a file is kept, with its name, size, type, purpose and record; `resumable: true` for a file sent in parts |
 | `files.file.deleted` | a file is deleted, by someone or by replacing a profile photo |
 | `files.file.download_denied` | a read is refused in the caller's organization. Successful reads are not recorded |
-| `files.file.locked` | Java: a file's retention is set or extended, with the mode and date |
-| `files.file.legal_hold` | Java: a file's legal hold is turned on or off |
-| `files.staging.swept` | Java: the clean-up removed staged files left past `staging.ttl`, with the count |
+| `files.file.locked` | a file's retention is set or extended, with the mode and date |
+| `files.file.legal_hold` | a file's legal hold is turned on or off |
+| `files.staging.swept` | the clean-up removed staged files left past `staging.ttl`, with the count |
 
 The upload's audit record is written in the row's transaction. Uploads and downloads are observed as `egradx.files.upload` and `egradx.files.download` (traces and metrics, [observability](/docs/guides/observability)).
 
@@ -713,8 +778,16 @@ The upload's audit record is written in the row's transaction. Uploads and downl
 - **No image processing**: photos are kept as uploaded (no resizing or thumbnails), and the browser scales them.
 - **Downloads go through your application** unless pre-signed downloads are on, which needs S3.
 - **Local disk with several instances** needs one shared folder; otherwise each instance sees only what it stored.
-- **Staging and locks are Java API only.** The licensing gate, being route-based, doesn't see them, and the `egradx.files.gb` storage limit isn't checked for staged files (it is for `POST /egradx/files` and `/uploads`). On S3, promoting copies the object, which works up to 5 GB, the same as `staging.max-size`.
-- **A lock on local disk is the library's only;** encrypted files are never served by a pre-signed URL. Node and Python have neither staging, encryption nor locks yet.
+- **Staging and locks are a server API only.** The licensing gate, being route-based, doesn't see them, and the `egradx.files.gb` storage limit isn't checked for staged files (it is for `POST /egradx/files` and `/uploads`). On S3, promoting copies the object, which works up to 5 GB, the same as `staging.max-size`.
+- **A lock on local disk is the library's only;** encrypted files are never served by a pre-signed URL.
+
+## Differences between languages
+
+- **Staging, encryption, locks, the system caller and file events** have Java's methods and rules in each language's naming (Node `stage`, `promote`, `discard`, `retain`, `legalHold`, `lockOf`, `deleteAsSystem`, `setFileEvents`; Python `stage`, `promote`, `discard`, `retain`, `legal_hold`, `lock_of`, `delete_as_system`, `set_file_events`); file keys come through `secretsFileKeys(secrets)` / `secrets_file_keys(secrets)`, so file storage takes no dependency on egradx-secrets.
+- **Encrypted uploads in Python** are spooled (in memory up to 8 MB, then a temporary file) before they are stored, because Python stores need a re-readable file; the plain bytes are still hashed as they pass. Node streams straight through, as Java.
+- **The clean-up as a scheduler job** is registered by Java itself; in Node and Python the application registers it (above).
+- **Without egradx-auth** is a Maven exclusion in Java and an omitted `auth` in Node and Python. Python's `files_authority_contributor` is built on first use, so importing file storage doesn't import egradx-auth.
+- **S3 Object Lock and moves** run the same calls in every language (Node `CopyObject`, `PutObjectRetention`, `PutObjectLegalHold`; Python `copy_object`, `put_object_retention`, `put_object_legal_hold`).
 
 ## In OIM
 
@@ -758,4 +831,4 @@ The Vite frontend shows an order's files with `OrderAttachments` (on `useAttachm
 ## See also
 
 - Recipes: [attach files to your records](/docs/recipes/attach-files-to-records) · [upload large files](/docs/recipes/upload-large-files) · [resume an interrupted upload](/docs/recipes/resume-an-interrupted-upload) · [call the resumable upload API directly](/docs/recipes/call-the-resumable-upload-api) · [let people set a profile photo](/docs/recipes/set-a-profile-photo) · [store files in S3 or MinIO](/docs/recipes/store-files-in-s3) · [scan uploads](/docs/recipes/scan-uploads) · [attach a file to a record created later](/docs/recipes/attach-a-file-to-a-record-created-later)
-- [HTTP: file storage](/docs/reference/http/files) · [Error codes](/docs/reference/errors#file-storage) · [Web](/docs/guides/web#files)
+- [HTTP: file storage](/docs/reference/http/files) · [Error codes](/docs/reference/errors#file-storage) · [Web](/docs/guides/web#files) · [Node API](/docs/reference/node/egradx-file-storage) · [Python API](/docs/reference/python/egradx-file-storage)

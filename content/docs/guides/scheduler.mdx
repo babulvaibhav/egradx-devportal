@@ -321,6 +321,8 @@ The admin API is under `/egradx/scheduler` ([HTTP reference](/docs/reference/htt
 
 Both authorities are platform-only: jobs belong to the deployment, not to one organization. A trigger of a paused job waits until it is resumed. In code, `EgradxScheduler` gives the same in every language: `jobs()`, `job(name)`, `runs(name, limit)`, `trigger(name, by)`, `pause(name)`, `resume(name)` (Java's bean; `scheduler.scheduler` in Node and Python, where the calls are async).
 
+**Licensing.** The admin API is the licence feature `egradx.scheduler` (since 2026-12-24, in every language), so a licence that should allow it must list `egradx.scheduler`. Java declares it by itself (`EgradxSchedulerLicensing`); in Node pass `schedulerLicenseCatalog()` to `createLicensing({ catalogs })`, in Python `scheduler_license_catalog()` to the licence's catalogues (`SCHEDULER_FEATURE` is the name in both). Without it, egradx-licensing refuses the routes as unmapped.
+
 ## Configuration
 
 | Java key (`egradx.scheduler.*`) | Node option | Python argument | Default | What it does |
@@ -345,7 +347,7 @@ Every Java key, with its environment variable: [configuration](/docs/reference/c
 - **Per-organization runs** get the pass's transaction in the context: Node `ctx.tx`, Python `ctx.connection`. Pass `orgScope` / `org_scope`; Java finds egradx-tenancy by itself.
 - **Python sync work** runs on the event loop: write `async def`. Python runs every job in an empty context, so a scheduler started inside a request never carries that request into its jobs.
 - **Run errors** name the type in each language's own form: Java the full class name, Node `error.name`, Python `TypeName: message`.
-- **Licence feature.** Java's admin API is the licence feature `egradx.scheduler` (added 2026-12-24); Node and Python declare none yet.
+- **Licence feature.** `egradx.scheduler` in all three: Java declares it by itself, Node and Python pass `schedulerLicenseCatalog()` / `scheduler_license_catalog()` to egradx-licensing.
 
 ## Guarantees and limits
 

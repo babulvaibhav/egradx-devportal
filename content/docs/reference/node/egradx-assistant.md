@@ -162,7 +162,11 @@ toString(): string;
 ##### Constructor
 
 ```ts
-new EgradxAnthropicModelProvider(timeoutMs?, sdk?): EgradxAnthropicModelProvider;
+new EgradxAnthropicModelProvider(
+   timeoutMs?, 
+   sdk?, 
+   id?
+): EgradxAnthropicModelProvider;
 ```
 
 ###### Parameters
@@ -171,6 +175,7 @@ new EgradxAnthropicModelProvider(timeoutMs?, sdk?): EgradxAnthropicModelProvider
 | ------ | ------ | ------ | ------ |
 | `timeoutMs` | `number` | `300_000` | the SDK's request timeout: the turn's deadline, so nothing outlives an abandoned turn |
 | `sdk?` | `any` | `undefined` | the SDK module, for tests; default `import('@anthropic-ai/sdk')` |
+| `id?` | `string` | `'anthropic'` | `anthropic`, or another id for an Anthropic-compatible endpoint: `ione-ai-gateway` with apiStyle `anthropic` (the endpoint comes with the credentials, as for `anthropic` with a base URL) |
 
 ###### Returns
 
@@ -180,7 +185,7 @@ new EgradxAnthropicModelProvider(timeoutMs?, sdk?): EgradxAnthropicModelProvider
 
 | Property | Modifier | Type | Default value | Description |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-id"></a> `id` | `readonly` | `"anthropic"` | `'anthropic'` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
+| <a id="property-id"></a> `id` | `readonly` | `string` | `'anthropic'` | `anthropic`, or another id for an Anthropic-compatible endpoint: `ione-ai-gateway` with apiStyle `anthropic` (the endpoint comes with the credentials, as for `anthropic` with a base URL) |
 
 #### Methods
 
@@ -205,7 +210,7 @@ A minimal call, used when a key is saved and by "Test": ok, or refused with the 
 
 ###### Implementation of
 
-[`ModelProvider`](#modelprovider).[`check`](#check-2)
+[`ModelProvider`](#modelprovider).[`check`](#check-4)
 
 ##### forget()
 
@@ -253,7 +258,7 @@ key material.
 
 ###### Implementation of
 
-[`ModelProvider`](#modelprovider).[`stream`](#stream-2)
+[`ModelProvider`](#modelprovider).[`stream`](#stream-4)
 
 ***
 
@@ -294,7 +299,7 @@ new EgradxAssistantException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -488,7 +493,7 @@ new EgradxAssistantSetup(
 
 | Parameter | Type |
 | ------ | ------ |
-| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} |
+| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions); `providers`: \{ `anthropic`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `azure-openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `enabled`: readonly `string`[]; `ione-ai-gateway`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `ollama`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} |
 | `options.app` | \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} |
 | `options.app.helpDir` | `string` \| `null` |
 | `options.app.links` | \{ \[`key`: `string`\]: `string`; \} |
@@ -531,21 +536,14 @@ new EgradxAssistantSetup(
 | `options.model.provider?` | `string` \| `null` |
 | `options.openapi?` | `string` \| `null` |
 | `options.prices?` | \{ \[`key`: `string`\]: `object`; \} |
-| `options.providerOf?` | (`id`) => `object` |
-| `options.providers?` | \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \} |
-| `options.providers.anthropic?` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.anthropic.apiKey?` | `string` \| `null` |
-| `options.providers.anthropic.endpoint?` | `string` \| `null` |
-| `options.providers.azure-openai?` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.azure-openai.apiKey?` | `string` \| `null` |
-| `options.providers.azure-openai.endpoint?` | `string` \| `null` |
+| `options.providerOf?` | (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers?` | \{ `anthropic`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `azure-openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `enabled`: readonly `string`[]; `ione-ai-gateway`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `ollama`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); \} |
+| `options.providers.anthropic?` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.azure-openai?` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.providers.enabled?` | readonly `string`[] |
-| `options.providers.ollama?` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.ollama.apiKey?` | `string` \| `null` |
-| `options.providers.ollama.endpoint?` | `string` \| `null` |
-| `options.providers.openai?` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.openai.apiKey?` | `string` \| `null` |
-| `options.providers.openai.endpoint?` | `string` \| `null` |
+| `options.providers.ione-ai-gateway?` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.ollama?` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.openai?` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.retentionDays?` | `number` |
 | `options.testing?` | \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \} |
 | `options.testing.scripted?` | \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \} |
@@ -615,21 +613,14 @@ new EgradxAssistantSetup(
 | `options.model.provider` | `public` | `string` \| `null` |
 | `options.openapi` | `public` | `string` \| `null` |
 | `options.prices` | `public` | `object` |
-| `options.providerOf` | `public` | (`id`) => `object` |
+| `options.providerOf` | `public` | (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.providers` | `public` | `object` |
-| `options.providers.anthropic` | `readonly` | `object` |
-| `options.providers.anthropic.apiKey` | `public` | `string` \| `null` |
-| `options.providers.anthropic.endpoint` | `public` | `string` \| `null` |
-| `options.providers.azure-openai` | `readonly` | `object` |
-| `options.providers.azure-openai.apiKey` | `public` | `string` \| `null` |
-| `options.providers.azure-openai.endpoint` | `public` | `string` \| `null` |
+| `options.providers.anthropic` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.azure-openai` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.providers.enabled` | `readonly` | readonly `string`[] |
-| `options.providers.ollama` | `readonly` | `object` |
-| `options.providers.ollama.apiKey` | `public` | `string` \| `null` |
-| `options.providers.ollama.endpoint` | `public` | `string` \| `null` |
-| `options.providers.openai` | `readonly` | `object` |
-| `options.providers.openai.apiKey` | `public` | `string` \| `null` |
-| `options.providers.openai.endpoint` | `public` | `string` \| `null` |
+| `options.providers.ione-ai-gateway` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.ollama` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.openai` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.retentionDays` | `public` | `number` |
 | `options.testing` | `public` | `object` |
 | `options.testing.scripted` | `public` | `object` |
@@ -646,8 +637,16 @@ new EgradxAssistantSetup(
 ##### appView()
 
 ```ts
-appView(): ResolutionApp;
+appView(organizationId?): ResolutionApp;
 ```
+
+The application's side, for one organization when given: an endpoint the operator set for that organization counts.
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `organizationId` | `string` \| `null` | `null` |
 
 ###### Returns
 
@@ -772,6 +771,27 @@ deleteKey(
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### endpoint()
+
+```ts
+endpoint(provider, organizationId): string | null;
+```
+
+The address for a provider: the operator's for this organization (`providers.<p>.organizations.<orgId>.endpoint`),
+else the provider's own (`providers.<p>.endpoint`), with `{orgId}` filled in. Configuration only: an organization
+never sets an address. As Java's EgradxAssistantSetup.endpoint.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | `string` |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`string` \| `null`
 
 ##### keyRefused()
 
@@ -1575,7 +1595,7 @@ new EgradxAssistantTurns(
 
 | Parameter | Type | Default value |
 | ------ | ------ | ------ |
-| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} | `undefined` |
+| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions); `providers`: \{ `anthropic`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `azure-openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `enabled`: readonly `string`[]; `ione-ai-gateway`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `ollama`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} | `undefined` |
 | `options.app` | \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} | `...` |
 | `options.app.helpDir` | `string` \| `null` | `...` |
 | `options.app.links` | \{ \[`key`: `string`\]: `string`; \} | `...` |
@@ -1618,21 +1638,14 @@ new EgradxAssistantTurns(
 | `options.model.provider` | `string` \| `null` | `...` |
 | `options.openapi` | `string` \| `null` | `...` |
 | `options.prices` | \{ \[`key`: `string`\]: `object`; \} | `...` |
-| `options.providerOf` | (`id`) => `object` | `...` |
-| `options.providers` | \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \} | `undefined` |
-| `options.providers.anthropic` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
-| `options.providers.anthropic.apiKey` | `string` \| `null` | `...` |
-| `options.providers.anthropic.endpoint` | `string` \| `null` | `...` |
-| `options.providers.azure-openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
-| `options.providers.azure-openai.apiKey` | `string` \| `null` | `...` |
-| `options.providers.azure-openai.endpoint` | `string` \| `null` | `...` |
+| `options.providerOf` | (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
+| `options.providers` | \{ `anthropic`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `azure-openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `enabled`: readonly `string`[]; `ione-ai-gateway`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `ollama`: [`ResolvedProviderOptions`](#resolvedprovideroptions); `openai`: [`ResolvedProviderOptions`](#resolvedprovideroptions); \} | `undefined` |
+| `options.providers.anthropic` | [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
+| `options.providers.azure-openai` | [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
 | `options.providers.enabled` | readonly `string`[] | `...` |
-| `options.providers.ollama` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
-| `options.providers.ollama.apiKey` | `string` \| `null` | `...` |
-| `options.providers.ollama.endpoint` | `string` \| `null` | `...` |
-| `options.providers.openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
-| `options.providers.openai.apiKey` | `string` \| `null` | `...` |
-| `options.providers.openai.endpoint` | `string` \| `null` | `...` |
+| `options.providers.ione-ai-gateway` | [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
+| `options.providers.ollama` | [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
+| `options.providers.openai` | [`ResolvedProviderOptions`](#resolvedprovideroptions) | `...` |
 | `options.retentionDays` | `number` | `...` |
 | `options.testing` | \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \} | `...` |
 | `options.testing.scripted` | \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \} | `...` |
@@ -2143,6 +2156,143 @@ static signingInput(
 
 ***
 
+### EgradxGatewayApiStyleLookup
+
+Asks ione-ai-gateway which style serves a model: `GET <endpoint>/route?model=<model>` with the call's own key
+(`Authorization: Bearer`), answered by `{"apiStyle":"openai"}` or `{"apiStyle":"anthropic"}`. The answer is kept for
+`cacheForMs` per key, endpoint and model, so a turn's steps ask once; a route an organization changes is followed
+within that time. 401 or 403 there is a refused key.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxGatewayApiStyleLookup(
+   timeoutMs?, 
+   cacheForMs?, 
+   fetcher?, 
+   now?
+): EgradxGatewayApiStyleLookup;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `timeoutMs` | `number` | `30_000` |
+| `cacheForMs` | `number` | `300_000` |
+| `fetcher` | (`input`, `init?`) => `Promise`\<`Response`\> | `...` |
+| `now` | () => `number` | `Date.now` |
+
+###### Returns
+
+[`EgradxGatewayApiStyleLookup`](#egradxgatewayapistylelookup)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-apistyle"></a> `apiStyle` | `readonly` | [`EgradxGatewayApiStyles`](#egradxgatewayapistyles) | As an EgradxGatewayApiStyles function. |
+
+***
+
+### EgradxGatewayRoutedModelProvider
+
+ione-ai-gateway with apiStyle `route`. The endpoint is the gateway's Anthropic-style base
+(`<core>/internal/v1/ai/apps/<app>`, optionally with `/orgs/{orgId}`); OpenAI-style calls go to the same base with `/v1`.
+
+#### Implements
+
+- [`ModelProvider`](#modelprovider)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxGatewayRoutedModelProvider(
+   openAi, 
+   anthropic, 
+   styles
+): EgradxGatewayRoutedModelProvider;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `openAi` | [`ModelProvider`](#modelprovider) | the OpenAI-style provider under the id ione-ai-gateway |
+| `anthropic` | [`ModelProvider`](#modelprovider) | the Anthropic-style provider under the id ione-ai-gateway |
+| `styles` | [`EgradxGatewayApiStyles`](#egradxgatewayapistyles) | - |
+
+###### Returns
+
+[`EgradxGatewayRoutedModelProvider`](#egradxgatewayroutedmodelprovider)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-id-1"></a> `id` | `readonly` | `"ione-ai-gateway"` | `GATEWAY_ID` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
+
+#### Methods
+
+##### check()
+
+```ts
+check(credentials, model): Promise<KeyCheck>;
+```
+
+A minimal call, used when a key is saved and by "Test": ok, or refused with the provider's code (scrubbed).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+| `model` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`KeyCheck`](#keycheck)\>
+
+###### Implementation of
+
+[`ModelProvider`](#modelprovider).[`check`](#check-4)
+
+##### stream()
+
+```ts
+stream(
+   request, 
+   credentials, 
+   signal?
+): AsyncIterable<ModelEvent>;
+```
+
+Streams one model step: text deltas, tool calls, usage, then one stop. Never retries on another key. A key the
+provider refuses ends the stream with EgradxKeyRefusedError; any other failure with another error, scrubbed of
+key material.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`ModelRequest`](#modelrequest) |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+| `signal?` | `AbortSignal` |
+
+###### Returns
+
+`AsyncIterable`\<[`ModelEvent`](#modelevent)\>
+
+###### Implementation of
+
+[`ModelProvider`](#modelprovider).[`stream`](#stream-4)
+
+***
+
 ### EgradxKeyRefusedError
 
 The provider refused the key (invalid or revoked). The turn fails plainly; it is never retried on another key.
@@ -2298,6 +2448,139 @@ new EgradxModelTimeoutError(seconds): EgradxModelTimeoutError;
 ```ts
 Error.constructor
 ```
+
+***
+
+### EgradxOpenAiModelProvider
+
+#### Implements
+
+- [`ModelProvider`](#modelprovider)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOpenAiModelProvider(
+   id, 
+   timeoutMs?, 
+   apiVersion?, 
+   fetcher?
+): EgradxOpenAiModelProvider;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| `id` | `string` | `undefined` | `openai`, `azure-openai`, `ollama` or `ione-ai-gateway` |
+| `timeoutMs` | `number` | `300_000` | the request's timeout: the turn's deadline |
+| `apiVersion` | `string` \| `null` | `null` | Azure OpenAI's API version, or null for 2024-10-21 |
+| `fetcher` | (`input`, `init?`) => `Promise`\<`Response`\> | `...` | the fetch to use, for tests; default the global fetch |
+
+###### Returns
+
+[`EgradxOpenAiModelProvider`](#egradxopenaimodelprovider)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-id-2"></a> `id` | `readonly` | `string` | `openai`, `azure-openai`, `ollama` or `ione-ai-gateway` |
+
+#### Methods
+
+##### baseUrl()
+
+```ts
+baseUrl(credentials): string;
+```
+
+The base URL a call goes to: the credentials' endpoint, else OpenAI's own for `openai`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+
+###### Returns
+
+`string`
+
+##### check()
+
+```ts
+check(credentials, _model): Promise<KeyCheck>;
+```
+
+A minimal call that spends no tokens: the server's model list (`GET <base>/models`; Azure:
+`GET <resource>/openai/models`). 401 or 403: refused. Any 2xx, or 404 (a server without the list), accepts the key:
+the turn will say if the model is wrong.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+| `_model` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`KeyCheck`](#keycheck)\>
+
+###### Implementation of
+
+[`ModelProvider`](#modelprovider).[`check`](#check-4)
+
+##### forget()
+
+```ts
+forget(_credentials): void;
+```
+
+Forgets nothing: no client is kept between calls (as Java's forget, for the same interface).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `_credentials` | [`ProviderCredentials`](#providercredentials) |
+
+###### Returns
+
+`void`
+
+##### stream()
+
+```ts
+stream(
+   request, 
+   credentials, 
+   signal?
+): AsyncIterable<ModelEvent>;
+```
+
+Streams one model step: text deltas, tool calls, usage, then one stop. Never retries on another key. A key the
+provider refuses ends the stream with EgradxKeyRefusedError; any other failure with another error, scrubbed of
+key material.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`ModelRequest`](#modelrequest) |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+| `signal?` | `AbortSignal` |
+
+###### Returns
+
+`AsyncIterable`\<[`ModelEvent`](#modelevent)\>
+
+###### Implementation of
+
+[`ModelProvider`](#modelprovider).[`stream`](#stream-4)
 
 ***
 
@@ -2470,7 +2753,7 @@ new EgradxScriptedModelProvider(id, script): EgradxScriptedModelProvider;
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-id-1"></a> `id` | `readonly` | `string` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
+| <a id="property-id-3"></a> `id` | `readonly` | `string` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
 
 #### Accessors
 
@@ -2510,7 +2793,7 @@ A minimal call, used when a key is saved and by "Test": ok, or refused with the 
 
 ###### Implementation of
 
-[`ModelProvider`](#modelprovider).[`check`](#check-2)
+[`ModelProvider`](#modelprovider).[`check`](#check-4)
 
 ##### stream()
 
@@ -2535,7 +2818,7 @@ key material.
 
 ###### Implementation of
 
-[`ModelProvider`](#modelprovider).[`stream`](#stream-2)
+[`ModelProvider`](#modelprovider).[`stream`](#stream-4)
 
 ***
 
@@ -3244,7 +3527,7 @@ A proposed action: the exact request, its card and its state (README section 5).
 | <a id="property-errorcode-1"></a> `errorCode` | `string` \| `null` |
 | <a id="property-expiresat"></a> `expiresAt` | `string` |
 | <a id="property-finishedat"></a> `finishedAt` | `string` \| `null` |
-| <a id="property-id-2"></a> `id` | `string` |
+| <a id="property-id-4"></a> `id` | `string` |
 | <a id="property-method-1"></a> `method` | `string` |
 | <a id="property-organizationid-1"></a> `organizationId` | `string` |
 | <a id="property-path-1"></a> `path` | `string` |
@@ -3308,7 +3591,7 @@ register(name, cache): void;
 | Property | Type |
 | ------ | ------ |
 | <a id="property-createdat"></a> `createdAt` | `string` |
-| <a id="property-id-3"></a> `id` | `string` |
+| <a id="property-id-5"></a> `id` | `string` |
 | <a id="property-lastmessageat"></a> `lastMessageAt` | `string` |
 | <a id="property-organizationid-2"></a> `organizationId` | `string` |
 | <a id="property-title"></a> `title` | `string` \| `null` |
@@ -3416,7 +3699,7 @@ warn(message): void;
 | <a id="property-content"></a> `content` | `unknown` |
 | <a id="property-conversationid-1"></a> `conversationId` | `string` |
 | <a id="property-createdat-1"></a> `createdAt` | `string` |
-| <a id="property-id-4"></a> `id` | `string` |
+| <a id="property-id-6"></a> `id` | `string` |
 | <a id="property-role"></a> `role` | `string` |
 | <a id="property-seq"></a> `seq` | `number` |
 | <a id="property-turnid-1"></a> `turnId` | `string` |
@@ -3478,8 +3761,9 @@ warn(message): void;
 | <a id="property-providers-1"></a> `providers?` | `object` | - |
 | `providers.anthropic?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - |
 | `providers.azureOpenai?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - |
-| `providers.enabled?` | `string`[] | The providers organizations may choose from: anthropic, openai, azure-openai, ollama. |
-| `providers.ollama?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - |
+| `providers.enabled?` | `string`[] | The providers organizations may choose from: anthropic, openai, azure-openai, ollama, ione-ai-gateway. |
+| `providers.ioneAiGateway?` | [`AssistantProviderOptions`](#assistantprovideroptions) | The suite's AI gateway, in its OpenAI or Anthropic style (`apiStyle`). |
+| `providers.ollama?` | [`AssistantProviderOptions`](#assistantprovideroptions) | The local provider: any OpenAI-compatible server on the customer's own hardware (Ollama, vLLM, LM Studio). |
 | `providers.openai?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - |
 | <a id="property-retentiondays"></a> `retentionDays?` | `number` | Conversations older than this many days (by their last message) are removed; an organization may choose its own (default 90). |
 | <a id="property-testing"></a> `testing?` | `object` | - |
@@ -3500,7 +3784,11 @@ warn(message): void;
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-apikey-1"></a> `apiKey?` | `string` \| `null` | The optional app-wide key for this provider. |
-| <a id="property-endpoint-1"></a> `endpoint?` | `string` \| `null` | An endpoint (an Ollama base URL, an Azure resource). Application level only: an organization never sets one. |
+| <a id="property-apistyle-1"></a> `apiStyle?` | `string` | ione-ai-gateway only: `openai` (its OpenAI-compatible API, the default), `anthropic` (its Anthropic-compatible API, through @anthropic-ai/sdk) or `route`: per call, the style the organization's route at the gateway takes, asked of the gateway (`GET <endpoint>/route?model=`), kept `routeCache` long. With `route` the endpoint is the gateway's Anthropic-style base, without `/v1`; it needs @anthropic-ai/sdk. |
+| <a id="property-apiversion"></a> `apiVersion?` | `string` \| `null` | Azure OpenAI only: the API version (such as `2024-10-21`); not set: 2024-10-21. |
+| <a id="property-endpoint-1"></a> `endpoint?` | `string` \| `null` | An endpoint (an Ollama base URL, an Azure resource, ione-ai-gateway's base URL). Operator configuration only: an organization never sets one. `{orgId}` in it is replaced by the calling organization's id. |
+| <a id="property-organizations"></a> `organizations?` | `Record`\<`string`, \{ `endpoint?`: `string` \| `null`; \}\> | The operator's endpoint for one organization, by organization id; else `endpoint`. `{orgId}` is replaced here too. |
+| <a id="property-routecache"></a> `routeCache?` | `number` | ione-ai-gateway with apiStyle `route`: how long the gateway's answer for a key, endpoint and model is kept, ms (default 5 minutes). |
 
 ***
 
@@ -3674,6 +3962,7 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | `effort.light?` | `string` \| `null` | - | - |
 | <a id="property-enabled-2"></a> `enabled?` | `boolean` | The assistant, for the whole application (default true). | [`AssistantOptions`](#assistantoptions).`enabled` |
 | <a id="property-evictions"></a> `evictions?` | [`AssistantCacheEvictions`](#assistantcacheevictions) | egradx-redis's `redis.caches`, so a key change is evicted on every instance; without it, this instance's only. | - |
+| <a id="property-gatewayapistyles"></a> `gatewayApiStyles?` | [`EgradxGatewayApiStyles`](#egradxgatewayapistyles) | ione-ai-gateway with apiStyle `route`: which style serves an organization's model. Default: ask the gateway (EgradxGatewayApiStyleLookup, kept providers.ioneAiGateway.routeCache long). As Java's EgradxGatewayApiStyles bean. | - |
 | <a id="property-keepalive-1"></a> `keepAlive?` | `number` | A comment line after this long without an event, ms (default 15 s). | [`AssistantOptions`](#assistantoptions).`keepAlive` |
 | <a id="property-keys-1"></a> `keys?` | `object` | - | [`AssistantOptions`](#assistantoptions).`keys` |
 | `keys.cacheTtl?` | `number` | How long an unsealed key stays in this instance's memory, ms (default 5 minutes); a change clears it at once. | - |
@@ -3706,8 +3995,9 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | <a id="property-providers-2"></a> `providers?` | `object` | - | [`AssistantOptions`](#assistantoptions).`providers` |
 | `providers.anthropic?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
 | `providers.azureOpenai?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
-| `providers.enabled?` | `string`[] | The providers organizations may choose from: anthropic, openai, azure-openai, ollama. | - |
-| `providers.ollama?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
+| `providers.enabled?` | `string`[] | The providers organizations may choose from: anthropic, openai, azure-openai, ollama, ione-ai-gateway. | - |
+| `providers.ioneAiGateway?` | [`AssistantProviderOptions`](#assistantprovideroptions) | The suite's AI gateway, in its OpenAI or Anthropic style (`apiStyle`). | - |
+| `providers.ollama?` | [`AssistantProviderOptions`](#assistantprovideroptions) | The local provider: any OpenAI-compatible server on the customer's own hardware (Ollama, vLLM, LM Studio). | - |
 | `providers.openai?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
 | <a id="property-retentiondays-2"></a> `retentionDays?` | `number` | Conversations older than this many days (by their last message) are removed; an organization may choose its own (default 90). | [`AssistantOptions`](#assistantoptions).`retentionDays` |
 | <a id="property-retriever"></a> `retriever?` | [`EgradxAssistantRetriever`](#egradxassistantretriever) | Knowledge for turns (egradx-assistant-knowledge's retriever); it may also be given later with `turns.useRetriever`. | - |
@@ -3778,21 +4068,14 @@ The in-app assistant, wired: setup (provider, model, keys, budgets), turns and a
 | `options.model.provider` | `public` | `string` \| `null` |
 | `options.openapi` | `public` | `string` \| `null` |
 | `options.prices` | `public` | `object` |
-| `options.providerOf` | `public` | (`id`) => `object` |
+| `options.providerOf` | `public` | (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.providers` | `public` | `object` |
-| `options.providers.anthropic` | `readonly` | `object` |
-| `options.providers.anthropic.apiKey` | `public` | `string` \| `null` |
-| `options.providers.anthropic.endpoint` | `public` | `string` \| `null` |
-| `options.providers.azure-openai` | `readonly` | `object` |
-| `options.providers.azure-openai.apiKey` | `public` | `string` \| `null` |
-| `options.providers.azure-openai.endpoint` | `public` | `string` \| `null` |
+| `options.providers.anthropic` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.azure-openai` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.providers.enabled` | `readonly` | readonly `string`[] |
-| `options.providers.ollama` | `readonly` | `object` |
-| `options.providers.ollama.apiKey` | `public` | `string` \| `null` |
-| `options.providers.ollama.endpoint` | `public` | `string` \| `null` |
-| `options.providers.openai` | `readonly` | `object` |
-| `options.providers.openai.apiKey` | `public` | `string` \| `null` |
-| `options.providers.openai.endpoint` | `public` | `string` \| `null` |
+| `options.providers.ione-ai-gateway` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.ollama` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `options.providers.openai` | `readonly` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `options.retentionDays` | `public` | `number` |
 | `options.testing` | `public` | `object` |
 | `options.testing.scripted` | `public` | `object` |
@@ -4032,7 +4315,7 @@ Who is calling, and where the application is.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-id-5"></a> `id` | `readonly` | `string` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
+| <a id="property-id-7"></a> `id` | `readonly` | `string` | `anthropic`, `openai`, `azure-openai`, `ollama`. |
 
 #### Methods
 
@@ -4178,6 +4461,23 @@ The organization's side: its own provider and models, and its keys' statuses by 
 
 ***
 
+### ResolvedProviderOptions
+
+One provider's settings, resolved.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-apikey-2"></a> `apiKey` | `string` \| `null` |
+| <a id="property-apistyle-2"></a> `apiStyle` | `string` |
+| <a id="property-apiversion-1"></a> `apiVersion` | `string` \| `null` |
+| <a id="property-endpoint-2"></a> `endpoint` | `string` \| `null` |
+| <a id="property-organizations-1"></a> `organizations` | `Record`\<`string`, \{ `endpoint`: `string` \| `null`; \}\> |
+| <a id="property-routecache-1"></a> `routeCache` | `number` |
+
+***
+
 ### ToolOutcome
 
 What a call from outside the panel came to: the result as the model would see it, wrapped and trimmed. As Java's ToolOutcome.
@@ -4258,6 +4558,29 @@ type AuditSink = (event) => Promise<void> | void;
 #### Returns
 
 `Promise`\<`void`\> \| `void`
+
+***
+
+### EgradxGatewayApiStyles
+
+```ts
+type EgradxGatewayApiStyles = (credentials, model) => string | Promise<string>;
+```
+
+Which wire style serves an organization's model at ione-ai-gateway: `openai` or `anthropic`. The built-in
+EgradxGatewayApiStyleLookup asks the gateway; an application may give its own (createAssistant's `gatewayApiStyles`).
+`credentials` carry the call's key and endpoint (the organization's, with `{orgId}` already filled in).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+| `model` | `string` |
+
+#### Returns
+
+`string` \| `Promise`\<`string`\>
 
 ***
 
@@ -4498,6 +4821,16 @@ Added to egradx-auth's catalog; an organization's Admin role gets all but conver
 
 ***
 
+### AZURE\_DEFAULT\_API\_VERSION
+
+```ts
+const AZURE_DEFAULT_API_VERSION: "2024-10-21" = '2024-10-21';
+```
+
+Azure OpenAI's API version when none is configured.
+
+***
+
 ### BUDGET\_APP\_KEY\_TOTAL
 
 ```ts
@@ -4614,6 +4947,40 @@ Java's EgradxAssistantErrorCodes.
 
 ***
 
+### ENDPOINT\_REQUIRED
+
+```ts
+const ENDPOINT_REQUIRED: ReadonlySet<string>;
+```
+
+Providers that have no address of their own, so the operator's endpoint is required (as well as a key). As Java's.
+
+***
+
+### GATEWAY\_ANTHROPIC
+
+```ts
+const GATEWAY_ANTHROPIC: "anthropic" = 'anthropic';
+```
+
+***
+
+### GATEWAY\_ID
+
+```ts
+const GATEWAY_ID: "ione-ai-gateway" = 'ione-ai-gateway';
+```
+
+***
+
+### GATEWAY\_OPENAI
+
+```ts
+const GATEWAY_OPENAI: "openai" = 'openai';
+```
+
+***
+
 ### KeyCheck
 
 ```ts
@@ -4675,6 +5042,34 @@ How an MCP call's ref starts.
 
 ***
 
+### NO\_KEY
+
+```ts
+const NO_KEY: "no-key" = 'no-key';
+```
+
+Sent as the key to a local server that takes none.
+
+***
+
+### OPENAI\_BASE\_URL
+
+```ts
+const OPENAI_BASE_URL: "https://api.openai.com/v1" = 'https://api.openai.com/v1';
+```
+
+***
+
+### ORG\_ID\_PLACEHOLDER
+
+```ts
+const ORG_ID_PLACEHOLDER: "{orgId}" = '{orgId}';
+```
+
+The placeholder an endpoint may hold for the calling organization's id.
+
+***
+
 ### PROVIDER\_NAMES
 
 ```ts
@@ -4686,7 +5081,7 @@ const PROVIDER_NAMES: Record<string, string>;
 ### PROVIDERS
 
 ```ts
-const PROVIDERS: readonly ["anthropic", "openai", "azure-openai", "ollama"];
+const PROVIDERS: readonly ["anthropic", "openai", "azure-openai", "ollama", "ione-ai-gateway"];
 ```
 
 ***
@@ -4973,6 +5368,28 @@ Java's URLEncoder.encode(s, UTF-8) with `+` as `%20`: every byte but A-Z a-z 0-9
 
 ***
 
+### forOrganization()
+
+```ts
+function forOrganization(endpoint, organizationId): string | null;
+```
+
+`endpoint` with `{orgId}` replaced by the organization's id. Without an organization it stays, so the call fails at
+the gateway rather than going anywhere else. As Java's EgradxAssistantSetup.forOrganization.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `endpoint` | `string` \| `null` |
+| `organizationId` | `string` \| `null` |
+
+#### Returns
+
+`string` \| `null`
+
+***
+
 ### freeText()
 
 ```ts
@@ -4992,6 +5409,46 @@ fields the tool declared, any of them present and not blank, at any depth; other
 #### Returns
 
 `boolean`
+
+***
+
+### gatewayBase()
+
+```ts
+function gatewayBase(credentials): string;
+```
+
+The endpoint without a trailing slash.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+
+#### Returns
+
+`string`
+
+***
+
+### gatewayOpenAiStyle()
+
+```ts
+function gatewayOpenAiStyle(credentials): ProviderCredentials;
+```
+
+The credentials for an OpenAI-style call: the same base with `/v1`, as the gateway serves it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `credentials` | [`ProviderCredentials`](#providercredentials) |
+
+#### Returns
+
+[`ProviderCredentials`](#providercredentials)
 
 ***
 
@@ -5117,6 +5574,68 @@ package may be added first.
 
 ***
 
+### openAiArguments()
+
+```ts
+function openAiArguments(json): Record<string, unknown>;
+```
+
+A tool call's arguments as an object; not JSON: `_unparsable`, so the loop's validation refuses the call.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `json` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+***
+
+### openAiBody()
+
+```ts
+function openAiBody(id, request): Record<string, unknown>;
+```
+
+The step as the chat completions API takes it (without `stream`). Exported for tests.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `id` | `string` |
+| `request` | [`ModelRequest`](#modelrequest) |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+***
+
+### openAiStopReason()
+
+```ts
+function openAiStopReason(finish, calledTools): string;
+```
+
+The contract's stop reasons from OpenAI's finish reasons.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `finish` | `string` \| `null` \| `undefined` |
+| `calledTools` | `boolean` |
+
+#### Returns
+
+`string`
+
+***
+
 ### outcome()
 
 ```ts
@@ -5238,21 +5757,14 @@ Every setting with its default, as Java's EgradxAssistantProperties.
 | `model.provider` | `string` \| `null` |
 | `openapi` | `string` \| `null` |
 | `prices` | `object` |
-| `providerOf()` | (`id`) => `object` |
+| `providerOf()` | (`id`) => [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `providers` | `object` |
-| `providers.anthropic` | `object` |
-| `providers.anthropic.apiKey` | `string` \| `null` |
-| `providers.anthropic.endpoint` | `string` \| `null` |
-| `providers.azure-openai` | `object` |
-| `providers.azure-openai.apiKey` | `string` \| `null` |
-| `providers.azure-openai.endpoint` | `string` \| `null` |
+| `providers.anthropic` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `providers.azure-openai` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `providers.enabled` | readonly `string`[] |
-| `providers.ollama` | `object` |
-| `providers.ollama.apiKey` | `string` \| `null` |
-| `providers.ollama.endpoint` | `string` \| `null` |
-| `providers.openai` | `object` |
-| `providers.openai.apiKey` | `string` \| `null` |
-| `providers.openai.endpoint` | `string` \| `null` |
+| `providers.ione-ai-gateway` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `providers.ollama` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
+| `providers.openai` | [`ResolvedProviderOptions`](#resolvedprovideroptions) |
 | `retentionDays` | `number` |
 | `testing` | `object` |
 | `testing.scripted` | `object` |

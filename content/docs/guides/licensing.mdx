@@ -236,11 +236,15 @@ optional guard) and skips the check when there is none. Asking about a name nobo
 | egradx-notification | `egradx.notification` (`/egradx/notifications/**`) | — |
 | egradx-licensing | `egradx.actuator` (every actuator endpoint but health, info and prometheus, which are essentials: `/actuator/env`, `/loggers`, `/metrics/**` and the rest) | — |
 | egradx-assistant | `egradx.assistant` (`/egradx/assistant/**`) | — |
+| egradx-scheduler | `egradx.scheduler` (`/egradx/scheduler/**`; since 2026-12-24) | — |
+| egradx-platform-events | `egradx.events.replay` (`/egradx/events/replay/**`, only while replay is on; since 2026-12-24) | — |
+
+Since 2026-12-24 every SDK admin route has a feature, so a route no module declares is refused as unmapped. A licence that should allow the scheduler's admin API or event replay must list `egradx.scheduler` and `egradx.events.replay`.
 
 In Node and Python each module exports its catalogue: `authLicenseCatalog(sql)` / `auth_license_catalog(engine)`,
 `probeLicenseCatalog` / `probe_license_catalog`, `filesLicenseCatalog` / `files_license_catalog`,
 `auditLicenseCatalog` / `audit_license_catalog`, `notificationLicenseCatalog` / `notification_license_catalog` and
-`assistantLicenseCatalog` / `assistant_license_catalog`; the licensing library adds `egradx.actuator` itself. The probe
+`assistantLicenseCatalog` / `assistant_license_catalog`, `schedulerLicenseCatalog()` / `scheduler_license_catalog()` (egradx-scheduler) and `events.licenseCatalog()` / `events.license_catalog()` (egradx-events, with replay on); the licensing library adds `egradx.actuator` itself. The probe
 hub's "no new work" is `probes.work.setLicensed(() => license.has('egradx.probe'))` (`set_licensed` in Python). All
 three languages give OIM the same catalogue, names and labels alike, so the portal's product view is the same whichever
 backend it was imported from.
@@ -375,15 +379,18 @@ java -cp app.jar -Dloader.main=com.egradx.licensing.cli.EgradxLicenseCli \
 #   reset-deployment --jdbc-url jdbc:postgresql://host/db --user app --yes   (EGRADX_DB_PASSWORD)
 ```
 
-## Organization licences (Java)
+## Organization licences
 
 <Parity id="licensing.organisations" />
 
 A deployment licence says the installation may run. On a platform that sells apps to many organizations, each
 organization also has a licence of its own: the apps, features and limits it bought, and until when. With organization
 licences on, **a call is allowed only when the deployment licence and the caller's organization licence both allow it**.
-Java has them since 2026-12-22 (in `egradx-licensing`, arriving with the next republish); Node and Python follow the
-same contract later.
+Java has them since 2026-12-22, Node (`@babulvaibhav/egradx-licensing`) and Python (`egradx-licensing`) since
+2026-12-24, all on the same contract and test vectors; they arrive with the next republish.
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -397,6 +404,43 @@ egradx:
           public-key: ${COMMERCE_LICENCE_KEY}     # raw Ed25519 public key, base64url
       pull-url: https://commerce.internal/internal/v1/licences/{orgId}
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const license = createLicensing({
+  // …product, prisma and the rest as usual
+  organisations: {
+    enabled: true,
+    apps: ['omniserve'],
+    keys: [{ kid: 'commerce-2027', publicKey: process.env.COMMERCE_LICENCE_KEY! }],
+    pullUrl: 'https://commerce.internal/internal/v1/licences/{orgId}',
+    // pullTimeoutMs (3 s), refreshAheadMs (1 h), pullIntervalMs (60 s), resolvers, fetch
+  },
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.licensing import LicenseOptions, OrganisationLicenceSettings
+
+options = LicenseOptions(
+    # …product and the rest as usual
+    organisations=OrganisationLicenceSettings(
+        enabled=True,
+        apps=["omniserve"],
+        keys=[{"kid": "commerce-2027", "publicKey": os.environ["COMMERCE_LICENCE_KEY"]}],
+        pull_url="https://commerce.internal/internal/v1/licences/{orgId}",
+        # pull_timeout_seconds (3), refresh_ahead_seconds (3600), pull_interval_seconds (60), resolvers, client
+    ),
+)
+```
+
+</Tab>
+</Languages>
 
 **What decides.** First the deployment licence, exactly as before; its refusal wins. Then, for a feature or limit whose
 first part is one of `organisations.apps` (`omniserve` of `omniserve.iot`) and a caller with an organization, that
@@ -423,10 +467,11 @@ the organization didn't buy is `LICENSE_FEATURE_NOT_INCLUDED`, and a limit reach
 reaches the service in three ways, and each instance keeps the newest (`seq`) in `egradx_license_org`:
 
 - **The event** `commerce.entitlement.changed.v1`: add a handler that passes its data to
-  `license.organisations().onEntitlementChanged(event.data())`.
+  `license.organisations().onEntitlementChanged(event.data())` (Node `license.organisations.onEntitlementChanged(data)`,
+  Python `await license.organisations.on_entitlement_changed(data)`).
 - **A pull** from `organisations.pull-url`: at start for stale licences, an hour before `validUntil`, and when a call
   finds none (that call waits at most 3 seconds).
-- **From code:** `license.organisations().install(jws, EgradxOrgLicenses.SOURCE_CODE)`.
+- **From code:** `license.organisations().install(jws, EgradxOrgLicenses.SOURCE_CODE)` (Node `license.organisations.install(jws)`, Python `await license.organisations.install(jws)`).
 
 **Self-hosted installs** need no subscription service: the deployment licence may carry an `organisations` list, an entry
 per organization or `*` for all. It applies whenever an organization has no licence of its own.
@@ -434,8 +479,20 @@ per organization or `*` for all. It applies whenever an organization has no lice
 **In code:** `license.forOrganisation(orgId)` gives one organization's `state()`, `source()`, `validUntil()`, and `has`,
 `require`, `requireRead` and `requireWithin` for it. A report job that only reads calls `requireRead`. The caller's
 organization comes from the token's `organizationId` claim or egradx-auth's tenant context; add an
-`EgradxLicenseOrgResolver` bean for any other source. The metric `egradx_license_org_stale_seconds` shows the stalest
-licence held.
+`EgradxLicenseOrgResolver` bean for any other source (Node and Python: functions in `resolvers`, asked after the
+signed-in caller's `organizationId`). The metric `egradx_license_org_stale_seconds` shows the stalest licence held. In
+Node and Python it is `license.forOrganisation(orgId)` / `license.for_organisation(org_id)`, with the same methods
+(`require_read`, `require_within` in Python); `limit(name)` answers a number or `null` / `None`.
+
+**Differences in Node and Python.** Whether a call reads or writes comes from the request's method, which the licence
+gate (Express `licenseGate`, FastAPI `EgradxLicenseGate`) records for the call; outside a request a call counts as a
+write, as in Java. A synchronous `has` or `require` outside the gate decides on the licence already held: when an
+organization has none yet, a background pull starts and the call is refused 503 `LICENSE_ORG_UNAVAILABLE` meanwhile,
+because Node and Python can't block a synchronous call on I/O. The gate, `requireWithin` and
+`forOrganisation(…).requireWithin` are async and wait for the pull (at most the pull timeout, 3 seconds), as Java does.
+Node trusts extra organization keys only through `organisations.keys`; Python also takes keys with purpose
+`organisation` in `extra_keys`. There is no ready-made handler for `commerce.entitlement.changed.v1` in Node's or
+Python's egradx-events: call the hook from your own handler.
 
 The rules are `contracts/licensing/README.md`, "Organisation licences", with the cases in
 `contracts/test-vectors/licensing-organisations.json`. See [gate an app on organization licences](/docs/recipes/gate-an-app-on-organization-licences).

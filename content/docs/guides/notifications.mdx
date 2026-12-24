@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: The in-app bell with its live stream, and email, Slack, SMS, WhatsApp and webhooks — templated, queued with your change, retried, and sent only where people want them.
+description: The in-app bell with its live stream, and email, Slack, SMS, WhatsApp, webhooks and voice — templated, queued with your change, retried, held in quiet hours or digested, escalated to whoever is on call, and sent only where people want them.
 ---
 
 <Parity id="notifications.in-app" />
@@ -183,11 +183,11 @@ The price: an alert is lost if the process stops between the commit and the send
 
 <Screenshot name="oim-notification-bell" alt="OIM's dashboard with the notification bell open, showing a notification that arrived while the page was open" caption="A notice arriving live in OIM's bell." />
 
-## Quiet hours and digests (Java)
+## Quiet hours and digests
 
 <Parity id="notifications.delivery-timing" />
 
-Alerting applications page people at night and flood their inbox by day. With `egradx.notification.delivery-timing.enabled: true` (Java, added 2026-12-23, off by default), each organization sets defaults and each person their own: a **time zone**, **quiet hours** (`start`–`end`, past midnight when start is after end), a **daily digest time**, and **digest rules** (`type` or `*`, an optional `channel`, and `IMMEDIATE`, `HOURLY` or `DAILY`).
+Alerting applications page people at night and flood their inbox by day. With delivery timing on (off by default; Java `egradx.notification.delivery-timing.enabled: true` since 2026-12-23, Node `deliveryTiming: { enabled: true }` and Python `NotificationsOptions(delivery_timing=DeliveryTimingSettings(enabled=True))` since 2026-12-24, all arriving with the next republish), each organization sets defaults and each person their own: a **time zone**, **quiet hours** (`start`–`end`, past midnight when start is after end), a **daily digest time**, and **digest rules** (`type` or `*`, an optional `channel`, and `IMMEDIATE`, `HOURLY` or `DAILY`).
 
 ```json title="PUT /api/egradx/notifications/delivery-settings"
 { "timeZone": "Asia/Kolkata",
@@ -197,12 +197,15 @@ Alerting applications page people at night and flood their inbox by day. With `e
                { "type": "*", "channel": "email", "frequency": "DAILY" } ] }
 ```
 
-- **Only sends that ask are touched:** `EgradxMessageRequest.Builder.respectDeliverySettings()`, or a type declared with `holdDuringQuietHours()` or `allowDigest()`. A password reset or a sign-in code never waits. Only one-to-one sends to users by id: addresses, bulk sends and in-app notices are never held or digested.
-- **`EgradxPriority.CRITICAL` always sends** (`.priority(EgradxPriority.CRITICAL)`); the others are `LOW`, `NORMAL` (the default) and `HIGH`.
-- **Held** messages are queued at once with their first attempt at the end of quiet hours, so they are in the delivery log from the start; the receipt says who in `held()`.
-- **Digested** messages are rendered at send time (a broken template fails the send, not the digest) and kept as items; the receipt says who in `digested()`. The job `egradx.notification.digests` (every minute) sends each person one message per channel of the library type `egradx.notification.digest` — `count`, `groups` by type, `period` — whose templates ship for email, SMS, WhatsApp, Slack, webhook and log ([notification types](/docs/reference/notification-types)). `HOURLY` is due at the next top of the hour in the person's zone, `DAILY` at their daily time; a digest due in quiet hours waits for their end.
+- **Only sends that ask are touched:** a message built with `respectDeliverySettings()` (Python `respect_delivery_settings()`), or a type declared with `holdDuringQuietHours()` or `allowDigest()` (Python `hold_during_quiet_hours()`, `allow_digest()`). A password reset or a sign-in code never waits. Only one-to-one sends to users by id: addresses, bulk sends and in-app notices are never held or digested.
+- **`CRITICAL` priority always sends** (Java `.priority(EgradxPriority.CRITICAL)`, Node `.priority('CRITICAL')`, Python `.priority("CRITICAL")`); the others are `LOW`, `NORMAL` (the default) and `HIGH`.
+- **Held** messages are queued at once with their first attempt at the end of quiet hours, so they are in the delivery log from the start; the receipt says who in `held` (Java `held()`).
+- **Digested** messages are rendered at send time (a broken template fails the send, not the digest) and kept as items; the receipt says who in `digested` (Java `digested()`). The job `egradx.notification.digests` (every minute) sends each person one message per channel of the library type `egradx.notification.digest` — `count`, `groups` by type, `period` — whose templates ship for email, SMS, WhatsApp, Slack, webhook and log ([notification types](/docs/reference/notification-types)). `HOURLY` is due at the next top of the hour in the person's zone, `DAILY` at their daily time; a digest due in quiet hours waits for their end.
 - **Whose settings:** a person's field wins over the organization's, field by field, and all their digest rules are consulted first; the most specific rule decides. The zone is the person's, else the organization's, else `delivery-timing.default-time-zone` (UTC).
 - **Endpoints:** `GET`, `PUT`, `DELETE /egradx/notifications/delivery-settings` for the signed-in person; `/egradx/notifications/admin/delivery-settings` for the organization's defaults (`egradx.notification.read` to look, `egradx.notification.manage` to change). Both answer `{settings, effective}`. Settings are kept in `egradx_notification_delivery_settings`, or by your own `EgradxDeliverySettingsSource` bean, when these endpoints answer 501.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="AlarmNotifications.java"
 @Bean
@@ -216,16 +219,65 @@ EgradxNotificationType alarmCleared() {
 }
 ```
 
-Both features need [egradx-scheduler](/docs/guides/scheduler) running (`egradx.scheduler.enabled: true`, the dependency added by the application): turning one on without it stops the start-up with instructions, rather than digests never leaving. See the recipe [hold notifications in quiet hours and send digests](/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests).
+Both features need [egradx-scheduler](/docs/guides/scheduler) running (`egradx.scheduler.enabled: true`, the dependency added by the application): turning one on without it stops the start-up with instructions, rather than digests never leaving.
 
-## On-call and escalation (Java)
+</Tab>
+<Tab value="Node">
+
+```ts title="notifications.ts"
+import { EgradxNotificationType, notificationDigestsJob, notificationEscalationsJob } from '@babulvaibhav/egradx-notification';
+
+const alarmCleared = EgradxNotificationType.builder('facilitq.alarm.cleared')
+  .description('An alarm cleared').requires('site', 'point')
+  .holdDuringQuietHours().allowDigest().build();
+
+const egradx = await createEgradx({ prisma, notifications: {
+  types: [alarmCleared],
+  deliveryTiming: { enabled: true, defaultTimeZone: 'Asia/Kolkata' },
+  oncall: { enabled: true },
+} });
+// Register the jobs, or digests are never released and later escalation levels never told:
+const scheduler = createScheduler({ prisma, jobs: [
+  notificationDigestsJob(egradx.notifications),       // every minute
+  notificationEscalationsJob(egradx.notifications),   // every 30 seconds
+] });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="notifications.py"
+from egradx.notification import (DeliveryTimingSettings, EgradxNotificationType, NotificationsOptions, OnCallSettings,
+                                 notification_digests_job, notification_escalations_job)
+
+alarm_cleared = (EgradxNotificationType.builder("facilitq.alarm.cleared")
+                 .description("An alarm cleared").requires("site", "point")
+                 .hold_during_quiet_hours().allow_digest().build())
+
+notifications = NotificationsOptions(types=[alarm_cleared],
+                                     delivery_timing=DeliveryTimingSettings(enabled=True, default_time_zone="Asia/Kolkata"),
+                                     oncall=OnCallSettings(enabled=True))
+# ... once sdk is made with these options, register the jobs, or digests are never released and later escalation levels never told:
+scheduler = create_scheduler(engine, jobs=[notification_digests_job(sdk.notifications),        # every minute
+                                           notification_escalations_job(sdk.notifications)])   # every 30 seconds
+```
+
+</Tab>
+</Languages>
+
+**In Node and Python you must register the jobs yourself.** Java refuses to start without egradx-scheduler; Node and Python can't see whether you run it, so they hand out the job definitions (every minute and every 30 seconds, a 5-minute lease, a missed run done once), and each helper refuses to build when its feature is off. Forget them and digests stay held and only level 1 of an escalation is ever told. See the recipe [hold notifications in quiet hours and send digests](/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests).
+
+## On-call and escalation
 
 <Parity id="notifications.oncall" />
 
-With `egradx.notification.oncall.enabled: true` (Java, added 2026-12-23, off by default) an organization keeps **on-call schedules** and **escalation policies**, and your code starts an **escalation** that pages level after level until someone acknowledges it.
+With on-call on (off by default; Java `egradx.notification.oncall.enabled: true` since 2026-12-23, Node `oncall: { enabled: true }` and Python `oncall=OnCallSettings(enabled=True)` since 2026-12-24) an organization keeps **on-call schedules** and **escalation policies**, and your code starts an **escalation** that pages level after level until someone acknowledges it.
 
 - **Schedules:** one rotation — participants in turn, a start local to a time zone, shifts in whole hours (`PT1H` to `P90D`; whole days hand over at the same wall-clock time across daylight saving) — plus **overrides** (someone on call for a window; the latest covering one wins). `GET /oncall/schedules/{key}/shifts?from=&to=` shows who is on call.
 - **Policies:** 1 to 20 levels, each with targets (a `user` or a `schedule`), 1 to 5 channels and a `timeout` (`PT1M` to `P1D`) before the next level is told; `repeat` (0 to 10) runs the policy again before the escalation is `EXHAUSTED`. Each escalation keeps a copy of its policy, so editing a policy never changes a page in progress.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="DeviceAlerts.java"
 @Transactional
@@ -242,7 +294,42 @@ void deviceUp(UUID orgId, Device device) {
 }
 ```
 
-- **Triggering** (`EgradxEscalationService.trigger`) joins your transaction and tells level 1 at once, at `CRITICAL` priority, through the same delivery, retries and delivery log as every message. The job `egradx.notification.escalations` (every 30 seconds) tells the next level when a timeout passes. Escalations start from code only, never over HTTP.
+</Tab>
+<Tab value="Node">
+
+```ts title="device-alerts.ts"
+const escalations = egradx.notifications.escalations!;   // undefined unless oncall.enabled
+
+await egradxTransaction(prisma, async () => {
+  const { escalation, duplicate } = await escalations.trigger({
+    organizationId: orgId, policyKey: 'noc-critical', notificationKey: 'observalent.device.down',
+    model: { device: device.name, site: device.site }, dedupKey: `device-down:${device.id}`,
+  });
+});
+
+await escalations.resolveByDedupKey(orgId, `device-down:${device.id}`, null);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="device_alerts.py"
+from egradx.notification import EgradxEscalationRequest
+
+escalations = sdk.notifications.escalations   # None unless oncall is on
+
+async with egradx_transaction(engine):
+    escalation, duplicate = await escalations.trigger(EgradxEscalationRequest(
+        organization_id=org_id, policy_key="noc-critical", notification_key="observalent.device.down",
+        model={"device": device.name, "site": device.site}, dedup_key=f"device-down:{device.id}"))
+
+await escalations.resolve_by_dedup_key(org_id, f"device-down:{device.id}", None)
+```
+
+</Tab>
+</Languages>
+
+- **Triggering** (`EgradxEscalationService.trigger`, in every language) joins your transaction and tells level 1 at once, at `CRITICAL` priority, through the same delivery, retries and delivery log as every message. The job `egradx.notification.escalations` (every 30 seconds) tells the next level when a timeout passes. Escalations start from code only, never over HTTP.
 - **One open escalation per dedup key:** triggering again while one is open returns it.
 - **Nobody is skipped silently:** a person with no address, a channel that cannot send, or a schedule with nobody on call is recorded as a notice (`UNREACHABLE`, `FAILED`, `NO_ONE_ON_CALL`); the alert goes on.
 - **Acknowledging:** an administrator over the admin API, the person told at `POST /egradx/notifications/escalations/{id}/acknowledge` (to anyone else it is 404), or by keypad on a voice call through `acknowledgeByKeypad(deliveryId, digits)`. A resolved escalation answers `ESCALATION_CLOSED` (409).
@@ -251,11 +338,11 @@ void deviceUp(UUID orgId, Device device) {
 
 See the recipe [page the on-call person](/docs/recipes/page-the-on-call-person).
 
-## India DLT on SMS (Java)
+## India DLT on SMS
 
 <Parity id="notifications.sms-dlt" />
 
-In India every commercial SMS must use a template registered on DLT. An organization's SMS settings may now carry its registration (Java, added 2026-12-23):
+In India every commercial SMS must use a template registered on DLT. An organization's SMS settings may now carry its registration (Java since 2026-12-23, Node and Python since 2026-12-24):
 
 ```json title="PUT /api/egradx/notifications/admin/channels/sms"
 { "enabled": true,
@@ -269,17 +356,17 @@ In India every commercial SMS must use a template registered on DLT. An organiza
 - Then every SMS for that organization must be a registered template: one whose type has none, or whose text does not fit the registered wording (`{#var#}` = up to 30 characters), is refused with `DLT_TEMPLATE_UNREGISTERED` (400) when you send, and fails permanently if the registration changed while it was queued.
 - Ids are 10 to 30 digits, the header exactly 6 letters or digits; a template is its id, or `{id, text}` to check the wording too.
 - The ids reach your gateway in `EgradxSmsProvider.Sms.dlt()`. The Twilio provider ignores them (Twilio India registers DLT on the sender).
-- Organizations without a `dlt` block are unaffected, unless `egradx.notification.channels.sms.require-dlt: true` makes it mandatory for all.
+- Organizations without a `dlt` block are unaffected, unless requiring DLT makes it mandatory for all: Java `egradx.notification.channels.sms.require-dlt: true`, Node `builtInChannels: { sms: { requireDlt: true } }`, Python `BuiltInChannels(sms_require_dlt=True)`.
 
-## Voice calls (Java)
+## Voice calls
 
 <Parity id="notifications.voice" />
 
-The `voice` channel (`egradx.notification.channels.voice.enabled: true`, Java, added 2026-12-23) rings a number, reads the message and listens for a key — mostly for escalations. A calling service is an `EgradxVoiceProvider` bean named in the organization's voice settings (`{"provider": "…", "acknowledgeDigit": "1"}`); when the person presses the key, your provider's callback endpoint calls `EgradxEscalationService.acknowledgeByKeypad(deliveryId, digits)`. Only a logging provider ships (`log`, with `channels.voice.logging-provider: true`), for development; messages are at most 1000 characters and never digested.
+The `voice` channel (Java `egradx.notification.channels.voice.enabled: true` since 2026-12-23; Node `builtInChannels: { voice: { providers, loggingProvider } }` and Python `BuiltInChannels(voice=[...], voice_logging_provider=...)` since 2026-12-24) rings a number, reads the message and listens for a key — mostly for escalations. A calling service is an `EgradxVoiceProvider` (a bean in Java, one of `providers` in Node and Python) named in the organization's voice settings (`{"provider": "…", "acknowledgeDigit": "1"}`); when the person presses the key, your provider's callback endpoint calls `acknowledgeByKeypad(deliveryId, digits)` on the escalation service. Only a logging provider ships (`log`, with the logging-provider setting), for development; messages are at most 1000 characters and never digested.
 
-## Audit of the new settings (Java)
+## Audit of the new settings
 
-Recorded since 2026-12-23: `notification.delivery_settings.saved` (also when cleared), `notification.oncall_schedule.saved`, `notification.oncall_schedule.deleted`, `notification.oncall_override.added`, `notification.oncall_override.removed`, `notification.escalation_policy.saved`, `notification.escalation_policy.deleted`, `notification.escalation.acknowledged`, `notification.escalation.resolved`.
+Recorded since 2026-12-23 (Java) and 2026-12-24 (Node and Python): `notification.delivery_settings.saved` (also when cleared), `notification.oncall_schedule.saved`, `notification.oncall_schedule.deleted`, `notification.oncall_override.added`, `notification.oncall_override.removed`, `notification.escalation_policy.saved`, `notification.escalation_policy.deleted`, `notification.escalation.acknowledged`, `notification.escalation.resolved`.
 
 ## Configuration
 
@@ -294,7 +381,15 @@ Recorded since 2026-12-23: `notification.delivery_settings.saved` (also when cle
 | Keep sent / dead / in-app | `retention.sent`, `.dead`, `.in-app` | `retention: {…}` | `RetentionSettings(…)` | 30 d / 90 d / 365 d |
 | The logging channel | `channels.log.enabled` | `builtInChannels.log` | `BuiltInChannels(log=True)` | off |
 
-Java only, added 2026-12-23: `delivery-timing.enabled` (false), `.default-time-zone` (UTC), `.daily-digest-at` (08:00), `.release-batch-size` (200); `oncall.enabled` (false), `.batch-size` (100); `channels.sms.require-dlt` (false); `channels.voice.enabled` (false), `.logging-provider` (false). The jobs `egradx.notification.digests` and `egradx.notification.escalations` can be retimed under `egradx.scheduler.jobs.<name>.*`.
+Quiet hours, on-call, DLT and voice, in Java: `delivery-timing.enabled` (false), `.default-time-zone` (UTC), `.daily-digest-at` (08:00), `.release-batch-size` (200); `oncall.enabled` (false), `.batch-size` (100); `channels.sms.require-dlt` (false); `channels.voice.enabled` (false), `.logging-provider` (false). The jobs `egradx.notification.digests` and `egradx.notification.escalations` can be retimed under `egradx.scheduler.jobs.<name>.*`.
+
+| | Java (`egradx.notification.*`) | Node (`notifications: {…}`) | Python (`NotificationsOptions(…)`) | Default |
+|---|---|---|---|---|
+| Quiet hours and digests | `delivery-timing.*` | `deliveryTiming: { enabled, defaultTimeZone, dailyDigestAt, releaseBatchSize, settingsSource }` | `delivery_timing=DeliveryTimingSettings(enabled, default_time_zone, daily_digest_at, release_batch_size, settings_source)` | off, UTC, 08:00, 200 |
+| On-call | `oncall.enabled`, `.batch-size` | `oncall: { enabled, batchSize }` | `oncall=OnCallSettings(enabled, batch_size)` | off, 100 |
+| DLT required | `channels.sms.require-dlt` | `builtInChannels.sms.requireDlt` | `BuiltInChannels(sms_require_dlt=…)` | false |
+| Voice | `channels.voice.enabled`, `.logging-provider` | `builtInChannels.voice: { providers, loggingProvider }` | `BuiltInChannels(voice=…, voice_logging_provider=…)` | off |
+| The jobs | registered by the library with egradx-scheduler | `notificationDigestsJob(n)`, `notificationEscalationsJob(n)`: register them | `notification_digests_job(n)`, `notification_escalations_job(n)`: register them | — |
 
 Set `management.health.mail.enabled: false` in Java: a mail server outage delays email; it should not mark the application down.
 
@@ -304,11 +399,19 @@ Set `management.health.mail.enabled: false` in Java: a mail server outage delays
 - **Live push is per instance:** a notice published on one instance reaches the streams open on that instance. Nothing is lost — the others see it on their next load — and `egradx-redis` makes it live everywhere ([two instances](/docs/recipes/two-instances); all three OIM backends do, [in OIM](/docs/recipes/two-instances#in-oim)).
 - **Five streams per person per instance**, each reconnecting every five minutes.
 - **Slack, SMS, WhatsApp and webhooks** are tested against local stand-ins of those services, not the live ones.
-- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round.
+- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migration V9 (quiet hours, digests, on-call) is applied by all three.
+- **Not built in any language:** a voice keypad callback endpoint, a real voice provider, and retention for escalations and their notices.
+
+## Differences between languages
+
+- **The scheduler jobs:** Java registers the digest and escalation jobs itself and refuses to start without egradx-scheduler. Node and Python give you `notificationDigestsJob` / `notificationEscalationsJob` (`notification_digests_job` / `notification_escalations_job`) to register: without them digests are not released and later escalation levels are never told.
+- **Times:** Node keeps instants to the millisecond (PostgreSQL and Java keep microseconds); this only shows in sub-millisecond override times. Python durations are `timedelta`. Durations and local times are read and written in Java's text forms in all three (`parseDuration`, `formatDuration`, `parseLocalDateTime`, `formatLocalDateTime` in Node).
+- **Triggering an escalation** returns `{ escalation, duplicate }` in Node and the tuple `(escalation, duplicate)` in Python; escalation views are plain objects (dicts) with Java's field names.
+- **Routes:** each alerting route is mounted only when its feature is on, in every language.
 
 ## See also
 
 - [Recipe: send an email when something happens](/docs/recipes/send-an-email) · [add a notification type](/docs/recipes/add-a-notification-type) · [configure SMTP](/docs/recipes/configure-smtp)
 - [Recipe: page the on-call person](/docs/recipes/page-the-on-call-person) · [hold notifications in quiet hours and send digests](/docs/recipes/hold-notifications-in-quiet-hours-and-send-digests)
 - [Web](/docs/guides/web): the bell, people's settings and the channel screens.
-- [Notification types reference](/docs/reference/notification-types)
+- [Notification types reference](/docs/reference/notification-types) · [Node API](/docs/reference/node/egradx-notification) · [Python API](/docs/reference/python/egradx-notification)

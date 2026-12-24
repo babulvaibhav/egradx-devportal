@@ -1648,13 +1648,14 @@ How an event joins a database transaction: an object the audit library knows how
 
 ### EgradxAuditVia
 
-As Java's EgradxAuditVia: `assistant` (the in-app assistant, viaRef its conversation) or `assistant-job`.
+As Java's EgradxAuditVia: `assistant` (the in-app assistant, viaRef its conversation), `assistant-job` (a background
+agent), or `mcp` (an outside agent through the assistant's MCP server, on the user's behalf; viaRef `mcp:<call id>`).
 
 #### Properties
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-via"></a> `via` | `readonly` | `"assistant"` \| `"assistant-job"` |
+| <a id="property-via"></a> `via` | `readonly` | `"assistant"` \| `"assistant-job"` \| `"mcp"` |
 | <a id="property-viaref"></a> `viaRef` | `readonly` | `string` \| `null` |
 
 ***
@@ -2259,6 +2260,18 @@ const ASSISTANT_ERROR_CODES: readonly ["ASSISTANT_NOT_CONFIGURED", "ASSISTANT_DI
 
 ***
 
+### AUDIT\_ACTION\_PATTERN
+
+```ts
+const AUDIT_ACTION_PATTERN: "^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$" = '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$';
+```
+
+What an action name looks like: two or more dot-separated segments, each a lower-case letter then lower-case letters,
+digits or underscores (no hyphens), at most MAX_AUDIT_ACTION characters in all. As Java's
+EgradxAuditEvent.ACTION_PATTERN.
+
+***
+
 ### AUDIT\_ERROR\_CODES
 
 ```ts
@@ -2322,6 +2335,16 @@ The media types readsJsonBody reads, for an express.json `type` option.
 ```ts
 const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED", "LICENSE_ORG_UNAVAILABLE", "LICENSE_ORG_READ_ONLY", "LICENSE_ORG_BLOCKED", "LICENSE_ORG_APP_UNAVAILABLE"];
 ```
+
+***
+
+### MAX\_AUDIT\_ACTION
+
+```ts
+const MAX_AUDIT_ACTION: 128 = 128;
+```
+
+The longest action name. As Java's EgradxAuditEvent.MAX_ACTION.
 
 ***
 
@@ -2464,6 +2487,30 @@ not a whole number, fails here, as Spring Boot fails to start on it.
 #### Returns
 
 [`EgradxApplicationProperties`](#egradxapplicationproperties)
+
+***
+
+### auditActionProblems()
+
+```ts
+function auditActionProblems(definitions?): string[];
+```
+
+The declared actions an event would refuse, each as `"<action>"`, followed by ` (<source>)` when its definition names
+a source; empty when all are well formed. Every action name follows AUDIT_ACTION_PATTERN: dot-separated segments of
+lower-case letters, digits and underscores, such as `net.sidecar_key.rotated`, never a hyphen (`sidecar-key`).
+egradx-audit checks every registered action at start, so a typo shows then, not as a 400 on the first request that
+records it. As Java's EgradxAuditActionCatalog.problems.
+
+#### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `definitions` | readonly [`EgradxAuditActionDefinition`](#egradxauditactiondefinition) & `object`[] | `catalog` |
+
+#### Returns
+
+`string`[]
 
 ***
 
@@ -2748,6 +2795,26 @@ function isUuid(value): value is string;
 #### Returns
 
 `value is string`
+
+***
+
+### isValidAuditAction()
+
+```ts
+function isValidAuditAction(action): boolean;
+```
+
+Whether `action` is a well-formed action name (AUDIT_ACTION_PATTERN, at most MAX_AUDIT_ACTION). As Java's EgradxAuditEvent.isValidAction.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `action` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`
 
 ***
 

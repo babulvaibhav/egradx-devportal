@@ -1,13 +1,16 @@
 ---
 title: Gate an app on organization licences
-description: Java. Each customer organization's licence decides what it may use of your app, beside the deployment licence — set up the keys, receive licences, and handle grace, read-only and blocked.
+description: Java, Node and Python. Each customer organization's licence decides what it may use of your app, beside the deployment licence — set up the keys, receive licences, and handle grace, read-only and blocked.
 ---
 
 <Parity id="licensing.organisations" />
 
-On a platform that sells your app to many organizations, the deployment licence says the platform may run, and each organization's licence says what that organization bought. [Organization licences](/docs/guides/licensing#organization-licences-java) are in `egradx-licensing` in Java since 2026-12-22, arriving with the next republish.
+On a platform that sells your app to many organizations, the deployment licence says the platform may run, and each organization's licence says what that organization bought. [Organization licences](/docs/guides/licensing#organization-licences) are in `egradx-licensing` in Java since 2026-12-22 and in Node and Python since 2026-12-24, arriving with the next republish.
 
 ## 1. Turn them on and trust the issuer
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -21,11 +24,45 @@ egradx:
       pull-url: https://commerce.internal/internal/v1/licences/{orgId}
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts
+createLicensing({
+  prisma, product: 'omniserve', passphrase, catalogs,
+  organisations: {
+    enabled: true,
+    keys: [{ kid: 'commerce-2027', publicKey: process.env.COMMERCE_LICENCE_KEY! }],
+    pullUrl: 'https://commerce.internal/internal/v1/licences/{orgId}',
+  },
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+LicenseOptions(
+    product="omniserve",
+    organisations=OrganisationLicenceSettings(
+        enabled=True,
+        keys=[{"kid": "commerce-2027", "publicKey": os.environ["COMMERCE_LICENCE_KEY"]}],
+        pull_url="https://commerce.internal/internal/v1/licences/{orgId}",
+    ),
+)
+```
+
+</Tab>
+</Languages>
+
 The key is the subscription service's Ed25519 public key (raw, base64url). The pull URL answers one organization's licence, as JSON `{orgId, seq, licence}` or the JWS as text. Without a pull URL, licences arrive only by the event or from code.
 
 ## 2. Receive licence changes
 
 The subscription service publishes `commerce.entitlement.changed.v1` when an organization's licence changes. Hand it to the SDK:
+
+<Languages>
+<Tab value="Java">
 
 ```java title="EntitlementChanged.java"
 @Component
@@ -50,6 +87,36 @@ class EntitlementChanged implements EgradxEventHandler {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts
+const events = createEvents({
+  /* … */
+  handlers: [{
+    type: 'commerce.entitlement.changed.v1', name: 'omniserve.entitlement-changed',
+    handle: async (event) => { await license.organisations.onEntitlementChanged(event.data); },
+  }],
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.events import EgradxEvents, event_handler
+
+async def entitlement_changed(event, connection):
+    await license.organisations.on_entitlement_changed(event.data)
+
+events = EgradxEvents(engine, handlers=[
+    event_handler("commerce.entitlement.changed.v1", "omniserve.entitlement-changed", entitlement_changed),
+])
+```
+
+</Tab>
+</Languages>
+
 A licence that is refused or not newer is logged and dropped; a database failure throws, so the event comes again.
 
 ## 3. Nothing else changes in your code
@@ -61,6 +128,8 @@ For a job that works for one organization, check it by name:
 ```java title="MonthlyReport.java"
 license.forOrganisation(orgId).requireRead("omniserve.reports");   // allowed in READ_ONLY too
 ```
+
+In Node `license.forOrganisation(orgId).requireRead('omniserve.reports')`, in Python `license.for_organisation(org_id).require_read("omniserve.reports")`. In Node and Python a synchronous check outside a request decides on the licence already held: the first one for an organization may be refused 503 `LICENSE_ORG_UNAVAILABLE` while its licence is pulled. Use `await …requireWithin(…)` (Python `await …require_within(…)`), which waits for the pull, when that matters.
 
 ## 4. Handle the refusals in the frontend
 

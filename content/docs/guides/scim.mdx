@@ -1,6 +1,6 @@
 ---
 title: SCIM provisioning
-description: Java and Node. egradx-scim is a SCIM 2.0 server on the identity service — an organization's Entra ID, Okta or Google creates, updates and deprovisions its users and groups in egradx-auth, groups give roles, and deprovisioning deactivates, never erases.
+description: Java, Node and Python. egradx-scim is a SCIM 2.0 server on the identity service — an organization's Entra ID, Okta or Google creates, updates and deprovisions its users and groups in egradx-auth, groups give roles, and deprovisioning deactivates, never erases.
 ---
 
 <Parity id="auth.scim" />
@@ -16,11 +16,11 @@ A customer with a few thousand people does not invite them one by one, nor remem
 - **The full filter grammar** (`eq ne co sw ew gt ge lt le pr and or not`, parentheses, value paths), `startIndex` and `count` pages, weak ETags with `If-Match`.
 - **The provider's token is a service-account key** of the organization: hashed, shown once, revocable, with an expiry and allowed networks, all from [service accounts](/docs/guides/service-accounts).
 
-It is a Java module of its own, `egradx-scim`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-scim`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. It runs where egradx-auth runs (the identity service). The rules are `contracts/scim/README.md`, with `contracts/test-vectors/scim-filter.json` pinning the filter grammar; Java and Node use the same tables, so a Java and a Node identity service can share one database. It pairs with per-organization [single sign-on](/docs/guides/single-sign-on): SSO signs people in, SCIM keeps the list of them current.
+It is a Java module of its own, `egradx-scim`, added 2026-12-23, a Node package, `@babulvaibhav/egradx-scim`, and a Python package, `egradx-scim` (imported as `egradx.scim`), both added 2026-12-24; all three are in the repository and arrive with the next republish. It runs where egradx-auth runs (the identity service). The rules are `contracts/scim/README.md`, with `contracts/test-vectors/scim-filter.json` pinning the filter grammar; the three use the same tables, so identity services in different languages can share one database. It pairs with per-organization [single sign-on](/docs/guides/single-sign-on): SSO signs people in, SCIM keeps the list of them current.
 
 ## Add it
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -60,6 +60,30 @@ app.use(scimRoutes(scim));                            // /egradx/scim/v2/** and 
 ```
 
 Calling `createScim` and mounting `scimRoutes` is `enabled`. The options are Java's keys in camelCase: `defaultRole`, `adoptOtherAccounts`, `mapGroupsByName`, `defaultCount`, `maxResults`; `scimRoutes(scim, { bodyLimit, log })` (`bodyLimit` defaults to `'10mb'`). With licensing, add `scimLicenseCatalog()` (feature `egradx.scim`) to the catalogues. There are no environment variables.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-scim[fastapi]" "egradx-auth[fastapi]"
+```
+
+```python title="main.py"
+from egradx.auth import AuthOptions, EgradxAuth, migrate_auth
+from egradx.fastapi import install_egradx
+from egradx.scim import create_scim, migrate_scim, scim_authority_contributor, scim_license_catalog
+from egradx.scim.fastapi import scim_router
+
+await migrate_auth(database_url)
+await migrate_scim(database_url)                      # egradx.scim.schema.migrate
+auth = EgradxAuth(engine, AuthOptions(..., authority_contributors=[scim_authority_contributor()]))
+scim = create_scim(engine, auth)                      # default_role "Member", adopt_other_accounts False, map_groups_by_name True
+
+install_egradx(app, authenticator=auth.callers)
+app.include_router(scim_router(scim))                 # /egradx/scim/v2/** and /egradx/scim/admin/groups
+```
+
+Calling `create_scim` and including `scim_router` is `enabled`. The keywords are Java's keys in snake case: `default_role`, `adopt_other_accounts`, `map_groups_by_name`, `default_count`, `max_results`; `scim_router(scim, body_limit=10 * 1024 * 1024)`. With licensing, add `scim_license_catalog()` (feature `egradx.scim`). There are no environment variables.
 
 </Tab>
 </Languages>
@@ -164,17 +188,17 @@ All keys are on [configuration](/docs/reference/configuration#scim-provisioning-
 - **Never erased:** deprovisioning and `DELETE` deactivate or remove a membership; audit history stays.
 - People in several organizations lose their membership here, not their account, when deprovisioned, and come back with the default role, then the role from their groups.
 - `adopt-other-accounts` is per deployment, not per organization.
-- **Not yet:** bulk, sort, `/Me`; a dedicated key type for SCIM tokens; Python.
+- **Not yet:** bulk, sort, `/Me`; a dedicated key type for SCIM tokens.
 
 ## Differences between languages
 
-- **App roles are Java only.** Node's egradx-auth has no app roles yet, so Node SCIM gives organization roles only. Mapping a group to an app role is refused there (400 `INVALID_REQUEST`); groups a Java service already mapped to app roles are listed with their app and left to the Java service; name mapping and the default role consider organization roles only.
-- **Turning it on:** Java with `egradx.scim.enabled`; Node by calling `migrateScim` and `createScim` and mounting `scimRoutes`.
+- **App roles in every language** (since 2026-12-24): Node and Python egradx-auth have app roles, so groups mapped to app roles give them there too, as the system caller `scim`, with the same check that the mapping administrator holds the role's permissions. Against an egradx-auth without app roles (an older one), mapping a group to an app role is refused with 400 `INVALID_REQUEST`.
+- **Turning it on:** Java with `egradx.scim.enabled`; Node by calling `migrateScim` and `createScim` and mounting `scimRoutes`; Python by calling `migrate_scim` and `create_scim` and including `scim_router`.
 - **Numbers in filters** are JavaScript numbers in Node, so only literals beyond 2^53, or with more than about 15 significant digits, could compare differently from Java's `BigDecimal`. No provider sends them.
 - **Times** come from a millisecond clock in Node (Java's may carry microseconds); only digits nobody compares differ.
-- **Python** has no port yet; it follows later, on the same tables and grammar.
+- **Python:** numbers in filters are `Decimal`, exactly Java's `BigDecimal` compare, and text compares and lengths count UTF-16 units, as Java's `String`. `HEAD` on a SCIM path is FastAPI's 405 (Java answers it as a `GET`); `body_limit` is a router option (Java takes the servlet container's limit). Request bodies are read whatever the media type, as Java's.
 
 ## See also
 
-- [Recipe: provision users from Entra ID or Okta](/docs/recipes/provision-users-from-entra-id-or-okta) · [Node API](/docs/reference/node/egradx-scim)
+- [Recipe: provision users from Entra ID or Okta](/docs/recipes/provision-users-from-entra-id-or-okta) · [Node API](/docs/reference/node/egradx-scim) · [Python API](/docs/reference/python/egradx-scim)
 - [Single sign-on](/docs/guides/single-sign-on) · [Service accounts](/docs/guides/service-accounts) · [Identity](/docs/guides/identity) · [Configuration](/docs/reference/configuration#scim-provisioning-egradx-scim)

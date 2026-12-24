@@ -166,7 +166,7 @@ new EgradxAudienceTooLargeException(audienceSize, cap): EgradxAudienceTooLargeEx
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-116)
 
 #### Properties
 
@@ -579,7 +579,7 @@ new EgradxChannelUnavailableException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-116)
 
 #### Properties
 
@@ -764,6 +764,388 @@ a request id: what one request sent.
 
 ***
 
+### EgradxDeliverySettings
+
+When a person wants to be told: their zone, quiet hours, daily digest time and digest rules; any may be absent.
+The same shape holds an organization's defaults and the merge of both. As Java's EgradxDeliverySettings.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDeliverySettings(
+   timeZone, 
+   quietHours, 
+   dailyDigestAt, 
+   digests
+): EgradxDeliverySettings;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `timeZone` | `string` \| `null` | An IANA zone id, or null. |
+| `quietHours` | [`EgradxQuietHours`](#egradxquiethours) \| `null` | - |
+| `dailyDigestAt` | `number` \| `null` | Minutes since midnight, or null. |
+| `digests` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] | - |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-dailydigestat"></a> `dailyDigestAt` | `readonly` | `number` \| `null` | `undefined` | Minutes since midnight, or null. |
+| <a id="property-digests"></a> `digests` | `readonly` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] | `undefined` | - |
+| <a id="property-quiethours"></a> `quietHours` | `readonly` | [`EgradxQuietHours`](#egradxquiethours) \| `null` | `undefined` | - |
+| <a id="property-timezone"></a> `timeZone` | `readonly` | `string` \| `null` | `undefined` | An IANA zone id, or null. |
+| <a id="property-max_rules"></a> `MAX_RULES` | `readonly` | `200` | `200` | - |
+| <a id="property-none"></a> `NONE` | `readonly` | [`EgradxDeliverySettings`](#egradxdeliverysettings) | `undefined` | - |
+
+#### Methods
+
+##### frequency()
+
+```ts
+frequency(notificationKey, channel): EgradxDigestFrequency | undefined;
+```
+
+The first rule matching the type on the channel decides.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `channel` | `string` |
+
+###### Returns
+
+[`EgradxDigestFrequency`](#egradxdigestfrequency) \| `undefined`
+
+##### toBody()
+
+```ts
+toBody(): Record<string, unknown>;
+```
+
+The HTTP body: every field present, null when unset.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+##### toMap()
+
+```ts
+toMap(): Record<string, unknown>;
+```
+
+The stored and answered shape: {timeZone?, quietHours?: {start, end}, dailyDigestAt?, digests: [...]}.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+##### effective()
+
+```ts
+static effective(person, organization): EgradxDeliverySettings;
+```
+
+A person's settings over their organization's: field by field, and every rule of theirs before any of the organization's.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `person` | [`EgradxDeliverySettings`](#egradxdeliverysettings) \| `null` \| `undefined` |
+| `organization` | [`EgradxDeliverySettings`](#egradxdeliverysettings) \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+##### fromMap()
+
+```ts
+static fromMap(map): EgradxDeliverySettings;
+```
+
+Reads the stored shape strictly: an unknown key, zone, time or frequency is refused, naming it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `map` | `Record`\<`string`, `unknown`\> \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+##### of()
+
+```ts
+static of(
+   timeZone, 
+   quietHours, 
+   dailyDigestAt, 
+   digests
+): EgradxDeliverySettings;
+```
+
+Checked settings: at most 200 rules, one per type and channel, the most specific first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `timeZone` | `string` \| `null` |
+| `quietHours` | [`EgradxQuietHours`](#egradxquiethours) \| `null` |
+| `dailyDigestAt` | `number` \| `null` |
+| `digests` | readonly [`EgradxDigestRule`](#egradxdigestrule)[] |
+
+###### Returns
+
+[`EgradxDeliverySettings`](#egradxdeliverysettings)
+
+***
+
+### EgradxDeliveryTiming
+
+Quiet hours and digests for the messenger: which sends they touch, and what happens to each. On only with
+`deliveryTiming.enabled`. As Java's EgradxDeliveryTiming.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDeliveryTiming(
+   settings, 
+   types, 
+   digests, 
+   defaultZone, 
+   defaultDailyAt, 
+   now
+): EgradxDeliveryTiming;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `settings` | [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource) | - |
+| `types` | [`EgradxNotificationTypeRegistry`](#egradxnotificationtyperegistry) | - |
+| `digests` | [`EgradxDigestService`](#egradxdigestservice) | - |
+| `defaultZone` | `string` | - |
+| `defaultDailyAt` | `number` | Minutes since midnight. |
+| `now` | () => `Date` | - |
+
+###### Returns
+
+[`EgradxDeliveryTiming`](#egradxdeliverytiming)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-defaultdailyat"></a> `defaultDailyAt` | `readonly` | `number` | Minutes since midnight. |
+| <a id="property-defaultzone"></a> `defaultZone` | `readonly` | `string` | - |
+| <a id="property-digests-1"></a> `digests` | `readonly` | [`EgradxDigestService`](#egradxdigestservice) | - |
+
+#### Methods
+
+##### allowed()
+
+```ts
+allowed(notificationKey, requested): EgradxDeliveryAllowed;
+```
+
+What a send may be subjected to: everything when the request asked, else what its type declares.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `requested` | `boolean` |
+
+###### Returns
+
+[`EgradxDeliveryAllowed`](#egradxdeliveryallowed)
+
+##### decide()
+
+```ts
+decide(
+   organizationId, 
+   userId, 
+   channel, 
+   notificationKey, 
+   priority, 
+   allowed
+): Promise<EgradxDeliveryDecision>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+| `channel` | `string` |
+| `notificationKey` | `string` \| `null` |
+| `priority` | [`EgradxPriority`](#egradxpriority) |
+| `allowed` | [`EgradxDeliveryAllowed`](#egradxdeliveryallowed) |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliveryDecision`](#egradxdeliverydecision)\>
+
+***
+
+### EgradxDigestService
+
+Collects digested messages, and the job egradx.notification.digests releases them: each person's due items on one
+channel become one message of the library type egradx.notification.digest. As Java's EgradxDigestService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDigestService(deps): EgradxDigestService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deps` | `DigestDependencies` |
+
+###### Returns
+
+[`EgradxDigestService`](#egradxdigestservice)
+
+#### Methods
+
+##### collect()
+
+```ts
+collect(
+   organizationId, 
+   userId, 
+   channel, 
+   notificationKey, 
+   frequency, 
+   locale, 
+   content, 
+   dueAt, 
+   tx?
+): Promise<string>;
+```
+
+Keeps one rendered message for the person's next digest.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+| `channel` | `string` |
+| `notificationKey` | `string` \| `null` |
+| `frequency` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| `locale` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+| `dueAt` | `number` |
+| `tx?` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### items()
+
+```ts
+items(organizationId, userId): Promise<EgradxDigestItem[]>;
+```
+
+A person's items in an organization, newest first, at most 500.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxDigestItem`](#egradxdigestitem)[]\>
+
+##### releaseDue()
+
+```ts
+releaseDue(): Promise<number>;
+```
+
+Sends every digest that is due, each in its own transaction; deletes released items past retention.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+digests queued
+
+***
+
+### EgradxDltTemplateException
+
+An SMS whose type has no registered DLT template, or whose text does not fit it: 400 DLT_TEMPLATE_UNREGISTERED.
+
+#### Extends
+
+- [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxDltTemplateException(message): EgradxDltTemplateException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`EgradxDltTemplateException`](#egradxdlttemplateexception)
+
+###### Overrides
+
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-116)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-2"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-2"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-2"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
+
+***
+
 ### EgradxEmailChannel
 
 Email over SMTP, through nodemailer. Which server sends is decided per message: the organization's
@@ -831,7 +1213,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-11)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-12)
 
 ##### unavailableFor()
 
@@ -853,7 +1235,7 @@ Checks without building a transporter, so it never decrypts a secret on the call
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -875,7 +1257,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -898,7 +1280,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -917,6 +1299,425 @@ Which failures are worth retrying.
 ###### Returns
 
 [`EgradxDeliveryResult`](#egradxdeliveryresult)
+
+***
+
+### EgradxEscalationClosedException
+
+A resolved escalation cannot be acknowledged: 409 ESCALATION_CLOSED. As Java's EgradxEscalationClosedException.
+
+#### Extends
+
+- [`DuplicateResourceException`](/docs/reference/node/egradx-sdk#duplicateresourceexception)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationClosedException(message): EgradxEscalationClosedException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`EgradxEscalationClosedException`](#egradxescalationclosedexception)
+
+###### Overrides
+
+[`DuplicateResourceException`](/docs/reference/node/egradx-sdk#duplicateresourceexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-4)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-3"></a> `code` | `readonly` | `Code` | [`DuplicateResourceException`](/docs/reference/node/egradx-sdk#duplicateresourceexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-3"></a> `details` | `readonly` | `unknown` | [`DuplicateResourceException`](/docs/reference/node/egradx-sdk#duplicateresourceexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-3"></a> `status` | `readonly` | `number` | [`DuplicateResourceException`](/docs/reference/node/egradx-sdk#duplicateresourceexception).[`status`](/docs/reference/node/egradx-sdk) |
+
+***
+
+### EgradxEscalationPolicy
+
+Who is told about an alert, level by level; `repeat` reruns the whole policy. As Java's EgradxEscalationPolicy.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationPolicy(
+   organizationId, 
+   key, 
+   name, 
+   levels, 
+   repeat
+): EgradxEscalationPolicy;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `name` | `string` \| `null` \| `undefined` |
+| `levels` | \| readonly [`EgradxEscalationLevel`](#egradxescalationlevel)[] \| `null` \| `undefined` |
+| `repeat` | `number` |
+
+###### Returns
+
+[`EgradxEscalationPolicy`](#egradxescalationpolicy)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-key"></a> `key` | `readonly` | `string` | `undefined` |
+| <a id="property-levels"></a> `levels` | `readonly` | readonly [`EgradxEscalationLevel`](#egradxescalationlevel)[] | `undefined` |
+| <a id="property-name"></a> `name` | `readonly` | `string` | `undefined` |
+| <a id="property-organizationid-1"></a> `organizationId` | `readonly` | `string` \| `null` | `undefined` |
+| <a id="property-repeat"></a> `repeat` | `readonly` | `number` | `undefined` |
+| <a id="property-max_levels"></a> `MAX_LEVELS` | `readonly` | `10` | `10` |
+| <a id="property-max_targets"></a> `MAX_TARGETS` | `readonly` | `20` | `20` |
+
+#### Methods
+
+##### levelsAsMaps()
+
+```ts
+levelsAsMaps(): Record<string, unknown>[];
+```
+
+The stored shape of the levels.
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>[]
+
+##### levelsFromMaps()
+
+```ts
+static levelsFromMaps(maps): EgradxEscalationLevel[];
+```
+
+Reads the stored shape strictly.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `maps` | `unknown` |
+
+###### Returns
+
+[`EgradxEscalationLevel`](#egradxescalationlevel)[]
+
+***
+
+### EgradxEscalationService
+
+Escalation policies and the escalations running them, tables egradx_notification_escalation_policy, _escalation and
+_escalation_notice. trigger() tells level 1 at once (as CRITICAL); the job egradx.notification.escalations
+(advanceDue) tells the next level whenever a timeout passes unacknowledged. As Java's EgradxEscalationService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEscalationService(deps): EgradxEscalationService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deps` | `EscalationDependencies` |
+
+###### Returns
+
+[`EgradxEscalationService`](#egradxescalationservice)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-escalation_id_variable"></a> `ESCALATION_ID_VARIABLE` | `readonly` | `"escalationId"` | `'escalationId'` | A type declaring this variable gets the escalation's id in its model. |
+| <a id="property-escalation_level_variable"></a> `ESCALATION_LEVEL_VARIABLE` | `readonly` | `"escalationLevel"` | `'escalationLevel'` | A type declaring this variable gets the level being told. |
+
+#### Methods
+
+##### acknowledge()
+
+```ts
+acknowledge(
+   organizationId, 
+   escalationId, 
+   userId, 
+   via?
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Stops the escalation telling further levels. Undefined when there is none in the organization.
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `organizationId` | `string` \| `null` | `undefined` |
+| `escalationId` | `string` | `undefined` |
+| `userId` | `string` \| `null` | `undefined` |
+| `via` | `string` \| `null` | `'api'` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### acknowledgeByKeypad()
+
+```ts
+acknowledgeByKeypad(deliveryId, digits): Promise<EgradxKeypadOutcome>;
+```
+
+For a voice provider's keypad callback: the delivery whose call was answered, and the keys pressed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `deliveryId` | `string` |
+| `digits` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxKeypadOutcome`](#egradxkeypadoutcome)\>
+
+##### advanceDue()
+
+```ts
+advanceDue(): Promise<number>;
+```
+
+Tells the next level of every escalation whose level timed out; the job egradx.notification.escalations.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+moved
+
+##### deletePolicy()
+
+```ts
+deletePolicy(organizationId, key): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, escalationId): Promise<EgradxEscalationView | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### findPolicy()
+
+```ts
+findPolicy(organizationId, key): Promise<EgradxEscalationPolicy | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy) \| `undefined`\>
+
+##### list()
+
+```ts
+list(
+   organizationId, 
+   status, 
+   limit
+): Promise<EgradxEscalationView[]>;
+```
+
+Newest first; `limit` clamped to 1-200.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `status` | [`EgradxEscalationStatus`](#egradxescalationstatus) \| `null` |
+| `limit` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview)[]\>
+
+##### listPolicies()
+
+```ts
+listPolicies(organizationId): Promise<EgradxEscalationPolicy[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy)[]\>
+
+##### resolve()
+
+```ts
+resolve(
+   organizationId, 
+   escalationId, 
+   userId
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Closes the escalation. Undefined when there is none in the organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### resolveByDedupKey()
+
+```ts
+resolveByDedupKey(
+   organizationId, 
+   dedupKey, 
+   userId
+): Promise<EgradxEscalationView | undefined>;
+```
+
+Resolves the open escalation with this dedup key, when the alert clears.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `dedupKey` | `string` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationView`](#egradxescalationview) \| `undefined`\>
+
+##### savePolicy()
+
+```ts
+savePolicy(policy, updatedBy): Promise<EgradxEscalationPolicy>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `policy` | [`EgradxEscalationPolicy`](#egradxescalationpolicy) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxEscalationPolicy`](#egradxescalationpolicy)\>
+
+##### trigger()
+
+```ts
+trigger(request, options?): Promise<{
+  duplicate: boolean;
+  escalation: EgradxEscalationView;
+}>;
+```
+
+Starts an escalation and tells level 1, in the caller's transaction (or one of its own). With a dedup key matching
+an open escalation, nothing new starts: `duplicate` is true and the open one is returned.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxEscalationRequest`](#egradxescalationrequest) |
+| `options` | \{ `tx?`: [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient); \} |
+| `options.tx?` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+
+###### Returns
+
+`Promise`\<\{
+  `duplicate`: `boolean`;
+  `escalation`: [`EgradxEscalationView`](#egradxescalationview);
+\}\>
+
+##### wasTold()
+
+```ts
+wasTold(
+   organizationId, 
+   escalationId, 
+   userId
+): Promise<boolean>;
+```
+
+Whether the escalation told this person (the self endpoints let only them see it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `escalationId` | `string` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -1327,7 +2128,7 @@ resolve(
 
 ###### Implementation of
 
-[`EgradxTemplateResolver`](#egradxtemplateresolver).[`resolve`](#resolve-3)
+[`EgradxTemplateResolver`](#egradxtemplateresolver).[`resolve`](#resolve-4)
 
 ***
 
@@ -1384,7 +2185,104 @@ send(request): EgradxDeliveryResult;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-11)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-12)
+
+***
+
+### EgradxLoggingVoiceProvider
+
+Places no call: logs it and keeps the last 100, provider `log`. As Java's EgradxLoggingVoiceProvider.
+
+#### Implements
+
+- [`EgradxVoiceProvider`](#egradxvoiceprovider)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxLoggingVoiceProvider(log?): EgradxLoggingVoiceProvider;
+```
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `log` | `Pick`\<[`NotificationLog`](#notificationlog), `"info"`\> | `console` |
+
+###### Returns
+
+[`EgradxLoggingVoiceProvider`](#egradxloggingvoiceprovider)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-name-1"></a> `name` | `readonly` | `"log"` | `EgradxLoggingVoiceProvider.NAME` |
+| <a id="property-name-2"></a> `NAME` | `readonly` | `"log"` | `'log'` |
+
+#### Methods
+
+##### call()
+
+```ts
+call(call): EgradxDeliveryResult;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `call` | [`EgradxVoiceCall`](#egradxvoicecall) |
+
+###### Returns
+
+[`EgradxDeliveryResult`](#egradxdeliveryresult)
+
+###### Implementation of
+
+[`EgradxVoiceProvider`](#egradxvoiceprovider).[`call`](#call-1)
+
+##### calls()
+
+```ts
+calls(): EgradxVoiceCall[];
+```
+
+###### Returns
+
+[`EgradxVoiceCall`](#egradxvoicecall)[]
+
+##### clear()
+
+```ts
+clear(): void;
+```
+
+###### Returns
+
+`void`
+
+##### validateSettings()
+
+```ts
+validateSettings(settings): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`void`
+
+###### Implementation of
+
+[`EgradxVoiceProvider`](#egradxvoiceprovider).[`validateSettings`](#validatesettings-6)
 
 ***
 
@@ -1396,21 +2294,23 @@ or instead a whole audience, which is a bulk send. As Java's EgradxMessageReques
 
 #### Properties
 
-| Property | Modifier | Type | Description |
-| ------ | ------ | ------ | ------ |
-| <a id="property-addresses"></a> `addresses` | `readonly` | readonly `string`[] | - |
-| <a id="property-addresslocale"></a> `addressLocale` | `readonly` | `string` \| `null` | - |
-| <a id="property-attachments"></a> `attachments` | `readonly` | readonly [`EgradxAttachment`](#egradxattachment)[] | - |
-| <a id="property-audience"></a> `audience` | `readonly` | [`EgradxAudienceKind`](#egradxaudiencekind) \| `null` | Null unless this is a bulk send. |
-| <a id="property-channel-3"></a> `channel` | `readonly` | `string` | - |
-| <a id="property-content"></a> `content` | `readonly` | [`EgradxMessageContent`](#egradxmessagecontent) \| `null` | - |
-| <a id="property-model"></a> `model` | `readonly` | `Record`\<`string`, `unknown`\> \| `null` | Null when the request carries ready-made content. |
-| <a id="property-notificationkey"></a> `notificationKey` | `readonly` | `string` \| `null` | - |
-| <a id="property-organizationid-1"></a> `organizationId` | `readonly` | `string` \| `null` | - |
-| <a id="property-replyto"></a> `replyTo` | `readonly` | `string` \| `null` | - |
-| <a id="property-respectpreferences"></a> `respectPreferences` | `readonly` | `boolean` | Whether the caller asked for opt-outs to be honoured; a userCanOptOut() type honours them regardless. |
-| <a id="property-skipunreachable"></a> `skipUnreachable` | `readonly` | `boolean` | - |
-| <a id="property-userids"></a> `userIds` | `readonly` | readonly `string`[] | - |
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-addresses"></a> `addresses` | `readonly` | readonly `string`[] | `undefined` | - |
+| <a id="property-addresslocale"></a> `addressLocale` | `readonly` | `string` \| `null` | `undefined` | - |
+| <a id="property-attachments"></a> `attachments` | `readonly` | readonly [`EgradxAttachment`](#egradxattachment)[] | `undefined` | - |
+| <a id="property-audience"></a> `audience` | `readonly` | [`EgradxAudienceKind`](#egradxaudiencekind) \| `null` | `undefined` | Null unless this is a bulk send. |
+| <a id="property-channel-3"></a> `channel` | `readonly` | `string` | `undefined` | - |
+| <a id="property-content"></a> `content` | `readonly` | [`EgradxMessageContent`](#egradxmessagecontent) \| `null` | `undefined` | - |
+| <a id="property-model"></a> `model` | `readonly` | `Record`\<`string`, `unknown`\> \| `null` | `undefined` | Null when the request carries ready-made content. |
+| <a id="property-notificationkey"></a> `notificationKey` | `readonly` | `string` \| `null` | `undefined` | - |
+| <a id="property-organizationid-2"></a> `organizationId` | `readonly` | `string` \| `null` | `undefined` | - |
+| <a id="property-priority"></a> `priority` | `readonly` | [`EgradxPriority`](#egradxpriority) | `'NORMAL'` | How urgent: CRITICAL always sends, whatever the recipient's quiet hours and digests. |
+| <a id="property-replyto"></a> `replyTo` | `readonly` | `string` \| `null` | `undefined` | - |
+| <a id="property-respectdeliverysettings"></a> `respectDeliverySettings` | `readonly` | `boolean` | `false` | Whether the caller asked for the recipients' quiet hours and digests to apply (with delivery timing on). |
+| <a id="property-respectpreferences"></a> `respectPreferences` | `readonly` | `boolean` | `undefined` | Whether the caller asked for opt-outs to be honoured; a userCanOptOut() type honours them regardless. |
+| <a id="property-skipunreachable"></a> `skipUnreachable` | `readonly` | `boolean` | `undefined` | - |
+| <a id="property-userids"></a> `userIds` | `readonly` | readonly `string`[] | `undefined` | - |
 
 #### Accessors
 
@@ -1561,6 +2461,24 @@ The organization sending: whose templates, channel configuration and users apply
 
 `this`
 
+##### priority()
+
+```ts
+priority(priority): this;
+```
+
+LOW, NORMAL (the default), HIGH or CRITICAL; CRITICAL is never held or digested.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `priority` | [`EgradxPriority`](#egradxpriority) |
+
+###### Returns
+
+`this`
+
 ##### replyTo()
 
 ```ts
@@ -1572,6 +2490,19 @@ replyTo(replyTo): this;
 | Parameter | Type |
 | ------ | ------ |
 | `replyTo` | `string` \| `null` |
+
+###### Returns
+
+`this`
+
+##### respectDeliverySettings()
+
+```ts
+respectDeliverySettings(): this;
+```
+
+Apply each recipient's quiet hours and digest rules (with delivery timing on): one-to-one sends to user ids only.
+Without it, only a type declared holdDuringQuietHours() or allowDigest() is subject to them.
 
 ###### Returns
 
@@ -1779,7 +2710,7 @@ new EgradxMetaWhatsAppProvider(fetcher): EgradxMetaWhatsAppProvider;
 
 | Property | Modifier | Type | Default value |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name"></a> `name` | `readonly` | `"meta"` | `'meta'` |
+| <a id="property-name-3"></a> `name` | `readonly` | `"meta"` | `'meta'` |
 | <a id="property-default_api_base_url"></a> `DEFAULT_API_BASE_URL` | `readonly` | `"https://graph.facebook.com/v20.0"` | `'https://graph.facebook.com/v20.0'` |
 
 #### Methods
@@ -1808,7 +2739,7 @@ send(message): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-13)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-14)
 
 ##### validateSettings()
 
@@ -1829,7 +2760,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-5)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-7)
 
 ##### validateTemplate()
 
@@ -2221,14 +3152,16 @@ As Java's EgradxNotificationType.
 
 #### Properties
 
-| Property | Modifier | Type | Description |
-| ------ | ------ | ------ | ------ |
-| <a id="property-description"></a> `description` | `readonly` | `string` \| `null` | - |
-| <a id="property-key"></a> `key` | `readonly` | `string` | - |
-| <a id="property-optional"></a> `optional` | `readonly` | `ReadonlySet`\<`string`\> | - |
-| <a id="property-replaceable"></a> `replaceable` | `readonly` | `boolean` | Another declaration of the same key may take this one's place (a library's default). |
-| <a id="property-required"></a> `required` | `readonly` | `ReadonlySet`\<`string`\> | - |
-| <a id="property-usercanoptout"></a> `userCanOptOut` | `readonly` | `boolean` | People may opt out of it: sends skip those whose preferences decline it on the channel. |
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-description"></a> `description` | `readonly` | `string` \| `null` | `undefined` | - |
+| <a id="property-digestible"></a> `digestible` | `readonly` | `boolean` | `false` | Sends of it may be gathered into the person's digest (with delivery timing on). |
+| <a id="property-holdsduringquiethours"></a> `holdsDuringQuietHours` | `readonly` | `boolean` | `false` | Sends of it wait out the person's quiet hours (with delivery timing on). |
+| <a id="property-key-1"></a> `key` | `readonly` | `string` | `undefined` | - |
+| <a id="property-optional"></a> `optional` | `readonly` | `ReadonlySet`\<`string`\> | `undefined` | - |
+| <a id="property-replaceable"></a> `replaceable` | `readonly` | `boolean` | `undefined` | Another declaration of the same key may take this one's place (a library's default). |
+| <a id="property-required"></a> `required` | `readonly` | `ReadonlySet`\<`string`\> | `undefined` | - |
+| <a id="property-usercanoptout"></a> `userCanOptOut` | `readonly` | `boolean` | `undefined` | People may opt out of it: sends skip those whose preferences decline it on the channel. |
 
 #### Methods
 
@@ -2300,6 +3233,18 @@ new EgradxNotificationTypeBuilder(key): EgradxNotificationTypeBuilder;
 
 #### Methods
 
+##### allowDigest()
+
+```ts
+allowDigest(): this;
+```
+
+Sends of this type may be gathered into the recipient's hourly or daily digest, when their digest rules ask.
+
+###### Returns
+
+`this`
+
 ##### build()
 
 ```ts
@@ -2321,6 +3266,19 @@ description(description): this;
 | Parameter | Type |
 | ------ | ------ |
 | `description` | `string` |
+
+###### Returns
+
+`this`
+
+##### holdDuringQuietHours()
+
+```ts
+holdDuringQuietHours(): this;
+```
+
+Sends of this type wait out the recipient's quiet hours, when delivery timing is on: one-to-one sends to user ids
+only, never a CRITICAL one.
 
 ###### Returns
 
@@ -2453,6 +3411,384 @@ require(key): EgradxNotificationType;
 
 ***
 
+### EgradxOnCallSchedule
+
+An on-call rotation: participants take turns of a whole-hour shift, the first starting at a local date-time in a
+zone; a shift of whole days hands over at the same wall-clock time across daylight saving. As Java's
+EgradxOnCallSchedule; contracts/test-vectors/notification-oncall-rotation.json.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOnCallSchedule(
+   organizationId, 
+   key, 
+   name, 
+   timeZone, 
+   participants, 
+   rotationStart, 
+   shiftLength
+): EgradxOnCallSchedule;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `name` | `string` \| `null` \| `undefined` |
+| `timeZone` | `string` |
+| `participants` | readonly `string`[] \| `null` \| `undefined` |
+| `rotationStart` | [`LocalDateTime`](#localdatetime) |
+| `shiftLength` | [`Duration`](#duration) |
+
+###### Returns
+
+[`EgradxOnCallSchedule`](#egradxoncallschedule)
+
+#### Properties
+
+| Property | Modifier | Type | Default value |
+| ------ | ------ | ------ | ------ |
+| <a id="property-key-2"></a> `key` | `readonly` | `string` | `undefined` |
+| <a id="property-name-4"></a> `name` | `readonly` | `string` | `undefined` |
+| <a id="property-organizationid-3"></a> `organizationId` | `readonly` | `string` \| `null` | `undefined` |
+| <a id="property-participants"></a> `participants` | `readonly` | readonly `string`[] | `undefined` |
+| <a id="property-rotationstart"></a> `rotationStart` | `readonly` | [`LocalDateTime`](#localdatetime) | `undefined` |
+| <a id="property-shiftlength"></a> `shiftLength` | `readonly` | [`Duration`](#duration) | `undefined` |
+| <a id="property-timezone-1"></a> `timeZone` | `readonly` | `string` | `undefined` |
+| <a id="property-max_participants"></a> `MAX_PARTICIPANTS` | `readonly` | `100` | `100` |
+
+#### Methods
+
+##### boundary()
+
+```ts
+boundary(k): number;
+```
+
+When turn k starts.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `k` | `number` |
+
+###### Returns
+
+`number`
+
+##### index()
+
+```ts
+index(at): number;
+```
+
+The turn at an instant; before the start counts backwards.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `at` | `number` |
+
+###### Returns
+
+`number`
+
+##### participantAt()
+
+```ts
+participantAt(at): string;
+```
+
+Who the rotation has on call at an instant (epoch ms), overrides aside.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `at` | `number` |
+
+###### Returns
+
+`string`
+
+##### shifts()
+
+```ts
+shifts(from, to): EgradxOnCallShift[];
+```
+
+The turns overlapping [from, to), at most 1000.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+[`EgradxOnCallShift`](#egradxoncallshift)[]
+
+***
+
+### EgradxOnCallService
+
+On-call schedules and overrides, tables egradx_notification_oncall_schedule and _override, and who is on call.
+As Java's EgradxOnCallService.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOnCallService(prisma, now): EgradxOnCallService;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
+| `now` | () => `Date` |
+
+###### Returns
+
+[`EgradxOnCallService`](#egradxoncallservice)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Description |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-max_window_days"></a> `MAX_WINDOW_DAYS` | `readonly` | `92` | `92` | The longest window a query or override spans. |
+
+#### Methods
+
+##### addOverride()
+
+```ts
+addOverride(
+   organizationId, 
+   key, 
+   userId, 
+   startsAt, 
+   endsAt, 
+   reason, 
+   createdBy
+): Promise<EgradxOnCallOverride>;
+```
+
+Puts someone on call for a window (at most 92 days), whoever the rotation says.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `userId` | `string` |
+| `startsAt` | `number` |
+| `endsAt` | `number` |
+| `reason` | `string` \| `null` |
+| `createdBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallOverride`](#egradxoncalloverride)\>
+
+##### delete()
+
+```ts
+delete(organizationId, key): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, key): Promise<EgradxOnCallSchedule | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule) \| `undefined`\>
+
+##### list()
+
+```ts
+list(organizationId): Promise<EgradxOnCallSchedule[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule)[]\>
+
+##### onCall()
+
+```ts
+onCall(
+   organizationId, 
+   key, 
+   at
+): Promise<string | undefined>;
+```
+
+Who is on call at an instant, the latest covering override first; undefined when there is no such schedule.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `at` | `number` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+##### onCallNow()
+
+```ts
+onCallNow(organizationId, key): Promise<string | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+##### overrides()
+
+```ts
+overrides(
+   organizationId, 
+   key, 
+   from, 
+   to
+): Promise<EgradxOnCallOverride[]>;
+```
+
+The overrides overlapping [from, to), oldest first.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallOverride`](#egradxoncalloverride)[]\>
+
+##### removeOverride()
+
+```ts
+removeOverride(
+   organizationId, 
+   key, 
+   overrideId
+): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `overrideId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### save()
+
+```ts
+save(schedule, updatedBy): Promise<EgradxOnCallSchedule>;
+```
+
+Creates or replaces the schedule under its key; its overrides are kept.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `schedule` | [`EgradxOnCallSchedule`](#egradxoncallschedule) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallSchedule`](#egradxoncallschedule)\>
+
+##### shifts()
+
+```ts
+shifts(
+   organizationId, 
+   key, 
+   from, 
+   to
+): Promise<EgradxOnCallShift[]>;
+```
+
+Consecutive periods of one person each over [from, to) (at most 92 days), overrides applied.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `key` | `string` |
+| `from` | `number` |
+| `to` | `number` |
+
+###### Returns
+
+`Promise`\<[`EgradxOnCallShift`](#egradxoncallshift)[]\>
+
+***
+
 ### EgradxOutboxTransport
 
 The default transport: writes the message and one PENDING delivery per address, for the dispatcher to
@@ -2507,17 +3843,82 @@ submit(message, options?): Promise<string>;
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `message` | [`EgradxOutboundMessage`](#egradxoutboundmessage) |
-| `options` | \{ `tx?`: [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient); \} |
-| `options.tx?` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `message` | [`EgradxOutboundMessage`](#egradxoutboundmessage) | - |
+| `options` | \{ `notBefore?`: `number` \| `Date` \| `null`; `tx?`: [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient); \} | - |
+| `options.notBefore?` | `number` \| `Date` \| `null` | epoch ms or a Date: the first attempt waits until then (a message held for the recipient's quiet hours); it is in the delivery log at once |
+| `options.tx?` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) | - |
 
 ###### Returns
 
 `Promise`\<`string`\>
 
 the stored message's id, for looking up its deliveries
+
+***
+
+### EgradxQuietHours
+
+A daily window in which messages wait, start inclusive, end exclusive, past midnight when start is after end; start
+equal to end is no window. Times are minutes since midnight. As Java's EgradxQuietHours.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxQuietHours(start, end): EgradxQuietHours;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `start` | `number` |
+| `end` | `number` |
+
+###### Returns
+
+[`EgradxQuietHours`](#egradxquiethours)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-end"></a> `end` | `readonly` | `number` |
+| <a id="property-start"></a> `start` | `readonly` | `number` |
+
+#### Methods
+
+##### none()
+
+```ts
+none(): boolean;
+```
+
+###### Returns
+
+`boolean`
+
+##### releaseAt()
+
+```ts
+releaseAt(now, zone): number | undefined;
+```
+
+When a message sent at `now` (epoch ms) may go, if it falls inside the window in `zone`; undefined when outside.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `now` | `number` |
+| `zone` | `Zone` |
+
+###### Returns
+
+`number` \| `undefined`
 
 ***
 
@@ -2638,7 +4039,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-11)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-12)
 
 ##### unavailableFor()
 
@@ -2660,7 +4061,7 @@ Why this channel can't send for the organization (null: platform-level) right no
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -2682,7 +4083,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -2705,7 +4106,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -2728,7 +4129,9 @@ static classify(status, body): EgradxDeliveryResult;
 
 ### EgradxSmsChannel
 
-SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters.
+SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters. An
+organization whose settings hold `dlt {entityId, header, templates}` sends only registered templates (India DLT);
+`requireDlt` makes that registration mandatory (Java: egradx.notification.channels.sms.require-dlt).
 
 #### Extends
 
@@ -2739,15 +4142,20 @@ SMS, through whichever provider the organization's configuration names. Text onl
 ##### Constructor
 
 ```ts
-new EgradxSmsChannel(configs, providers): EgradxSmsChannel;
+new EgradxSmsChannel(
+   configs, 
+   providers, 
+   requireDlt?
+): EgradxSmsChannel;
 ```
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `configs` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) |
-| `providers` | readonly [`EgradxSmsProvider`](#egradxsmsprovider)[] |
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `configs` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` |
+| `providers` | readonly [`EgradxSmsProvider`](#egradxsmsprovider)[] | `undefined` |
+| `requireDlt` | `boolean` | `false` |
 
 ###### Returns
 
@@ -2763,8 +4171,8 @@ ProviderBackedChannel<EgradxSmsProvider>.constructor
 
 | Property | Modifier | Type | Default value | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-channel-5"></a> `channel` | `readonly` | `string` | `undefined` | [`EgradxWhatsAppChannel`](#egradxwhatsappchannel).`channel` |
-| <a id="property-configs"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | [`EgradxWhatsAppChannel`](#egradxwhatsappchannel).`configs` |
+| <a id="property-channel-5"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
+| <a id="property-configs"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
 | <a id="property-max_length"></a> `MAX_LENGTH` | `readonly` | `1600` | `1600` | - |
 
 #### Methods
@@ -2781,7 +4189,7 @@ Settings the channel reads itself, beyond `provider`; never passed to the provid
 
 `string`[]
 
-###### Inherited from
+###### Overrides
 
 ```ts
 ProviderBackedChannel.channelSettings
@@ -2930,7 +4338,7 @@ ProviderBackedChannel.validateAddress
 ##### validateChannelSettings()
 
 ```ts
-protected validateChannelSettings(_provider, _settings): void;
+protected validateChannelSettings(_provider, settings): void;
 ```
 
 ###### Parameters
@@ -2938,13 +4346,13 @@ protected validateChannelSettings(_provider, _settings): void;
 | Parameter | Type |
 | ------ | ------ |
 | `_provider` | [`EgradxSmsProvider`](#egradxsmsprovider) |
-| `_settings` | `Record`\<`string`, `unknown`\> |
+| `settings` | `Record`\<`string`, `unknown`\> |
 
 ###### Returns
 
 `void`
 
-###### Inherited from
+###### Overrides
 
 ```ts
 ProviderBackedChannel.validateChannelSettings
@@ -3024,6 +4432,246 @@ protected validateProviderSettings(
 ```ts
 ProviderBackedChannel.validateProviderSettings
 ```
+
+##### validateSend()
+
+```ts
+validateSend(
+   organizationId, 
+   notificationKey, 
+   content
+): Promise<void>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `notificationKey` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### EgradxSmsDlt
+
+An organization's India DLT registration, from its SMS settings' `dlt`: the principal entity id, the 6-character
+sender header, and each notification's template (its id, optionally its registered text). As Java's EgradxSmsDlt;
+contracts/test-vectors/notification-sms-dlt.json.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxSmsDlt(
+   entityId, 
+   header, 
+   templates
+): EgradxSmsDlt;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `entityId` | `string` |
+| `header` | `string` |
+| `templates` | `ReadonlyMap`\<`string`, \{ `id`: `string`; `text`: `string` \| `null`; \}\> |
+
+###### Returns
+
+[`EgradxSmsDlt`](#egradxsmsdlt)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-entityid"></a> `entityId` | `readonly` | `string` |
+| <a id="property-header"></a> `header` | `readonly` | `string` |
+| <a id="property-templates"></a> `templates` | `readonly` | `ReadonlyMap`\<`string`, \{ `id`: `string`; `text`: `string` \| `null`; \}\> |
+
+#### Methods
+
+##### require()
+
+```ts
+require(notificationKey, text): object;
+```
+
+The registered template for this message, or EgradxDltTemplateException.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notificationKey` | `string` \| `null` |
+| `text` | `string` |
+
+###### Returns
+
+`object`
+
+| Name | Type |
+| ------ | ------ |
+| `id` | `string` |
+| `text` | `string` \| `null` |
+
+##### fits()
+
+```ts
+static fits(registered, text): boolean;
+```
+
+Whether text fits a registered template: each {#var#} is 0 to 30 characters, runs of whitespace are one space, ends trimmed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `registered` | `string` |
+| `text` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### read()
+
+```ts
+static read(value): EgradxSmsDlt | null;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `unknown` |
+
+###### Returns
+
+[`EgradxSmsDlt`](#egradxsmsdlt) \| `null`
+
+null when there is no `dlt` setting; throws ValidationException naming what is wrong.
+
+***
+
+### EgradxStoredDeliverySettings
+
+The library's store of delivery settings, table egradx_notification_delivery_settings: an organization's defaults
+(user null) and each person's own. As Java's EgradxStoredDeliverySettings.
+
+#### Implements
+
+- [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxStoredDeliverySettings(prisma, now): EgradxStoredDeliverySettings;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
+| `now` | () => `Date` |
+
+###### Returns
+
+[`EgradxStoredDeliverySettings`](#egradxstoreddeliverysettings)
+
+#### Methods
+
+##### delete()
+
+```ts
+delete(organizationId, userId): Promise<boolean>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### find()
+
+```ts
+find(organizationId, userId): Promise<EgradxDeliverySettings | undefined>;
+```
+
+What is stored for exactly this scope (user null: the organization's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings) \| `undefined`\>
+
+##### save()
+
+```ts
+save(
+   organizationId, 
+   userId, 
+   settings, 
+   updatedBy
+): Promise<EgradxDeliverySettings>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` \| `null` |
+| `settings` | [`EgradxDeliverySettings`](#egradxdeliverysettings) |
+| `updatedBy` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
+
+##### settingsFor()
+
+```ts
+settingsFor(organizationId, userId): Promise<EgradxDeliverySettings>;
+```
+
+The effective settings: the person's over the organization's (not yet the platform's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
+
+###### Implementation of
+
+[`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource).[`settingsFor`](#settingsfor-1)
 
 ***
 
@@ -3115,15 +4763,15 @@ new EgradxTemplateException(message): EgradxTemplateException;
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-2"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
-| <a id="property-details-2"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
-| <a id="property-status-2"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
+| <a id="property-code-4"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-4"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-4"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
 
 ***
 
@@ -3371,7 +5019,7 @@ new EgradxTwilioSmsProvider(twilio): EgradxTwilioSmsProvider;
 
 | Property | Modifier | Type | Default value | Description |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-name-1"></a> `name` | `readonly` | `"twilio"` | `'twilio'` | What the provider setting names; lowercase, stable. |
+| <a id="property-name-5"></a> `name` | `readonly` | `"twilio"` | `'twilio'` | What the provider setting names; lowercase, stable. |
 
 #### Methods
 
@@ -3381,12 +5029,15 @@ new EgradxTwilioSmsProvider(twilio): EgradxTwilioSmsProvider;
 send(sms): Promise<EgradxDeliveryResult>;
 ```
 
+`dlt`: the India DLT ids for this message when the organization registered them (gateways that need them send them).
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `sms` | \{ `deliveryId`: `string`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
+| `sms` | \{ `deliveryId`: `string`; `dlt?`: [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
 | `sms.deliveryId` | `string` |
+| `sms.dlt?` | [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null` |
 | `sms.secret` | `string` \| `null` |
 | `sms.settings` | `Record`\<`string`, `unknown`\> |
 | `sms.text` | `string` |
@@ -3398,7 +5049,7 @@ send(sms): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxSmsProvider`](#egradxsmsprovider).[`send`](#send-12)
+[`EgradxSmsProvider`](#egradxsmsprovider).[`send`](#send-13)
 
 ##### validateSettings()
 
@@ -3410,7 +5061,7 @@ validateSettings(settings, hasSecret): void;
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` |
+| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` and `dlt` |
 | `hasSecret` | `boolean` | - |
 
 ###### Returns
@@ -3419,7 +5070,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxSmsProvider`](#egradxsmsprovider).[`validateSettings`](#validatesettings-4)
+[`EgradxSmsProvider`](#egradxsmsprovider).[`validateSettings`](#validatesettings-5)
 
 ***
 
@@ -3453,7 +5104,7 @@ new EgradxTwilioWhatsAppProvider(twilio): EgradxTwilioWhatsAppProvider;
 
 | Property | Modifier | Type | Default value |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name-2"></a> `name` | `readonly` | `"twilio"` | `'twilio'` |
+| <a id="property-name-6"></a> `name` | `readonly` | `"twilio"` | `'twilio'` |
 
 #### Methods
 
@@ -3481,7 +5132,7 @@ send(message): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-13)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`send`](#send-14)
 
 ##### validateSettings()
 
@@ -3502,7 +5153,7 @@ validateSettings(settings, hasSecret): void;
 
 ###### Implementation of
 
-[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-5)
+[`EgradxWhatsAppProvider`](#egradxwhatsappprovider).[`validateSettings`](#validatesettings-7)
 
 ##### validateTemplate()
 
@@ -3563,16 +5214,338 @@ new EgradxUnreachableRecipientsException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-116)
 
 #### Properties
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-3"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
-| <a id="property-details-3"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
-| <a id="property-status-3"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
+| <a id="property-code-5"></a> `code` | `readonly` | `Code` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-5"></a> `details` | `readonly` | `unknown` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-5"></a> `status` | `readonly` | `number` | [`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`status`](/docs/reference/node/egradx-sdk) |
 | <a id="property-userids-1"></a> `userIds` | `readonly` | readonly `string`[] | - |
+
+***
+
+### EgradxVoiceChannel
+
+Channel `voice`: a text-to-speech call through the organization's voice provider, at most 1000 characters, with a
+keypad digit (setting `acknowledgeDigit`, default 1) that acknowledges an escalation. Never digested. As Java's
+EgradxVoiceChannel.
+
+#### Extends
+
+- `ProviderBackedChannel`\<[`EgradxVoiceProvider`](#egradxvoiceprovider)\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxVoiceChannel(configs, providers): EgradxVoiceChannel;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `configs` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) |
+| `providers` | readonly [`EgradxVoiceProvider`](#egradxvoiceprovider)[] |
+
+###### Returns
+
+[`EgradxVoiceChannel`](#egradxvoicechannel)
+
+###### Overrides
+
+```ts
+ProviderBackedChannel<EgradxVoiceProvider>.constructor
+```
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Inherited from |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-channel-6"></a> `channel` | `readonly` | `string` | `undefined` | [`EgradxSmsChannel`](#egradxsmschannel).`channel` |
+| <a id="property-configs-1"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | [`EgradxSmsChannel`](#egradxsmschannel).`configs` |
+| <a id="property-default_acknowledge_digit"></a> `DEFAULT_ACKNOWLEDGE_DIGIT` | `readonly` | `"1"` | `'1'` | - |
+| <a id="property-max_length-1"></a> `MAX_LENGTH` | `readonly` | `1000` | `1000` | - |
+
+#### Methods
+
+##### acknowledgeDigit()
+
+```ts
+acknowledgeDigit(organizationId): Promise<string>;
+```
+
+The digit that acknowledges for an organization.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`string`\>
+
+##### channelSettings()
+
+```ts
+protected channelSettings(): string[];
+```
+
+Settings the channel reads itself, beyond `provider`; never passed to the provider.
+
+###### Returns
+
+`string`[]
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.channelSettings
+```
+
+##### providerNames()
+
+```ts
+providerNames(): string;
+```
+
+###### Returns
+
+`string`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.providerNames
+```
+
+##### providerSettings()
+
+```ts
+protected providerSettings(settings): Record<string, unknown>;
+```
+
+Everything but `provider` and the channel's own settings.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`Record`\<`string`, `unknown`\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.providerSettings
+```
+
+##### route()
+
+```ts
+protected route(organizationId): Promise<{
+  config?: EgradxChannelConfig;
+  provider?: EgradxVoiceProvider;
+  unavailable?: string;
+}>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<\{
+  `config?`: [`EgradxChannelConfig`](#egradxchannelconfig);
+  `provider?`: [`EgradxVoiceProvider`](#egradxvoiceprovider);
+  `unavailable?`: `string`;
+\}\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.route
+```
+
+##### send()
+
+```ts
+send(request): Promise<EgradxDeliveryResult>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EgradxDeliveryRequest`](#egradxdeliveryrequest) |
+
+###### Returns
+
+`Promise`\<[`EgradxDeliveryResult`](#egradxdeliveryresult)\>
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.send
+```
+
+##### unavailableFor()
+
+```ts
+unavailableFor(organizationId): Promise<string | undefined>;
+```
+
+Why this channel can't send for the organization (null: platform-level) right now; undefined if it can.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.unavailableFor
+```
+
+##### validateAddress()
+
+```ts
+validateAddress(address): void;
+```
+
+Throws if the address can never be delivered to on this channel.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `address` | `string` |
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.validateAddress
+```
+
+##### validateChannelSettings()
+
+```ts
+protected validateChannelSettings(_provider, settings): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `_provider` | [`EgradxVoiceProvider`](#egradxvoiceprovider) |
+| `settings` | `Record`\<`string`, `unknown`\> |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateChannelSettings
+```
+
+##### validateConfiguration()
+
+```ts
+validateConfiguration(settings, hasSecret): void;
+```
+
+Throws, naming what is wrong, if a stored configuration's settings won't do.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+```ts
+ProviderBackedChannel.validateConfiguration
+```
+
+##### validateContent()
+
+```ts
+validateContent(content): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateContent
+```
+
+##### validateProviderSettings()
+
+```ts
+protected validateProviderSettings(
+   provider, 
+   settings, 
+   hasSecret
+): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `provider` | [`EgradxVoiceProvider`](#egradxvoiceprovider) |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
+
+###### Overrides
+
+```ts
+ProviderBackedChannel.validateProviderSettings
+```
 
 ***
 
@@ -3617,7 +5590,7 @@ new EgradxWebhookChannel(
 
 | Property | Modifier | Type | Default value |
 | ------ | ------ | ------ | ------ |
-| <a id="property-channel-6"></a> `channel` | `readonly` | `"webhook"` | `EgradxChannels.WEBHOOK` |
+| <a id="property-channel-7"></a> `channel` | `readonly` | `"webhook"` | `EgradxChannels.WEBHOOK` |
 
 #### Methods
 
@@ -3639,7 +5612,7 @@ send(request): Promise<EgradxDeliveryResult>;
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-11)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`send`](#send-12)
 
 ##### unavailableFor()
 
@@ -3661,7 +5634,7 @@ Available unless a configuration exists and is disabled: a webhook needs no acco
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`unavailableFor`](#unavailablefor-6)
 
 ##### validateAddress()
 
@@ -3683,7 +5656,7 @@ Throws if the address can never be delivered to on this channel.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateAddress`](#validateaddress-6)
 
 ##### validateConfiguration()
 
@@ -3705,7 +5678,7 @@ Throws, naming what is wrong, if a stored configuration's settings won't do.
 
 ###### Implementation of
 
-[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-5)
+[`EgradxNotificationChannel`](#egradxnotificationchannel).[`validateConfiguration`](#validateconfiguration-6)
 
 ##### classify()
 
@@ -3771,9 +5744,9 @@ ProviderBackedChannel<EgradxWhatsAppProvider>.constructor
 
 | Property | Modifier | Type | Default value | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-channel-7"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
-| <a id="property-configs-1"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
-| <a id="property-max_length-1"></a> `MAX_LENGTH` | `readonly` | `4096` | `4096` | - |
+| <a id="property-channel-8"></a> `channel` | `readonly` | `string` | `undefined` | `ProviderBackedChannel.channel` |
+| <a id="property-configs-2"></a> `configs` | `readonly` | [`EgradxChannelConfigResolver`](#egradxchannelconfigresolver) | `undefined` | `ProviderBackedChannel.configs` |
+| <a id="property-max_length-2"></a> `MAX_LENGTH` | `readonly` | `4096` | `4096` | - |
 
 #### Methods
 
@@ -4065,6 +6038,19 @@ The application's own mail server, for organizations with no stored configuratio
 
 ***
 
+### Duration
+
+A java.time.Duration: whole seconds and the nanoseconds beyond them (0 to 999,999,999).
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-nanos"></a> `nanos` | `readonly` | `number` |
+| <a id="property-seconds"></a> `seconds` | `readonly` | `number` |
+
+***
+
 ### EgradxAttachment
 
 A file attached to an outbound message. The content is behind a function so that a channel reading a
@@ -4099,7 +6085,7 @@ content(): Promise<Buffer<ArrayBufferLike>>;
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-kind"></a> `kind` | [`EgradxAudienceKind`](#egradxaudiencekind) | - |
-| <a id="property-organizationid-2"></a> `organizationId` | `string` \| `null` | ORGANIZATION_MEMBERS only. |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | ORGANIZATION_MEMBERS only. |
 
 ***
 
@@ -4113,16 +6099,16 @@ A bulk send's progress. As Java's EgradxBulkSendView.
 | ------ | ------ | ------ |
 | <a id="property-audience-1"></a> `audience` | [`EgradxAudienceKind`](#egradxaudiencekind) | - |
 | <a id="property-audienceorganizationid"></a> `audienceOrganizationId` | `string` \| `null` | - |
-| <a id="property-channel-8"></a> `channel` | `string` | - |
+| <a id="property-channel-9"></a> `channel` | `string` | - |
 | <a id="property-createdat"></a> `createdAt` | `string` | - |
 | <a id="property-id"></a> `id` | `string` | - |
 | <a id="property-lasterror"></a> `lastError` | `string` \| `null` | - |
 | <a id="property-messageids"></a> `messageIds` | `string`[] | One per language so far; their deliveries are its log. |
 | <a id="property-notificationkey-1"></a> `notificationKey` | `string` \| `null` | - |
 | <a id="property-optedout"></a> `optedOut` | `number` | - |
-| <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-5"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-recipientsexpanded"></a> `recipientsExpanded` | `number` | - |
-| <a id="property-status-4"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
+| <a id="property-status-6"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
 | <a id="property-unreachable"></a> `unreachable` | `number` | - |
 | <a id="property-updatedat"></a> `updatedAt` | `string` | - |
 
@@ -4140,7 +6126,7 @@ A stored channel configuration, as a channel uses it.
 | <a id="property-enabled-1"></a> `enabled` | `boolean` | - |
 | <a id="property-hassecret"></a> `hasSecret` | `boolean` | - |
 | <a id="property-id-1"></a> `id` | `string` | - |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | Null for the all-organizations configuration. |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` | Null for the all-organizations configuration. |
 | <a id="property-settings"></a> `settings` | `Record`\<`string`, `unknown`\> | - |
 
 #### Methods
@@ -4167,14 +6153,41 @@ A stored configuration as reported. The secret itself never is.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channel-9"></a> `channel` | `string` |
+| <a id="property-channel-10"></a> `channel` | `string` |
 | <a id="property-createdat-1"></a> `createdAt` | `string` |
 | <a id="property-enabled-2"></a> `enabled` | `boolean` |
 | <a id="property-hassecret-1"></a> `hasSecret` | `boolean` |
 | <a id="property-id-2"></a> `id` | `string` |
-| <a id="property-organizationid-5"></a> `organizationId` | `string` \| `null` |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` |
 | <a id="property-settings-1"></a> `settings` | `Record`\<`string`, `unknown`\> |
 | <a id="property-updatedat-1"></a> `updatedAt` | `string` |
+
+***
+
+### EgradxDeliveryAllowed
+
+What a send may be subjected to: held during quiet hours, gathered into a digest.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-digest"></a> `digest` | `readonly` | `boolean` |
+| <a id="property-quiethours-1"></a> `quietHours` | `readonly` | `boolean` |
+
+***
+
+### EgradxDeliveryDecision
+
+What happens to one send to one person: sent now, held until `at`, or collected for a digest released at `at`.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-at"></a> `at` | `readonly` | `number` \| `null` | Epoch ms; null for SEND. |
+| <a id="property-frequency"></a> `frequency` | `readonly` | [`EgradxDigestFrequency`](#egradxdigestfrequency) \| `null` | - |
+| <a id="property-outcome"></a> `outcome` | `readonly` | [`EgradxDeliveryOutcome`](#egradxdeliveryoutcome) | - |
 
 ***
 
@@ -4202,15 +6215,42 @@ One delivery attempt, as handed to a channel. As Java's EgradxDeliveryRequest.
 | <a id="property-address"></a> `address` | `string` | - |
 | <a id="property-attachments-1"></a> `attachments` | readonly [`EgradxAttachment`](#egradxattachment)[] | - |
 | <a id="property-attempt"></a> `attempt` | `number` | 1 on the first attempt, 2 on the first retry, and so on. |
-| <a id="property-channel-10"></a> `channel` | `string` | - |
+| <a id="property-channel-11"></a> `channel` | `string` | - |
 | <a id="property-content-1"></a> `content` | [`EgradxMessageContent`](#egradxmessagecontent) | - |
 | <a id="property-deliveryid"></a> `deliveryId` | `string` | Stable across retries: pass it as an idempotency key where the provider takes one; delivery is at-least-once. |
 | <a id="property-locale"></a> `locale` | `string` \| `null` | The BCP 47 tag the content was rendered in; null for the default. |
 | <a id="property-messageid"></a> `messageId` | `string` | - |
 | <a id="property-model-1"></a> `model` | `Record`\<`string`, `unknown`\> \| `null` | - |
 | <a id="property-notificationkey-2"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` | Whose channel configuration applies; null for platform-level. |
+| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` | Whose channel configuration applies; null for platform-level. |
 | <a id="property-replyto-2"></a> `replyTo` | `string` \| `null` | - |
+
+***
+
+### EgradxDeliverySettingsSource
+
+Where a person's and their organization's settings come from: the library's table, or the application's own.
+
+#### Methods
+
+##### settingsFor()
+
+```ts
+settingsFor(organizationId, userId): MaybePromise<EgradxDeliverySettings>;
+```
+
+The effective settings: the person's over the organization's (not yet the platform's defaults).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `userId` | `string` |
+
+###### Returns
+
+`MaybePromise`\<[`EgradxDeliverySettings`](#egradxdeliverysettings)\>
 
 ***
 
@@ -4224,20 +6264,58 @@ One row of the delivery log. As Java's EgradxDeliveryView.
 | ------ | ------ | ------ |
 | <a id="property-address-1"></a> `address` | `string` | - |
 | <a id="property-attempts"></a> `attempts` | `number` | - |
-| <a id="property-channel-11"></a> `channel` | `string` | - |
+| <a id="property-channel-12"></a> `channel` | `string` | - |
 | <a id="property-createdat-2"></a> `createdAt` | `string` | - |
 | <a id="property-id-3"></a> `id` | `string` | - |
 | <a id="property-lasterror-1"></a> `lastError` | `string` \| `null` | - |
 | <a id="property-messageid-1"></a> `messageId` | `string` | - |
 | <a id="property-nextattemptat"></a> `nextAttemptAt` | `string` | - |
 | <a id="property-notificationkey-3"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-9"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-providermessageid"></a> `providerMessageId` | `string` \| `null` | - |
 | <a id="property-requestid"></a> `requestId` | `string` \| `null` | That request's X-Request-ID. |
 | <a id="property-sentat"></a> `sentAt` | `string` \| `null` | - |
-| <a id="property-status-5"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
+| <a id="property-status-7"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
 | <a id="property-traceid"></a> `traceId` | `string` \| `null` | The trace of the request that sent it, when the application traces. |
 | <a id="property-updatedat-2"></a> `updatedAt` | `string` | - |
+
+***
+
+### EgradxDigestItem
+
+One message waiting for, or released in, a person's digest. As Java's EgradxDigestService.Item.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-channel-13"></a> `channel` | `string` |
+| <a id="property-createdat-3"></a> `createdAt` | `string` |
+| <a id="property-dueat"></a> `dueAt` | `string` |
+| <a id="property-frequency-1"></a> `frequency` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| <a id="property-id-4"></a> `id` | `string` |
+| <a id="property-lasterror-2"></a> `lastError` | `string` \| `null` |
+| <a id="property-messageid-2"></a> `messageId` | `string` \| `null` |
+| <a id="property-notificationkey-4"></a> `notificationKey` | `string` \| `null` |
+| <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` |
+| <a id="property-outcome-1"></a> `outcome` | `string` \| `null` |
+| <a id="property-releasedat"></a> `releasedAt` | `string` \| `null` |
+| <a id="property-title"></a> `title` | `string` |
+| <a id="property-userid"></a> `userId` | `string` |
+
+***
+
+### EgradxDigestRule
+
+One digest rule: a type (or `*`) on a channel (or every channel), and how often.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-channel-14"></a> `channel` | `readonly` | `string` \| `null` |
+| <a id="property-frequency-2"></a> `frequency` | `readonly` | [`EgradxDigestFrequency`](#egradxdigestfrequency) |
+| <a id="property-type"></a> `type` | `readonly` | `string` |
 
 ***
 
@@ -4262,6 +6340,95 @@ An organization's SMTP settings, parsed strictly from a stored configuration. Th
 
 ***
 
+### EgradxEscalationLevel
+
+Who a level tells, on which channels, and how long before the next level is told.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-channels"></a> `channels` | `readonly` | readonly `string`[] |
+| <a id="property-targets"></a> `targets` | `readonly` | readonly [`EgradxEscalationTarget`](#egradxescalationtarget)[] |
+| <a id="property-timeout"></a> `timeout` | `readonly` | [`Duration`](#duration) |
+
+***
+
+### EgradxEscalationNotice
+
+One notice: someone told on a channel, or a target nobody could be found for.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-at-1"></a> `at` | `string` |
+| <a id="property-channel-15"></a> `channel` | `string` \| `null` |
+| <a id="property-detail"></a> `detail` | `string` \| `null` |
+| <a id="property-level"></a> `level` | `number` |
+| <a id="property-messageid-3"></a> `messageId` | `string` \| `null` |
+| <a id="property-outcome-2"></a> `outcome` | `string` |
+| <a id="property-round"></a> `round` | `number` |
+| <a id="property-userid-1"></a> `userId` | `string` \| `null` |
+
+***
+
+### EgradxEscalationRequest
+
+What triggers an escalation. As Java's EgradxEscalationRequest.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-dedupkey"></a> `dedupKey?` | `string` \| `null` | One open escalation per key and organization: a repeated trigger joins it. 1 to 200 characters. |
+| <a id="property-model-2"></a> `model?` | `Record`\<`string`, `unknown`\> | - |
+| <a id="property-notificationkey-5"></a> `notificationKey` | `string` | The declared notification type every level's messages are rendered from. |
+| <a id="property-organizationid-11"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-policykey"></a> `policyKey` | `string` | - |
+
+***
+
+### EgradxEscalationTarget
+
+A person or an on-call schedule, exactly one.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-schedule"></a> `schedule` | `readonly` | `string` \| `null` |
+| <a id="property-user"></a> `user` | `readonly` | `string` \| `null` |
+
+***
+
+### EgradxEscalationView
+
+An escalation with everyone it told. As Java's EgradxEscalationView (instants as Java prints them).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-acknowledgedat"></a> `acknowledgedAt` | `string` \| `null` |
+| <a id="property-acknowledgedby"></a> `acknowledgedBy` | `string` \| `null` |
+| <a id="property-acknowledgedvia"></a> `acknowledgedVia` | `string` \| `null` |
+| <a id="property-dedupkey-1"></a> `dedupKey` | `string` \| `null` |
+| <a id="property-id-5"></a> `id` | `string` |
+| <a id="property-level-1"></a> `level` | `number` |
+| <a id="property-nextstepat"></a> `nextStepAt` | `string` \| `null` |
+| <a id="property-notices"></a> `notices` | [`EgradxEscalationNotice`](#egradxescalationnotice)[] |
+| <a id="property-notificationkey-6"></a> `notificationKey` | `string` |
+| <a id="property-organizationid-12"></a> `organizationId` | `string` \| `null` |
+| <a id="property-policykey-1"></a> `policyKey` | `string` |
+| <a id="property-resolvedat"></a> `resolvedAt` | `string` \| `null` |
+| <a id="property-resolvedby"></a> `resolvedBy` | `string` \| `null` |
+| <a id="property-round-1"></a> `round` | `number` |
+| <a id="property-status-8"></a> `status` | [`EgradxEscalationStatus`](#egradxescalationstatus) |
+| <a id="property-triggeredat"></a> `triggeredAt` | `string` |
+
+***
+
 ### EgradxInAppMessage
 
 What an in-app notification says. As Java's EgradxInAppMessage.
@@ -4272,8 +6439,8 @@ What an in-app notification says. As Java's EgradxInAppMessage.
 | ------ | ------ | ------ |
 | <a id="property-body"></a> `body?` | `string` \| `null` | - |
 | <a id="property-metadata"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | Plain JSON data for the UI, e.g. an order id to link to. |
-| <a id="property-notificationkey-4"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of notification (`inventory.low`), for a UI's icon or route. |
-| <a id="property-title"></a> `title` | `string` | Required; at most 500 characters. |
+| <a id="property-notificationkey-7"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of notification (`inventory.low`), for a UI's icon or route. |
+| <a id="property-title-1"></a> `title` | `string` | Required; at most 500 characters. |
 
 ***
 
@@ -4299,14 +6466,14 @@ One notification as its viewer sees it, in a page or pushed live.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-body-1"></a> `body` | `string` \| `null` | - |
-| <a id="property-createdat-3"></a> `createdAt` | `string` | - |
-| <a id="property-id-4"></a> `id` | `string` | - |
+| <a id="property-createdat-4"></a> `createdAt` | `string` | - |
+| <a id="property-id-6"></a> `id` | `string` | - |
 | <a id="property-metadata-1"></a> `metadata` | `Record`\<`string`, `unknown`\> | - |
-| <a id="property-notificationkey-5"></a> `notificationKey` | `string` \| `null` | - |
-| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-notificationkey-8"></a> `notificationKey` | `string` \| `null` | - |
+| <a id="property-organizationid-13"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-readat"></a> `readAt` | `string` \| `null` | When this viewer read it; null while unread. |
 | <a id="property-scope"></a> `scope` | [`EgradxNotificationScope`](#egradxnotificationscope) | - |
-| <a id="property-title-1"></a> `title` | `string` | - |
+| <a id="property-title-2"></a> `title` | `string` | - |
 
 ***
 
@@ -4347,8 +6514,8 @@ Who is calling an admin endpoint, and what they hold. As Java's EgradxNotificati
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-authorities"></a> `authorities` | readonly `string`[] | - |
-| <a id="property-organizationid-9"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
-| <a id="property-userid"></a> `userId` | `string` | - |
+| <a id="property-organizationid-14"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
+| <a id="property-userid-2"></a> `userId` | `string` | - |
 
 ***
 
@@ -4363,7 +6530,7 @@ classify failures. The optional methods let a channel refuse bad input when a me
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-channel-12"></a> `channel` | `readonly` | `string` |
+| <a id="property-channel-16"></a> `channel` | `readonly` | `string` |
 
 #### Methods
 
@@ -4459,6 +6626,31 @@ Throws if this channel can't carry the content: HTML on a text-only channel, say
 
 `void`
 
+##### validateSend()?
+
+```ts
+optional validateSend(
+   organizationId, 
+   notificationKey, 
+   content
+): void | Promise<void>;
+```
+
+Throws if this organization may not send this message on the channel at all, checked when it is submitted: an SMS
+without its registered India DLT template, say. As Java's EgradxNotificationChannel.validateSend.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `notificationKey` | `string` \| `null` |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+###### Returns
+
+`void` \| `Promise`\<`void`\>
+
 ***
 
 ### EgradxNotificationViewer
@@ -4471,9 +6663,42 @@ joined, and platform-wide ones from before their account existed, are not shown 
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-accountcreatedat"></a> `accountCreatedAt?` | `Date` \| `null` | When their account was created; null for no lower bound. |
-| <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` | The organization they act in; null: only personal and platform-wide notifications. |
+| <a id="property-organizationid-15"></a> `organizationId` | `string` \| `null` | The organization they act in; null: only personal and platform-wide notifications. |
 | <a id="property-organizationmembersince"></a> `organizationMemberSince?` | `Date` \| `null` | When they joined `organizationId`; null for no lower bound. |
-| <a id="property-userid-1"></a> `userId` | `string` | - |
+| <a id="property-userid-3"></a> `userId` | `string` | - |
+
+***
+
+### EgradxOnCallOverride
+
+Someone covering a schedule for a window [startsAt, endsAt), epoch ms. As Java's EgradxOnCallOverride.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-createdat-5"></a> `createdAt` | `number` |
+| <a id="property-createdby"></a> `createdBy` | `string` \| `null` |
+| <a id="property-endsat"></a> `endsAt` | `number` |
+| <a id="property-id-7"></a> `id` | `string` |
+| <a id="property-reason"></a> `reason` | `string` \| `null` |
+| <a id="property-schedulekey"></a> `scheduleKey` | `string` |
+| <a id="property-startsat"></a> `startsAt` | `number` |
+| <a id="property-userid-4"></a> `userId` | `string` |
+
+***
+
+### EgradxOnCallShift
+
+One person's turn: [start, end) in epoch ms. As Java's EgradxOnCallSchedule.Shift.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-end-1"></a> `end` | `readonly` | `number` |
+| <a id="property-start-1"></a> `start` | `readonly` | `number` |
+| <a id="property-userid-5"></a> `userId` | `readonly` | `string` |
 
 ***
 
@@ -4489,12 +6714,12 @@ want the messenger, which builds these from user ids and templates.
 | ------ | ------ | ------ |
 | <a id="property-addresses-1"></a> `addresses` | readonly `string`[] | In the channel's own address format: an email address, an E.164 number, a Slack member id. |
 | <a id="property-attachments-2"></a> `attachments?` | readonly [`EgradxAttachment`](#egradxattachment)[] | - |
-| <a id="property-channel-13"></a> `channel` | `string` | - |
+| <a id="property-channel-17"></a> `channel` | `string` | - |
 | <a id="property-content-2"></a> `content` | [`EgradxMessageContent`](#egradxmessagecontent) | - |
 | <a id="property-locale-1"></a> `locale?` | `string` \| `null` | The BCP 47 tag the content was rendered in; null for the default. |
-| <a id="property-model-2"></a> `model?` | `Record`\<`string`, `unknown`\> \| `null` | The template model the content was rendered from, as plain data; for WhatsApp's approved templates. |
-| <a id="property-notificationkey-6"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of message, for the delivery log; may be null. |
-| <a id="property-organizationid-11"></a> `organizationId` | `string` \| `null` | The organization it is sent on behalf of, whose channel configuration sends it; null for platform-level. |
+| <a id="property-model-3"></a> `model?` | `Record`\<`string`, `unknown`\> \| `null` | The template model the content was rendered from, as plain data; for WhatsApp's approved templates. |
+| <a id="property-notificationkey-9"></a> `notificationKey?` | `string` \| `null` | The application's name for this kind of message, for the delivery log; may be null. |
+| <a id="property-organizationid-16"></a> `organizationId` | `string` \| `null` | The organization it is sent on behalf of, whose channel configuration sends it; null for platform-level. |
 | <a id="property-replyto-4"></a> `replyTo?` | `string` \| `null` | Where replies should go, for channels that have the notion; null for the configuration's default. |
 
 ***
@@ -4635,10 +6860,26 @@ What a send queued. As Java's EgradxSendReceipt.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-bulksendid"></a> `bulkSendId` | `string` \| `null` | Set for a bulk send: follow it with the delivery service's findBulkSend. |
+| <a id="property-digested"></a> `digested` | `string`[] | Users whose message was kept for their next digest instead of sent. |
+| <a id="property-held"></a> `held` | `string`[] | Users whose message was queued with its first attempt at the end of their quiet hours. |
 | <a id="property-messageids-1"></a> `messageIds` | `string`[] | One per locale the recipients were written in; empty for a bulk send, whose messages appear as it expands. |
 | <a id="property-optedout-1"></a> `optedOut` | `string`[] | Users skipped because they opted out of this kind of message on this channel. |
 | <a id="property-recipients"></a> `recipients` | `number` | Deliveries queued; for a bulk send, the audience's size now. |
 | <a id="property-unreachable-1"></a> `unreachable` | `string`[] | Users skipped for having no address on the channel (only with skipUnreachable()). |
+
+***
+
+### EgradxSmsDltIds
+
+The DLT ids a gateway sends with an SMS. As Java's EgradxSmsProvider.Dlt.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-entityid-1"></a> `entityId` | `string` |
+| <a id="property-header-1"></a> `header` | `string` |
+| <a id="property-templateid"></a> `templateId` | `string` |
 
 ***
 
@@ -4650,7 +6891,7 @@ An SMS gateway, chosen per organization by its configuration's `provider` settin
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name-3"></a> `name` | `readonly` | `string` | What the provider setting names; lowercase, stable. |
+| <a id="property-name-7"></a> `name` | `readonly` | `string` | What the provider setting names; lowercase, stable. |
 
 #### Methods
 
@@ -4660,12 +6901,15 @@ An SMS gateway, chosen per organization by its configuration's `provider` settin
 send(sms): Promise<EgradxDeliveryResult>;
 ```
 
+`dlt`: the India DLT ids for this message when the organization registered them (gateways that need them send them).
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `sms` | \{ `deliveryId`: `string`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
+| `sms` | \{ `deliveryId`: `string`; `dlt?`: [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null`; `secret`: `string` \| `null`; `settings`: `Record`\<`string`, `unknown`\>; `text`: `string`; `to`: `string`; \} |
 | `sms.deliveryId` | `string` |
+| `sms.dlt?` | [`EgradxSmsDltIds`](#egradxsmsdltids) \| `null` |
 | `sms.secret` | `string` \| `null` |
 | `sms.settings` | `Record`\<`string`, `unknown`\> |
 | `sms.text` | `string` |
@@ -4685,7 +6929,7 @@ validateSettings(settings, hasSecret): void;
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` |
+| `settings` | `Record`\<`string`, `unknown`\> | everything stored except `provider` and `dlt` |
 | `hasSecret` | `boolean` | - |
 
 ###### Returns
@@ -4703,13 +6947,13 @@ A stored template as reported. `locale` is `und` for the default.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-body-3"></a> `body` | `string` |
-| <a id="property-channel-14"></a> `channel` | `string` |
-| <a id="property-createdat-4"></a> `createdAt` | `string` |
+| <a id="property-channel-18"></a> `channel` | `string` |
+| <a id="property-createdat-6"></a> `createdAt` | `string` |
 | <a id="property-format-1"></a> `format` | [`EgradxMessageFormat`](#egradxmessageformat) |
-| <a id="property-id-5"></a> `id` | `string` |
+| <a id="property-id-8"></a> `id` | `string` |
 | <a id="property-locale-3"></a> `locale` | `string` |
-| <a id="property-notificationkey-7"></a> `notificationKey` | `string` |
-| <a id="property-organizationid-12"></a> `organizationId` | `string` \| `null` |
+| <a id="property-notificationkey-10"></a> `notificationKey` | `string` |
+| <a id="property-organizationid-17"></a> `organizationId` | `string` \| `null` |
 | <a id="property-subject-1"></a> `subject` | `string` \| `null` |
 | <a id="property-updatedat-3"></a> `updatedAt` | `string` |
 
@@ -4724,11 +6968,11 @@ A template to store, replacing the shipped one for its key, channel and locale.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-body-4"></a> `body` | `string` | - |
-| <a id="property-channel-15"></a> `channel` | `string` | - |
+| <a id="property-channel-19"></a> `channel` | `string` | - |
 | <a id="property-format-2"></a> `format?` | [`EgradxMessageFormat`](#egradxmessageformat) | - |
 | <a id="property-locale-4"></a> `locale?` | `string` \| `null` | BCP 47; null for the default template. |
-| <a id="property-notificationkey-8"></a> `notificationKey` | `string` | - |
-| <a id="property-organizationid-13"></a> `organizationId` | `string` \| `null` | Null: every organization without an override of its own. |
+| <a id="property-notificationkey-11"></a> `notificationKey` | `string` | - |
+| <a id="property-organizationid-18"></a> `organizationId` | `string` \| `null` | Null: every organization without an override of its own. |
 | <a id="property-subject-2"></a> `subject?` | `string` \| `null` | - |
 
 ***
@@ -4807,6 +7051,75 @@ The raw text of one template, before rendering. As Java's EgradxTemplateSource.
 
 ***
 
+### EgradxVoiceCall
+
+A text-to-speech call with a keypad acknowledgement. As Java's EgradxVoiceProvider.Call.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-acknowledgedigit"></a> `acknowledgeDigit` | `string` | The key that acknowledges, 0-9, * or #. |
+| <a id="property-deliveryid-1"></a> `deliveryId` | `string` | - |
+| <a id="property-locale-5"></a> `locale` | `string` \| `null` | - |
+| <a id="property-secret"></a> `secret` | `string` \| `null` | - |
+| <a id="property-settings-2"></a> `settings` | `Record`\<`string`, `unknown`\> | - |
+| <a id="property-text"></a> `text` | `string` | - |
+| <a id="property-to"></a> `to` | `string` | - |
+
+***
+
+### EgradxVoiceProvider
+
+A voice gateway, chosen per organization by its voice configuration's `provider`. Its keypad callback calls the
+escalation service's acknowledgeByKeypad(deliveryId, digits). As Java's EgradxVoiceProvider.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-name-8"></a> `name` | `readonly` | `string` |
+
+#### Methods
+
+##### call()
+
+```ts
+call(call): 
+  | EgradxDeliveryResult
+| Promise<EgradxDeliveryResult>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `call` | [`EgradxVoiceCall`](#egradxvoicecall) |
+
+###### Returns
+
+  \| [`EgradxDeliveryResult`](#egradxdeliveryresult)
+  \| `Promise`\<[`EgradxDeliveryResult`](#egradxdeliveryresult)\>
+
+##### validateSettings()
+
+```ts
+validateSettings(settings, hasSecret): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `settings` | `Record`\<`string`, `unknown`\> |
+| `hasSecret` | `boolean` |
+
+###### Returns
+
+`void`
+
+***
+
 ### EgradxWhatsAppProvider
 
 A way to send WhatsApp: Meta's Cloud API ("meta") and Twilio ("twilio") are built in.
@@ -4815,7 +7128,7 @@ A way to send WhatsApp: Meta's Cloud API ("meta") and Twilio ("twilio") are buil
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-name-4"></a> `name` | `readonly` | `string` |
+| <a id="property-name-9"></a> `name` | `readonly` | `string` |
 
 #### Methods
 
@@ -4887,9 +7200,27 @@ An approved WhatsApp template to send instead of text, with its parameters in or
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-locale-5"></a> `locale` | `string` \| `null` | The language the message was rendered in. |
+| <a id="property-locale-6"></a> `locale` | `string` \| `null` | The language the message was rendered in. |
 | <a id="property-mapping"></a> `mapping` | `Record`\<`string`, `unknown`\> | The notification's entry of the `templates` setting, without `parameters`. |
 | <a id="property-parameters"></a> `parameters` | `string`[] | - |
+
+***
+
+### LocalDateTime
+
+A local date-time, as java.time.LocalDateTime: nano is 0 to 999,999,999.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-day"></a> `day` | `readonly` | `number` |
+| <a id="property-hour"></a> `hour` | `readonly` | `number` |
+| <a id="property-minute"></a> `minute` | `readonly` | `number` |
+| <a id="property-month"></a> `month` | `readonly` | `number` |
+| <a id="property-nano"></a> `nano` | `readonly` | `number` |
+| <a id="property-second"></a> `second` | `readonly` | `number` |
+| <a id="property-year"></a> `year` | `readonly` | `number` |
 
 ***
 
@@ -4911,6 +7242,22 @@ currentActor():
   \| [`EgradxNotificationActor`](#egradxnotificationactor)
   \| `Promise`\<[`EgradxNotificationActor`](#egradxnotificationactor) \| `undefined`\>
   \| `undefined`
+
+***
+
+### NotificationJob
+
+An egradx-scheduler job definition, as createScheduler's `jobs` takes it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-every"></a> `every` | `string` |
+| <a id="property-lease"></a> `lease` | `string` |
+| <a id="property-missed"></a> `missed` | `"ONCE"` |
+| <a id="property-name-10"></a> `name` | `string` |
+| <a id="property-work"></a> `work` | () => `Promise`\<`number`\> |
 
 ***
 
@@ -4981,13 +7328,18 @@ warn(message, fields?): void;
 | <a id="property-backlog"></a> `backlog` | `readonly` | [`EgradxNotificationBacklogGauge`](#egradxnotificationbackloggauge) | The PENDING deliveries due now and waiting for a retry, as the backlog gauge reports them. |
 | <a id="property-bulk"></a> `bulk` | `readonly` | [`EgradxBulkExpander`](#egradxbulkexpander) | Expands bulk sends a page at a time; the dispatcher drives it, and so can a test or an operator. |
 | <a id="property-channelconfigs"></a> `channelConfigs` | `readonly` | [`EgradxChannelConfigService`](#egradxchannelconfigservice) | - |
-| <a id="property-channels"></a> `channels` | `readonly` | [`EgradxChannelRegistry`](#egradxchannelregistry) | - |
+| <a id="property-channels-1"></a> `channels` | `readonly` | [`EgradxChannelRegistry`](#egradxchannelregistry) | - |
 | <a id="property-connections"></a> `connections` | `readonly` | [`EgradxInboxConnections`](#egradxinboxconnections) | - |
 | <a id="property-deliveries"></a> `deliveries` | `readonly` | [`EgradxDeliveryService`](#egradxdeliveryservice) | - |
+| <a id="property-deliverysettings"></a> `deliverySettings` | `readonly` | \| [`EgradxStoredDeliverySettings`](#egradxstoreddeliverysettings) \| `undefined` | The library's settings store; undefined when timing is off or the application keeps settings itself. |
+| <a id="property-deliverytiming"></a> `deliveryTiming` | `readonly` | [`EgradxDeliveryTiming`](#egradxdeliverytiming) \| `undefined` | Quiet hours and digests; undefined unless deliveryTiming.enabled. |
 | <a id="property-dispatcher"></a> `dispatcher` | `readonly` | [`EgradxNotificationDispatcher`](#egradxnotificationdispatcher) | - |
+| <a id="property-escalations"></a> `escalations` | `readonly` | [`EgradxEscalationService`](#egradxescalationservice) \| `undefined` | Escalation policies and escalations; undefined unless oncall.enabled. |
 | <a id="property-inbox"></a> `inbox` | `readonly` | [`EgradxInboxService`](#egradxinboxservice) | - |
 | <a id="property-messenger"></a> `messenger` | `readonly` | [`EgradxMessenger`](#egradxmessenger) | Sending: to users or addresses, from templates or content. |
-| <a id="property-templates"></a> `templates` | `readonly` | [`EgradxTemplateEngine`](#egradxtemplateengine) | - |
+| <a id="property-oncall"></a> `onCall` | `readonly` | [`EgradxOnCallService`](#egradxoncallservice) \| `undefined` | On-call schedules; undefined unless oncall.enabled. |
+| <a id="property-platformdeliverydefaults"></a> `platformDeliveryDefaults` | `readonly` | [`EgradxDeliverySettings`](#egradxdeliverysettings) | The platform's defaults: the zone and daily digest time for whoever chose none. |
+| <a id="property-templates-1"></a> `templates` | `readonly` | [`EgradxTemplateEngine`](#egradxtemplateengine) | - |
 | <a id="property-templateservice"></a> `templateService` | `readonly` | [`EgradxTemplateService`](#egradxtemplateservice) | - |
 | <a id="property-transport-1"></a> `transport` | `readonly` | [`EgradxOutboxTransport`](#egradxoutboxtransport) | The level beneath the messenger: already-rendered content to resolved addresses. |
 | <a id="property-types"></a> `types` | `readonly` | [`EgradxNotificationTypeRegistry`](#egradxnotificationtyperegistry) | - |
@@ -5118,13 +7470,20 @@ publishToUser(
 | `builtInChannels.email?` | `false` \| [`ApplicationEmail`](#applicationemail) | - |
 | `builtInChannels.log?` | `boolean` | - |
 | `builtInChannels.slack?` | `boolean` | - |
-| `builtInChannels.sms?` | \| `false` \| \{ `providers?`: [`EgradxSmsProvider`](#egradxsmsprovider)[]; \} | - |
+| `builtInChannels.sms?` | \| `false` \| \{ `providers?`: [`EgradxSmsProvider`](#egradxsmsprovider)[]; `requireDlt?`: `boolean`; \} | `requireDlt`: every organization's SMS settings must hold an India DLT registration (Java: channels.sms.require-dlt). |
+| `builtInChannels.voice?` | \| `false` \| \{ `loggingProvider?`: `boolean`; `providers?`: [`EgradxVoiceProvider`](#egradxvoiceprovider)[]; \} | Channel `voice`, off unless given (Java: channels.voice.enabled=false): the application's voice providers, and `loggingProvider` for provider `log`, which places no call (Java: channels.voice.logging-provider). |
 | `builtInChannels.webhook?` | \| `false` \| \{ `allowHttp?`: `boolean`; \} | - |
 | `builtInChannels.whatsapp?` | \| `false` \| \{ `providers?`: [`EgradxWhatsAppProvider`](#egradxwhatsappprovider)[]; \} | - |
 | <a id="property-bulk-1"></a> `bulk?` | `object` | - |
 | `bulk.maxRecipients?` | `number` | - |
 | `bulk.pageSize?` | `number` | - |
-| <a id="property-channels-1"></a> `channels?` | [`EgradxNotificationChannel`](#egradxnotificationchannel)[] | The application's own channels. One with the id of a built-in replaces it. |
+| <a id="property-channels-2"></a> `channels?` | [`EgradxNotificationChannel`](#egradxnotificationchannel)[] | The application's own channels. One with the id of a built-in replaces it. |
+| <a id="property-deliverytiming-1"></a> `deliveryTiming?` | `object` | Quiet hours and digests (Java: egradx.notification.delivery-timing.*), off by default. Pass notificationDigestsJob(notifications) to egradx-scheduler: digests are released only by that job. |
+| `deliveryTiming.dailyDigestAt?` | `string` | HH:mm, when neither chose. Default 08:00. |
+| `deliveryTiming.defaultTimeZone?` | `string` | The zone when neither the person nor the organization chose one. Default UTC. |
+| `deliveryTiming.enabled?` | `boolean` | - |
+| `deliveryTiming.releaseBatchSize?` | `number` | Digests released per job run. Default 200. |
+| `deliveryTiming.settingsSource?` | [`EgradxDeliverySettingsSource`](#egradxdeliverysettingssource) | The application's own settings; the settings endpoints then answer 501. Default the library's table. |
 | <a id="property-dispatcher-1"></a> `dispatcher?` | `Partial`\<[`DispatcherSettings`](#dispatchersettings)\> & `object` | - |
 | <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | For the HTTP channels; the global fetch by default. |
 | <a id="property-inbox-1"></a> `inbox?` | `object` | - |
@@ -5139,6 +7498,9 @@ publishToUser(
 | <a id="property-metrics"></a> `metrics?` | [`EgradxMetrics`](/docs/reference/node/egradx-sdk#egradxmetrics) | The counters and gauges: dead and discarded deliveries, the backlog, published and open streams. Default the global meter provider. |
 | <a id="property-now"></a> `now?` | () => `Date` | - |
 | <a id="property-observations"></a> `observations?` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) | Times sending, submitting, every delivery attempt and bulk expansion (egradx.notification.*, see docs/observability/guide.md); each message keeps the trace of the request that sent it. By default the global OpenTelemetry providers: nothing is recorded until the application registers an OpenTelemetry SDK. |
+| <a id="property-oncall-1"></a> `oncall?` | `object` | On-call schedules and escalation (Java: egradx.notification.oncall.*), off by default. Pass notificationEscalationsJob(notifications) to egradx-scheduler: later levels are told only by that job. |
+| `oncall.batchSize?` | `number` | - |
+| `oncall.enabled?` | `boolean` | - |
 | <a id="property-preferences"></a> `preferences?` | `object` | The channels a person's settings offer, in order (Java: egradx.notification.preferences.channels). |
 | `preferences.channels?` | `string`[] | - |
 | <a id="property-prisma"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | The application's PrismaClient. |
@@ -5148,7 +7510,7 @@ publishToUser(
 | <a id="property-retention"></a> `retention?` | `Partial`\<[`RetentionSettings`](#retentionsettings)\> | - |
 | <a id="property-secrets"></a> `secrets?` | `object` | Encrypts stored channel secrets; default EGRADX_NOTIFICATION_SECRETS_PASSPHRASE, else EGRADX_SECURITY_CRYPTO_PASSPHRASE. |
 | `secrets.passphrase?` | `string` \| `null` | - |
-| <a id="property-templates-1"></a> `templates?` | `object` | - |
+| <a id="property-templates-2"></a> `templates?` | `object` | - |
 | `templates.compiledCacheSize?` | `number` | - |
 | `templates.directories?` | `string`[] | The application's template directories, searched in order before the library's own. |
 | `templates.renderer?` | [`EgradxTemplateRenderer`](#egradxtemplaterenderer) | - |
@@ -5202,7 +7564,7 @@ What one message may carry.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-channels-2"></a> `channels` | `string`[] |
+| <a id="property-channels-3"></a> `channels` | `string`[] |
 | <a id="property-types-2"></a> `types` | `object`[] |
 
 ***
@@ -5270,6 +7632,14 @@ type EgradxBulkSendStatus = "EXPANDING" | "COMPLETE" | "FAILED";
 
 ***
 
+### EgradxDeliveryOutcome
+
+```ts
+type EgradxDeliveryOutcome = "SEND" | "HOLD" | "DIGEST";
+```
+
+***
+
 ### EgradxDeliveryResult
 
 ```ts
@@ -5302,6 +7672,39 @@ type EgradxDeliveryStatus = "PENDING" | "SENT" | "DEAD";
 
 ***
 
+### EgradxDigestFrequency
+
+```ts
+type EgradxDigestFrequency = "IMMEDIATE" | "HOURLY" | "DAILY";
+```
+
+How often a person wants a kind of message gathered into one: IMMEDIATE is not at all. As Java's EgradxDigestFrequency.
+
+***
+
+### EgradxEscalationStatus
+
+```ts
+type EgradxEscalationStatus = "TRIGGERED" | "ACKNOWLEDGED" | "EXHAUSTED" | "RESOLVED";
+```
+
+***
+
+### EgradxKeypadOutcome
+
+```ts
+type EgradxKeypadOutcome = 
+  | "ACKNOWLEDGED"
+  | "ALREADY_ACKNOWLEDGED"
+  | "CLOSED"
+  | "WRONG_DIGITS"
+  | "NOT_AN_ESCALATION_CALL";
+```
+
+What a key pressed on an escalation's voice call did. As Java's EgradxKeypadOutcome.
+
+***
+
 ### EgradxMessageFormat
 
 ```ts
@@ -5319,6 +7722,16 @@ type EgradxNotificationScope = "USER" | "ORGANIZATION" | "PLATFORM";
 ```
 
 Who an in-app notification is for. Decided when published; applied when an inbox is read.
+
+***
+
+### EgradxPriority
+
+```ts
+type EgradxPriority = "LOW" | "NORMAL" | "HIGH" | "CRITICAL";
+```
+
+How urgent a message is. CRITICAL always sends, whatever the person's quiet hours and digests. As Java's EgradxPriority.
 
 ***
 
@@ -5384,8 +7797,28 @@ const EgradxChannels: object;
 | <a id="property-email"></a> `EMAIL` | `"email"` | `'email'` |
 | <a id="property-slack"></a> `SLACK` | `"slack"` | `'slack'` |
 | <a id="property-sms"></a> `SMS` | `"sms"` | `'sms'` |
+| <a id="property-voice"></a> `VOICE` | `"voice"` | `'voice'` |
 | <a id="property-webhook"></a> `WEBHOOK` | `"webhook"` | `'webhook'` |
 | <a id="property-whatsapp"></a> `WHATSAPP` | `"whatsapp"` | `'whatsapp'` |
+
+***
+
+### EgradxDeliveryPlanner
+
+```ts
+const EgradxDeliveryPlanner: object;
+```
+
+The rules of contracts/test-vectors/notification-delivery-timing.json. As Java's EgradxDeliveryPlanner.
+
+#### Type Declaration
+
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-send"></a> `SEND` | [`EgradxDeliveryDecision`](#egradxdeliverydecision) | - |
+| `decide()` | ( `allowed`, `priority`, `notificationKey`, `channel`, `settings`, `defaultZone`, `defaultDailyAt`, `now` ) => [`EgradxDeliveryDecision`](#egradxdeliverydecision) | - |
+| `nextDaily()` | ( `now`, `at`, `zone` ) => `number` | The next time `at` (minutes) in the zone strictly after now. |
+| `nextHour()` | (`now`, `zone`) => `number` | The next top of the hour in the zone (ZonedDateTime.truncatedTo(HOURS).plusHours(1)). |
 
 ***
 
@@ -5439,7 +7872,16 @@ What egradx-notification records, as Java's EgradxNotificationAuditActions. A ch
 | <a id="property-channel_secret_cleared"></a> `CHANNEL_SECRET_CLEARED` | `"notification.channel.secret_cleared"` | `'notification.channel.secret_cleared'` |
 | <a id="property-channel_tested"></a> `CHANNEL_TESTED` | `"notification.channel.tested"` | `'notification.channel.tested'` |
 | <a id="property-delivery_requeued"></a> `DELIVERY_REQUEUED` | `"notification.delivery.requeued"` | `'notification.delivery.requeued'` |
+| <a id="property-delivery_settings_saved"></a> `DELIVERY_SETTINGS_SAVED` | `"notification.delivery_settings.saved"` | `'notification.delivery_settings.saved'` |
+| <a id="property-escalation_acknowledged"></a> `ESCALATION_ACKNOWLEDGED` | `"notification.escalation.acknowledged"` | `'notification.escalation.acknowledged'` |
+| <a id="property-escalation_policy_deleted"></a> `ESCALATION_POLICY_DELETED` | `"notification.escalation_policy.deleted"` | `'notification.escalation_policy.deleted'` |
+| <a id="property-escalation_policy_saved"></a> `ESCALATION_POLICY_SAVED` | `"notification.escalation_policy.saved"` | `'notification.escalation_policy.saved'` |
+| <a id="property-escalation_resolved"></a> `ESCALATION_RESOLVED` | `"notification.escalation.resolved"` | `'notification.escalation.resolved'` |
 | <a id="property-in_app_published"></a> `IN_APP_PUBLISHED` | `"notification.in_app.published"` | `'notification.in_app.published'` |
+| <a id="property-oncall_override_added"></a> `ONCALL_OVERRIDE_ADDED` | `"notification.oncall_override.added"` | `'notification.oncall_override.added'` |
+| <a id="property-oncall_override_removed"></a> `ONCALL_OVERRIDE_REMOVED` | `"notification.oncall_override.removed"` | `'notification.oncall_override.removed'` |
+| <a id="property-oncall_schedule_deleted"></a> `ONCALL_SCHEDULE_DELETED` | `"notification.oncall_schedule.deleted"` | `'notification.oncall_schedule.deleted'` |
+| <a id="property-oncall_schedule_saved"></a> `ONCALL_SCHEDULE_SAVED` | `"notification.oncall_schedule.saved"` | `'notification.oncall_schedule.saved'` |
 | <a id="property-template_deleted"></a> `TEMPLATE_DELETED` | `"notification.template.deleted"` | `'notification.template.deleted'` |
 | <a id="property-template_saved"></a> `TEMPLATE_SAVED` | `"notification.template.saved"` | `'notification.template.saved'` |
 
@@ -5473,10 +7915,20 @@ The notification types this library sends itself (Java: EgradxNotificationTypes)
 
 #### Type Declaration
 
-| Name | Type | Default value |
-| ------ | ------ | ------ |
-| <a id="property-channel_test"></a> `CHANNEL_TEST` | `"egradx.notification.channel-test"` | `'egradx.notification.channel-test'` |
-| <a id="property-channeltest"></a> `channelTest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) | - |
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-channel_test"></a> `CHANNEL_TEST` | `"egradx.notification.channel-test"` | `'egradx.notification.channel-test'` | - |
+| <a id="property-channeltest"></a> `channelTest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) | - | - |
+| <a id="property-digest-1"></a> `digest()` | () => [`EgradxNotificationType`](#egradxnotificationtype) | - | - |
+| <a id="property-digest-2"></a> `DIGEST` | `"egradx.notification.digest"` | `'egradx.notification.digest'` | The hourly or daily digest the delivery-timing job sends: {count, groups[{key, title, count, items[{title, at, time}]}], period}. |
+
+***
+
+### ESCALATION\_STATUSES
+
+```ts
+const ESCALATION_STATUSES: readonly EgradxEscalationStatus[];
+```
 
 ***
 
@@ -5510,6 +7962,34 @@ const MAX_PAGE_SIZE: 100 = 100;
 
 ```ts
 const MAX_TITLE_LENGTH: 500 = 500;
+```
+
+***
+
+### NOTIFICATION\_DIGESTS\_JOB
+
+```ts
+const NOTIFICATION_DIGESTS_JOB: "egradx.notification.digests" = 'egradx.notification.digests';
+```
+
+The job releasing due digests, every minute (Java: EgradxNotificationAlertingAutoConfiguration.DIGESTS_JOB).
+
+***
+
+### NOTIFICATION\_ESCALATIONS\_JOB
+
+```ts
+const NOTIFICATION_ESCALATIONS_JOB: "egradx.notification.escalations" = 'egradx.notification.escalations';
+```
+
+The job telling the next escalation level, every 30 seconds.
+
+***
+
+### PRIORITIES
+
+```ts
+const PRIORITIES: readonly EgradxPriority[];
 ```
 
 ***
@@ -5649,6 +8129,26 @@ false) and stops on close().
 
 ***
 
+### digestTitle()
+
+```ts
+function digestTitle(content): string;
+```
+
+What a digest lists a message by: its subject, else its first non-blank line, HTML stripped, at most 300 characters.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `content` | [`EgradxMessageContent`](#egradxmessagecontent) |
+
+#### Returns
+
+`string`
+
+***
+
 ### egradxTransaction()
 
 ```ts
@@ -5682,6 +8182,93 @@ notification is pushed only once it has. Nested calls join the outer transaction
 #### Returns
 
 `Promise`\<`R`\>
+
+***
+
+### escalationLevel()
+
+```ts
+function escalationLevel(
+   targets, 
+   channels, 
+   timeout
+): EgradxEscalationLevel;
+```
+
+A level, checked: 1-20 targets, 1-5 channels (duplicates dropped), a timeout from PT1M to P1D.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `targets` | \| readonly [`EgradxEscalationTarget`](#egradxescalationtarget)[] \| `null` \| `undefined` |
+| `channels` | readonly `string`[] \| `null` \| `undefined` |
+| `timeout` | [`Duration`](#duration) \| `null` \| `undefined` |
+
+#### Returns
+
+[`EgradxEscalationLevel`](#egradxescalationlevel)
+
+***
+
+### escalationTarget()
+
+```ts
+function escalationTarget(user, schedule): EgradxEscalationTarget;
+```
+
+A target, checked: {user} or {schedule}, exactly one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `user` | `string` \| `null` \| `undefined` |
+| `schedule` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+[`EgradxEscalationTarget`](#egradxescalationtarget)
+
+***
+
+### formatDuration()
+
+```ts
+function formatDuration(duration): string;
+```
+
+Duration.toString: hours, minutes and seconds only (P7D is PT168H), PT0S for zero.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `duration` | [`Duration`](#duration) |
+
+#### Returns
+
+`string`
+
+***
+
+### formatLocalDateTime()
+
+```ts
+function formatLocalDateTime(local): string;
+```
+
+LocalDateTime.toString: seconds only when not zero, the fraction in groups of three.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `local` | [`LocalDateTime`](#localdatetime) |
+
+#### Returns
+
+`string`
 
 ***
 
@@ -5746,6 +8333,46 @@ Applies egradx-notification's migrations, into the history table the Java librar
 
 ***
 
+### notificationDigestsJob()
+
+```ts
+function notificationDigestsJob(notifications): NotificationJob;
+```
+
+The digest job for egradx-scheduler: every PT1M, lease 5 minutes, one replica at a time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notifications` | [`Notifications`](#notifications) |
+
+#### Returns
+
+[`NotificationJob`](#notificationjob)
+
+***
+
+### notificationEscalationsJob()
+
+```ts
+function notificationEscalationsJob(notifications): NotificationJob;
+```
+
+The escalation job for egradx-scheduler: every PT30S, lease 5 minutes, one replica at a time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `notifications` | [`Notifications`](#notifications) |
+
+#### Returns
+
+[`NotificationJob`](#notificationjob)
+
+***
+
 ### notificationLicenseCatalog()
 
 ```ts
@@ -5755,6 +8382,26 @@ function notificationLicenseCatalog(): EgradxLicenseCatalog;
 #### Returns
 
 [`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
+
+### parseDuration()
+
+```ts
+function parseDuration(text): Duration | undefined;
+```
+
+Duration.parse: `PnDTnHnMn.nS`; undefined when the text is not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+[`Duration`](#duration) \| `undefined`
 
 ***
 
@@ -5774,6 +8421,46 @@ function parseEmailSettings(settings, hasSecret): EgradxEmailSettings;
 #### Returns
 
 [`EgradxEmailSettings`](#egradxemailsettings)
+
+***
+
+### parseFrequency()
+
+```ts
+function parseFrequency(text): EgradxDigestFrequency | undefined;
+```
+
+EgradxDigestFrequency.parse: trimmed, any case; undefined when unknown.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `unknown` |
+
+#### Returns
+
+[`EgradxDigestFrequency`](#egradxdigestfrequency) \| `undefined`
+
+***
+
+### parseLocalDateTime()
+
+```ts
+function parseLocalDateTime(text): LocalDateTime | undefined;
+```
+
+LocalDateTime.parse (ISO_LOCAL_DATE_TIME, also with a space as PostgreSQL writes it); undefined when it is not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+[`LocalDateTime`](#localdatetime) \| `undefined`
 
 ***
 

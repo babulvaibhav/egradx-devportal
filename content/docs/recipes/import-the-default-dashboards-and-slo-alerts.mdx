@@ -18,6 +18,8 @@ ls ops/grafana ops/prometheus
 # egradx-service.json egradx-auth.json egradx-audit.json ...   egradx-slo-rules.yaml egradx-alerts.yaml
 ```
 
+The Node and Python packages carry the same files (since 2026-12-24, arriving with the next republish): `await writeOperations('ops')` from `@babulvaibhav/egradx-observability`, or `python -m egradx.observability.operations ops/`.
+
 ## 2. Let Java services publish latency buckets
 
 The latency SLOs read histogram buckets. Java services get them by default (`egradx.observability.metrics.slo-buckets: true`); keep it on, and expose the Prometheus endpoint:
@@ -79,5 +81,5 @@ Start with **EGRADX service**: requests, errors, latency, JVM, the database pool
 ## Rules
 
 - Don't edit the imported files: take new ones after an SDK upgrade, and add panels of your own on dashboards of your own.
-- Node services: timer panels and timer SLOs stay empty until Node's exporter adds the `_seconds` unit; counters work.
+- Node services scraped by Prometheus: pass `views: prometheusTimerViews()` (from `@babulvaibhav/egradx-observability`) to their `MeterProvider`, or their timer panels and timer SLOs stay empty. Python services need nothing. For both, the HTTP, JVM and `_max` panels stay empty: they read Spring Boot's and Micrometer's meters.
 - Read each alert's `description` annotation in the rule files before routing it.

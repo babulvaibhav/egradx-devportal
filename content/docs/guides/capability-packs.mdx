@@ -51,8 +51,8 @@ Each is a module under `probes/packs` in the SDK's repository, built and signed 
 | `egradx.discovery` | Network discovery | `egradx-pack-discovery` | `discovery` | Scans the network ranges you set, at the rate you set; signs in to hosts in those ranges over SSH to read them, with the SSH pack; reads devices' system details over SNMP, with the SNMP pack | at once | — |
 | `egradx.netflow-syslog` | NetFlow and syslog | `egradx-pack-netflow-syslog` | `netflow`, `syslog` | Opens the syslog and flow ports you set on this machine, for your devices to send to | at once | — |
 | `egradx.firewall` | Firewall rules | `egradx-pack-firewall` | `firewall` | Calls firewalls' management APIs over HTTPS, with GET requests only; keeps the last read of each firewall in its data folder, to show what changed | at once | — |
-| `egradx.bacnet` | BACnet | `egradx-pack-bacnet` | `bacnet` | Reads and writes the building devices on the networks you allow; opens UDP port 47808 (BACnet/IP) once networks are allowed; keeps the points it holds and its COV subscriptions in its data folder | at once | — |
-| `egradx.modbus` | Modbus | `egradx-pack-modbus` | `modbus` | Reads and writes the Modbus devices on the networks you allow; keeps the points it holds and the values to put back in its data folder | at once | — |
+| `egradx.bacnet` | BACnet | `egradx-pack-bacnet` | `bacnet`, `bacnet.write` | Reads and writes the building devices on the networks you allow; opens UDP port 47808 (BACnet/IP) once networks are allowed; keeps the points it holds and its COV subscriptions in its data folder | at once | — |
+| `egradx.modbus` | Modbus | `egradx-pack-modbus` | `modbus`, `modbus.write` | Reads and writes the Modbus devices on the networks you allow; keeps the points it holds and the values to put back in its data folder | at once | — |
 | `egradx.lorawan` | LoRaWAN | `egradx-pack-lorawan` | `lorawan` | Connects to your LoRaWAN network server's MQTT broker, or opens the HTTP port you set for it; keeps device profiles' codecs in its data folder | at once | — |
 | `egradx.video-edge` | Video edge | `egradx-pack-video-edge` | `video-edge` | Calls the ONVIF cameras on the networks you allow; opens the event port you set; keeps snapshots and clips in its data folder until they are sent | at once | — |
 | `egradx.fallback-alerting` | Fallback alerting | `egradx-pack-fallback-alerting` | `fallback-alerting` | Sends email, SMS and a siren signal through the channels you set while the probe can't reach the app; keeps what it sent in its data folder | at once | — |
@@ -60,6 +60,23 @@ Each is a module under `probes/packs` in the SDK's repository, built and signed 
 The last three (2026-12-22) are bound into scripts as objects rather than classes: `discovery`, `netflowSyslog` and `firewall`, which apply the pack's settings and safety limits on every call. Each is safe until an administrator sets it up: discovery reaches only **Allowed network ranges** (none by default), the listeners open only the ports set (none by default), and the firewall reader only sends GETs. Their results are JSON documents pinned by schemas in `contracts/probe/` (`discovery-assets`, `netflow-syslog`, `firewall-rules`). Credentials go in the work's secrets. See [discover your network](/docs/guides/network-discovery), [receive syslog and NetFlow](/docs/guides/syslog-and-netflow) and [track firewall rules](/docs/guides/firewall-rules). Sizes are given once a release builds them.
 
 The P3 packs (2026-12-23) are bound the same way: `bacnet`, `modbus`, `lorawan`, `videoEdge` and `fallbackAlerting`. Each is off until an administrator sets it up (**Allowed networks** for BACnet, Modbus and video edge, a network server for LoRaWAN, a channel and rules for fallback alerting), and writes and downlinks have their own switch, off by default. BACnet and Modbus write only through a guarded command path answered as `egradx-control-command/1`, with a watchdog that hands the plant back when the app is lost. Results are pinned in `contracts/probe/` (`bacnet`, `modbus-points`, `control-command`, `lorawan-uplinks`, `video-edge`, `fallback-alerting`). See [BACnet](/docs/guides/bacnet), [Modbus](/docs/guides/modbus), [LoRaWAN](/docs/guides/lorawan), [video at the edge](/docs/guides/video-edge) and [fallback alerting](/docs/guides/fallback-alerting).
+
+### Capability names
+
+What a script needs and a pack provides are names from `contracts/probe/capabilities.json`, each with the words screens show. The packs above provide these; the base probe always has `javascript` and `ping`.
+
+| Capability | Shown as | Pack |
+|---|---|---|
+| `discovery` | find servers and devices on the network | `egradx.discovery` |
+| `netflow`, `syslog` | receive NetFlow and IPFIX; receive syslog | `egradx.netflow-syslog` |
+| `firewall` | read firewall rules | `egradx.firewall` |
+| `bacnet` | read BACnet building systems | `egradx.bacnet` |
+| `bacnet.write` | write to BACnet building systems | `egradx.bacnet` |
+| `modbus` | read Modbus devices | `egradx.modbus` |
+| `modbus.write` | write to Modbus devices | `egradx.modbus` |
+| `lorawan`, `video-edge`, `fallback-alerting` | as their packs | their packs |
+
+**Writing is a capability of its own** (2026-12-24, all three hubs): `bacnet` and `modbus` mean reading, and a `write-command` script needs `bacnet.write` or `modbus.write` as well. A script or an app that declares only `bacnet` or `modbus` is not taken to need, or be allowed, writes, so a [work check](/docs/guides/probe-work#checking-work-before-it-is-sent) can refuse writes by name. Probes with packs built before then report only `bacnet` and `modbus`: work that needs `.write` waits for them until their packs are updated. The probe itself does not yet stop a script that declared only `bacnet` from calling the pack's write helpers; the hub's capability check and your work checks guard what is sent.
 
 Ping and the TCP check stay in the base probe: `com.egradx.probe.helpers.net.ImUtil.ping(host)` and
 `ImUtil.tcpCheck(host, port, timeoutMillis)` (`ONLINE` or `OFFLINE`), on every probe before any pack.

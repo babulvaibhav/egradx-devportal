@@ -77,7 +77,7 @@ with presenting_device(request.headers.get(TRUSTED_DEVICE_HEADER)):
 | How soon another code may be sent | `resend-interval` | `resendIntervalMs` | `resend_interval_ms` | 60 seconds |
 | Wrong codes per challenge, or per set-up | `max-attempts` | `maxAttempts` | `max_attempts` | 5 |
 | How long a device is remembered | `remember-device` | `rememberDeviceMs` | `remember_device_days` | 30 days; 0 turns remembering off |
-| Recovery codes in a set (Java) | `recovery-codes` | — | — | 10 |
+| Recovery codes in a set | `recovery-codes` | `recoveryCodes` | `recovery_codes` | 10 |
 
 ## The person's own methods
 
@@ -94,11 +94,11 @@ Under `/egradx/auth/my/two-factor`, signed in:
 
 Removing the last method answers `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (409) while any of their organizations requires it. Adding the first method, or removing one, forgets every remembered device.
 
-## Recovery codes (Java)
+## Recovery codes
 
 <Parity id="identity.recovery-codes" />
 
-A person who loses their phone signs in with a recovery code instead of waiting for an administrator. Java has them since 2026-12-22 (arriving with the next republish); Node and Python follow.
+A person who loses their phone signs in with a recovery code instead of waiting for an administrator. Java has them since 2026-12-22, Node and Python since 2026-12-24, with the same endpoints, code format and hashing (all arrive with the next republish).
 
 | Endpoint, under `/egradx/auth/my/two-factor/recovery-codes` | Answer |
 |---|---|
@@ -120,7 +120,7 @@ Show the codes once, with a way to download or print them, and tell the person t
 - **`twoFactorRequired`** (default false): every member needs a second factor, from their next sign-in or switch. Sessions already open carry on. Members without a method set one up at that sign-in (`enrollment`).
 - **`twoFactorTextCodes`** (default true): SMS and WhatsApp codes count as a second factor here. Off, members use an authenticator app or email codes.
 
-**Resetting a member** who lost their phone: `DELETE /egradx/auth/my/users/{userId}/two-factor`, with `egradx.user.manage`. All their methods and remembered devices go. If their organization requires two-factor, they set it up again at their next sign-in. In Node and Python, which have no recovery codes yet, this reset is the only way back in. See [reset a member's two-factor](/docs/recipes/reset-two-factor).
+**Resetting a member** who lost their phone: `DELETE /egradx/auth/my/users/{userId}/two-factor`, with `egradx.user.manage`. All their methods and remembered devices go. If their organization requires two-factor, they set it up again at their next sign-in. For someone without recovery codes, this reset is the only way back in. See [reset a member's two-factor](/docs/recipes/reset-two-factor).
 
 ## The frontend
 
@@ -162,7 +162,7 @@ Show the codes once, with a way to download or print them, and tell the person t
 - `auth.two_factor.challenged`, for failures only: wrong codes, too many attempts;
 - `auth.two_factor.method_added`, `.method_removed`, and `.reset` by an administrator;
 - `auth.two_factor.devices_forgotten`;
-- `auth.two_factor.recovery_codes_generated` and `.recovery_code_used` (Java);
+- `auth.two_factor.recovery_codes_generated` and `.recovery_code_used`;
 - `auth.organization.security_updated`;
 - `auth.login` gains `secondFactor` in its details: `totp`, `email`, `sms`, `whatsapp`, or `device` for a remembered one.
 
@@ -172,7 +172,7 @@ Show the codes once, with a way to download or print them, and tell the person t
 - **Codes** are 6 digits, stored hashed, valid 10 minutes, and only the last one sent works.
 - **A method whose address changes** (and so is no longer verified) is not offered until it is verified again.
 - **Remembered devices end** after 30 days, and at once on a password change or reset, "sign out everywhere", an administrator's reset, or the person adding their first method or removing one.
-- **Recovery codes in Java only** (from 2026-12-22), and no passkeys or security keys (WebAuthn). In Node and Python an administrator's reset is the way back for someone who lost their only method.
+- **No passkeys or security keys** (WebAuthn) yet. Someone who lost their only method and has no recovery code left needs an administrator's reset.
 - **Provider sign-ins are never asked**, even where the organization requires two-factor.
 
 ## In OIM

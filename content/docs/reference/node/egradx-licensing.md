@@ -43,6 +43,7 @@ PostgreSQL, `EGRADX_TEST_PG_*`, database `egradx_licensing_node_l2`), as Java's 
 - EgradxLicenseMessages
 - EgradxLicensePortalChecks
 - EgradxLicenseRules
+- EgradxOrgLicenseRules
 
 ## Classes
 
@@ -96,6 +97,7 @@ new EgradxLicense(options): EgradxLicense;
 | <a id="property-lastcounts"></a> `lastCounts` | `readonly` | `Map`\<`string`, `number`\> | The last counts taken, for the limit.used gauges (a count is asynchronous; a gauge can't wait for it). |
 | <a id="property-log"></a> `log` | `readonly` | [`EgradxLicenseLog`](#egradxlicenselog) | - |
 | <a id="property-options"></a> `options` | `readonly` | [`LicensingOptions`](#licensingoptions) | - |
+| <a id="property-organisations"></a> `organisations` | `readonly` | [`EgradxOrgLicenses`](#egradxorglicenses) | The organisation licences this service holds (on with `organisations.enabled`). |
 | <a id="property-product"></a> `product` | `readonly` | `string` | - |
 | <a id="property-startedat"></a> `startedAt` | `readonly` | `number` | - |
 | <a id="property-store"></a> `store` | `readonly` | [`EgradxLicenseStore`](#egradxlicensestore) | - |
@@ -296,13 +298,34 @@ GET /egradx/license/details: everything the Licence page shows an administrator.
 
 `Promise`\<`Record`\<`string`, `unknown`\>\>
 
+##### forOrganisation()
+
+```ts
+forOrganisation(orgId): EgradxOrgLicense;
+```
+
+One organisation's view: its state (VALID, GRACE, READ_ONLY or BLOCKED) and `has`, `require`, `requireWithin` for it,
+the deployment licence and the organisation's grant both deciding. As Java's forOrganisation.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orgId` | `string` |
+
+###### Returns
+
+[`EgradxOrgLicense`](#egradxorglicense)
+
 ##### has()
 
 ```ts
 has(feature): boolean;
 ```
 
-Active and the licence lists the feature.
+With organisation licences on, the caller's organisation's grant must allow it too. Node's `has` and `require` are
+synchronous: they decide on the organisation licence held (a missing one is pulled in the background, the call
+meanwhile refused 503); the route gate and `requireWithin` wait for a pull as Java does.
 
 ###### Parameters
 
@@ -460,6 +483,26 @@ metricsCheckIn(outcome): void;
 
 `void`
 
+##### organisationRouteRefusal()
+
+```ts
+organisationRouteRefusal(feature, method): Promise<EgradxLicenseException | null>;
+```
+
+The route gate's organisation check, once the deployment licence has allowed the route's feature: null when allowed.
+`method`: the request's (GET, HEAD, OPTIONS and TRACE read; the rest write).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` \| `null` |
+| `method` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxLicenseException`](#egradxlicenseexception) \| `null`\>
+
 ##### params()
 
 ```ts
@@ -558,7 +601,7 @@ list the feature: an EgradxError, 403.
 
 ###### Implementation of
 
-[`EgradxLicenseGuard`](/docs/reference/node/egradx-sdk#egradxlicenseguard).[`require`](/docs/reference/node/egradx-sdk#require-3)
+[`EgradxLicenseGuard`](/docs/reference/node/egradx-sdk#egradxlicenseguard).[`require`](/docs/reference/node/egradx-sdk#require-4)
 
 ##### requireWithin()
 
@@ -662,6 +705,18 @@ VALID, EXPIRING, GRACE, CHECK_IN_OVERDUE, EXPIRED, SUSPENDED, REVOKED, NOT_YET_V
 
 `string`
 
+##### stop()
+
+```ts
+stop(): void;
+```
+
+Stops the organisation licences' background pulls.
+
+###### Returns
+
+`void`
+
 ##### summary()
 
 ```ts
@@ -737,6 +792,30 @@ static message(
 ```
 
 Everyone's words, and the administrator's after them when the caller is one.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `string` |
+| `params` | `Record`\<`string`, `unknown`\> |
+| `administrator` | `boolean` |
+
+###### Returns
+
+`string` \| `null`
+
+##### organisationMessage()
+
+```ts
+static organisationMessage(
+   key, 
+   params, 
+   administrator
+): string | null;
+```
+
+Everyone's words for an organisation's refusal, and the administrator's after them when the caller is one.
 
 ###### Parameters
 
@@ -893,7 +972,7 @@ new EgradxLicenseException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -2274,6 +2353,522 @@ Writes what was counted since the last flush into this hour's rows; what can't b
 
 ***
 
+### EgradxOrgLicense
+
+One organisation's licence, from `license.forOrganisation(orgId)` (contracts/licensing/README.md, "Organisation
+licences"). Every check asks the deployment licence first and then the organisation's grant, so a call is allowed only
+when both allow it. With organisation licences off, the organisation's part always allows and `state()` follows the
+deployment licence. As Java's EgradxOrgLicense.
+
+  license.forOrganisation(orgId).state()                        VALID, GRACE, READ_ONLY or BLOCKED
+  license.forOrganisation(orgId).has('omniserve.iot')           as require would answer for the call in hand
+  license.forOrganisation(orgId).require('omniserve.iot')       a write unless the HTTP request in hand is a GET, HEAD, OPTIONS or TRACE
+  license.forOrganisation(orgId).requireRead('omniserve.iot')   allowed in READ_ONLY too
+  await license.forOrganisation(orgId).requireWithin('omniserve.max-devices', 1)
+
+The synchronous checks decide on the licence held; `await ready()` first pulls a missing one (at most the pull timeout).
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOrgLicense(license, orgId): EgradxOrgLicense;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `license` | [`EgradxLicense`](#egradxlicense) |
+| `orgId` | `string` |
+
+###### Returns
+
+[`EgradxOrgLicense`](#egradxorglicense)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-orgid"></a> `orgId` | `readonly` | `string` |
+
+#### Methods
+
+##### has()
+
+```ts
+has(feature): boolean;
+```
+
+What `require` would answer for the call in hand.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`boolean`
+
+##### limit()
+
+```ts
+limit(name): number | null;
+```
+
+The organisation's own limit: null for unlimited (-1), 0 when its grant doesn't list it; when its grant is not a
+licence or deployment grant (development, none, off), the deployment licence's limit.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`number` \| `null`
+
+##### ready()
+
+```ts
+ready(): Promise<void>;
+```
+
+Pulls the organisation's licence when none is held and a pull URL is set (waiting at most the pull timeout).
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### require()
+
+```ts
+require(feature): void;
+```
+
+Refuses unless both licences allow the feature; a write unless the HTTP request in hand reads.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`void`
+
+##### requireRead()
+
+```ts
+requireRead(feature): void;
+```
+
+Refuses unless both licences allow reading with the feature (READ_ONLY allows it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `feature` | `string` |
+
+###### Returns
+
+`void`
+
+##### requireWithin()
+
+```ts
+requireWithin(limit, add): Promise<void>;
+```
+
+Refuses unless both licences allow adding `add` to the limit (a write), counted by the limit's counter.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `limit` | `string` |
+| `add` | `number` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### source()
+
+```ts
+source(): string;
+```
+
+organisation, deployment, development, none, or off when organisation licences are off.
+
+###### Returns
+
+`string`
+
+##### staleSeconds()
+
+```ts
+staleSeconds(): number;
+```
+
+Seconds past validUntil (0 when current or when the grant is not the organisation's own licence).
+
+###### Returns
+
+`number`
+
+##### state()
+
+```ts
+state(): string;
+```
+
+VALID, GRACE, READ_ONLY or BLOCKED; BLOCKED also when no grant is held outside development (`source()` none).
+
+###### Returns
+
+`string`
+
+##### validUntil()
+
+```ts
+validUntil(): number | null;
+```
+
+The organisation licence's validUntil (epoch ms), or null when its grant is not its own licence.
+
+###### Returns
+
+`number` \| `null`
+
+***
+
+### EgradxOrgLicenses
+
+The organisation licences this service holds.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOrgLicenses(
+   store, 
+   settings, 
+   product, 
+   now, 
+   log
+): EgradxOrgLicenses;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `store` | [`EgradxOrgLicenseStore`](#egradxorglicensestore) |
+| `settings` | \| [`OrganisationLicenceSettings`](#organisationlicencesettings) \| `undefined` |
+| `product` | `string` |
+| `now` | () => `number` |
+| `log` | `Log` |
+
+###### Returns
+
+[`EgradxOrgLicenses`](#egradxorglicenses)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-apps"></a> `apps` | `readonly` | `ReadonlySet`\<`string`\> | The apps whose names organisation licences decide. |
+| <a id="property-enabled-1"></a> `enabled` | `readonly` | `boolean` | - |
+
+#### Methods
+
+##### all()
+
+```ts
+all(): HeldOrgLicense[];
+```
+
+Every licence held.
+
+###### Returns
+
+[`HeldOrgLicense`](#heldorglicense)[]
+
+##### callerOrganisation()
+
+```ts
+callerOrganisation(): string | null;
+```
+
+The caller's organisation: egradx-auth's signed-in caller, then each resolver in order; null when none answers.
+
+###### Returns
+
+`string` \| `null`
+
+##### clear()
+
+```ts
+clear(): Promise<void>;
+```
+
+Forgets every held licence (tests).
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### forCall()
+
+```ts
+forCall(orgId): Promise<HeldOrgLicense | null>;
+```
+
+The licence for a call: the one held, else (when a pull URL is set) one pulled now, waiting at most the pull timeout,
+at most once per pull interval for the organisation.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orgId` | `string` |
+
+###### Returns
+
+`Promise`\<[`HeldOrgLicense`](#heldorglicense) \| `null`\>
+
+##### held()
+
+```ts
+held(orgId): HeldOrgLicense | null;
+```
+
+The verified licence held for the organisation, or null. Asks for a pull when it is stale (in the background).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orgId` | `string` |
+
+###### Returns
+
+[`HeldOrgLicense`](#heldorglicense) \| `null`
+
+##### install()
+
+```ts
+install(jws, source?): Promise<OrgLicenseOutcome>;
+```
+
+Installs an organisation licence: checked, then stored when its seq is above the one held. Never throws for a
+licence refused or not newer: the outcome says so (a database failure does throw).
+
+###### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `jws` | `string` | `undefined` |
+| `source` | `string` | `SOURCE_CODE` |
+
+###### Returns
+
+`Promise`\<[`OrgLicenseOutcome`](#orglicenseoutcome)\>
+
+##### maxStaleSeconds()
+
+```ts
+maxStaleSeconds(at): number;
+```
+
+The longest any held licence is past its validUntil, in seconds (0 when none is): the stale metric.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `at` | `number` |
+
+###### Returns
+
+`number`
+
+##### onEntitlementChanged()
+
+```ts
+onEntitlementChanged(data): Promise<OrgLicenseOutcome>;
+```
+
+The handler hook for commerce.entitlement.changed.v1: installs the licence its data carries (`{orgId, seq, licence}`).
+A licence refused or not newer is logged and dropped, so the event is not delivered again; a database failure
+throws, so it is. With egradx-events: `events.on(ENTITLEMENT_EVENT_TYPE, (e) => license.organisations.onEntitlementChanged(e.data))`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `data` | `unknown` |
+
+###### Returns
+
+`Promise`\<[`OrgLicenseOutcome`](#orglicenseoutcome)\>
+
+##### pullLater()
+
+```ts
+pullLater(orgId): Promise<void> | null;
+```
+
+Starts a pull for the organisation unless one is running or the last was within the pull interval.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orgId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\> \| `null`
+
+##### reload()
+
+```ts
+reload(): Promise<void>;
+```
+
+Re-reads the rows whose seq differs from memory, verifying each (every instance, every refresh).
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### start()
+
+```ts
+start(): Promise<void>;
+```
+
+At start: the table into memory, then a pull for every stale licence (in the background).
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### stop()
+
+```ts
+stop(): void;
+```
+
+###### Returns
+
+`void`
+
+##### trusted()
+
+```ts
+trusted(): ReadonlyMap<string, EgradxLicenseKey>;
+```
+
+###### Returns
+
+`ReadonlyMap`\<`string`, `EgradxLicenseKey`\>
+
+***
+
+### EgradxOrgLicenseStore
+
+The table egradx_license_org (contracts/db/postgresql/licensing/V2__licensing_organisations.sql).
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxOrgLicenseStore(db): EgradxOrgLicenseStore;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `db` | \| [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) \| [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) |
+
+###### Returns
+
+[`EgradxOrgLicenseStore`](#egradxorglicensestore)
+
+#### Methods
+
+##### deleteAll()
+
+```ts
+deleteAll(): Promise<void>;
+```
+
+Forgets every organisation licence (tests, and an operator starting over).
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### put()
+
+```ts
+put(r): Promise<boolean>;
+```
+
+Stores the licence unless a row with this or a higher seq is there already; true when it was stored.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `r` | [`OrgLicenseRow`](#orglicenserow) |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### row()
+
+```ts
+row(orgId): Promise<OrgLicenseRow | null>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orgId` | `string` |
+
+###### Returns
+
+`Promise`\<[`OrgLicenseRow`](#orglicenserow) \| `null`\>
+
+##### seqs()
+
+```ts
+seqs(): Promise<Map<string, number>>;
+```
+
+Every organisation's seq: what a re-read compares with memory before reading any JWS.
+
+###### Returns
+
+`Promise`\<`Map`\<`string`, `number`\>\>
+
+***
+
 ### PortalUnreachable
 
 Could not reach the portal at all.
@@ -2379,12 +2974,13 @@ A banner from the portal, from a verified banner.set.
 | <a id="property-development-1"></a> `development?` | `boolean` | Trust the published TEST keys (and `developmentKeys`); everyone sees "Development licence: not for real use." | [`LicensingOptions`](#licensingoptions).`development` |
 | <a id="property-developmentkeys"></a> `developmentKeys?` | readonly `object`[] | In development only: more keys to trust, such as a local licensing portal's own. | [`LicensingOptions`](#licensingoptions).`developmentKeys` |
 | <a id="property-developmentlicense"></a> `developmentLicense?` | `boolean` | In development only: a licence this app signs itself with the TEST key, every declared feature, every limit unlimited. | [`LicensingOptions`](#licensingoptions).`developmentLicense` |
-| <a id="property-enabled-1"></a> `enabled?` | `boolean` | Off: no gate, nothing licensed. Honoured only together with `development` (a workstation or a test); otherwise it is ignored with a warning, so a customer can't switch licensing off. | [`LicensingOptions`](#licensingoptions).`enabled` |
+| <a id="property-enabled-2"></a> `enabled?` | `boolean` | Off: no gate, nothing licensed. Honoured only together with `development` (a workstation or a test); otherwise it is ignored with a warning, so a customer can't switch licensing off. | [`LicensingOptions`](#licensingoptions).`enabled` |
 | <a id="property-file"></a> `file?` | `string` \| `null` | A licence file installed at start when newer than the installed one. | [`LicensingOptions`](#licensingoptions).`file` |
 | <a id="property-health"></a> `health?` | () => \| `Record`\<`string`, `string`\> \| `Promise`\<`Record`\<`string`, `string`\>\> | Each dependency's state now: database, redis, broker, file-storage, notification (up, down, not_configured). | [`LicensingOptions`](#licensingoptions).`health` |
 | <a id="property-licensetext"></a> `licenseText?` | `string` \| `null` | The licence's text itself (EGRADX_LICENSE), installed at start when newer. Default process.env.EGRADX_LICENSE. | [`LicensingOptions`](#licensingoptions).`licenseText` |
 | <a id="property-log-1"></a> `log?` | [`EgradxLicenseLog`](#egradxlicenselog) | - | [`LicensingOptions`](#licensingoptions).`log` |
 | <a id="property-metrics"></a> `metrics?` | [`EgradxLicenseMetricsSink`](#egradxlicensemetricssink) | - | [`LicensingOptions`](#licensingoptions).`metrics` |
+| <a id="property-organisations-1"></a> `organisations?` | [`OrganisationLicenceSettings`](#organisationlicencesettings) | Organisation licences (contracts/licensing/README.md, "Organisation licences"; Java's egradx.license.organisations.*). Off by default, and then nothing about licensing changes. | [`LicensingOptions`](#licensingoptions).`organisations` |
 | <a id="property-passphrase"></a> `passphrase?` | `string` \| `null` | egradx.security.crypto.passphrase: seals this deployment's private key in the database. | [`LicensingOptions`](#licensingoptions).`passphrase` |
 | <a id="property-portal"></a> `portal?` | `object` | - | [`LicensingOptions`](#licensingoptions).`portal` |
 | `portal.connectTimeoutMs?` | `number` | - | - |
@@ -2531,6 +3127,22 @@ changed(
 
 ***
 
+### HeldOrgLicense
+
+A verified licence in memory.
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-kid"></a> `kid` | `readonly` | `string` |
+| <a id="property-orgid-1"></a> `orgId` | `readonly` | `string` |
+| <a id="property-payload"></a> `payload` | `readonly` | `JsonObject` |
+| <a id="property-seq"></a> `seq` | `readonly` | `number` |
+| <a id="property-source"></a> `source` | `readonly` | `string` |
+
+***
+
 ### LicenseChange
 
 What installing a licence changes (or would change, for a dry run).
@@ -2550,7 +3162,7 @@ What installing a licence changes (or would change, for a dry run).
 | <a id="property-limitschanged"></a> `limitsChanged` | `Record`\<`string`, \[`number` \| `null`, `number`\]\> |
 | <a id="property-mode"></a> `mode` | `string` |
 | <a id="property-previousedition"></a> `previousEdition` | `string` \| `null` |
-| <a id="property-seq"></a> `seq` | `number` |
+| <a id="property-seq-1"></a> `seq` | `number` |
 
 ***
 
@@ -2571,12 +3183,13 @@ What installing a licence changes (or would change, for a dry run).
 | <a id="property-development-2"></a> `development?` | `boolean` | Trust the published TEST keys (and `developmentKeys`); everyone sees "Development licence: not for real use." |
 | <a id="property-developmentkeys-1"></a> `developmentKeys?` | readonly `object`[] | In development only: more keys to trust, such as a local licensing portal's own. |
 | <a id="property-developmentlicense-1"></a> `developmentLicense?` | `boolean` | In development only: a licence this app signs itself with the TEST key, every declared feature, every limit unlimited. |
-| <a id="property-enabled-2"></a> `enabled?` | `boolean` | Off: no gate, nothing licensed. Honoured only together with `development` (a workstation or a test); otherwise it is ignored with a warning, so a customer can't switch licensing off. |
+| <a id="property-enabled-3"></a> `enabled?` | `boolean` | Off: no gate, nothing licensed. Honoured only together with `development` (a workstation or a test); otherwise it is ignored with a warning, so a customer can't switch licensing off. |
 | <a id="property-file-1"></a> `file?` | `string` \| `null` | A licence file installed at start when newer than the installed one. |
 | <a id="property-health-1"></a> `health?` | () => \| `Record`\<`string`, `string`\> \| `Promise`\<`Record`\<`string`, `string`\>\> | Each dependency's state now: database, redis, broker, file-storage, notification (up, down, not_configured). |
 | <a id="property-licensetext-1"></a> `licenseText?` | `string` \| `null` | The licence's text itself (EGRADX_LICENSE), installed at start when newer. Default process.env.EGRADX_LICENSE. |
 | <a id="property-log-2"></a> `log?` | [`EgradxLicenseLog`](#egradxlicenselog) | - |
 | <a id="property-metrics-1"></a> `metrics?` | [`EgradxLicenseMetricsSink`](#egradxlicensemetricssink) | - |
+| <a id="property-organisations-2"></a> `organisations?` | [`OrganisationLicenceSettings`](#organisationlicencesettings) | Organisation licences (contracts/licensing/README.md, "Organisation licences"; Java's egradx.license.organisations.*). Off by default, and then nothing about licensing changes. |
 | <a id="property-passphrase-1"></a> `passphrase?` | `string` \| `null` | egradx.security.crypto.passphrase: seals this deployment's private key in the database. |
 | <a id="property-portal-1"></a> `portal?` | `object` | - |
 | `portal.connectTimeoutMs?` | `number` | - |
@@ -2592,6 +3205,58 @@ What installing a licence changes (or would change, for a dry run).
 
 ***
 
+### OrganisationLicenceSettings
+
+`organisations` of createLicensing (Java's egradx.license.organisations.*).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-apps-1"></a> `apps?` | readonly `string`[] | The apps whose features and limits organisation licences decide (a name's first part). Default: the product alone. |
+| <a id="property-enabled-4"></a> `enabled?` | `boolean` | On: a call is allowed only when the deployment licence and the caller's organisation licence both allow it. Default false. |
+| <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | The fetch the pull uses (default the global fetch), for a proxy or mTLS agent. |
+| <a id="property-keys"></a> `keys?` | readonly `object`[] | The keys trusted to sign organisation licences (the subscription service's): kid and raw Ed25519 public key in base64url. |
+| <a id="property-pullintervalms"></a> `pullIntervalMs?` | `number` | The least time between two pulls for one organisation. Default 60 s. |
+| <a id="property-pulltimeoutms"></a> `pullTimeoutMs?` | `number` | How long one pull may take. Default 3 s. |
+| <a id="property-pullurl"></a> `pullUrl?` | `string` \| `null` | Where to pull an organisation's licence from, with `{orgId}` in it. Unset: licences arrive only by the event or from code. |
+| <a id="property-refreshaheadms"></a> `refreshAheadMs?` | `number` | A licence is pulled again this long before its validUntil. Default 1 h. |
+| <a id="property-resolvers"></a> `resolvers?` | readonly () => `string` \| `null` \| `undefined`[] | More ways to find the caller's organisation (a message header, a tenancy scope), asked in order after egradx-auth's signed-in caller (its `organizationId`); the first answer wins. As Java's EgradxLicenseOrgResolver beans. |
+
+***
+
+### OrgLicenseOutcome
+
+What installing one licence did: installed, ignored (not newer than the one held) or refused (with the reason).
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-orgid-2"></a> `orgId` | `readonly` | `string` \| `null` |
+| <a id="property-outcome"></a> `outcome` | `readonly` | `"refused"` \| `"ignored"` \| `"installed"` |
+| <a id="property-reason-1"></a> `reason` | `readonly` | `string` \| `null` |
+| <a id="property-seq-2"></a> `seq` | `readonly` | `number` \| `null` |
+
+***
+
+### OrgLicenseRow
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-installedat"></a> `installedAt` | `number` |
+| <a id="property-issuedat"></a> `issuedAt` | `number` |
+| <a id="property-jws"></a> `jws` | `string` |
+| <a id="property-kid-1"></a> `kid` | `string` |
+| <a id="property-orgid-3"></a> `orgId` | `string` |
+| <a id="property-seq-3"></a> `seq` | `number` |
+| <a id="property-source-1"></a> `source` | `string` |
+| <a id="property-validuntil"></a> `validUntil` | `number` |
+
+***
+
 ### PortalAnswer
 
 A portal answer: 200 with a JWS, or a refusal with its reason code (never a message).
@@ -2600,8 +3265,8 @@ A portal answer: 200 with a JWS, or a refusal with its reason code (never a mess
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-jws"></a> `jws` | `string` \| `null` |
-| <a id="property-reason-1"></a> `reason` | `string` \| `null` |
+| <a id="property-jws-1"></a> `jws` | `string` \| `null` |
+| <a id="property-reason-2"></a> `reason` | `string` \| `null` |
 | <a id="property-status-1"></a> `status` | `number` |
 
 ***
@@ -2616,7 +3281,7 @@ A revocation, from a verified license.revoke.
 | ------ | ------ |
 | <a id="property-licenseid-1"></a> `licenseId` | `string` |
 | <a id="property-message"></a> `message` | `string` \| `null` |
-| <a id="property-reason-2"></a> `reason` | `string` |
+| <a id="property-reason-3"></a> `reason` | `string` |
 
 ***
 
@@ -2634,9 +3299,9 @@ What one re-read of the tables found, every signed row verified.
 | <a id="property-deployment"></a> `deployment` | `DeploymentRow` |
 | <a id="property-developmentkey"></a> `developmentKey` | `boolean` |
 | <a id="property-history"></a> `history` | `LicenseRow`[] |
-| <a id="property-kid"></a> `kid` | `string` \| `null` |
+| <a id="property-kid-2"></a> `kid` | `string` \| `null` |
 | <a id="property-loadreason"></a> `loadReason` | `string` \| `null` |
-| <a id="property-payload"></a> `payload` | \| `LicensePayload` \| `null` |
+| <a id="property-payload-1"></a> `payload` | \| `LicensePayload` \| `null` |
 | <a id="property-revoked"></a> `revoked` | `Map`\<`string`, [`Revocation`](#revocation)\> |
 | <a id="property-suspension"></a> `suspension` | [`Suspension`](#suspension) \| `null` |
 
@@ -2651,7 +3316,7 @@ A suspension, from a verified license.suspend.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-message-1"></a> `message` | `string` \| `null` |
-| <a id="property-reason-3"></a> `reason` | `string` |
+| <a id="property-reason-4"></a> `reason` | `string` |
 
 ## Variables
 
@@ -2673,6 +3338,16 @@ const CLOCK_SKEW_MS: number;
 
 How far the clock high-water mark may stand ahead of the portal's verified time before a check-in lowers it, and how
 far ahead of the last portal time a local clock is still stored as the mark (review L1 #4).
+
+***
+
+### ENTITLEMENT\_EVENT\_TYPE
+
+```ts
+const ENTITLEMENT_EVENT_TYPE: "commerce.entitlement.changed.v1" = 'commerce.entitlement.changed.v1';
+```
+
+The event that carries a new organisation licence.
 
 ***
 
@@ -2807,6 +3482,20 @@ registered, the metrics on the global OpenTelemetry providers unless given, the 
 
 ***
 
+### currentCallWrites()
+
+```ts
+function currentCallWrites(): boolean;
+```
+
+Whether the call in hand changes anything: true unless the current HTTP request reads.
+
+#### Returns
+
+`boolean`
+
+***
+
 ### migrateLicensing()
 
 ```ts
@@ -2865,3 +3554,50 @@ A stored command, verified as at receipt: a trusted key of the right purpose, th
 #### Returns
 
 `JsonObject` \| `null`
+
+***
+
+### withRequestMethod()
+
+```ts
+function withRequestMethod<T>(method, fn): T;
+```
+
+Runs `fn` as part of an HTTP request with `method`: what decides whether a check reads or writes (the gate sets it).
+
+#### Type Parameters
+
+| Type Parameter |
+| ------ |
+| `T` |
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `method` | `string` |
+| `fn` | () => `T` |
+
+#### Returns
+
+`T`
+
+***
+
+### writes()
+
+```ts
+function writes(method): boolean;
+```
+
+Whether a method writes: everything but GET, HEAD, OPTIONS and TRACE (null: a call outside a request, a write).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `method` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`

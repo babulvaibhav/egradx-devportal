@@ -16,7 +16,11 @@ The audit trail for Python, imported as `egradx.audit`. It is the counterpart of
 | `search`, `find`, `timeline`, `count_up_to`, `stream` | Reading, newest first, with Java's cursors and filters (`AuditQuery`). |
 | `purge()`, `start_retention()` | Retention per category or by default (`RetentionSettings(default_period="7y")`). Periods are subtracted as Java's `OffsetDateTime.minus(Period)` does. |
 | `await migrate_audit(database_url)` | Applies `contracts/db/postgresql/audit` into `egradx_audit_schema_history`, the history table Java uses. The wheel carries the SQL. |
-| `egradx.audit.fastapi.audit_routes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`, plus the CSV export. Install with the `fastapi` extra. |
+| `egradx.audit.fastapi.audit_routes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`, plus the CSV export, and `/chain/verify`, `/chain/anchors`, `/chain/key` when the chain is on. Install with the `fastapi` extra. |
+| `EgradxAuditor(..., chain=ChainSettings(enabled=True, anchor=AnchorSettings(private_key=..., key_id=...)))`, `auditor.chain`, `auditor.start()` | The hash chain of `contracts/audit/README.md`: each record linked into its organization's chain from the outbox, each chain's head signed (Ed25519) once a day, and `await auditor.chain.verify(organization_id)` reporting the first break. Off by default. |
+| `EgradxAuditor(..., siem=SiemSettings(destinations={"name": SiemDestination(type="syslog" \| "https" \| "splunk-hec", ...)}))`, `auditor.siem` | SIEM export from the outbox with retries (nothing dropped), formats pinned by `contracts/test-vectors/audit-siem.json`. Secrets by `credential` through the `secrets` argument (egradx-secrets). |
+| `egradx-audit-chain --url ... --organization <uuid\|platform>` | Checks a chain against the database without the application, as Java's `EgradxAuditChainCli` (password in `EGRADX_AUDIT_DB_PASSWORD`). |
+| `fail_on_invalid_actions`, `auditor.check_action_names()` | The start-up check of registered action names (`is_valid_audit_action` in core): a bad one is logged as an error, or stops the start. |
 
 **Who is signed in** comes from the `actors` resolver (`current_actor()` returning an `AuditActor`), as `egradx-audit-auth` provides in Java. Without one, records made in a request name no one and the endpoints answer 401. An `AuditActor` with a `system_label` is not a person but a service account or a system caller: a record it makes names a `SYSTEM` actor with that label (and its `user_id`, if it has one), as Java's writer does.
 
@@ -25,6 +29,30 @@ The audit trail for Python, imported as `egradx.audit`. It is the counterpart of
 Import from `egradx.audit`.
 
 ## Classes
+
+### `AnchorSettings`
+
+```python
+class AnchorSettings
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `True` |
+| `zone` | `str` | `'UTC'` |
+| `check_interval_seconds` | `float` | `600` |
+| `private_key` | `str | None` | `None` |
+| `credential` | `str | None` | `None` |
+| `key_id` | `str` | `'default'` |
+| `public_keys` | `dict[str, str]` | `field(default_factory=dict)` |
+| `verify` | `bool` | `True` |
+| `signer` | `AuditAnchorSigner | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = True, zone: str = 'UTC', check_interval_seconds: float = 600, private_key: str | None = None, credential: str | None = None, key_id: str = 'default', public_keys: dict[str, str] = dict(), verify: bool = True, signer: AuditAnchorSigner | None = None) -> None
+```
 
 ### `AuditActor`
 
@@ -65,6 +93,129 @@ in Java without egradx-audit-auth.
 
 ```python
 def current_actor() -> AuditActor | None | Awaitable[AuditActor | None]
+```
+
+### `AuditAnchor`
+
+```python
+class AuditAnchor
+```
+
+A signed digest of one chain's head (contracts/audit/README.md, section 3). As Java's EgradxAuditAnchor.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `organization_id` | `str | None` |  |
+| `day` | `str` |  |
+| `position` | `int` |  |
+| `chain_hash` | `str` |  |
+| `anchored_at` | `str` |  |
+| `algorithm` | `str` |  |
+| `key_id` | `str | None` |  |
+| `signature` | `str | None` |  |
+| `payload` | `str` |  |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(id: str, organization_id: str | None, day: str, position: int, chain_hash: str, anchored_at: str, algorithm: str, key_id: str | None, signature: str | None, payload: str) -> None
+```
+
+### `AuditAnchorSigner`
+
+```python
+class AuditAnchorSigner(Protocol)
+```
+
+Signs anchors. The built-in one is Ed25519; an application may pass its own (a KMS or HSM signer, say).
+
+| Field | Type | Default |
+|---|---|---|
+| `algorithm` | `str` |  |
+| `key_id` | `str` |  |
+
+#### `sign`
+
+```python
+def sign(payload: bytes) -> bytes | Awaitable[bytes]
+```
+
+#### `public_key`
+
+```python
+def public_key() -> bytes
+```
+
+The public key that verifies `sign`, X.509 SubjectPublicKeyInfo DER.
+
+### `AuditChainBreak`
+
+```python
+class AuditChainBreak
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `kind` | `str` |  |
+| `position` | `int` |  |
+| `event_id` | `str | None` |  |
+| `message` | `str` |  |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(kind: str, position: int, event_id: str | None, message: str) -> None
+```
+
+### `AuditChainReport`
+
+```python
+class AuditChainReport
+```
+
+What a check of one chain found. As Java's EgradxAuditChainReport (the same JSON).
+
+| Field | Type | Default |
+|---|---|---|
+| `organization_id` | `str | None` |  |
+| `status` | `str` |  |
+| `from_position` | `int` |  |
+| `checked_links` | `int` |  |
+| `last_position` | `int` |  |
+| `head_position` | `int` |  |
+| `head_hash` | `str` |  |
+| `complete` | `bool` |  |
+| `next_position` | `int | None` |  |
+| `purged_records` | `int` |  |
+| `unchained_records` | `int` |  |
+| `anchors_checked` | `int` |  |
+| `first_break` | `AuditChainBreak | None` |  |
+| `warnings` | `list[str]` |  |
+| `verified_at` | `str` |  |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(organization_id: str | None, status: str, from_position: int, checked_links: int, last_position: int, head_position: int, head_hash: str, complete: bool, next_position: int | None, purged_records: int, unchained_records: int, anchors_checked: int, first_break: AuditChainBreak | None, warnings: list[str], verified_at: str) -> None
 ```
 
 ### `AuditNameResolver`
@@ -196,6 +347,55 @@ def to_json() -> dict[str, Any]
 def __init__(id: str, seq: int, occurred_at: str, recorded_at: str, organization_id: str | None, category: str, action: str, outcome: str, reason: str | None, actor_type: str, actor_id: str | None, actor_organization_id: str | None, actor_label: str | None, entity_type: str | None, entity_id: str | None, entity_label: str | None, before: Any, after: Any, changed_fields: list[str] | None, details: Any, client_address: str | None, user_agent: str | None, request_id: str | None, trace_id: str | None, occurred_micros: int = 0, organization_name: str | None = None, actor_name: str | None = None, actor_via: str | None = None, actor_via_ref: str | None = None) -> None
 ```
 
+### `ChainSettings`
+
+```python
+class ChainSettings
+```
+
+Tamper evidence (contracts/audit/README.md). Off by default. As Java's egradx.audit.chain.*.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `interval_seconds` | `float` | `2` |
+| `batch_size` | `int` | `500` |
+| `worker` | `bool` | `True` |
+| `anchor` | `AnchorSettings` | `field(default_factory=AnchorSettings)` |
+| `verify_max_links` | `int` | `100000` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = False, interval_seconds: float = 2, batch_size: int = 500, worker: bool = True, anchor: AnchorSettings = AnchorSettings(), verify_max_links: int = 100000) -> None
+```
+
+### `Ed25519AnchorSigner`
+
+```python
+class Ed25519AnchorSigner
+```
+
+An Ed25519 signer from a PKCS#8 private key, PEM (`-----BEGIN PRIVATE KEY-----`) or bare base64.
+
+#### Constructor
+
+```python
+def __init__(private_key_pem: str, key_id: str) -> None
+```
+
+#### `sign`
+
+```python
+def sign(payload: bytes) -> bytes
+```
+
+#### `public_key`
+
+```python
+def public_key() -> bytes
+```
+
 ### `EgradxAuditActions`
 
 ```python
@@ -212,6 +412,144 @@ class EgradxAuditAuthorities
 
 The authorities the audit endpoints check (Java: EgradxAuditAuthorities).
 
+### `EgradxAuditChain`
+
+```python
+class EgradxAuditChain
+```
+
+The hash chain of the audit trail: linking, anchors, the check and the signing key.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, settings: ChainSettings, metrics: EgradxMetrics, logger: logging.Logger, now: Callable[[], datetime], record: Callable[[EgradxAuditEvent, AsyncConnection | None], Awaitable[None]], secrets: AuditSecrets | None = None, retention_default: str | None = None, retention_categories: dict[str, str] | None = None) -> None
+```
+
+#### `signer`
+
+```python
+async def signer() -> AuditAnchorSigner | None
+```
+
+The current signer, or None when anchors are unsigned.
+
+#### `chain_pending`
+
+```python
+async def chain_pending() -> int
+```
+
+Links everything queued now; returns how many records were linked.
+
+#### `heads`
+
+```python
+async def heads() -> dict[str, _Head]
+```
+
+Each chain's head, by chain key.
+
+#### `anchor_due`
+
+```python
+async def anchor_due() -> list[AuditAnchor]
+```
+
+Anchors every chain for the day that ended most recently, if not done yet.
+
+#### `anchor`
+
+```python
+async def anchor(day: str) -> list[AuditAnchor]
+```
+
+Anchors, for `day` (YYYY-MM-DD), every chain that started before that day ended and has no anchor for it.
+
+#### `anchors`
+
+```python
+async def anchors(organization_id: str | None, from_: str | None = None, to: str | None = None, limit: int = 31) -> list[AuditAnchor]
+```
+
+A chain's anchors, newest first; `from_` / `to` inclusive days.
+
+#### `verify`
+
+```python
+async def verify(organization_id: str | None, from_position: int = 1, limit: int = 0) -> AuditChainReport
+```
+
+Checks a chain from `from_position` (1: the start) for at most `limit` links (0: the maximum).
+
+#### `start`
+
+```python
+def start() -> Callable[[], None]
+```
+
+Starts linking and anchoring on this instance (unless `worker` is off); returns a function that stops it.
+
+### `EgradxAuditChainActions`
+
+```python
+class EgradxAuditChainActions
+```
+
+What the hash chain records about itself; registered only when the chain is on. As Java's EgradxAuditChainActions.
+
+### `EgradxAuditSiemExporter`
+
+```python
+class EgradxAuditSiemExporter
+```
+
+Sends queued records to each SIEM destination, oldest first, from the outbox rows the record's own transaction
+inserted. Rows are taken with FOR UPDATE SKIP LOCKED; an accepted batch is deleted, a failed one kept with its attempt
+count and next attempt time, and the destination pauses until then. Nothing is dropped.
+
+| Field | Type | Default |
+|---|---|---|
+| `destinations` | `list[str]` |  |
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, settings: SiemSettings, metrics: EgradxMetrics, logger: logging.Logger, secrets: AuditSecrets | None = None, app_name: str | None = None) -> None
+```
+
+#### `send_due`
+
+```python
+async def send_due() -> int
+```
+
+Sends what is due for every destination that is not paused; returns records accepted.
+
+#### `send_due_to`
+
+```python
+async def send_due_to(name: str) -> int
+```
+
+Sends what is due for one destination; 0 while it is paused after a failure.
+
+#### `resume`
+
+```python
+def resume(name: str) -> None
+```
+
+Forgets a pause, so that the next call tries at once.
+
+#### `start`
+
+```python
+def start() -> Callable[[], None]
+```
+
+Starts sending on this instance (unless `worker` is off); returns a function that stops it.
+
 ### `EgradxAuditor`
 
 ```python
@@ -220,11 +558,22 @@ class EgradxAuditor
 
 The audit trail, on the application's SQLAlchemy `AsyncEngine`. Java's EgradxAuditor.
 
+| Field | Type | Default |
+|---|---|---|
+| `chain` | `EgradxAuditChain | None` | `EgradxAuditChain(engine, chain_settings, self._metrics, self._log, self._now, self.record, secrets, self.retention.default_period, self.retention.categories) if chain_settings.enabled else None` |
+| `siem` | `EgradxAuditSiemExporter | None` | `EgradxAuditSiemExporter(engine, siem_settings, self._metrics, self._log, secrets, app_name) if any(d.enabled for d in siem_settings.destinations.values()) else None` |
+
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, actors: AuditActorResolver | None = None, names: AuditNameResolver | None = None, sinks: list[AuditSink] | None = None, actions: list[EgradxAuditActionDefinition] | None = None, max_state_bytes: int = 32768, capture_client_address: bool = True, capture_user_agent: bool = True, user_agent_max_length: int = 256, redaction_keys: list[str] | None = None, redaction_fragments: list[str] | None = None, throttle_window_seconds: float = 60, throttle_max_keys: int = 10000, default_page_size: int = 50, max_page_size: int = 200, export_max_rows: int = 100000, retention: RetentionSettings | None = None, store_published_events: bool = True, logger: logging.Logger | None = None, now: Callable[[], datetime] | None = None, metrics: EgradxMetrics | None = None) -> None
+def __init__(engine: AsyncEngine, actors: AuditActorResolver | None = None, names: AuditNameResolver | None = None, sinks: list[AuditSink] | None = None, actions: list[EgradxAuditActionDefinition] | None = None, max_state_bytes: int = 32768, capture_client_address: bool = True, capture_user_agent: bool = True, user_agent_max_length: int = 256, redaction_keys: list[str] | None = None, redaction_fragments: list[str] | None = None, throttle_window_seconds: float = 60, throttle_max_keys: int = 10000, default_page_size: int = 50, max_page_size: int = 200, export_max_rows: int = 100000, retention: RetentionSettings | None = None, store_published_events: bool = True, logger: logging.Logger | None = None, now: Callable[[], datetime] | None = None, metrics: EgradxMetrics | None = None, chain: ChainSettings | None = None, siem: SiemSettings | None = None, secrets: AuditSecrets | None = None, app_name: str | None = None, fail_on_invalid_actions: bool = False) -> None
 ```
+
+`chain`: tamper evidence, a hash chain per organization with daily signed anchors (contracts/audit/README.md),
+off by default. `siem`: export to SIEM destinations from the outbox with retries. `secrets`: reads a named
+platform credential (egradx-secrets) for a destination's or the anchor key's `credential`. `app_name`: the syslog
+APP-NAME and HEC source of destinations that set none. `fail_on_invalid_actions`: a registered action name an
+event would refuse stops the start (default: logged as an error), as Java's egradx.audit.actions.fail-on-invalid.
 
 #### `record`
 
@@ -312,6 +661,24 @@ def start_retention() -> Callable[[], None]
 
 Starts the hourly purge (when a period is set), first after a minute; returns a function that stops it.
 
+#### `check_action_names`
+
+```python
+def check_action_names() -> list[str]
+```
+
+Checks every registered action name now (as the constructor did): call it once every library is set up. A bad
+one is logged as an error, or raises with `fail_on_invalid_actions`. Returns the problems.
+
+#### `start`
+
+```python
+def start() -> Callable[[], None]
+```
+
+Starts the chain's linking and anchoring and the SIEM export on this instance (retention has start_retention);
+returns a function that stops them.
+
 #### `close`
 
 ```python
@@ -370,6 +737,122 @@ class RetentionSettings
 def __init__(enabled: bool = True, default_period: str | None = None, categories: dict[str, str] = dict(), interval_seconds: float = 3600, batch_size: int = 5000) -> None
 ```
 
+### `SiemDestination`
+
+```python
+class SiemDestination
+```
+
+One SIEM: syslog (RFC 5424 over TCP or TLS), HTTPS JSON, or Splunk HTTP Event Collector. As Java's Destination.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `str | None` | `None` |
+| `enabled` | `bool` | `True` |
+| `url` | `str | None` | `None` |
+| `host` | `str | None` | `None` |
+| `port` | `int` | `6514` |
+| `tls` | `bool` | `True` |
+| `facility` | `int` | `13` |
+| `app_name` | `str | None` | `None` |
+| `hostname` | `str | None` | `None` |
+| `token` | `str | None` | `None` |
+| `headers` | `dict[str, str]` | `field(default_factory=dict)` |
+| `credential` | `str | None` | `None` |
+| `index` | `str | None` | `None` |
+| `sourcetype` | `str` | `'egradx:audit'` |
+| `organizations` | `list[str]` | `field(default_factory=list)` |
+| `include_platform` | `bool` | `True` |
+| `categories` | `list[str]` | `field(default_factory=list)` |
+| `batch_size` | `int` | `100` |
+| `timeout_seconds` | `float` | `10` |
+| `retry_delays` | `list[timedelta]` | `field(default_factory=lambda: list(DEFAULT_RETRY_DELAYS))` |
+| `transport` | `AuditSiemTransport | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(type: str | None = None, enabled: bool = True, url: str | None = None, host: str | None = None, port: int = 6514, tls: bool = True, facility: int = 13, app_name: str | None = None, hostname: str | None = None, token: str | None = None, headers: dict[str, str] = dict(), credential: str | None = None, index: str | None = None, sourcetype: str = 'egradx:audit', organizations: list[str] = list(), include_platform: bool = True, categories: list[str] = list(), batch_size: int = 100, timeout_seconds: float = 10, retry_delays: list[timedelta] = (lambda: list(DEFAULT_RETRY_DELAYS))(), transport: AuditSiemTransport | None = None) -> None
+```
+
+### `SiemSettings`
+
+```python
+class SiemSettings
+```
+
+Export of every record to SIEMs. Nothing is sent without a destination. As Java's egradx.audit.siem.*.
+
+| Field | Type | Default |
+|---|---|---|
+| `poll_interval_seconds` | `float` | `2` |
+| `worker` | `bool` | `True` |
+| `destinations` | `dict[str, SiemDestination]` | `field(default_factory=dict)` |
+
+#### Constructor
+
+```python
+def __init__(poll_interval_seconds: float = 2, worker: bool = True, destinations: dict[str, SiemDestination] = dict()) -> None
+```
+
+### `StoredAuditRecord`
+
+```python
+class StoredAuditRecord
+```
+
+A stored record, as read back from the database: canonical times (six fractional digits), JSON as parsed by
+`parse_stored_json`.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `seq` | `int` |  |
+| `occurred_at` | `str` |  |
+| `recorded_at` | `str` |  |
+| `organization_id` | `str | None` |  |
+| `category` | `str` |  |
+| `action` | `str` |  |
+| `outcome` | `str` |  |
+| `reason` | `str | None` |  |
+| `actor_type` | `str` |  |
+| `actor_id` | `str | None` |  |
+| `actor_organization_id` | `str | None` |  |
+| `actor_label` | `str | None` |  |
+| `actor_via` | `str | None` |  |
+| `actor_via_ref` | `str | None` |  |
+| `entity_type` | `str | None` |  |
+| `entity_id` | `str | None` |  |
+| `entity_label` | `str | None` |  |
+| `before` | `Any` |  |
+| `after` | `Any` |  |
+| `changed_fields` | `list[str] | None` |  |
+| `details` | `Any` |  |
+| `client_address` | `str | None` |  |
+| `user_agent` | `str | None` |  |
+| `request_id` | `str | None` |  |
+| `trace_id` | `str | None` |  |
+
+#### `from_fields`
+
+```python
+def from_fields(fields: dict[str, Any]) -> StoredAuditRecord
+```
+
+From canonical field names (as the vectors write a record).
+
+#### `field`
+
+```python
+def field(name: str) -> Any
+```
+
+#### Constructor
+
+```python
+def __init__(id: str, seq: int, occurred_at: str, recorded_at: str, organization_id: str | None, category: str, action: str, outcome: str, reason: str | None, actor_type: str, actor_id: str | None, actor_organization_id: str | None, actor_label: str | None, actor_via: str | None, actor_via_ref: str | None, entity_type: str | None, entity_id: str | None, entity_label: str | None, before: Any, after: Any, changed_fields: list[str] | None, details: Any, client_address: str | None, user_agent: str | None, request_id: str | None, trace_id: str | None) -> None
+```
+
 ### `Throttle`
 
 ```python
@@ -393,6 +876,54 @@ def first_in_window(key: str, now: float | None = None) -> bool
 
 ## Functions
 
+### `anchor_payload`
+
+```python
+def anchor_payload(chain_key: str, day: str, position: int, chain_hash_hex: str, anchored_at: str, key_id: str | None) -> str
+```
+
+The canonical JSON an anchor signs; `keyId` left out when None. `anchored_at` is a canonical time.
+
+### `canonical_fields`
+
+```python
+def canonical_fields(record: StoredAuditRecord) -> dict[str, Any]
+```
+
+The record's canonical fields; nulls left out, seq not included.
+
+### `canonical_json`
+
+```python
+def canonical_json(value: Any) -> str
+```
+
+Any JSON value as canonical JSON.
+
+### `canonical_record`
+
+```python
+def canonical_record(record: StoredAuditRecord) -> str
+```
+
+The record's canonical text.
+
+### `canonical_time`
+
+```python
+def canonical_time(micros: int) -> str
+```
+
+Microseconds since the epoch as the canonical form writes a time: UTC, exactly six fractional digits.
+
+### `chain_hash`
+
+```python
+def chain_hash(previous_hash: str, record_hash_hex: str) -> str
+```
+
+SHA-256 of the previous chain hash's bytes followed by the record hash's bytes, as hex.
+
 ### `changed_fields`
 
 ```python
@@ -402,6 +933,53 @@ def changed_fields(before: Any, after: Any) -> list[str] | None
 The dotted paths that differ between a before and an after state, sorted; None unless both are objects.
 Objects are compared to a depth of 3; below that, and for arrays, the whole value counts. A missing field
 and an explicit null are the same. As Java's EgradxAuditDiff.
+
+### `check_audit_action_names`
+
+```python
+def check_audit_action_names(definitions: Any, fail: bool, logger: logging.Logger | None = None) -> list[str]
+```
+
+Logs (or, with `fail`, raises) the declared actions an event would refuse. As Java's
+EgradxAuditAutoConfiguration.checkActionNames.
+
+### `ed25519_public_key`
+
+```python
+def ed25519_public_key(pem: str | bytes) -> Ed25519PublicKey
+```
+
+An Ed25519 public key, X.509 SubjectPublicKeyInfo, PEM or bare base64 (or DER bytes).
+
+### `exported_json`
+
+```python
+def exported_json(record: StoredAuditRecord) -> str
+```
+
+### `frame`
+
+```python
+def frame(message: bytes) -> bytes
+```
+
+RFC 6587 octet counting: the length in bytes, a space, the message.
+
+### `hec_event`
+
+```python
+def hec_event(record: StoredAuditRecord, host: str, source: str, sourcetype: str, index: str | None) -> str
+```
+
+Splunk HEC: one event object; `time` in epoch seconds with milliseconds, `index` left out when unset.
+
+### `https_body`
+
+```python
+def https_body(records: list[StoredAuditRecord]) -> str
+```
+
+HTTPS: a JSON array of exported records.
 
 ### `migrate_audit`
 
@@ -421,10 +999,65 @@ A Java-style period (`7y`, `6m`, `2w`, `30d`, or ISO `P7Y`) subtracted from a mo
 OffsetDateTime.minus(Period): years and months move the calendar month and keep the day where it exists,
 else the month's last day (31 March minus 1m is 28 February).
 
+### `parse_stored_json`
+
+```python
+def parse_stored_json(text: str | None) -> Any
+```
+
+Stored JSON text, parsed with exact numbers (int and Decimal), so that one beyond a double's range keeps its digits,
+as Java reads it into a BigDecimal.
+
+### `public_key_pem`
+
+```python
+def public_key_pem(spki: bytes) -> str
+```
+
+### `record_hash`
+
+```python
+def record_hash(record: StoredAuditRecord) -> str
+```
+
+SHA-256 of the record's canonical UTF-8 bytes, as hex.
+
+### `retry_delay`
+
+```python
+def retry_delay(delays: list[timedelta], attempts: int) -> timedelta
+```
+
+The wait before attempt `attempts + 1`: the delays in turn, then the last for ever.
+
+### `syslog_message`
+
+```python
+def syslog_message(record: StoredAuditRecord, facility: int, hostname: str, app_name: str) -> bytes
+```
+
+One RFC 5424 message: `<PRI>1 TIMESTAMP HOSTNAME APP-NAME - MSGID [egradx@32473 ...] BOM+JSON`.
+
+### `verify_anchor_signature`
+
+```python
+def verify_anchor_signature(key: Ed25519PublicKey, payload: bytes, signature: bytes) -> bool
+```
+
+Whether `signature` is a valid Ed25519 signature of `payload`.
+
 ## Constants
 
 | Name | Value |
 |---|---|
+| `AuditSecrets` | `Callable[[str], 'dict[str, str] \| None \| Awaitable[dict[str, str] \| None]']` |
+| `AuditSiemTransport` | `Callable[[list[StoredAuditRecord]], Awaitable[None]]` |
 | `AuditSink` | `Callable[[AuditRecord], Awaitable[None] \| None]` |
+| `CANONICAL_VERSION` | `1` |
+| `DEFAULT_RETRY_DELAYS` | `[timedelta(seconds=5), timedelta(seconds=30), timedelta(minutes=2), timedelta(minutes=10), timedelta(minutes=30), timede` |
+| `GENESIS` | `'0' * 64` |
+| `PLATFORM_CHAIN` | `'00000000-0000-0000-0000-000000000000'` |
 | `REDACTED` | `'[REDACTED]'` |
+| `SD_ID` | `'egradx@32473'` |
+| `UNSIGNED` | `'none'` |
 | `VIA_NONE` | `'none'` |

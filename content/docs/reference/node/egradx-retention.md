@@ -654,7 +654,7 @@ new EgradxRetentionException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -2145,38 +2145,20 @@ A caller as egradx-file-storage's service takes one.
 | ------ | ------ |
 | <a id="property-authorities-1"></a> `authorities` | `ReadonlySet`\<`string`\> |
 | <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` \| `undefined` |
-| <a id="property-userid-1"></a> `userId` | `string` |
+| <a id="property-userid-1"></a> `userId` | `string` \| `null` |
 
 ***
 
 ### RetentionFileService
 
-What retention needs of egradx-file-storage's EgradxFileService. `delete` is always there; the system delete and the
-legal hold are used when the service has them (Java's file storage has both; see the decisions file for Node).
+What retention needs of egradx-file-storage's EgradxFileService: the system delete, and the lock reads and legal hold.
 
 #### Methods
 
-##### delete()
+##### deleteAsSystem()
 
 ```ts
-delete(caller, fileId): Promise<void>;
-```
-
-###### Parameters
-
-| Parameter | Type |
-| ------ | ------ |
-| `caller` | [`RetentionFileCaller`](#retentionfilecaller) |
-| `fileId` | `string` |
-
-###### Returns
-
-`Promise`\<`void`\>
-
-##### deleteAsSystem()?
-
-```ts
-optional deleteAsSystem(
+deleteAsSystem(
    organizationId, 
    fileId, 
    systemName
@@ -2195,10 +2177,10 @@ optional deleteAsSystem(
 
 `Promise`\<`void`\>
 
-##### legalHold()?
+##### legalHold()
 
 ```ts
-optional legalHold(
+legalHold(
    caller, 
    fileId, 
    on
@@ -2217,10 +2199,10 @@ optional legalHold(
 
 `Promise`\<`unknown`\>
 
-##### lockOf()?
+##### lockOf()
 
 ```ts
-optional lockOf(caller, fileId): Promise<{
+lockOf(caller, fileId): Promise<{
   legalHold: boolean;
 }>;
 ```
@@ -2636,9 +2618,9 @@ function fileStorageRetentionFiles(
 
 Files for retention on egradx-file-storage. Due files are read from `egradx_file` (contracts/db/postgresql/files, whose
 times are UTC without zone): not deleted, created before the cutoff, not under a legal hold, no retention date in the
-future. They are deleted through the service's `deleteAsSystem` (audited as the system `egradx-retention`), or, on a
-file storage without it, as a nil-id system caller holding read and delete. A refusal (locked since, a policy denies,
-gone) is logged and counted as failed. As Java's EgradxFileStorageRetentionFiles.
+future. They are deleted through the service's `deleteAsSystem`, as the application itself (audited as the system
+`egradx-retention`), which refuses a file locked since (FILE_LOCKED). A refusal is logged and counted as failed. As
+Java's EgradxFileStorageRetentionFiles.
 
 #### Parameters
 

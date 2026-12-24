@@ -45,7 +45,7 @@ const log = pino({ ...egradxPinoOptions() }, pino.multistream([{ stream: process
   - Configure with `rabbitmq: { url }` or `EGRADX_EVENTS_RABBITMQ_URL`.
 - **Kafka** (`@confluentinc/kafka-javascript`, an optional peer dependency):
   - a topic per type, with `topicPrefix` before it;
-  - the subject as the key;
+  - the ordering key (else the event id) as the key, with a `content-type: application/cloudevents+json` header;
   - the source as the consumer group;
   - a failing handler is retried with backoff; then the record goes to `<topic>.DLT` with Spring's `kafka_dlt-*` headers, as Java's does. So does a record that is not an event.
   - Configure with `kafka: { brokers }` or `EGRADX_EVENTS_KAFKA_BROKERS`.
@@ -56,7 +56,29 @@ const log = pino({ ...egradxPinoOptions() }, pino.multistream([{ stream: process
 - a 60 s lease;
 - retries from 1 s, doubling to 10 min;
 - dead after 12 attempts;
-- sent rows kept 7 days, inbox rows 30.
+- sent rows kept 7 days, inbox rows 30;
+- one ordering key's events sent in the order they were published (`ordered: true`; `EGRADX_EVENTS_RELAY_ORDERED`).
+
+**Ordering** (contracts/events/README.md): `publish(type, data, { subject, orderingKey })`; the key is `orderingKey`, else the
+subject. RabbitMQ keeps a key's order with `rabbitmq: { partitions: 1..64 }` (`EGRADX_EVENTS_RABBITMQ_PARTITIONS`); Kafka per key
+within a type.
+
+**Kafka security**: `kafka: { security: { securityProtocol, ssl: { trustStoreLocation, keyStoreLocation, ... }, sasl: { mechanism,
+username, password }, properties } }`, or `EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL`, `_SSL_*`, `_SASL_*`. A PEM trust store; a PKCS12
+or PEM key store.
+
+**Replay**: `events.replay` runs one handler again on stored events (`isReplay()` is true meanwhile); mount
+`eventsReplayRoutes(events.replay)` from `@babulvaibhav/egradx-events/express` for `GET /egradx/events/replay/handlers` and
+`POST /egradx/events/replay` (platform-only permission `egradx.events.replay`: add `eventsAuthorityContributor` to egradx-auth;
+licence feature from `events.licenseCatalog()`). Settings `replay: { enabled, retentionMs, storeReceived, excludeTypes,
+defaultLimit, maxLimit }`.
+
+**Run-time subscriptions** (contracts/events/README.md, section 7): `await events.dispatcher.subscribe({ type, name, handle })`
+subscribes a handler while the application runs, to a type or a pattern (`acme.order.*.v1`, `acme.#`: `*` one word, `#` any
+number); it resolves to a subscription whose `close()` unsubscribes it (or `events.dispatcher.unsubscribe(type, name)`).
+RabbitMQ binds the type or pattern on the service's queue (bound again on each reconnect), Kafka resubscribes the consumer,
+in process needs nothing. Subscriptions do not outlive the process: subscribe again at start-up, before `events.start()` if you
+can. Replay finds a pattern handler by its name.
 
 **Tests** run against a real PostgreSQL (`EGRADX_TEST_PG_*`). The broker tests run when `EGRADX_TEST_RABBITMQ_URL` or `EGRADX_TEST_KAFKA_BOOTSTRAP` is set.
 
@@ -68,6 +90,15 @@ Hands each event to the application's handlers of its type, each in a transactio
 event in the inbox for that handler: a second delivery finds it there and is dropped, and a handler that throws
 leaves no record, so the event comes again. As Java's EgradxEventDispatcher.
 
+A replay (`redeliver`) is the one way past the inbox: it re-records the event for one handler and runs that handler
+again, in one transaction, while `isReplay()` is true.
+
+Run-time subscriptions: besides the handlers it starts with, a handler can be subscribed to a type or a pattern of
+types while the application runs, and unsubscribed again (`subscribe`, `unsubscribe`). The transport follows:
+RabbitMQ binds and unbinds the type on the service's queue, Kafka adds or removes the topic, in process needs
+nothing. A subscription lasts while the application runs: an application that needs it after a restart subscribes
+again at start-up, best before the transport starts, so no event arrives with no handler.
+
 #### Constructors
 
 ##### Constructor
@@ -76,7 +107,9 @@ leaves no record, so the event comes again. As Java's EgradxEventDispatcher.
 new EgradxEventDispatcher(
    prisma, 
    handlers, 
-   observations
+   observations, 
+   received?, 
+   log?
 ): EgradxEventDispatcher;
 ```
 
@@ -87,6 +120,8 @@ new EgradxEventDispatcher(
 | `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
 | `handlers` | [`EgradxEventHandler`](#egradxeventhandler)[] |
 | `observations` | [`EgradxObservations`](/docs/reference/node/egradx-sdk#egradxobservations) |
+| `received` | [`ReceivedStore`](#receivedstore) |
+| `log?` | [`EventsLog`](#eventslog) |
 
 ###### Returns
 
@@ -113,17 +148,117 @@ handlers their turn; the transport delivers the event again later, and those tha
 
 `Promise`\<`void`\>
 
+##### handlers()
+
+```ts
+handlers(): EventHandlerView[];
+```
+
+Every handler, by name then type; one subscribed to a pattern shows the pattern as its type.
+
+###### Returns
+
+[`EventHandlerView`](#eventhandlerview)[]
+
+##### onSubscriptionsChanged()
+
+```ts
+onSubscriptionsChanged(listener): void;
+```
+
+Calls `listener` after `types()` changes: a transport's way to follow run-time subscriptions. It must not fail.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `listener` | () => `void` \| `Promise`\<`void`\> |
+
+###### Returns
+
+`void`
+
+##### redeliver()
+
+```ts
+redeliver(event, handlerName): Promise<boolean>;
+```
+
+Runs the handler named `handlerName` of the event's type again, whether or not it handled the event before: its
+inbox row is written again (counting the replay) in the handler's transaction, so a failure leaves it as it was.
+Throws what the handler threw. Returns false if the application has no such handler of the event's type.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | [`EgradxEvent`](#egradxevent) |
+| `handlerName` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### subscribe()
+
+```ts
+subscribe(handler): Promise<EgradxEventSubscription>;
+```
+
+Subscribes `handler` to its type, which may be a pattern, from now until it is unsubscribed or the application
+stops. Subscribing a handler of the same type (or pattern) and name again replaces the earlier one, so subscribing
+again is harmless. Resolves once the transport follows: on RabbitMQ the type is then bound to the service's queue,
+so events published from then on reach it (should the broker be unreachable, the binding is made when the
+connection is back, and a warning logged); on Kafka the consumer is resubscribed, and a new topic is read from its
+earliest record.
+
+The name is what the inbox records the handler by: give each handler its own. Where two subscriptions with one
+name match an event, only the first runs. Throws when the type is neither a type nor a pattern, or when a handler
+the application started with has that type and name.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `handler` | [`EgradxEventHandler`](#egradxeventhandler) |
+
+###### Returns
+
+`Promise`\<[`EgradxEventSubscription`](#egradxeventsubscription)\>
+
 ##### types()
 
 ```ts
 types(): string[];
 ```
 
-The types the application handles: what a transport subscribes to.
+The types the application handles, and the patterns subscribed at run time: what a transport subscribes to. It
+changes as handlers are subscribed and unsubscribed (`onSubscriptionsChanged`).
 
 ###### Returns
 
 `string`[]
+
+##### unsubscribe()
+
+```ts
+unsubscribe(type, name): Promise<boolean>;
+```
+
+Unsubscribes the handler named `name` that was subscribed to `type` (a type or pattern) at run time. The transport
+stops receiving the type once no handler needs it: on RabbitMQ the binding goes from the queue, for every instance
+of the service sharing it. Resolves to false if no such handler was subscribed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `type` | `string` |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -188,6 +323,10 @@ transaction) it wakes the relay, so an event usually leaves within milliseconds 
 Java's EgradxOutboxEventPublisher.
 
   await events.publish('acme.order.shipped.v1', { orderId, carrier }, { subject: orderId });
+  // Ordered by the device rather than by the reading:
+  await events.publish('acme.telemetry.reading.recorded.v1', reading, { subject: reading.id, orderingKey: reading.deviceId });
+
+The row's `seq` (taken at insert) is the order the relay keeps per ordering key.
 
 #### Constructors
 
@@ -254,6 +393,12 @@ instance may send the same event (delivery is at least once, and the inbox drops
 records afterwards is discarded: every update names the attempt it claimed. A row whose send fails is tried again
 later, waiting longer each time, and after too many attempts is marked dead and left for someone to look at. Sent
 rows, and inbox rows, are cleared out after a while.
+
+Order: with `ordered` on (the default), one ordering key's events (contracts/events/README.md) are sent in the order
+they were published (`seq`), one at a time across every instance: a row is not claimed while an earlier row of its key
+is leased or waiting to be tried again, and a claimed row is handed back unsent if an earlier row of its key turns out
+to be unsent outside the batch (another instance's claim, in a race). A row that fails holds back the later rows of
+its key until it is sent or marked dead; a dead row holds back nothing.
 Starting it also starts the transport's delivery to this application's handlers. As Java's EgradxEventRelay.
 
 #### Constructors
@@ -287,6 +432,18 @@ new EgradxEventRelay(
 [`EgradxEventRelay`](#egradxeventrelay)
 
 #### Methods
+
+##### cleanUp()
+
+```ts
+cleanUp(): Promise<number>;
+```
+
+Clears out sent, handled and received events past their keeping time. Public for tests and for a manual nudge.
+
+###### Returns
+
+`Promise`\<`number`\>
 
 ##### isRunning()
 
@@ -344,6 +501,82 @@ Sends what is due now rather than at the next poll: the publisher calls it after
 
 ***
 
+### EgradxEventReplay
+
+Re-delivers stored events to one of this application's handlers: the events it published (sent rows of the outbox)
+and those it received from other services (`egradx_event_received`), for as long as egradx.events.replay.retention
+keeps them. Each event runs the handler again in this process, past the inbox (EgradxEventDispatcher.redeliver);
+other handlers and other services see nothing.
+
+Events go in time order (`occurred_at`, then the order they were stored in, then id), at most `limit` per call; the
+result's `next` continues where it stopped. When the handler fails on an event, the later events of that event's
+ordering key in the same call are skipped, so a key's order holds; the failure is reported and the inbox is left as it
+was. As Java's EgradxEventReplay.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxEventReplay(
+   prisma, 
+   dispatcher, 
+   defaultLimit, 
+   maxLimit, 
+   log
+): EgradxEventReplay;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
+| `dispatcher` | [`EgradxEventDispatcher`](#egradxeventdispatcher) |
+| `defaultLimit` | `number` |
+| `maxLimit` | `number` |
+| `log` | [`EventsLog`](#eventslog) |
+
+###### Returns
+
+[`EgradxEventReplay`](#egradxeventreplay)
+
+#### Methods
+
+##### handlers()
+
+```ts
+handlers(): EventHandlerView[];
+```
+
+The handlers a replay can name.
+
+###### Returns
+
+[`EventHandlerView`](#eventhandlerview)[]
+
+##### replay()
+
+```ts
+replay(request, requestedBy): Promise<EventReplayResult>;
+```
+
+Replays as `request` says; `requestedBy` is who asked, for the log. Throws BadRequestException when the request is
+incomplete or inconsistent, NotFoundException when this application has no handler of that name.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`EventReplayRequest`](#eventreplayrequest) \| `null` \| `undefined` |
+| `requestedBy` | `string` |
+
+###### Returns
+
+`Promise`\<[`EventReplayResult`](#eventreplayresult)\>
+
+***
+
 ### EgradxInProcessEventTransport
 
 Events within this process: the relay hands each event straight to this application's handlers. The default, so an
@@ -382,7 +615,7 @@ Stops delivering, and lets go of any connection.
 
 ###### Implementation of
 
-[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-3)
+[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-4)
 
 ##### send()
 
@@ -475,7 +708,7 @@ Stops delivering, and lets go of any connection.
 
 ###### Implementation of
 
-[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-3)
+[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-4)
 
 ##### send()
 
@@ -555,7 +788,20 @@ language share one broker:
 - an event a handler failed on waits in the queue's retry queue, then comes back; the transport counts deliveries
   itself (in a header), whatever the broker's version counts, and after `deliveryLimit` sends the event to the
   queue's dead-letter queue;
-- sending waits for the broker's confirm, so the relay marks a row sent only once the broker has it.
+- sending waits for the broker's confirm, so the relay marks a row sent only once the broker has it;
+- every message carries the shard of its ordering key in the `x-egradx-shard` header (ordering.ts).
+
+Ordered, with partitions (`partitions` above 0): the service's events go, through a headers exchange
+`<queue>.partitions`, to quorum queues `<queue>.p0` to `<queue>.p<N-1>`, shard `s` to partition `s mod N` (a message
+without a shard header, to partition 0). Each partition queue has a single active consumer across all instances, so
+one ordering key's events are handled one at a time, in the order they arrived. A failing event is retried in place,
+every `retryDelayMs`, holding back its partition, and after `deliveryLimit` attempts goes to the dead-letter queue. No
+broker plugin is needed.
+
+Run-time subscriptions (`dispatcher.subscribe`): a type or pattern subscribed is bound to the service's queue (with
+partitions, to its partitions exchange), the routing key being the type or pattern as it is; one no handler needs any
+more is unbound. Binding is idempotent, and every binding is made again on each new connection, so one that failed
+while the broker was away is made then. Bindings belong to the queue, which every instance of the service shares.
 
 The connection recovers by itself when the broker goes away, and declares and consumes again. Needs `amqplib`.
 
@@ -598,7 +844,7 @@ Stops delivering, and lets go of any connection.
 
 ###### Implementation of
 
-[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-3)
+[`EgradxEventTransport`](#egradxeventtransport).[`close`](#close-4)
 
 ##### send()
 
@@ -680,8 +926,9 @@ structured JSON, `application/cloudevents+json` (contracts/events/schemas/cloude
 | <a id="property-data"></a> `data` | `readonly` | `Record`\<`string`, `unknown`\> | What a handler needs to know; its shape is the type's JSON Schema in contracts/events/schemas/. |
 | <a id="property-id"></a> `id` | `readonly` | `string` | A UUIDv7, so ids sort roughly by when events were made. |
 | <a id="property-organizationid"></a> `organizationId` | `readonly` | `string` \| `null` | The organization it belongs to, or null. |
+| <a id="property-partitionkey"></a> `partitionKey` | `readonly` | `string` \| `null` | The ordering key when it is not the subject, or null: CloudEvents' Partitioning extension (`partitionkey`). Equal to the subject, it is null, so an event reads back as it was written. |
 | <a id="property-source"></a> `source` | `readonly` | `string` | The service that published it. |
-| <a id="property-subject"></a> `subject` | `readonly` | `string` \| `null` | What it is about (an id), or null; Kafka uses it as the key (see EgradxKafkaEventTransport on what that does and does not order). |
+| <a id="property-subject"></a> `subject` | `readonly` | `string` \| `null` | What it is about (an id), or null; the ordering key unless `partitionKey` says otherwise. |
 | <a id="property-time"></a> `time` | `readonly` | `string` | When the change it reports happened, ISO-8601 in UTC as Java's Instant writes it. |
 | <a id="property-trace"></a> `trace` | `readonly` | [`EgradxTraceContext`](/docs/reference/node/egradx-sdk#egradxtracecontext) | The trace and request it was published in, which a handler continues. |
 | <a id="property-type"></a> `type` | `readonly` | `string` | What happened: `<area>.<entity>.<what-happened>.v<N>`, e.g. `egradx.auth.user.deactivated.v1`. |
@@ -700,7 +947,7 @@ the event; when it throws, both roll back and the event is delivered again later
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
 | <a id="property-name"></a> `name` | `readonly` | `string` | What the inbox records this handler by. Two handlers of one type need different names; renaming one makes it see again the events it already handled. |
-| <a id="property-type-1"></a> `type` | `readonly` | `string` | The type handled, e.g. `egradx.auth.user.deactivated.v1`. |
+| <a id="property-type-1"></a> `type` | `readonly` | `string` | The type handled, e.g. `egradx.auth.user.deactivated.v1`. A handler subscribed at run time (`subscribe`) may give a pattern instead (`acme.order.*.v1`, `acme.#`; see pattern.ts). |
 
 #### Methods
 
@@ -720,6 +967,32 @@ handle(event, tx): void | Promise<void>;
 ###### Returns
 
 `void` \| `Promise`\<`void`\>
+
+***
+
+### EgradxEventSubscription
+
+A handler subscribed at run time. `close()` unsubscribes it, as `dispatcher.unsubscribe(type, name)` does; closing it
+twice does nothing more. As Java's EgradxEventSubscription.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-name-1"></a> `name` | `readonly` | `string` | The handler's name, what its inbox records it by. |
+| <a id="property-type-2"></a> `type` | `readonly` | `string` | The type or pattern subscribed to. |
+
+#### Methods
+
+##### close()
+
+```ts
+close(): Promise<void>;
+```
+
+###### Returns
+
+`Promise`\<`void`\>
 
 ***
 
@@ -799,6 +1072,70 @@ Starts delivering events of the types `dispatcher` handles to it. Called once, a
 
 ***
 
+### EventHandlerView
+
+A handler, as the replay API lists it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-name-2"></a> `name` | `string` |
+| <a id="property-type-3"></a> `type` | `string` |
+
+***
+
+### EventReplayFailure
+
+An event the handler failed on, or one skipped after a failure on an earlier event of its ordering key.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-error"></a> `error` | `string` |
+| <a id="property-eventid"></a> `eventId` | `string` |
+| <a id="property-time-1"></a> `time` | `string` |
+| <a id="property-type-4"></a> `type` | `string` |
+
+***
+
+### EventReplayRequest
+
+What to replay (contracts/openapi/events.yaml, EventReplayRequest).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-after"></a> `after?` | `string` \| `null` | The `next` of an earlier result, to continue it; or null. |
+| <a id="property-dryrun"></a> `dryRun?` | `boolean` \| `null` | Only count what would be replayed. |
+| <a id="property-from"></a> `from?` | `string` \| `null` | Events that happened at or after this (required), ISO-8601. |
+| <a id="property-handler"></a> `handler?` | `string` \| `null` | The handler's name (required): EgradxEventHandler.name. |
+| <a id="property-limit"></a> `limit?` | `number` \| `null` | At most this many events, 1 to the configured maximum; null for the default. |
+| <a id="property-organizationid-1"></a> `organizationId?` | `string` \| `null` | Only this organization's events, or every organization's when null. |
+| <a id="property-to"></a> `to?` | `string` \| `null` | And before this (required). |
+| <a id="property-types"></a> `types?` | `string`[] \| `null` | Only these types, or all the handler's own when empty. |
+
+***
+
+### EventReplayResult
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-dryrun-1"></a> `dryRun` | `boolean` | - |
+| <a id="property-failed"></a> `failed` | `number` | - |
+| <a id="property-failures"></a> `failures` | [`EventReplayFailure`](#eventreplayfailure)[] | The failed and skipped events, at most 100. |
+| <a id="property-handler-1"></a> `handler` | `string` | - |
+| <a id="property-matched"></a> `matched` | `number` | The events found, at most the limit. |
+| <a id="property-next"></a> `next` | `string` \| `null` | Pass as `after` to continue, or null when nothing in the window is left. |
+| <a id="property-replayed"></a> `replayed` | `number` | The events the handler ran again without failing (0 in a dry run). |
+| <a id="property-skipped"></a> `skipped` | `number` | The events left out after a failure on an earlier event of their ordering key. |
+
+***
+
 ### Events
 
 #### Properties
@@ -809,6 +1146,7 @@ Starts delivering events of the types `dispatcher` handles to it. Called once, a
 | <a id="property-logsink"></a> `logSink` | `readonly` | [`EgradxLogSink`](/docs/reference/node/egradx-sdk#egradxlogsink) | Where @babulvaibhav/egradx-observability's EgradxLogShipper sends lines: as egradx.log.record.v1 events. |
 | <a id="property-publisher"></a> `publisher` | `readonly` | [`EgradxEventPublisher`](#egradxeventpublisher) | - |
 | <a id="property-relay"></a> `relay` | `readonly` | [`EgradxEventRelay`](#egradxeventrelay) | - |
+| <a id="property-replay"></a> `replay` | `readonly` | [`EgradxEventReplay`](#egradxeventreplay) \| `undefined` | Replaying stored events to a handler, behind eventsReplayRoutes; undefined when replay is off. |
 | <a id="property-transport"></a> `transport` | `readonly` | [`EgradxEventTransport`](#egradxeventtransport) | - |
 
 #### Methods
@@ -824,6 +1162,21 @@ Stops the relay and lets go of the transport.
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### licenseCatalog()
+
+```ts
+licenseCatalog(): 
+  | EgradxLicenseCatalog
+  | undefined;
+```
+
+What egradx-events declares to licensing (feature egradx.events.replay), or undefined when replay is off.
+
+###### Returns
+
+  \| [`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+  \| `undefined`
 
 ##### publish()
 
@@ -936,8 +1289,40 @@ As Java's egradx.events.*; environment variables EGRADX_EVENTS_* stand in for wh
 | <a id="property-prisma"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | The application's own PrismaClient: events join its transactions. |
 | <a id="property-rabbitmq"></a> `rabbitmq?` | `Partial`\<[`RabbitSettings`](#rabbitsettings)\> | - |
 | <a id="property-relay-1"></a> `relay?` | `Partial`\<[`RelaySettings`](#relaysettings)\> | - |
+| <a id="property-replay-1"></a> `replay?` | `Partial`\<[`ReplaySettings`](#replaysettings)\> | - |
 | <a id="property-source-1"></a> `source?` | `string` | The service events come from (CloudEvents' source). Default EGRADX_EVENTS_SOURCE. |
 | <a id="property-transport-1"></a> `transport?` | \| [`EgradxEventTransport`](#egradxeventtransport) \| [`TransportName`](#transportname) | Default EGRADX_EVENTS_TRANSPORT, else in-process. Or a transport of the application's own. |
+
+***
+
+### KafkaSasl
+
+The SASL sign-in (egradx.events.kafka.sasl.*).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-mechanism"></a> `mechanism?` | `string` \| `null` | PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512. |
+| <a id="property-password"></a> `password?` | `string` \| `null` | - |
+| <a id="property-username"></a> `username?` | `string` \| `null` | - |
+
+***
+
+### KafkaSecurity
+
+How the Kafka transport reaches a secured cluster (contracts/events/README.md, "Kafka security"): TLS, mutual TLS and
+SASL with PLAIN or SCRAM-SHA-256/512, for every producer and consumer. Secrets come from configuration (environment
+variables in production) and are never logged. As Java's EgradxKafkaSecurity.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-properties"></a> `properties?` | `Record`\<`string`, `string`\> | Further client settings, by librdkafka's own names, applied last (e.g. another SASL mechanism). |
+| <a id="property-sasl"></a> `sasl?` | [`KafkaSasl`](#kafkasasl) | - |
+| <a id="property-securityprotocol"></a> `securityProtocol?` | `string` \| `null` | PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL; absent to infer it: SASL_SSL with a SASL mechanism, SSL with a store, else PLAINTEXT. |
+| <a id="property-ssl"></a> `ssl?` | [`KafkaSsl`](#kafkassl) | - |
 
 ***
 
@@ -951,8 +1336,28 @@ As Java's egradx.events.*; environment variables EGRADX_EVENTS_* stand in for wh
 | <a id="property-concurrency"></a> `concurrency` | `number` | Partitions handled at once. Default 1. |
 | <a id="property-groupid"></a> `groupId` | `string` | This service's consumer group. Default the source. |
 | <a id="property-maxdeliveries"></a> `maxDeliveries` | `number` | Deliveries of one event before it goes to the dead-letter topic, `<topic>.DLT`. Default 10. |
+| <a id="property-security"></a> `security?` | [`KafkaSecurity`](#kafkasecurity) | TLS, mutual TLS and SASL (egradx.events.kafka.security-protocol, .ssl.*, .sasl.*, .properties.*). Default PLAINTEXT. |
 | <a id="property-sendtimeoutms"></a> `sendTimeoutMs` | `number` | - |
 | <a id="property-topicprefix"></a> `topicPrefix` | `string` | Put before each event type to make its topic name; may be empty. |
+
+***
+
+### KafkaSsl
+
+The trust and key stores (egradx.events.kafka.ssl.*).
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-endpointidentificationalgorithm"></a> `endpointIdentificationAlgorithm?` | `string` \| `null` | `https` (the default) checks the broker's host name; empty turns it off. |
+| <a id="property-keypassword"></a> `keyPassword?` | `string` \| `null` | - |
+| <a id="property-keystorelocation"></a> `keyStoreLocation?` | `string` \| `null` | This client's certificate and key, for mutual TLS: a PKCS12 file, or a PEM file holding both. |
+| <a id="property-keystorepassword"></a> `keyStorePassword?` | `string` \| `null` | - |
+| <a id="property-keystoretype"></a> `keyStoreType?` | `string` \| `null` | PKCS12 or PEM; default by the file's extension (.p12, .pfx: PKCS12; else PEM). |
+| <a id="property-truststorelocation"></a> `trustStoreLocation?` | `string` \| `null` | The CAs to trust: a PEM file (librdkafka reads no JKS or PKCS12 trust store). Default: the system's CAs. |
+| <a id="property-truststorepassword"></a> `trustStorePassword?` | `string` \| `null` | - |
+| <a id="property-truststoretype"></a> `trustStoreType?` | `string` \| `null` | PEM; JKS and PKCS12 are refused with what to do instead. |
 
 ***
 
@@ -962,8 +1367,9 @@ As Java's egradx.events.*; environment variables EGRADX_EVENTS_* stand in for wh
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-organizationid-1"></a> `organizationId?` | `string` \| `null` | The organization it belongs to, or null (the platform's, or no one's). |
-| <a id="property-subject-1"></a> `subject?` | `string` \| `null` | What it is about (an id), or null. |
+| <a id="property-orderingkey"></a> `orderingKey?` | `string` \| `null` | What orders it among others when that is not the subject (the aggregate's id, a device's id): events with one ordering key are relayed and handled in the order they were published (contracts/events/README.md, "Ordering"). Null or absent means the subject. As Java's publish(type, subject, organizationId, orderingKey, data). |
+| <a id="property-organizationid-2"></a> `organizationId?` | `string` \| `null` | The organization it belongs to, or null (the platform's, or no one's). |
+| <a id="property-subject-1"></a> `subject?` | `string` \| `null` | What it is about (an id), or null; also its ordering key unless `orderingKey` is given. |
 | <a id="property-tx"></a> `tx?` | [`SqlClient`](/docs/reference/node/egradx-sdk#sqlclient) | The transaction to write in, when it is not an egradxTransaction (which is joined without being passed). |
 
 ***
@@ -974,13 +1380,28 @@ As Java's egradx.events.*; environment variables EGRADX_EVENTS_* stand in for wh
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-concurrency-1"></a> `concurrency` | `number` | Events handled at once. Default 1. |
+| <a id="property-concurrency-1"></a> `concurrency` | `number` | Events handled at once (without partitions). Default 1. |
 | <a id="property-confirmtimeoutms"></a> `confirmTimeoutMs` | `number` | - |
 | <a id="property-deliverylimit"></a> `deliveryLimit` | `number` | Deliveries of one event before it goes to the queue's dead-letter queue. Default 10. |
 | <a id="property-exchange"></a> `exchange` | `string` | The topic exchange every service publishes to. Default egradx.events. |
+| <a id="property-partitions"></a> `partitions?` | `number` | 0 (the default): one queue, events in any order. 1 to 64: that many partition queues, each with a single active consumer, so one ordering key's events are handled in order (a failing one is retried in place, holding back its partition). egradx.events.rabbitmq.partitions. |
 | <a id="property-queue"></a> `queue` | `string` | This service's queue. Default egradx.events.<source>. |
-| <a id="property-retrydelayms"></a> `retryDelayMs` | `number` | How long a failed event waits in the retry queue before it is delivered again. Default 5 s. |
+| <a id="property-retrydelayms"></a> `retryDelayMs` | `number` | How long a failed event waits before it is delivered again. Default 5 s. |
 | <a id="property-url"></a> `url` | `string` | amqp://user:password@host:port/vhost |
+
+***
+
+### ReceivedStore
+
+Whether received events are kept for replay (egradx.events.replay.store-received, .exclude-types). Off with the
+in-process transport: in one process every event comes from the outbox, which keeps it already.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-excludetypes"></a> `excludeTypes` | readonly `string`[] | Types never kept (log records never are). |
+| <a id="property-storereceived"></a> `storeReceived` | `boolean` | Keep events that arrive here, in `egradx_event_received`. |
 
 ***
 
@@ -995,11 +1416,30 @@ How the relay behaves; as Java's egradx.events.relay.*.
 | <a id="property-batchsize"></a> `batchSize` | `number` | - |
 | <a id="property-firstretryms"></a> `firstRetryMs` | `number` | The wait after the first failed send; it doubles after each, up to maxRetryMs. |
 | <a id="property-keephandledms"></a> `keepHandledMs` | `number` | How long the inbox remembers a handled event: longer than any broker could take to deliver it again. |
+| <a id="property-keepreceivedms"></a> `keepReceivedMs` | `number` | How long events received from other services are kept for replay (egradx.events.replay.retention). |
 | <a id="property-keepsentms"></a> `keepSentMs` | `number` | How long sent events stay in the outbox. |
 | <a id="property-leasems"></a> `leaseMs` | `number` | How long a claimed row is left to the instance that claimed it. |
 | <a id="property-maxattempts"></a> `maxAttempts` | `number` | Attempts at sending one event before it is marked dead. |
 | <a id="property-maxretryms"></a> `maxRetryMs` | `number` | - |
+| <a id="property-ordered"></a> `ordered` | `boolean` | Send one ordering key's events (the partition key, else the subject) in the order they were published, one at a time across every instance. Off: any order, for the most throughput. Default true. |
 | <a id="property-pollintervalms"></a> `pollIntervalMs` | `number` | How often the outbox is looked at when nothing wakes the relay. |
+
+***
+
+### ReplaySettings
+
+Replay (egradx.events.replay.*; contracts/events/README.md, "Replay").
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-defaultlimit"></a> `defaultLimit` | `number` | Events replayed per call when the request does not say. Default 500. |
+| <a id="property-enabled"></a> `enabled` | `boolean` | The replay API and keeping events for it. Default true (EGRADX_EVENTS_REPLAY_ENABLED). |
+| <a id="property-excludetypes-1"></a> `excludeTypes` | `string`[] | Types never kept as received (log records never are). |
+| <a id="property-maxlimit"></a> `maxLimit` | `number` | The most events one call may replay. Default 5000. |
+| <a id="property-retentionms"></a> `retentionMs` | `number` | How long delivered events are kept to be replayed: sent ones in the outbox, received ones beside it. Default 7 days. |
+| <a id="property-storereceived-1"></a> `storeReceived` | `boolean` | Keep events received from other services over a broker (one row per event). Off for very high volumes; the events this application published can still be replayed. Default true (EGRADX_EVENTS_REPLAY_STORE_RECEIVED). |
 
 ## Type Aliases
 
@@ -1010,6 +1450,16 @@ type TransportName = "in-process" | "rabbitmq" | "kafka";
 ```
 
 ## Variables
+
+### CONTENT\_TYPE\_HEADER
+
+```ts
+const CONTENT_TYPE_HEADER: "content-type" = 'content-type';
+```
+
+The record header of CloudEvents' Kafka binding in structured mode.
+
+***
 
 ### DEAD\_LETTER\_SUFFIX
 
@@ -1025,6 +1475,14 @@ Put after a topic's name to make its dead-letter topic's: Spring Kafka's own suf
 
 ```ts
 const DEFAULT_RELAY_SETTINGS: RelaySettings;
+```
+
+***
+
+### DEFAULT\_REPLAY\_SETTINGS
+
+```ts
+const DEFAULT_REPLAY_SETTINGS: ReplaySettings;
 ```
 
 ***
@@ -1049,6 +1507,45 @@ The media type of an event on a transport.
 
 ***
 
+### EVENTS\_REPLAY\_AUTHORITY
+
+```ts
+const EVENTS_REPLAY_AUTHORITY: "egradx.events.replay" = 'egradx.events.replay';
+```
+
+Platform-only: a replay reaches every organization's events. As Java's EgradxEventsReplayController.REPLAY.
+
+***
+
+### EVENTS\_REPLAY\_FEATURE
+
+```ts
+const EVENTS_REPLAY_FEATURE: "egradx.events.replay" = 'egradx.events.replay';
+```
+
+The licence feature of the replay admin API.
+
+***
+
+### eventsAuthorityContributor
+
+```ts
+const eventsAuthorityContributor: object;
+```
+
+The events permissions for egradx-auth's catalogue (pass it among `authorityContributors`). A replay re-runs a handler
+on every organization's events, so it is platform-only: the platform administrator holds it. As Java's
+EgradxEventsAuthorities.
+
+#### Type Declaration
+
+| Name | Type |
+| ------ | ------ |
+| <a id="property-authorities"></a> `authorities` | readonly \[\{ `category`: `"events"`; `description`: `"Replay stored events to one of the application's event handlers"`; `name`: `"egradx.events.replay"`; \}\] |
+| <a id="property-platformonly"></a> `platformOnly` | readonly \[`"egradx.events.replay"`\] |
+
+***
+
 ### LOG\_RECORD\_TYPE
 
 ```ts
@@ -1056,6 +1553,50 @@ const LOG_RECORD_TYPE: "egradx.log.record.v1" = 'egradx.log.record.v1';
 ```
 
 The type of a shipped log line.
+
+***
+
+### MAX\_KEY\_LENGTH
+
+```ts
+const MAX_KEY_LENGTH: 400 = 400;
+```
+
+The longest ordering key (and subject) the outbox stores.
+
+***
+
+### PARTITION\_KEY
+
+```ts
+const PARTITION_KEY: "partitionkey" = 'partitionkey';
+```
+
+CloudEvents' Partitioning extension attribute: the ordering key, written when it is not the subject.
+
+***
+
+### SHARD\_HEADER
+
+```ts
+const SHARD_HEADER: "x-egradx-shard" = 'x-egradx-shard';
+```
+
+The RabbitMQ message header carrying the shard, as a decimal string.
+
+***
+
+### SHARDS
+
+```ts
+const SHARDS: 64 = 64;
+```
+
+How an ordering key maps to a shard, the same in every SDK (contracts/events/README.md, "Ordering";
+contracts/test-vectors/events-ordering.json): the first four bytes of the key's SHA-256 (UTF-8), as an unsigned
+big-endian number, modulo SHARDS. An event with no ordering key is shard 0. A publisher writes the shard on every
+RabbitMQ message (SHARD_HEADER), and a consumer with partitions binds each shard to one partition. As Java's
+EgradxEventOrdering.
 
 ## Functions
 
@@ -1072,6 +1613,26 @@ Refuses a type that is not `<area>.<entity>.<what-happened>.v<N>` in lower case;
 | Parameter | Type |
 | ------ | ------ |
 | `type` | `unknown` |
+
+#### Returns
+
+`string`
+
+***
+
+### checkEventTypePattern()
+
+```ts
+function checkEventTypePattern(pattern): string;
+```
+
+Refuses what is neither a type nor a pattern: at most 200 characters, lower-case words or `*` or `#`, joined by single dots.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pattern` | `unknown` |
 
 #### Returns
 
@@ -1106,6 +1667,46 @@ Events between services, on the application's own PrismaClient. Run `migrateEven
 
 ***
 
+### describeKafkaSecurity()
+
+```ts
+function describeKafkaSecurity(security?): string;
+```
+
+What the settings say, for a log line: passwords hidden.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `security` | [`KafkaSecurity`](#kafkasecurity) |
+
+#### Returns
+
+`string`
+
+***
+
+### effectiveProtocol()
+
+```ts
+function effectiveProtocol(security?): string;
+```
+
+The protocol in effect.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `security` | [`KafkaSecurity`](#kafkasecurity) |
+
+#### Returns
+
+`string`
+
+***
+
 ### egradxEvent()
 
 ```ts
@@ -1118,7 +1719,7 @@ An event, checked as Java's EgradxEvent constructor checks it.
 
 | Parameter | Type |
 | ------ | ------ |
-| `fields` | `Omit`\<[`EgradxEvent`](#egradxevent), `"trace"` \| `"subject"` \| `"organizationId"`\> & `Partial`\<`Pick`\<[`EgradxEvent`](#egradxevent), `"trace"` \| `"subject"` \| `"organizationId"`\>\> |
+| `fields` | `Omit`\<[`EgradxEvent`](#egradxevent), `"trace"` \| `"subject"` \| `"organizationId"` \| `"partitionKey"`\> & `Partial`\<`Pick`\<[`EgradxEvent`](#egradxevent), `"trace"` \| `"subject"` \| `"organizationId"` \| `"partitionKey"`\>\> |
 
 #### Returns
 
@@ -1132,7 +1733,8 @@ An event, checked as Java's EgradxEvent constructor checks it.
 function eventFromJson(json): EgradxEvent;
 ```
 
-An event from CloudEvents' structured JSON, as any SDK wrote it.
+An event from CloudEvents' structured JSON, as any SDK wrote it. The SDK's profile of CloudEvents 1.0 needs id (a
+UUID), type, source and time; `datacontenttype`, when present, is JSON; attributes it does not know are ignored.
 
 #### Parameters
 
@@ -1143,6 +1745,18 @@ An event from CloudEvents' structured JSON, as any SDK wrote it.
 #### Returns
 
 [`EgradxEvent`](#egradxevent)
+
+***
+
+### eventsLicenseCatalog()
+
+```ts
+function eventsLicenseCatalog(): EgradxLicenseCatalog;
+```
+
+#### Returns
+
+[`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
 
 ***
 
@@ -1163,6 +1777,126 @@ The event as CloudEvents' structured JSON.
 #### Returns
 
 `Record`\<`string`, `unknown`\>
+
+***
+
+### eventTypeMatches()
+
+```ts
+function eventTypeMatches(pattern, type): boolean;
+```
+
+Whether `type` is `pattern`, or matches it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pattern` | `string` |
+| `type` | `string` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### eventTypeRegex()
+
+```ts
+function eventTypeRegex(pattern): string;
+```
+
+The pattern as an anchored regular expression (`^...$`), in the syntax Java, PostgreSQL (`~`), JavaScript, Python and
+librdkafka read alike: words quoted (dots escaped), `*` as `[a-z0-9-]+`, `#` as any number of words with their dots.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pattern` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### eventTypesRegex()
+
+```ts
+function eventTypesRegex(prefix, patterns): string;
+```
+
+One anchored regular expression for several types and patterns, each topic being `prefix + type`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `prefix` | `string` |
+| `patterns` | `Iterable`\<`string`\> |
+
+#### Returns
+
+`string`
+
+***
+
+### isEventTypePattern()
+
+```ts
+function isEventTypePattern(pattern): boolean;
+```
+
+Whether `pattern` has a wildcard (`*` or `#`).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pattern` | `string` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### isReplay()
+
+```ts
+function isReplay(): boolean;
+```
+
+True inside a handler that a replay is running again: a handler may skip what must happen only once (an email). As
+Java's EgradxEventDispatcher.isReplay().
+
+#### Returns
+
+`boolean`
+
+***
+
+### kafkaClientProperties()
+
+```ts
+function kafkaClientProperties(security?, log?): Record<string, string>;
+```
+
+The librdkafka settings this adds to every producer and consumer. Throws, naming the setting to fix, when they cannot
+work: SASL without credentials, an unknown mechanism, stores with PLAINTEXT, or a store librdkafka cannot read.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `security` | [`KafkaSecurity`](#kafkasecurity) |
+| `log?` | [`EventsLog`](#eventslog) |
+
+#### Returns
+
+`Record`\<`string`, `string`\>
 
 ***
 
@@ -1187,6 +1921,48 @@ Applies egradx-events' migrations, into the history table the Java library uses.
 
 ***
 
+### orderingKey()
+
+```ts
+function orderingKey(event): string | null;
+```
+
+What orders an event among others: its partition key, else its subject, else null (unordered). Kafka's record key,
+RabbitMQ's partition and the outbox relay's per-key order all follow it. As Java's EgradxEvent.orderingKey().
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `event` | `Pick`\<[`EgradxEvent`](#egradxevent), `"subject"` \| `"partitionKey"`\> |
+
+#### Returns
+
+`string` \| `null`
+
+***
+
+### partition()
+
+```ts
+function partition(shardNumber, partitions): number;
+```
+
+The partition, of `partitions`, that `shardNumber` belongs to.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `shardNumber` | `number` |
+| `partitions` | `number` |
+
+#### Returns
+
+`number`
+
+***
+
 ### sendAll()
 
 ```ts
@@ -1205,3 +1981,23 @@ Sends each event, or all at once when the transport can.
 #### Returns
 
 `Promise`\<`void`\>
+
+***
+
+### shard()
+
+```ts
+function shard(orderingKey): number;
+```
+
+The shard of `orderingKey`, 0 to SHARDS - 1; 0 for null.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `orderingKey` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`number`

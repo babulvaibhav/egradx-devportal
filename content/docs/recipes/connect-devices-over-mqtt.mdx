@@ -1,15 +1,15 @@
 ---
 title: Connect devices over MQTT and send them a command
-description: Java and Node. Give a device its credentials, let EMQX check them through the application's hooks, receive the device's telemetry without Kafka, and send it a setpoint it acknowledges.
+description: Java, Node and Python. Give a device its credentials, let EMQX check them through the application's hooks, receive the device's telemetry without Kafka, and send it a setpoint it acknowledges.
 ---
 
 <Parity id="blocks.mqtt" />
 
-An air-handling unit's controller speaks MQTT. It should sign in to the customer's EMQX with its own secret, send its readings, and accept a new setpoint from the app. [egradx-mqtt](/docs/guides/mqtt) does the application's side. It is in the repository (Java added 2026-12-23, Node 2026-12-24) and arrives with the next republish; Python follows later.
+An air-handling unit's controller speaks MQTT. It should sign in to the customer's EMQX with its own secret, send its readings, and accept a new setpoint from the app. [egradx-mqtt](/docs/guides/mqtt) does the application's side. It is in the repository (Java added 2026-12-23, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -57,6 +57,27 @@ app.use(mqttHookRoutes(mqtt.hooks, { token: mqtt.hookToken!, path: mqtt.authHook
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="mqtt.py"
+import os
+from egradx.mqtt import create_mqtt, migrate_mqtt
+from egradx.mqtt.fastapi import mqtt_hook_routes
+
+await migrate_mqtt(database_url)
+setup = create_mqtt(engine,
+                    broker_url="ssl://emqx:8883",
+                    username="facilities-app", password=os.environ["MQTT_PASSWORD"],
+                    hook_token=os.environ["EGRADX_MQTT_HOOK_TOKEN"],
+                    tls_trust_store="/etc/facilities/broker-ca.p12",
+                    tls_trust_store_password=os.environ["BROKER_CA_PASSWORD"],
+                    bridge_enabled=True, bridge_kafka_topic="",   # no Kafka here: device messages go to handlers
+                    handlers=[supply_temperatures])                # step 4
+app.include_router(mqtt_hook_routes(setup.hooks, token=setup.hook_token, path=setup.auth_hook_path))
+# in the lifespan: await setup.start(); on shutdown: await setup.stop()
+```
+
+</Tab>
 </Languages>
 
 ## 2. Point EMQX at the hooks
@@ -78,7 +99,7 @@ Keep the hook URL on the internal network. The application's own account is let 
 
 ## 3. Give the device its credentials
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="DeviceController.java"
@@ -105,15 +126,30 @@ api.post('/devices/:deviceId/credentials', requireAuthority('facilities.device.m
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="routes.py"
+from egradx.auth import current_caller
+from egradx.auth.fastapi import require_authority
+
+@app.post("/devices/{device_id}/credentials", dependencies=[require_authority("facilities.device.manage")])
+async def credentials(device_id: str):
+    org_id = current_caller().organization_id
+    secret = await setup.devices.issue(org_id, device_id)    # shown once, never stored in clear
+    return {"username": f"{org_id}:{device_id}", "password": secret,
+            "telemetry": f"t/{org_id}/d/{device_id}/telemetry"}
+```
+
+</Tab>
 </Languages>
 
 Calling it again rotates the secret; the old one works for 24 hours more, while the device is updated.
 
 ## 4. Receive its telemetry
 
-The device publishes `{"value": 18.4}` on `t/<orgId>/d/ahu-3/telemetry/supply-temp`. Without Kafka, a handler bean (Node: a function in `handlers`) gets each message:
+The device publishes `{"value": 18.4}` on `t/<orgId>/d/ahu-3/telemetry/supply-temp`. Without Kafka, a handler bean (Node and Python: a function in `handlers`) gets each message:
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="DeviceReadings.java"
@@ -143,13 +179,29 @@ export async function supplyTemperatures(message: EgradxDeviceMessage) {
 A handler that throws is tried five times, as in Java.
 
 </Tab>
+<Tab value="Python">
+
+```python title="device_readings.py"
+import json
+from egradx.mqtt import EgradxDeviceMessage
+
+async def supply_temperatures(message: EgradxDeviceMessage) -> None:
+    if message.channel != "telemetry":
+        return
+    value = json.loads(message.payload)["value"]
+    await history.store(message.org_id, message.device_id, message.path, message.received_at, value)   # epoch ms
+```
+
+A handler that raises is tried five times, as in Java.
+
+</Tab>
 </Languages>
 
 `orgId` and `deviceId` come from the topic, which the hook ties to the device's credentials: a device cannot speak for another. Messages may come twice; store them idempotently ([egradx-timeseries](/docs/recipes/store-and-chart-sensor-readings) does).
 
 ## 5. Send a setpoint and wait for the answer
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="Setpoints.java"
@@ -171,12 +223,21 @@ export async function setpoint(orgId: string, deviceId: string, value: number) {
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="setpoints.py"
+async def setpoint(org_id: str, device_id: str, value: float):
+    sent = await setup.commands.send(org_id, device_id, "setpoint", {"value": value}, 30_000)
+    return await sent.result   # DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
+```
+
+</Tab>
 </Languages>
 
-The device subscribes to `t/<orgId>/d/ahu-3/cmd/#`, receives `{"id": "…", "name": "setpoint", "expiresAt": "…", "args": {"value": 21.0}}`, drops it if expired, and answers on `t/<orgId>/d/ahu-3/ack/<id>` with `{"status": "done", "result": {"applied": 21.0}}`. Any replica may receive the acknowledgement; the sender's future (Node: the `result` promise) completes within a second.
+The device subscribes to `t/<orgId>/d/ahu-3/cmd/#`, receives `{"id": "…", "name": "setpoint", "expiresAt": "…", "args": {"value": 21.0}}`, drops it if expired, and answers on `t/<orgId>/d/ahu-3/ack/<id>` with `{"status": "done", "result": {"applied": 21.0}}`. Any replica may receive the acknowledgement; the sender's future (Node: the `result` promise; Python: the `result` future) completes within a second.
 
 ## Rules
 
-- Devices sign in with secrets from `EgradxMqttDevices.issue` (Node `mqtt.devices.issue`), as `<orgId>:<deviceId>`; never a shared device password or a credentials table of your own.
+- Devices sign in with secrets from `EgradxMqttDevices.issue` (Node `mqtt.devices.issue`, Python `setup.devices.issue`), as `<orgId>:<deviceId>`; never a shared device password or a credentials table of your own.
 - Let EMQX ask the hooks; never open topics to devices beyond their own.
-- Send commands with `EgradxMqttCommands.send` (Node `mqtt.commands.send`) and check read-only device classes first; handle `MQTT_NOT_CONNECTED` and `MQTT_DEVICE_UNKNOWN`.
+- Send commands with `EgradxMqttCommands.send` (Node `mqtt.commands.send`, Python `setup.commands.send`) and check read-only device classes first; handle `MQTT_NOT_CONNECTED` and `MQTT_DEVICE_UNKNOWN`.

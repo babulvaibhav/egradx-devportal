@@ -1,13 +1,13 @@
 ---
 title: Apps on one identity service
-description: Java. Several app services share one identity service — each registers its app's permissions and default roles, members get a role per app, and the app services run in client mode, trusting the identity service's sign-in and live permissions.
+description: Java, Node and Python. Several app services share one identity service — each registers its app's permissions and default roles, members get a role per app, and the app services run in client mode, trusting the identity service's sign-in and live permissions.
 ---
 
 <Parity id="identity.client-mode" />
 
 ## What it is
 
-A platform such as a suite of products has one **identity service**, which runs egradx-auth and owns sign-in, organizations and members, and several **app services**, one per product. Java has the pieces since 2026-12-22 (in egradx-auth and egradx-web-security, arriving with the next republish):
+A platform such as a suite of products has one **identity service**, which runs egradx-auth and owns sign-in, organizations and members, and several **app services**, one per product. Java has the pieces since 2026-12-22 (in egradx-auth and egradx-web-security), Node and Python since 2026-12-24 (in egradx-auth and egradx-security); all arrive with the next republish:
 
 - **App manifests.** Each app declares its permissions and default roles to the identity service, which creates those roles in every organization.
 - **App roles.** A member holds one organization role and, per app, at most one app role. An app's roles hold only that app's permissions, so no app can widen another's access.
@@ -48,7 +48,7 @@ An app's manifest names its permissions, all `<key>.<area>.<action>`, and the ro
 }
 ```
 
-An app service in client mode sends it at start-up (`registration.*` below) with `PUT /egradx/auth/apps/omniserve`. That needs `egradx.app.register`, which only a role in the platform organization can hold, so give a platform service account that permission and use its key. The identity service itself may declare an `EgradxAppManifest` bean instead.
+An app service in client mode sends it at start-up (`registration` below) with `PUT /egradx/auth/apps/omniserve`. That needs `egradx.app.register`, which only a role in the platform organization can hold, so give a platform service account that permission and use its key. The identity service itself may register manifests in code instead: an `EgradxAppManifest` bean in Java, `appManifests` in Node's `createAuth` options, `app_manifests` in Python's `AuthOptions` (each a manifest naming its `key`, registered at `start()`); `auth.apps` (Node) and `auth.apps` (Python) is the service behind the endpoints.
 
 - **Registering again adds** new permissions and roles to every organization. It never takes anything away: a role keeps a permission a later manifest drops, until an administrator removes it.
 - **New organizations** get the app's default roles when they are created.
@@ -65,11 +65,16 @@ An app service in client mode sends it at start-up (`registration.*` below) with
 | `PUT /app-roles/{app}` `{ roleId }` | replaces their role in that app | `egradx.user.manage` |
 | `DELETE /app-roles/{app}` | takes away their own role there | `egradx.user.manage` |
 
-An organization creates roles of its own for an app with `POST /egradx/auth/my/roles` and `app` in the body; role names are unique per organization and app. As everywhere, a caller can't give a role holding permissions they don't hold themselves (`PERMISSION_NOT_HELD`). An app role can't be a member's organization role, an invitation's or a service account's (`ROLE_NOT_FOUND`): service accounts stay organization-scoped for now.
+An organization creates roles of its own for an app with `POST /egradx/auth/my/roles` and `app` in the body; role names are unique per organization and app. As everywhere, a caller can't give a role holding permissions they don't hold themselves (`PERMISSION_NOT_HELD`). An app role can't be a member's organization role, an invitation's or a service account's (`ROLE_NOT_FOUND`): service accounts keep an organization role, and may be [bound to an app](/docs/guides/service-accounts#the-calling-app) so a service can tell which app calls (`callerApp`).
 
 ## Run the app service in client mode
 
-The app service carries `egradx-web-security` (it comes with `egradx-sdk`) and not egradx-auth's sign-in. Turn client mode on:
+The app service does not run egradx-auth's sign-in. Turn client mode on:
+
+<Languages>
+<Tab value="Java">
+
+The app service carries `egradx-web-security` (it comes with `egradx-sdk`).
 
 ```yaml title="application.yml"
 spring:
@@ -88,16 +93,108 @@ egradx:
         key: ${OMNISERVE_REGISTRATION_KEY}            # a platform service account with egradx.app.register
 ```
 
-Then protect endpoints as usual: `@PreAuthorize("hasAuthority('omniserve.ticket.manage')")`. The caller is an `EgradxClientCaller`: read it with `@AuthenticationPrincipal EgradxClientCaller caller` for `userId()`, `organizationId()`, `sessionId()`, `userType()`, `authorities()` and `hasAuthority(name)`.
+Then protect endpoints as usual: `@PreAuthorize("hasAuthority('omniserve.ticket.manage')")`. The caller is an `EgradxClientCaller`: read it with `@AuthenticationPrincipal EgradxClientCaller caller` for `userId()`, `organizationId()`, `sessionId()`, `userType()`, `authorities()`, `hasAuthority(name)` and `callerApp()`.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-security @babulvaibhav/egradx-express
+```
+
+```ts title="server.ts"
+import { AuthorizationException } from '@babulvaibhav/egradx-core';
+import { currentUser, errorHandler, requestContext, requireAuthenticated } from '@babulvaibhav/egradx-express';
+import { clientCallerHas, createClientMode, type EgradxClientCaller } from '@babulvaibhav/egradx-security';
+
+const clientMode = createClientMode({
+  issuerUri: 'https://id.example.com/api',                 // the identity service's issuer
+  app: 'omniserve',
+  registration: { manifest: './egradx-app.json', key: process.env.OMNISERVE_REGISTRATION_KEY! },
+});
+await clientMode.start();                                  // registers the manifest
+
+app.use(requestContext());
+app.use(clientMode.authenticate());                        // after requestContext()
+app.post('/tickets', requireAuthenticated(), async (req, res) => {
+  const caller = currentUser() as EgradxClientCaller;
+  if (!clientCallerHas(caller, 'omniserve.ticket.manage')) throw new AuthorizationException();
+  // caller.userId, caller.organizationId, caller.sessionId, caller.authorities, caller.callerApp
+});
+app.use(errorHandler());
+```
+
+`clientMode.authenticate()` answers an outage 503 with `Retry-After: 5` itself. To use egradx-express's own `authenticate`, pass `authenticate({ verifier: clientMode.verifier, resolve: clientMode.resolve })` instead. `clientMode.authorities` has `evictRole`, `evictUser`, `evictSession` and `evictAll`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+uv add egradx-security egradx-fastapi
+```
+
+```python title="main.py"
+import os
+
+from fastapi import Depends, FastAPI
+from egradx.core import AuthorizationException
+from egradx.fastapi import install_egradx, require_authenticated, signed_in_user
+from egradx.security import ClientModeRegistration, EgradxClientMode, EgradxClientModeGate
+
+client_mode = EgradxClientMode(
+    "https://id.example.com/api",                          # the identity service's issuer
+    app="omniserve",
+    registration=ClientModeRegistration(manifest="egradx-app.json", key=os.environ["OMNISERVE_REGISTRATION_KEY"]),
+)
+
+app = FastAPI(lifespan=lifespan)                           # lifespan awaits client_mode.start()
+install_egradx(app, authenticator=client_mode.authenticator)
+app.add_middleware(EgradxClientModeGate, client_mode=client_mode)   # after install_egradx: an outage is 503
+
+@app.post("/tickets", dependencies=[Depends(require_authenticated)])
+async def create_ticket():
+    caller = signed_in_user()                              # an EgradxClientCaller
+    if not caller.has("omniserve.ticket.manage"):
+        raise AuthorizationException()
+    # caller.user_id, caller.organization_id, caller.session_id, caller.authorities, caller.caller_app
+```
+
+The same `client_mode.authenticator` serves egradx-grpc's server. Without the gate an outage becomes egradx-fastapi's 500 `INTERNAL_ERROR`. `client_mode.authorities` has `evict_role`, `evict_user`, `evict_session` and `evict_all`.
+
+</Tab>
+</Languages>
 
 - **Tokens** are verified with the issuer's JWKS, found through its discovery document. It is fetched when first needed, so an app service may start before the identity service. For discovery to work, the identity service's `egradx.auth.issuer-uri` must be its public URL, context path included ([keys](/docs/guides/keys)).
-- **Permissions** come from the authority API with the caller's token: the organization role's and the role's in this app. Each answer is kept for `cache-ttl` (60 seconds), never longer than the identity service's `maxAgeSeconds` or the token's expiry. So a session ended or a role taken away at the identity service is refused here within a minute. To act at once, call `evictRole`, `evictUser`, `evictSession` or `evictAll` on `EgradxClientAuthorities`.
+- **Permissions** come from the authority API with the caller's token: the organization role's and the role's in this app. Each answer is kept for `cache-ttl` (60 seconds), never longer than the identity service's `maxAgeSeconds` or the token's expiry. So a session ended or a role taken away at the identity service is refused here within a minute. To act at once, call `evictRole`, `evictUser`, `evictSession` or `evictAll` on `EgradxClientAuthorities` (Python: `evict_role` and so on).
 - **Answers:** 401 `NOT_AUTHENTICATED` without a token, 401 `SESSION_EXPIRED` when the identity service refuses it, 403 `ACCESS_DENIED`, and **503** with `Retry-After: 5` while the identity service can't be reached. A caller is never signed out by an outage, and never let in with permissions that couldn't be checked.
 - **API keys** (`egx_…`) are refused here. A service account gets a token at the identity service's `/egradx/auth/oauth/token` and calls the app service with that.
-- **Your own security chain:** with no `SecurityFilterChain` of yours, client mode's applies: `public-paths` are open (health and `/error`), everything else needs a signed-in caller. With your own chain, call `EgradxClientModeSecurity.apply(http)` in it, then add your rules.
-- **Registration** that fails is logged and the app starts anyway; set `registration.required: true` to stop start-up instead.
+- **Your own security chain (Java):** with no `SecurityFilterChain` of yours, client mode's applies: `public-paths` are open (health and `/error`), everything else needs a signed-in caller. With your own chain, call `EgradxClientModeSecurity.apply(http)` in it, then add your rules.
+- **Registration** that fails is logged and the app starts anyway; set `registration.required: true` (Node `required: true`, Python `required=True`) to stop start-up instead. The manifest may be a file, JSON text or an object (Node, Python).
 
-**A service that runs egradx-auth in-process** and is also one of the platform's apps sets `egradx.auth.app-key: omniserve` instead: callers' authorities then include their role's in that app.
+**A service that runs egradx-auth in-process** and is also one of the platform's apps sets `egradx.auth.app-key: omniserve` instead (Node `appKey: 'omniserve'`, Python `AuthOptions(app_key="omniserve")`): callers' authorities then include their role's in that app.
+
+## Platform services without egradx-auth
+
+A platform service that runs as its own process (an edge hub, an AI gateway, a document service beside the identity service) can use the SDK's modules with egradx-auth left out of the process, and its callers read through client mode (Java since 2026-12-24):
+
+- **egradx-auth-api** (`com.egradx:egradx-auth-api`, no dependencies) holds `EgradxAuthorityContributor`, `EgradxAuthorities`, `EgradxAuthenticatedPrincipal` and `EgradxProbeCallers`, in the same packages as before. A module that only declares authorities depends on it instead of egradx-auth.
+- Exclude `com.egradx:egradx-auth` from the modules that bring it, and turn client mode on. Then:
+  - [file storage](/docs/guides/files#without-egradx-auth) reads client mode's caller (profile photos are not offered);
+  - [live updates](/docs/guides/realtime) read client mode's caller with no resolver to write;
+  - the [probe hub](/docs/guides/probes) signs its own probe tokens.
+- `EgradxClientCaller.callerApp()` is the app a service account is [bound to](/docs/guides/service-accounts#the-calling-app), so a shared service can tell which app calls.
+
+```xml title="pom.xml"
+<dependency>
+  <groupId>com.egradx</groupId>
+  <artifactId>egradx-file-storage</artifactId>
+  <exclusions>
+    <exclusion><groupId>com.egradx</groupId><artifactId>egradx-auth</artifactId></exclusion>
+  </exclusions>
+</dependency>
+```
+
+In Node and Python there is nothing to exclude: leave `auth` out of the module that takes it (`createFiles`, `createProbeService`; Python `EgradxFiles(engine, None, …)`, `EgradxProbeService(engine, None, …)`), and fill the request context with client mode's caller as above.
 
 ## Configuration
 
@@ -118,10 +215,19 @@ Every key, with its environment variable: [configuration](/docs/reference/config
 
 - **No app widens another:** an organization role can't hold an app's permission, and an app role holds only its own app's.
 - **A session ended at the identity service** is refused by every app service within `cache-ttl`, at once with an eviction.
-- **Not yet:** client mode for WebFlux; egradx-redis relaying role and session changes to client-mode caches; app roles for service accounts; screens and hooks in the web packages; Node and Python.
+- **Not yet:** client mode for WebFlux; egradx-redis relaying role and session changes to client-mode caches (in Node and Python too: the evict calls exist for an application to call); app roles for service accounts; screens and hooks in the web packages.
+
+## Differences between languages
+
+- **Client mode's shape:** Java is settings (`egradx.security.client-mode.*`) and Spring Security; Node is `createClientMode(options)` with an `authenticate()` middleware, or `verifier` and `resolve` for egradx-express's `authenticate`; Python is `EgradxClientMode(...)` whose `authenticator` goes to `install_egradx` (and egradx-grpc), plus `EgradxClientModeGate` for the 503 answer.
+- **Public paths:** Node and Python have no default chain or public-path list; each route says whether it needs a caller (`requireAuthenticated()`, `Depends(require_authenticated)`).
+- **Timeouts:** Node's fetch has one timeout, so `connectTimeoutMs` and `readTimeoutMs` are added together; Python uses httpx's separate ones (`connect_timeout_seconds`, `read_timeout_seconds`). Durations are milliseconds in Node and seconds in Python.
+- **The manifest** for registration may be a file path in all three, and also an object (Node) or dict (Python) or JSON text.
+- **`/my/users/{userId}/app-roles`** in Node and Python need a session organization (`ORG_ACCESS_DENIED` without one), as their other `/my/` routes.
+- **Without egradx-auth** is a Maven exclusion in Java and an omitted `auth` argument in Node and Python.
 
 ## See also
 
 - [Recipe: register an app's roles](/docs/recipes/register-an-apps-roles) · [run an app service in client mode](/docs/recipes/run-an-app-service-in-client-mode)
 - [Authorization](/docs/guides/authorization) · [Service accounts](/docs/guides/service-accounts) · [Keys and the JWKS](/docs/guides/keys)
-- [HTTP reference](/docs/reference/http/auth)
+- [HTTP reference](/docs/reference/http/auth) · [Node: egradx-security](/docs/reference/node/egradx-security) · [Python: egradx-security](/docs/reference/python/egradx-security)

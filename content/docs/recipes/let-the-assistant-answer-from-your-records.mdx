@@ -1,15 +1,15 @@
 ---
 title: Let the assistant answer from your records
-description: Java and Node. Knowledge-base articles the assistant can quote — indexed per organization, kept current from events, retrieved only for people who may read each article, with a citation linking back to it.
+description: Java, Node and Python. Knowledge-base articles the assistant can quote — indexed per organization, kept current from events, retrieved only for people who may read each article, with a citation linking back to it.
 ---
 
 <Parity id="assistant.knowledge" />
 
-People ask the assistant "how do I reset a pump controller?" and the answer is in your knowledge-base articles. [Assistant knowledge](/docs/guides/assistant-knowledge) indexes them and gives the assistant the sections that fit, only from articles the person may open. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-assistant-knowledge` added 2026-12-24) and arrives with the next republish; Python follows later.
+People ask the assistant "how do I reset a pump controller?" and the answer is in your knowledge-base articles. [Assistant knowledge](/docs/guides/assistant-knowledge) indexes them and gives the assistant the sections that fit, only from articles the person may open. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-assistant-knowledge` and Python `egradx-assistant-knowledge` added 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -47,13 +47,28 @@ await knowledge.start();
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="main.py"
+await migrate_assistant(database_url)
+await migrate_knowledge(database_url)
+knowledge = create_knowledge(assistant, engine, auth=auth,
+                             embedding_provider="openai", embedding_model="text-embedding-3-small",
+                             embedding_dimensions=1536,          # leave out for full text only
+                             sources=[articles])
+events = EgradxEvents(engine, source="kb", handlers=[*knowledge.event_handlers])
+app.include_router(knowledge_routes(assistant, knowledge))
+# in the lifespan: await knowledge.start()
+```
+
+</Tab>
 </Languages>
 
 With pgvector on the database server, questions are also matched by meaning; without it, by words. The log says which at start.
 
 ## 2. Say where articles come from
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="ArticleKnowledge.java"
@@ -90,13 +105,34 @@ export const articles: EgradxKnowledgeSource = {
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="article_knowledge.py"
+class ArticleKnowledge:
+    kind = "record"
+    types = ("kb_article",)
+
+    async def load(self, org, type_, id_):
+        a = await repo.find(org, id_)
+        return a and EgradxKnowledgeDocument.of(a.title, a.markdown)
+
+    async def ids(self, org, type_):
+        return [str(i) for i in await repo.ids(org)]
+
+    def href(self, type_, id_):
+        return f"/kb/{id_}"
+
+articles = ArticleKnowledge()
+```
+
+</Tab>
 </Languages>
 
 Who may read an article is your access rule for `kb_article`: the gate asks `can("kb_article", id, "read")` for the person, live, on every turn. Answer `readable(type, ids)` yourself when your rule isn't an access policy.
 
 ## 3. Keep the index current
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="Articles.java"
@@ -133,6 +169,25 @@ export const remove = (article: Article) => egradxTransaction(prisma, async () =
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="articles.py"
+from egradx.assistant_knowledge import record_changed, record_deleted
+from egradx.core import egradx_transaction
+
+async def save(article):
+    async with egradx_transaction(engine):
+        saved = await repo.save(article)
+        await record_changed(events, str(saved.organization_id), "kb_article", str(saved.id))
+        return saved
+
+async def remove(article):
+    async with egradx_transaction(engine):
+        await repo.delete(article)
+        await record_deleted(events, str(article.organization_id), "kb_article", str(article.id))
+```
+
+</Tab>
 </Languages>
 
 The events go out after commit through the outbox; the module re-loads the article through your source. Articles already there are indexed at start, or on request:
@@ -149,5 +204,5 @@ The organization's administrator turns retrieval on in its assistant settings (`
 ## Rules
 
 - Never paste records into a prompt or a system message yourself: give the assistant a knowledge source, so every chunk passes the gate.
-- Publish `recordChanged` / `recordDeleted` in the record's transaction; never write the chunk table.
+- Publish `recordChanged` / `recordDeleted` (Python `record_changed` / `record_deleted`) in the record's transaction; never write the chunk table.
 - `href` is your own route and starts with `/`.

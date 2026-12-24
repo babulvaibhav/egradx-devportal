@@ -1,15 +1,15 @@
 ---
 title: Store and chart sensor readings
-description: Java and Node. Write a building's sensor readings in batches, chart a week of them in at most 500 points, show each point's current value, and backfill old readings — on TimescaleDB, or plain PostgreSQL on a laptop.
+description: Java, Node and Python. Write a building's sensor readings in batches, chart a week of them in at most 500 points, show each point's current value, and backfill old readings — on TimescaleDB, or plain PostgreSQL on a laptop.
 ---
 
 <Parity id="blocks.timeseries" />
 
-The facilities app receives temperature readings from air-handling units and needs a chart per point and a "now" column on the points list. [egradx-timeseries](/docs/guides/timeseries) keeps the readings and answers both. It is in the repository (Java added 2026-12-23, Node 2026-12-24) and arrives with the next republish; Python follows later.
+The facilities app receives temperature readings from air-handling units and needs a chart per point and a "now" column on the points list. [egradx-timeseries](/docs/guides/timeseries) keeps the readings and answers both. It is in the repository (Java added 2026-12-23, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -41,13 +41,28 @@ await start();
 ```
 
 </Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-timeseries
+```
+
+```python title="timeseries.py"
+from egradx.timeseries import create_timeseries
+
+setup = await create_timeseries(engine, engine_choice="auto")
+ts = setup.timeseries
+# in the lifespan: await setup.start(), and await setup.stop() on shutdown
+```
+
+</Tab>
 </Languages>
 
 On a server with TimescaleDB, ask the DBA to `CREATE EXTENSION timescaledb` in the application's database once, or set `create-extension: true` (Node `createExtension: true`) if the application's user may.
 
 ## 2. Write readings as they come
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="PointHistory.java"
@@ -79,13 +94,25 @@ export async function store(orgId: string, batch: Reading[]) {
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="point_history.py"
+from egradx.timeseries import EgradxPoint
+
+async def store(org_id: str, batch: list[Reading]) -> None:
+    r = await ts.write(org_id, [EgradxPoint.of(x.point_id, x.at, x.value) for x in batch])
+    if r.rejected > 0:
+        log.warning("%d readings skipped: %s", r.rejected, "; ".join(r.problems))
+```
+
+</Tab>
 </Languages>
 
-The point id is your own (the point's UUID). A bad reading is skipped, not the batch; the same batch sent twice stores each reading once. If your series have names rather than ids, use `EgradxSeries.id(orgId, "ahu-3/supply-temp")` (the same in Node).
+The point id is your own (the point's UUID). A bad reading is skipped, not the batch; the same batch sent twice stores each reading once. If your series have names rather than ids, use `EgradxSeries.id(orgId, "ahu-3/supply-temp")` (the same in Node and Python).
 
 ## 3. Chart a range
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="PointHistory.java"
@@ -120,6 +147,24 @@ api.get('/points/:id/chart', requireAuthority('facilities.point.read'), async (r
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="routes.py"
+import dataclasses
+
+from egradx.auth import current_caller
+from egradx.auth.fastapi import require_authority
+from egradx.timeseries import EgradxSeriesQuery
+
+@app.get("/points/{point_id}/chart", dependencies=[require_authority("facilities.point.read")])
+async def chart(point_id: str, start: str, end: str):
+    org_id = current_caller().organization_id
+    await points.require_visible(org_id, point_id)        # your own rule: may this person see this point?
+    rollup = await ts.rollup(org_id, EgradxSeriesQuery.range(point_id, start, end).max_points(500))
+    return [dataclasses.asdict(b) for b in rollup.series[point_id]]
+```
+
+</Tab>
 </Languages>
 
 - Each bucket has `start`, `avg`, `min`, `max`, `sum` and `count`; draw `avg` and shade `min` to `max`.
@@ -128,7 +173,7 @@ api.get('/points/:id/chart', requireAuthority('facilities.point.read'), async (r
 
 ## 4. The current value of each point
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="PointHistory.java"
@@ -145,13 +190,20 @@ const now = await ts.last(orgId, pointIds);   // a Map; a point that never repor
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="point_history.py"
+now = await ts.last(org_id, point_ids)   # a dict; a point that never reported is absent
+```
+
+</Tab>
 </Languages>
 
-The newest reading is found however old it is, so a sensor silent for a week still shows its last value; compare its `ts()` (Node: `ts`, Instant text) with now to mark it stale.
+The newest reading is found however old it is, so a sensor silent for a week still shows its last value; compare its `ts()` (Node and Python: `ts`, Instant text) with now to mark it stale.
 
 ## 5. Backfill old readings
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="Backfill.java"
@@ -168,12 +220,20 @@ await ts.refreshRollup('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z');
 ```
 
 </Tab>
+<Tab value="Python">
+
+```python title="backfill.py"
+await ts.write(org_id, old_points)                                 # any age; duplicates are ignored
+await ts.refresh_rollup("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")
+```
+
+</Tab>
 </Languages>
 
 Recompute the hourly buckets of the range you loaded, so charts over it read the new readings.
 
 ## Rules
 
-- Never keep readings in a table of your own: write them with `EgradxTimeseries.write` (Node `ts.write`), which skips bad points and ignores duplicates.
+- Never keep readings in a table of your own: write them with `EgradxTimeseries.write` (Node and Python `ts.write`), which skips bad points and ignores duplicates.
 - Always pass the caller's organization, and check which points the caller may see before you answer.
 - Chart with `maxPoints` or a bucket, never by loading every reading; `TIMESERIES_TOO_MANY_POINTS` means ask for less.

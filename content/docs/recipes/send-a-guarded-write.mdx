@@ -68,4 +68,5 @@ BACnet writes Null at the priority, so the schedule or the next priority takes o
 
 - Never write from a script of your own: only `command()` through the pack's `write-command`, with an envelope.
 - Keep your own guard (anti-short-cycle, rate of change, approvals) in the app; the probe's checks are the last line, not the only one.
+- `write-command` needs `bacnet.write` or `modbus.write` beside `bacnet` or `modbus` (2026-12-24): only probes whose pack provides the write side take it, and a probe with a pack built before then waits until its pack is updated. To make sure only your app's guarded path sends writes, add a [work check](/docs/guides/probe-work#checking-work-before-it-is-sent) that refuses work needing `bacnet.write` or `modbus.write` unless `fromApplication` (Python `from_application`).
 - Use a new `commandId` per command and the same one for its retries.

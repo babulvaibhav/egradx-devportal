@@ -96,7 +96,7 @@ new EgradxImportException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -1871,11 +1871,88 @@ egradx-file-storage's access request and policy shape (EgradxFileAccessPolicy), 
 
 ***
 
+### ImportFileCaller
+
+A caller as egradx-file-storage's service takes one: a person, or (with `system` set and no user) the application itself.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-authorities-2"></a> `authorities` | `ReadonlySet`\<`string`\> |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` |
+| <a id="property-system"></a> `system?` | `string` \| `null` |
+| <a id="property-userid-2"></a> `userId` | `string` \| `null` |
+
+***
+
 ### ImportFileServiceLike
 
 What the adapter needs of @babulvaibhav/egradx-file-storage's EgradxFileService (`files.service`).
 
 #### Methods
+
+##### promote()
+
+```ts
+promote(
+   caller, 
+   stagedId, 
+   attachedType?, 
+   attachedId?
+): Promise<{
+  id: string;
+}>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`ImportFileCaller`](#importfilecaller) |
+| `stagedId` | `string` |
+| `attachedType?` | `string` \| `null` |
+| `attachedId?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<\{
+  `id`: `string`;
+\}\>
+
+##### stage()
+
+```ts
+stage(
+   caller, 
+   upload, 
+   stage
+): Promise<{
+  id: string;
+}>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`ImportFileCaller`](#importfilecaller) |
+| `upload` | \{ `content`: `Readable`; `contentType`: `string`; `name`: `string`; `size`: `number`; \} |
+| `upload.content` | `Readable` |
+| `upload.contentType` | `string` |
+| `upload.name` | `string` |
+| `upload.size` | `number` |
+| `stage` | \{ `attachedId?`: `string` \| `null`; `attachedType?`: `string` \| `null`; `expectedSha256?`: `string` \| `null`; `purpose?`: `string` \| `null`; \} |
+| `stage.attachedId?` | `string` \| `null` |
+| `stage.attachedType?` | `string` \| `null` |
+| `stage.expectedSha256?` | `string` \| `null` |
+| `stage.purpose?` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<\{
+  `id`: `string`;
+\}\>
 
 ##### upload()
 
@@ -1895,12 +1972,9 @@ upload(
 
 | Parameter | Type |
 | ------ | ------ |
-| `caller` | \{ `authorities`: `ReadonlySet`\<`string`\>; `organizationId`: `string`; `userId`: `string`; \} |
-| `caller.authorities` | `ReadonlySet`\<`string`\> |
-| `caller.organizationId` | `string` |
-| `caller.userId?` | `string` |
-| `upload?` | \{ `content`: `Readable`; `contentType`: `string`; `name`: `string`; `size`: `number`; \} |
-| `upload.content?` | `Readable` |
+| `caller` | [`ImportFileCaller`](#importfilecaller) |
+| `upload` | \{ `content`: `Readable`; `contentType`: `string`; `name`: `string`; `size`: `number`; \} |
+| `upload.content` | `Readable` |
 | `upload.contentType?` | `string` |
 | `upload.name?` | `string` |
 | `upload.size?` | `number` |
@@ -2232,6 +2306,16 @@ The sweep's job name in egradx-scheduler.
 
 ***
 
+### IMPORT\_SYSTEM\_NAME
+
+```ts
+const IMPORT_SYSTEM_NAME: "egradx-import" = 'egradx-import';
+```
+
+The system name file storage records a service account's import files under. As Java's EgradxFileStorageImportFiles.SYSTEM_NAME.
+
+***
+
 ### importAuthorityContributor
 
 ```ts
@@ -2245,7 +2329,7 @@ organisation's Admin role. As Java's EgradxImportAuthorityContributor.
 
 | Name | Type |
 | ------ | ------ |
-| <a id="property-authorities-2"></a> `authorities` | `object`[] |
+| <a id="property-authorities-3"></a> `authorities` | `object`[] |
 | <a id="property-organizationadmin"></a> `organizationAdmin` | `string`[] |
 
 ***
@@ -2451,11 +2535,10 @@ Milliseconds from a number, an ISO-8601 duration (`P7D`, `PT5M`) or Spring's sim
 function fileStorageImportFiles(service): EgradxImportFiles;
 ```
 
-An import's files in egradx-file-storage (`files.service`), attached to `egradx_import` and the import's id: the
-upload, and the errors CSV once the import finished. As Java's EgradxFileStorageImportFiles, with two differences
-that the Node file storage imposes: it has no stage/promote, so the upload is stored at stage (joining the ambient
-transaction when there is one) and promote returns it; and it has no system caller, so a service account's import
-(null user id) keeps no file. Pair it with importFileAccessPolicy among file storage's `policies`.
+An import's files in egradx-file-storage (`files.service`), attached to `egradx_import` and the import's id: the upload
+staged before the import's transaction and promoted in it, the errors CSV once the import finished. A service
+account's import (no user id) keeps its files as file storage's system caller `egradx-import`. Pair it with
+importFileAccessPolicy among file storage's `policies`. As Java's EgradxFileStorageImportFiles.
 
 #### Parameters
 

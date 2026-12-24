@@ -879,7 +879,7 @@ Subscriptions, their secrets, the deliveries the offered event types make, and r
 rows.
 
 `is_replay`: whether the event being handled is a replay by egradx-events (Java's EgradxEventDispatcher.isReplay());
-the Python egradx-events has no replay yet, so the default answers False.
+default egradx-events' own `is_replay`.
 
 #### Constructor
 

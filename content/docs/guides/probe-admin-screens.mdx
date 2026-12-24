@@ -167,6 +167,38 @@ redis.connect(probe_work=probes.work, probe_live=probes.live)   # before start()
 
 Instances in different languages behind one Redis share live events too: the message is the same in every SDK. The recipe is [live status across instances](/docs/recipes/share-probe-live-status-across-instances); its [In OIM](/docs/recipes/share-probe-live-status-across-instances#in-oim) section shows the wiring in OIM's Java, Node and Python backends.
 
+### More broadcasters
+
+The slot above holds one broadcaster (Redis, or egradx-realtime). Anything else that wants every live event, such as a forwarder to your own event bus, adds itself **beside** it (all three languages since 2026-12-24, in the repository). Each added broadcaster gets every event; one that fails is logged and skipped, and the others still get the event.
+
+<Languages>
+<Tab value="Java">
+
+```java
+live.addBroadcaster(event -> forwarder.send(event));   // live: the EgradxProbeLive bean; removeBroadcaster(...) to stop
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+probes.live?.addBroadcaster({ publish: (event) => forwarder.send(event) });   // removeBroadcaster(...) to stop
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+class Forwarder:
+    async def publish(self, event: EgradxProbeLiveEvent) -> None:
+        await forwarder.send(event)
+
+probes.live.add_broadcaster(Forwarder())   # remove_broadcaster(...) to stop; probes.live is None when live is off
+```
+
+</Tab>
+</Languages>
+
 ## Live log lines from the probe
 
 While it is connected, the probe sends log lines to the hub as they happen, for the live log. They travel on the probe's own stream, like everything else.

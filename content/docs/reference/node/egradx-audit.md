@@ -16,7 +16,11 @@ The audit trail for Node, the counterpart of the Java `egradx-audit`, with the s
 | `auditor.search / find / timeline / countUpTo / stream` | Reading, newest first, by Java's cursors (base64url of `<micros>:<id>`), with the same filters. |
 | `auditor.purge()`, `startRetention()` | Retention per category or default (`7y`, `6m`, …). The table's trigger lets only the purge delete, and only rows older than its cutoff. |
 | `migrateAudit(databaseUrl)` | Applies `contracts/db/postgresql/audit` into `egradx_audit_schema_history`, the history table the Java library uses. |
-| `@babulvaibhav/egradx-audit/express`: `auditRoutes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`: `/egradx/audit/**` for one's own organization, `/egradx/audit/platform/**` across them, plus the CSV export. |
+| `@babulvaibhav/egradx-audit/express`: `auditRoutes(auditor)` | The endpoints of `contracts/openapi/audit.yaml`: `/egradx/audit/**` for one's own organization, `/egradx/audit/platform/**` across them, plus the CSV export, and `/chain/verify`, `/chain/anchors`, `/chain/key` when the chain is on. |
+| `createAuditor({ chain: { enabled: true, anchor: { privateKey, keyId } } })`, `auditor.chain`, `auditor.start()` | The hash chain of `contracts/audit/README.md`: each record linked into its organization's chain from the outbox, each chain's head signed (Ed25519) once a day, and `auditor.chain.verify(organizationId)` reporting the first break. Off by default. |
+| `createAuditor({ siem: { destinations: { name: { type: 'syslog' \| 'https' \| 'splunk-hec', … } } } })`, `auditor.siem` | SIEM export from the outbox with retries (nothing dropped), formats pinned by `contracts/test-vectors/audit-siem.json`. Secrets by `credential` through the `secrets` option (egradx-secrets). |
+| `npx egradx-audit-chain --url … --organization <uuid\|platform>` | Checks a chain against the database without the application, as Java's `EgradxAuditChainCli` (needs `pg`; password in `EGRADX_AUDIT_DB_PASSWORD`). |
+| `actionNames: { failOnInvalid }`, `auditor.checkActionNames()` | The start-up check of registered action names (`isValidAuditAction` in core): a bad one is logged as an error, or stops the start. |
 
 **Who is signed in** comes from the `actors` resolver, as in Java from `egradx-audit-auth`. Without one, records made in a request name no one and the endpoints answer 401. An actor with a `systemLabel` (a service account, or code run as a system caller) is recorded as a `SYSTEM` actor with that label and its `userId`, if it has one.
 
@@ -187,6 +191,36 @@ Starts an event for `action`, e.g. `auth.password.changed`.
 
 [`EgradxAuditEventBuilder`](/docs/reference/node/egradx-sdk#egradxauditeventbuilder)
 
+***
+
+### RawNumber
+
+A JSON number beyond a double's range, kept as its plain decimal digits.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new RawNumber(digits): RawNumber;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `digits` | `string` |
+
+###### Returns
+
+[`RawNumber`](#rawnumber)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-digits"></a> `digits` | `readonly` | `string` |
+
 ## Interfaces
 
 ### AuditActor
@@ -201,7 +235,7 @@ Who is signed in to the current request, and what they hold.
 | <a id="property-organizationid-2"></a> `organizationId` | `string` \| `null` | The organization the session acts in; null if none. |
 | <a id="property-systemlabel"></a> `systemLabel?` | `string` \| `null` | Not a person: a service account or code running as a system caller, recorded as a SYSTEM actor with this label (and userId, if it has one). Null or absent for a person. As Java's EgradxAuditActorResolver.Actor.systemLabel. |
 | <a id="property-userid-1"></a> `userId` | `string` \| `null` | Who: a person's id, or a service account's; null only for a system caller with no account (systemLabel set). |
-| <a id="property-via"></a> `via?` | `string` \| `null` | Through what the person acted, when a resolver knows it (contracts/assistant/audit-via.md): `assistant` or `assistant-job`, with its conversation or job as viaRef. Without it, the request's verified via (core's request context `auditVia`, put there only by egradx-assistant's call marker check) is used. As Java's EgradxAuditActorResolver.Actor.via. |
+| <a id="property-via"></a> `via?` | `string` \| `null` | Through what the person acted, when a resolver knows it (contracts/assistant/audit-via.md): `assistant`, `assistant-job` or `mcp`, with its conversation, job or MCP call as viaRef. Without it, the request's verified via (core's request context `auditVia`, put there only by egradx-assistant's call marker check) is used. As Java's EgradxAuditActorResolver.Actor.via. |
 | <a id="property-viaref"></a> `viaRef?` | `string` \| `null` | - |
 
 ***
@@ -228,6 +262,281 @@ currentActor():
   \| [`AuditActor`](#auditactor)
   \| `Promise`\<[`AuditActor`](#auditactor) \| `undefined`\>
   \| `undefined`
+
+***
+
+### AuditAnchor
+
+A signed digest of one chain's head (contracts/audit/README.md, section 3). As Java's EgradxAuditAnchor.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-algorithm"></a> `algorithm` | `string` | `Ed25519`, or `none` when no key is configured |
+| <a id="property-anchoredat"></a> `anchoredAt` | `string` | - |
+| <a id="property-chainhash"></a> `chainHash` | `string` | - |
+| <a id="property-day"></a> `day` | `string` | YYYY-MM-DD: the day that had ended when the head was signed |
+| <a id="property-id"></a> `id` | `string` | - |
+| <a id="property-keyid"></a> `keyId` | `string` \| `null` | - |
+| <a id="property-organizationid-3"></a> `organizationId` | `string` \| `null` | null for the chain of the records of no organization |
+| <a id="property-payload"></a> `payload` | `string` | - |
+| <a id="property-position"></a> `position` | `number` | - |
+| <a id="property-signature"></a> `signature` | `string` \| `null` | - |
+
+***
+
+### AuditAnchorSigner
+
+Signs anchors. The built-in one is Ed25519; an application may pass its own (a KMS or HSM signer, say).
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-algorithm-1"></a> `algorithm` | `readonly` | `string` | `Ed25519`. |
+| <a id="property-keyid-1"></a> `keyId` | `readonly` | `string` | - |
+
+#### Methods
+
+##### publicKey()
+
+```ts
+publicKey(): Buffer;
+```
+
+The public key that verifies `sign`, X.509 SubjectPublicKeyInfo DER.
+
+###### Returns
+
+`Buffer`
+
+##### sign()
+
+```ts
+sign(payload): 
+  | Buffer<ArrayBufferLike>
+| Promise<Buffer<ArrayBufferLike>>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `payload` | `Buffer` |
+
+###### Returns
+
+  \| `Buffer`\<`ArrayBufferLike`\>
+  \| `Promise`\<`Buffer`\<`ArrayBufferLike`\>\>
+
+***
+
+### AuditChain
+
+The hash chain of the audit trail: linking, anchors, the check and the signing key.
+
+#### Methods
+
+##### anchor()
+
+```ts
+anchor(day): Promise<AuditAnchor[]>;
+```
+
+Anchors, for `day` (YYYY-MM-DD), every chain that started before that day ended and has no anchor for it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `day` | `string` |
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### anchorDue()
+
+```ts
+anchorDue(): Promise<AuditAnchor[]>;
+```
+
+Anchors every chain for the day that ended most recently, if not done yet.
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### anchors()
+
+```ts
+anchors(
+   organizationId, 
+   from?, 
+   to?, 
+   limit?
+): Promise<AuditAnchor[]>;
+```
+
+A chain's anchors, newest first; `from`/`to` inclusive days.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `from?` | `string` \| `null` |
+| `to?` | `string` \| `null` |
+| `limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`AuditAnchor`](#auditanchor)[]\>
+
+##### chainPending()
+
+```ts
+chainPending(): Promise<number>;
+```
+
+Links everything queued now; returns how many records were linked.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### heads()
+
+```ts
+heads(): Promise<Map<string, {
+  chainHash: string;
+  position: number;
+  startedAt: Date;
+}>>;
+```
+
+Each chain's head, by chain key.
+
+###### Returns
+
+`Promise`\<`Map`\<`string`, \{
+  `chainHash`: `string`;
+  `position`: `number`;
+  `startedAt`: `Date`;
+\}\>\>
+
+##### signer()
+
+```ts
+signer(): Promise<AuditAnchorSigner | undefined>;
+```
+
+The current signer, or undefined when anchors are unsigned.
+
+###### Returns
+
+`Promise`\<[`AuditAnchorSigner`](#auditanchorsigner) \| `undefined`\>
+
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts linking and anchoring on this instance (unless `worker` is false); returns a function that stops it.
+
+###### Returns
+
+() => `void`
+
+##### verify()
+
+```ts
+verify(
+   organizationId, 
+   fromPosition?, 
+   limit?
+): Promise<AuditChainReport>;
+```
+
+Checks a chain from `fromPosition` (1: the start) for at most `limit` links (0: the maximum).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `fromPosition?` | `number` |
+| `limit?` | `number` |
+
+###### Returns
+
+`Promise`\<[`AuditChainReport`](#auditchainreport)\>
+
+***
+
+### AuditChainBreak
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-eventid"></a> `eventId` | `string` \| `null` | - |
+| <a id="property-kind"></a> `kind` | [`AuditChainBreakKind`](#auditchainbreakkind) | - |
+| <a id="property-message"></a> `message` | `string` | - |
+| <a id="property-position-1"></a> `position` | `number` | the link where it shows; for RECORD_UNCHAINED, 0 |
+
+***
+
+### AuditChainOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-anchor"></a> `anchor?` | `object` | - |
+| `anchor.checkIntervalMs?` | `number` | How often to look for chains whose anchor for the day that ended is missing. Default 10 minutes. |
+| `anchor.credential?` | `string` | Or: the name of a platform credential (the `secrets` option) holding the key as `privateKey`. |
+| `anchor.enabled?` | `boolean` | Off: no anchors. Default true. |
+| `anchor.keyId?` | `string` | Names the key in each anchor. Default `default`. |
+| `anchor.privateKey?` | `string` | The Ed25519 private key (PKCS#8 PEM or bare base64), usually from EGRADX_AUDIT_ANCHOR_KEY. Unset: unsigned. |
+| `anchor.publicKeys?` | `Record`\<`string`, `string`\> | Public keys (X.509 PEM) of earlier signing keys, by key id, to verify older anchors. |
+| `anchor.signer?` | [`AuditAnchorSigner`](#auditanchorsigner) | An application's own signer (a KMS, say); wins over the key. |
+| `anchor.verify?` | `boolean` | After anchoring a chain, check its links since the previous anchor. Default true. |
+| `anchor.zone?` | `string` | The day an anchor is for ends at midnight here (an IANA zone). Default UTC. |
+| <a id="property-batchsize"></a> `batchSize?` | `number` | Records linked per transaction. Default 500. |
+| <a id="property-enabled"></a> `enabled?` | `boolean` | On: records stored from now on are chained; earlier ones are not. Default false. |
+| <a id="property-intervalms"></a> `intervalMs?` | `number` | How often stored records are linked into their chain. Default 2000 ms. |
+| <a id="property-verify"></a> `verify?` | `object` | - |
+| `verify.maxLinks?` | `number` | Links checked in one call. Default 100000. |
+| <a id="property-worker"></a> `worker?` | `boolean` | Off on this instance: another instance links and anchors. Records are still queued for it. Default true. |
+
+***
+
+### AuditChainReport
+
+What a check of one chain found. As Java's EgradxAuditChainReport (the same JSON).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-anchorschecked"></a> `anchorsChecked` | `number` |
+| <a id="property-checkedlinks"></a> `checkedLinks` | `number` |
+| <a id="property-complete"></a> `complete` | `boolean` |
+| <a id="property-firstbreak"></a> `firstBreak` | [`AuditChainBreak`](#auditchainbreak) \| `null` |
+| <a id="property-fromposition"></a> `fromPosition` | `number` |
+| <a id="property-headhash"></a> `headHash` | `string` |
+| <a id="property-headposition"></a> `headPosition` | `number` |
+| <a id="property-lastposition"></a> `lastPosition` | `number` |
+| <a id="property-nextposition"></a> `nextPosition` | `number` \| `null` |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` |
+| <a id="property-purgedrecords"></a> `purgedRecords` | `number` |
+| <a id="property-status"></a> `status` | `"INTACT"` \| `"BROKEN"` \| `"EMPTY"` |
+| <a id="property-unchainedrecords"></a> `unchainedRecords` | `number` |
+| <a id="property-verifiedat"></a> `verifiedAt` | `string` |
+| <a id="property-warnings"></a> `warnings` | `string`[] |
 
 ***
 
@@ -281,10 +590,12 @@ userNames(ids):
 
 #### Properties
 
-| Property | Modifier | Type |
-| ------ | ------ | ------ |
-| <a id="property-actors"></a> `actors` | `readonly` | [`AuditActorResolver`](#auditactorresolver) \| `undefined` |
-| <a id="property-exportmaxrows"></a> `exportMaxRows` | `readonly` | `number` |
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-actors"></a> `actors` | `readonly` | [`AuditActorResolver`](#auditactorresolver) \| `undefined` | - |
+| <a id="property-chain"></a> `chain` | `readonly` | [`AuditChain`](#auditchain) \| `undefined` | The hash chain, when `chain.enabled`; undefined otherwise. |
+| <a id="property-exportmaxrows"></a> `exportMaxRows` | `readonly` | `number` | - |
+| <a id="property-siem"></a> `siem` | `readonly` | [`AuditSiemExporter`](#auditsiemexporter) \| `undefined` | The SIEM export, when a destination is configured; undefined otherwise. |
 
 #### Methods
 
@@ -299,6 +610,19 @@ Every action registered: this library's, other libraries', and the application's
 ###### Returns
 
 [`EgradxAuditActionDefinition`](/docs/reference/node/egradx-sdk#egradxauditactiondefinition)[]
+
+##### checkActionNames()
+
+```ts
+checkActionNames(): string[];
+```
+
+Checks every registered action name now (as createAuditor did at start): call it once every library is set up. A bad
+one is logged as an error, or throws with `actionNames.failOnInvalid`. Returns the problems.
+
+###### Returns
+
+`string`[]
 
 ##### close()
 
@@ -435,6 +759,18 @@ search(
 
 `Promise`\<[`AuditPage`](#auditpage)\>
 
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts the chain's linking and anchoring and the SIEM export on this instance; returns a function that stops them.
+
+###### Returns
+
+() => `void`
+
 ##### startRetention()
 
 ```ts
@@ -530,12 +866,16 @@ of its records only once it commits.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-actionnames"></a> `actionNames?` | `object` | The start-up check of the registered action names: one an event would refuse is logged as an error, or, with `failOnInvalid`, createAuditor throws. As Java's egradx.audit.actions.fail-on-invalid (default false). |
+| `actionNames.failOnInvalid?` | `boolean` | - |
 | <a id="property-actions"></a> `actions?` | [`EgradxAuditActionDefinition`](/docs/reference/node/egradx-sdk#egradxauditactiondefinition)[] | Actions the application records, for audit screens. Libraries register theirs themselves. |
 | <a id="property-actors-1"></a> `actors?` | [`AuditActorResolver`](#auditactorresolver) | - |
+| <a id="property-appname"></a> `appName?` | `string` | The syslog APP-NAME and HEC source of destinations that set none (Java: spring.application.name). Default `egradx`. |
 | <a id="property-capture"></a> `capture?` | `object` | - |
 | `capture.clientAddress?` | `boolean` | - |
 | `capture.userAgent?` | `boolean` | - |
 | `capture.userAgentMaxLength?` | `number` | - |
+| <a id="property-chain-1"></a> `chain?` | [`AuditChainOptions`](#auditchainoptions) | Tamper evidence: every record linked into a hash chain per organization, each chain's head signed once a day (contracts/audit/README.md). Off by default. As Java's egradx.audit.chain.*. |
 | <a id="property-export"></a> `export?` | `object` | - |
 | `export.maxRows?` | `number` | - |
 | <a id="property-log"></a> `log?` | `object` | - |
@@ -559,6 +899,8 @@ of its records only once it commits.
 | `retention.defaultPeriod?` | `string` | Every category without its own period, e.g. `7y`; unset: keep for ever. |
 | `retention.enabled?` | `boolean` | - |
 | `retention.intervalMs?` | `number` | - |
+| <a id="property-secrets"></a> `secrets?` | [`AuditSecrets`](#auditsecrets) | Reads a named platform credential (egradx-secrets) for a SIEM destination's `credential` or the anchor key's. |
+| <a id="property-siem-1"></a> `siem?` | [`AuditSiemOptions`](#auditsiemoptions) | Export of every record to SIEMs, from the outbox with retries. Nothing is sent without a destination. As Java's egradx.audit.siem.*. |
 | <a id="property-sinks"></a> `sinks?` | [`AuditSink`](#auditsink)[] | - |
 | <a id="property-storepublishedevents"></a> `storePublishedEvents?` | `boolean` | Store events other libraries publish (publishAuditEvent). Default true. |
 | <a id="property-throttle"></a> `throttle?` | `object` | - |
@@ -596,13 +938,13 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-entityid-1"></a> `entityId?` | `string` | - |
 | <a id="property-entitytype-1"></a> `entityType?` | `string` | - |
 | <a id="property-from"></a> `from?` | `Date` | Inclusive. |
-| <a id="property-organizationid-3"></a> `organizationId?` | `string` \| `null` | Required unless `platform`; with `platform`, narrows to one organization. |
+| <a id="property-organizationid-5"></a> `organizationId?` | `string` \| `null` | Required unless `platform`; with `platform`, narrows to one organization. |
 | <a id="property-outcomes"></a> `outcomes?` | [`EgradxAuditOutcome`](/docs/reference/node/egradx-sdk#egradxauditoutcome)[] | - |
 | <a id="property-platform"></a> `platform?` | `boolean` | - |
 | <a id="property-platformonly"></a> `platformOnly?` | `boolean` | With `platform`: only records that belong to no organization. |
 | <a id="property-text"></a> `text?` | `string` | A fragment of the entity's or actor's label, the entity id, or the action. |
 | <a id="property-to"></a> `to?` | `Date` | Exclusive. |
-| <a id="property-vias"></a> `vias?` | `string`[] | Through what: `assistant`, `assistant-job`, or `none` for direct actions (contracts/assistant/audit-via.md). |
+| <a id="property-vias"></a> `vias?` | `string`[] | Through what: `assistant`, `assistant-job`, `mcp`, or `none` for direct actions (contracts/assistant/audit-via.md). |
 
 ***
 
@@ -631,9 +973,9 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | `entity.id` | `string` \| `null` | - |
 | `entity.label` | `string` \| `null` | - |
 | `entity.type` | `string` \| `null` | - |
-| <a id="property-id"></a> `id` | `string` | - |
+| <a id="property-id-1"></a> `id` | `string` | - |
 | <a id="property-occurredat-1"></a> `occurredAt` | `string` | - |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` \| `null` | - |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-organizationname"></a> `organizationName` | `string` \| `null` | - |
 | <a id="property-outcome-1"></a> `outcome` | [`EgradxAuditOutcome`](/docs/reference/node/egradx-sdk#egradxauditoutcome) | - |
 | <a id="property-reason-1"></a> `reason` | `string` \| `null` | - |
@@ -642,6 +984,122 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-seq"></a> `seq` | `number` | - |
 | <a id="property-traceid"></a> `traceId` | `string` \| `null` | - |
 | <a id="property-useragent"></a> `userAgent` | `string` \| `null` | - |
+
+***
+
+### AuditSiemDestinationOptions
+
+One SIEM: syslog (RFC 5424 over TCP or TLS), HTTPS JSON, or Splunk HTTP Event Collector. As Java's Destination properties.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-appname-1"></a> `appName?` | `string` | Syslog APP-NAME, and the HEC source; default: the auditor's appName option, else `egradx`. |
+| <a id="property-batchsize-1"></a> `batchSize?` | `number` | Records per request (HTTPS, HEC) or per connection (syslog). Default 100. |
+| <a id="property-categories-1"></a> `categories?` | `string`[] | Only these categories; empty: all. |
+| <a id="property-credential"></a> `credential?` | `string` | A platform credential (the `secrets` option): `token` for Splunk, `header.<Name>` entries for HTTPS. Wins over the values above. |
+| <a id="property-enabled-1"></a> `enabled?` | `boolean` | Off: records are no longer queued for it (those already queued wait). Default true. |
+| <a id="property-facility"></a> `facility?` | `number` | Syslog facility; 13 ("log audit") by default. |
+| <a id="property-headers"></a> `headers?` | `Record`\<`string`, `string`\> | HTTPS: headers sent with every request. |
+| <a id="property-host"></a> `host?` | `string` | Syslog: the collector's host and port (default 6514). |
+| <a id="property-hostname"></a> `hostname?` | `string` | Syslog HOSTNAME and the HEC host; default: this machine's name. |
+| <a id="property-includeplatform"></a> `includePlatform?` | `boolean` | Also the records of no organization. Default true. |
+| <a id="property-index"></a> `index?` | `string` | Splunk: index (unset: the token's default) and sourcetype (default egradx:audit). |
+| <a id="property-organizations"></a> `organizations?` | `string`[] | Only these organizations' records; empty: every organization's. |
+| <a id="property-port"></a> `port?` | `number` | - |
+| <a id="property-retrydelaysms"></a> `retryDelaysMs?` | `number`[] | Waits before each retry, in ms; the last repeats. Default 5s, 30s, 2m, 10m, 30m, 1h. |
+| <a id="property-sourcetype"></a> `sourcetype?` | `string` | - |
+| <a id="property-timeoutms"></a> `timeoutMs?` | `number` | Connect and send timeout. Default 10000 ms. |
+| <a id="property-tls"></a> `tls?` | `boolean` | Syslog: TLS (RFC 5425), the default; false for plain TCP (RFC 6587) inside a trusted network. |
+| <a id="property-token"></a> `token?` | `string` | Splunk HEC token; usually from SPLUNK_HEC_TOKEN. Or keep it in `credential`. |
+| <a id="property-transport"></a> `transport?` | [`AuditSiemTransport`](#auditsiemtransport) | A transport of the application's own (tests, or another protocol); wins over `type`. |
+| <a id="property-type-1"></a> `type` | `"syslog"` \| `"https"` \| `"splunk-hec"` | - |
+| <a id="property-url"></a> `url?` | `string` | HTTPS: where records are POSTed. Splunk HEC: the collector's base URL, e.g. https://splunk:8088. |
+
+***
+
+### AuditSiemExporter
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-destinations"></a> `destinations` | `readonly` | readonly `string`[] |
+
+#### Methods
+
+##### resume()
+
+```ts
+resume(name): void;
+```
+
+Forgets a pause, so that the next call tries at once.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`void`
+
+##### sendDue()
+
+```ts
+sendDue(): Promise<number>;
+```
+
+Sends what is due for every destination that is not paused; returns records accepted.
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### sendDueTo()
+
+```ts
+sendDueTo(name): Promise<number>;
+```
+
+Sends what is due for one destination; 0 while it is paused after a failure.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<`number`\>
+
+##### start()
+
+```ts
+start(): () => void;
+```
+
+Starts sending on this instance (unless `worker` is false); returns a function that stops it.
+
+###### Returns
+
+() => `void`
+
+***
+
+### AuditSiemOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-destinations-1"></a> `destinations?` | `Record`\<`string`, [`AuditSiemDestinationOptions`](#auditsiemdestinationoptions)\> | By name: lower-case letters, digits and `-`, at most 64 characters. |
+| <a id="property-pollintervalms"></a> `pollIntervalMs?` | `number` | How often each destination looks for records to send. Default 2000 ms. |
+| <a id="property-worker-1"></a> `worker?` | `boolean` | Off on this instance: another instance sends. Records are still queued for it. Default true. |
 
 ***
 
@@ -793,7 +1251,106 @@ $queryRawUnsafe<T>(query, ...values): Promise<T>;
 
 `Promise`\<`T`\>
 
+***
+
+### StoredAuditRecord
+
+A stored record, by canonical field name, as read back from the database (times with six fractional digits).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-action-2"></a> `action` | `string` |
+| <a id="property-actorid"></a> `actorId` | `string` \| `null` |
+| <a id="property-actorlabel"></a> `actorLabel` | `string` \| `null` |
+| <a id="property-actororganizationid"></a> `actorOrganizationId` | `string` \| `null` |
+| <a id="property-actortype"></a> `actorType` | `string` |
+| <a id="property-actorvia"></a> `actorVia` | `string` \| `null` |
+| <a id="property-actorviaref"></a> `actorViaRef` | `string` \| `null` |
+| <a id="property-after-2"></a> `after` | `unknown` |
+| <a id="property-before-2"></a> `before` | `unknown` |
+| <a id="property-category-2"></a> `category` | `string` |
+| <a id="property-changedfields-1"></a> `changedFields` | `string`[] \| `null` |
+| <a id="property-clientaddress-1"></a> `clientAddress` | `string` \| `null` |
+| <a id="property-details-2"></a> `details` | `unknown` |
+| <a id="property-entityid-2"></a> `entityId` | `string` \| `null` |
+| <a id="property-entitylabel-1"></a> `entityLabel` | `string` \| `null` |
+| <a id="property-entitytype-2"></a> `entityType` | `string` \| `null` |
+| <a id="property-id-2"></a> `id` | `string` |
+| <a id="property-occurredat-2"></a> `occurredAt` | `string` |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` |
+| <a id="property-outcome-2"></a> `outcome` | `string` |
+| <a id="property-reason-2"></a> `reason` | `string` \| `null` |
+| <a id="property-recordedat-1"></a> `recordedAt` | `string` |
+| <a id="property-requestid-1"></a> `requestId` | `string` \| `null` |
+| <a id="property-seq-1"></a> `seq` | `number` |
+| <a id="property-traceid-1"></a> `traceId` | `string` \| `null` |
+| <a id="property-useragent-1"></a> `userAgent` | `string` \| `null` |
+
 ## Type Aliases
+
+### AuditChainBreakKind
+
+```ts
+type AuditChainBreakKind = 
+  | "LINK_MISSING"
+  | "LINK_ALTERED"
+  | "RECORD_ALTERED"
+  | "RECORD_MISSING"
+  | "HEAD_MISMATCH"
+  | "ANCHOR_MISMATCH"
+  | "ANCHOR_SIGNATURE_INVALID"
+  | "CHAIN_TRUNCATED"
+  | "RECORD_UNCHAINED";
+```
+
+***
+
+### AuditSecrets
+
+```ts
+type AuditSecrets = (name) => 
+  | Record<string, string>
+  | undefined
+| Promise<Record<string, string> | undefined>;
+```
+
+Reads a named platform credential (egradx-secrets): `{ entry: value }`, or undefined if there is none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+
+#### Returns
+
+  \| `Record`\<`string`, `string`\>
+  \| `undefined`
+  \| `Promise`\<`Record`\<`string`, `string`\> \| `undefined`\>
+
+***
+
+### AuditSiemTransport
+
+```ts
+type AuditSiemTransport = (records) => Promise<void>;
+```
+
+Sends a batch of records to one SIEM; rejects if it was not accepted, and the whole batch is retried.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `records` | [`StoredAuditRecord`](#storedauditrecord)[] |
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
 
 ### AuditSink
 
@@ -835,6 +1392,24 @@ The vias the audit contract allows (contracts/assistant/audit-via.md). As Java's
 
 ***
 
+### CANONICAL\_VERSION
+
+```ts
+const CANONICAL_VERSION: 1 = 1;
+```
+
+Bumped only if the canonical form changes; written into every canonical record.
+
+***
+
+### DEFAULT\_RETRY\_DELAYS\_MS
+
+```ts
+const DEFAULT_RETRY_DELAYS_MS: number[];
+```
+
+***
+
 ### EgradxAuditActions
 
 ```ts
@@ -867,7 +1442,95 @@ The authorities the audit endpoints check (Java: EgradxAuditAuthorities).
 | <a id="property-platform_read"></a> `PLATFORM_READ` | `"egradx.audit.platform.read"` | `'egradx.audit.platform.read'` | Read every organization's trail, and the records of none. Only ever held in the platform organization. |
 | <a id="property-read"></a> `READ` | `"egradx.audit.read"` | `'egradx.audit.read'` | Read the audit trail of one's own organization. |
 
+***
+
+### EgradxAuditChainActions
+
+```ts
+const EgradxAuditChainActions: object;
+```
+
+What the hash chain records about itself; registered only when the chain is on. As Java's EgradxAuditChainActions.
+
+#### Type Declaration
+
+| Name | Type | Default value | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-anchored"></a> `ANCHORED` | `"audit.chain.anchored"` | `'audit.chain.anchored'` | A chain's head was signed for the day that ended; details: day, position, chainHash, algorithm, keyId. |
+| <a id="property-broken"></a> `BROKEN` | `"audit.chain.broken"` | `'audit.chain.broken'` | The daily check after anchoring found a break; details: the first break. |
+| <a id="property-verified"></a> `VERIFIED` | `"audit.chain.verified"` | `'audit.chain.verified'` | Someone checked a chain; details: status, checked links, the first break if any. |
+
+***
+
+### GENESIS
+
+```ts
+const GENESIS: string;
+```
+
+The previous hash of a chain's first link.
+
+***
+
+### PLATFORM\_CHAIN
+
+```ts
+const PLATFORM_CHAIN: "00000000-0000-0000-0000-000000000000" = '00000000-0000-0000-0000-000000000000';
+```
+
+The chain of the records that belong to no organization.
+
+***
+
+### SD\_ID
+
+```ts
+const SD_ID: "egradx@32473" = 'egradx@32473';
+```
+
+The structured-data id of the syslog SD-ELEMENT. 32473 is the example enterprise number of RFC 5612.
+
+***
+
+### UNSIGNED
+
+```ts
+const UNSIGNED: "none" = 'none';
+```
+
 ## Functions
+
+### anchorPayload()
+
+```ts
+function anchorPayload(
+   chainKey, 
+   day, 
+   position, 
+   chainHash, 
+   anchoredAt, 
+   keyId
+): string;
+```
+
+The canonical JSON an anchor signs; `keyId` left out when null. `anchoredAt` is a canonical time.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `chainKey` | `string` |
+| `day` | `string` |
+| `position` | `number` |
+| `chainHash` | `string` |
+| `anchoredAt` | `string` |
+| `keyId` | `string` \| `null` |
+
+#### Returns
+
+`string`
+
+***
 
 ### auditLicenseCatalog()
 
@@ -878,6 +1541,135 @@ function auditLicenseCatalog(): EgradxLicenseCatalog;
 #### Returns
 
 [`EgradxLicenseCatalog`](/docs/reference/node/egradx-sdk#egradxlicensecatalog)
+
+***
+
+### canonicalFields()
+
+```ts
+function canonicalFields(record): Record<string, unknown>;
+```
+
+The record's canonical fields; nulls left out, seq not included.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>
+
+***
+
+### canonicalJson()
+
+```ts
+function canonicalJson(value): string;
+```
+
+Any JSON value as canonical JSON.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `unknown` |
+
+#### Returns
+
+`string`
+
+***
+
+### canonicalRecord()
+
+```ts
+function canonicalRecord(record): string;
+```
+
+The record's canonical text.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
+### canonicalTime()
+
+```ts
+function canonicalTime(micros): string;
+```
+
+Microseconds since the epoch as the canonical form writes a time: UTC, exactly six fractional digits.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `micros` | `bigint` |
+
+#### Returns
+
+`string`
+
+***
+
+### chainHash()
+
+```ts
+function chainHash(previousHash, recordHashHex): string;
+```
+
+SHA-256 of the previous chain hash's bytes followed by the record hash's bytes, as hex.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `previousHash` | `string` |
+| `recordHashHex` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### checkAuditActionNames()
+
+```ts
+function checkAuditActionNames(
+   definitions, 
+   fail, 
+   log?
+): string[];
+```
+
+Logs (or, with `fail`, throws) the declared actions an event would refuse. As Java's
+EgradxAuditAutoConfiguration.checkActionNames.
+
+#### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `definitions` | \| readonly [`EgradxAuditActionDefinition`](/docs/reference/node/egradx-sdk#egradxauditactiondefinition) & `object`[] \| `undefined` | `undefined` |
+| `fail` | `boolean` | `undefined` |
+| `log` | \{ `error`: `void`; \} | `console` |
+| `log.error` | `undefined` |
+
+#### Returns
+
+`string`[]
 
 ***
 
@@ -899,6 +1691,137 @@ function createAuditor(options): Auditor;
 
 ***
 
+### ed25519PublicKey()
+
+```ts
+function ed25519PublicKey(pem): KeyObject;
+```
+
+An Ed25519 public key, X.509 SubjectPublicKeyInfo, PEM or bare base64 (or DER bytes).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pem` | `string` \| `Buffer`\<`ArrayBufferLike`\> |
+
+#### Returns
+
+`KeyObject`
+
+***
+
+### ed25519Signer()
+
+```ts
+function ed25519Signer(privateKeyPem, keyId): AuditAnchorSigner;
+```
+
+An Ed25519 signer from a PKCS#8 private key, PEM (`-----BEGIN PRIVATE KEY-----`) or bare base64.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `privateKeyPem` | `string` |
+| `keyId` | `string` |
+
+#### Returns
+
+[`AuditAnchorSigner`](#auditanchorsigner)
+
+***
+
+### exportedJson()
+
+```ts
+function exportedJson(record): string;
+```
+
+The exported record as canonical JSON.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
+### frame()
+
+```ts
+function frame(message): Buffer;
+```
+
+RFC 6587 octet counting: the length in bytes, a space, the message.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `Buffer` |
+
+#### Returns
+
+`Buffer`
+
+***
+
+### hecEvent()
+
+```ts
+function hecEvent(
+   record, 
+   host, 
+   source, 
+   sourcetype, 
+   index
+): string;
+```
+
+Splunk HEC: one event object; `time` in epoch seconds with milliseconds, `index` left out when unset.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+| `host` | `string` |
+| `source` | `string` |
+| `sourcetype` | `string` |
+| `index` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string`
+
+***
+
+### httpsBody()
+
+```ts
+function httpsBody(records): string;
+```
+
+HTTPS: a JSON array of exported records.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `records` | readonly [`StoredAuditRecord`](#storedauditrecord)[] |
+
+#### Returns
+
+`string`
+
+***
+
 ### migrateAudit()
 
 ```ts
@@ -917,6 +1840,47 @@ Applies egradx-audit's migrations, into the history table the Java library uses.
 #### Returns
 
 `Promise`\<[`MigrateResult`](/docs/reference/node/egradx-sdk#migrateresult)\>
+
+***
+
+### parseStoredJson()
+
+```ts
+function parseStoredJson(text): unknown;
+```
+
+Stored JSON text, parsed so that a number beyond a double's range keeps its exact digits (a RawNumber), as Java reads
+it into a BigDecimal. Others are doubles, as RFC 8785 wants them.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` \| `null` |
+
+#### Returns
+
+`unknown`
+
+***
+
+### publicKeyPem()
+
+```ts
+function publicKeyPem(spki): string;
+```
+
+The public key as PEM.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `spki` | `Buffer` |
+
+#### Returns
+
+`string`
 
 ***
 
@@ -943,6 +1907,26 @@ made in, so a success commits with it.
 
 ***
 
+### recordHash()
+
+```ts
+function recordHash(record): string;
+```
+
+SHA-256 of the record's canonical UTF-8 bytes, as hex.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+
+#### Returns
+
+`string`
+
+***
+
 ### registerAuditActions()
 
 ```ts
@@ -960,3 +1944,78 @@ Describes actions a library records, for audit screens. Libraries call this once
 #### Returns
 
 `void`
+
+***
+
+### retryDelay()
+
+```ts
+function retryDelay(delaysMs, attempts): number;
+```
+
+The wait before attempt `attempts + 1`, in ms: the delays in turn, then the last for ever.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `delaysMs` | readonly `number`[] |
+| `attempts` | `number` |
+
+#### Returns
+
+`number`
+
+***
+
+### syslogMessage()
+
+```ts
+function syslogMessage(
+   record, 
+   facility, 
+   hostname, 
+   appName
+): Buffer;
+```
+
+One RFC 5424 message: `<PRI>1 TIMESTAMP HOSTNAME APP-NAME - MSGID [egradx@32473 ...] BOM+JSON`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `record` | [`StoredAuditRecord`](#storedauditrecord) |
+| `facility` | `number` |
+| `hostname` | `string` |
+| `appName` | `string` |
+
+#### Returns
+
+`Buffer`
+
+***
+
+### verifyAnchorSignature()
+
+```ts
+function verifyAnchorSignature(
+   key, 
+   payload, 
+   signature
+): boolean;
+```
+
+Whether `signature` is a valid Ed25519 signature of `payload`.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `key` | `KeyObject` |
+| `payload` | `Buffer` |
+| `signature` | `Buffer` |
+
+#### Returns
+
+`boolean`

@@ -667,6 +667,56 @@ def mdc_values() -> Mapping[str, str]
 
 The current logging context's values: requestId, and whatever else the work put there.
 
+### `metric_catalog`
+
+```python
+def metric_catalog() -> dict[str, Any]
+```
+
+The registry of names (metrics.json), parsed: `metrics` (name, type, module, tags, prometheus, labels,
+description), `slos`, `sloWindows` and `recordingRules`.
+
+### `operations_dir`
+
+```python
+def operations_dir() -> Path
+```
+
+Where the files are: `operations/` in the installed package, else contracts/observability in this repository.
+
+### `operations_files`
+
+```python
+def operations_files() -> dict[str, str]
+```
+
+Every file's text, by relative path, in a stable order.
+
+### `operations_paths`
+
+```python
+def operations_paths() -> list[str]
+```
+
+The files' relative paths, with forward slashes: metrics.json, grafana/egradx-*.json, prometheus/*.yaml.
+
+### `operations_resource`
+
+```python
+def operations_resource(path: str) -> str
+```
+
+One file's text, by its relative path (`grafana/egradx-auth.json`).
+
+### `write_operations`
+
+```python
+def write_operations(directory: str | Path) -> list[Path]
+```
+
+Writes every file under `directory` (grafana/ and prometheus/ inside it), for Grafana provisioning and
+Prometheus' rule_files.
+
 ## Constants
 
 | Name | Value |

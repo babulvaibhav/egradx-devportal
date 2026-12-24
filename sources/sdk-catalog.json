@@ -213,7 +213,8 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "version": "1.0.0",
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/app-services"
     },
     {
       "language": "java",
@@ -234,7 +235,7 @@
       ],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
+      "docs": "/docs/recipes/replay-events-to-a-handler"
     },
     {
       "language": "java",
@@ -890,7 +891,7 @@
       "coordinate": "@babulvaibhav/egradx-audit",
       "version": "1.0.0",
       "private": false,
-      "description": "EGRADX server SDK for Node: the audit trail. Append-only records stored with the change they describe, filters, history, CSV export, retention. The counterpart of the Java egradx-audit.",
+      "description": "EGRADX server SDK for Node: the audit trail. Append-only records stored with the change they describe, filters, history, CSV export, retention, a hash chain with signed daily anchors, and SIEM export. The counterpart of the Java egradx-audit.",
       "nodeEngine": ">=22",
       "dependsOn": [
         "@babulvaibhav/egradx-core",
@@ -898,9 +899,11 @@
         "@babulvaibhav/egradx-observability"
       ],
       "optionalDependsOn": [
-        "express"
+        "express",
+        "pg"
       ],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/recipes/prove-your-audit-trail-to-an-auditor"
     },
     {
       "language": "node",
@@ -995,7 +998,8 @@
       ],
       "optionalDependsOn": [
         "@confluentinc/kafka-javascript",
-        "amqplib"
+        "amqplib",
+        "express"
       ],
       "role": "add-on",
       "docs": "/docs/guides/events"
@@ -1016,7 +1020,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/guides/public-api"
+      "docs": "/docs/guides/app-services"
     },
     {
       "language": "node",
@@ -1167,7 +1171,8 @@
       "optionalDependsOn": [
         "express"
       ],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/notifications"
     },
     {
       "language": "node",
@@ -1199,7 +1204,8 @@
       "optionalDependsOn": [
         "pino"
       ],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/observability"
     },
     {
       "language": "node",
@@ -1447,7 +1453,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/guides/java-only"
+      "docs": "/docs/guides/app-services"
     },
     {
       "language": "node",
@@ -1481,7 +1487,7 @@
       ],
       "optionalDependsOn": [],
       "role": "add-on",
-      "docs": "/docs/guides/testing"
+      "docs": "/docs/guides/multi-tenancy"
     },
     {
       "language": "node",
@@ -1526,6 +1532,7 @@
       "nodeEngine": ">=22",
       "dependsOn": [
         "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-events",
         "@babulvaibhav/egradx-migrations",
         "@babulvaibhav/egradx-secrets"
       ],
@@ -1716,7 +1723,7 @@
         "egradx-fastapi"
       ],
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
+      "docs": "/docs/recipes/replay-events-to-a-handler"
     },
     {
       "language": "python",
@@ -1764,9 +1771,10 @@
       "dir": "sdks/python/packages/egradx-events",
       "coordinate": "egradx-events",
       "version": "1.0.0",
-      "description": "EGRADX server SDK for Python: events between services. CloudEvents through a transactional outbox, a deduplicating inbox, in-process by default, RabbitMQ or Kafka by configuration; log shipping over them. As Java's egradx-platform-events.",
+      "description": "EGRADX server SDK for Python: events between services. CloudEvents through a transactional outbox, a deduplicating inbox, in-process by default, RabbitMQ or Kafka by configuration; log shipping over them; ordering keys, Kafka security and replay. As Java's egradx-platform-events.",
       "requiresPython": ">=3.12",
       "extras": [
+        "fastapi",
         "kafka",
         "rabbitmq"
       ],
@@ -1800,7 +1808,8 @@
         "egradx-observability"
       ],
       "optionalDependsOn": [],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/rate-limits"
     },
     {
       "language": "python",
@@ -1867,6 +1876,28 @@
       "optionalDependsOn": [],
       "role": "add-on",
       "docs": "/docs/guides/i18n"
+    },
+    {
+      "language": "python",
+      "name": "egradx-import",
+      "dir": "sdks/python/packages/egradx-import",
+      "coordinate": "egradx-import",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: CSV and XLSX imports of an application's own records. Kinds declare columns, a row check and a row apply; the library reads files, maps columns, previews, dry-runs, commits (valid rows or all or nothing), runs large imports in the background and sweeps old ones. As Java's egradx-import, sharing its tables, rules and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.imports"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/importing-records"
     },
     {
       "language": "python",
@@ -2116,6 +2147,28 @@
     },
     {
       "language": "python",
+      "name": "egradx-retention",
+      "dir": "sdks/python/packages/egradx-retention",
+      "coordinate": "egradx-retention",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: data retention for an application's own records. Per-organisation policies per data type, scheduled purges (delete or anonymise), legal holds, dry-run reports and an audit record for every purge, over tables, egradx-file-storage files or the application's own types. As Java's egradx-retention, sharing its tables, rules and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.retention"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/data-retention"
+    },
+    {
+      "language": "python",
       "name": "egradx-scheduler",
       "dir": "sdks/python/packages/egradx-scheduler",
       "coordinate": "egradx-scheduler",
@@ -2253,7 +2306,8 @@
         "egradx-core"
       ],
       "optionalDependsOn": [],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/app-services"
     },
     {
       "language": "python",
@@ -2349,6 +2403,7 @@
       ],
       "dependsOn": [
         "egradx-core",
+        "egradx-events",
         "egradx-migrations",
         "egradx-secrets"
       ],
@@ -2834,10 +2889,15 @@
     "EGRADX_DB_PASSWORD",
     "EGRADX_DEB_IMAGE",
     "EGRADX_EVENTS",
+    "EGRADX_EVENTS_KAFKA",
     "EGRADX_EVENTS_KAFKA_BROKERS",
     "EGRADX_EVENTS_KAFKA_SASL_PASSWORD",
+    "EGRADX_EVENTS_KAFKA_SECURITY_PROTOCOL",
     "EGRADX_EVENTS_RABBITMQ_PARTITIONS",
     "EGRADX_EVENTS_RABBITMQ_URL",
+    "EGRADX_EVENTS_RELAY_ORDERED",
+    "EGRADX_EVENTS_REPLAY_ENABLED",
+    "EGRADX_EVENTS_REPLAY_STORE_RECEIVED",
     "EGRADX_EVENTS_SOURCE",
     "EGRADX_EVENTS_TRANSPORT",
     "EGRADX_FILES_BACKEND",

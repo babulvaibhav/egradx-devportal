@@ -308,7 +308,7 @@
         "name": "@babulvaibhav/egradx-tenancy-test",
         "coordinate": "@babulvaibhav/egradx-tenancy-test",
         "description": "The test kit for egradx-tenancy.",
-        "docs": "/docs/guides/testing"
+        "docs": "/docs/guides/multi-tenancy"
       },
       {
         "name": "@babulvaibhav/egradx-timeseries",
@@ -370,6 +370,12 @@
         "docs": "/docs/guides/i18n"
       },
       {
+        "name": "egradx-import",
+        "coordinate": "egradx-import",
+        "description": "CSV and XLSX imports of an application's own records.",
+        "docs": "/docs/guides/importing-records"
+      },
+      {
         "name": "egradx-licensing",
         "coordinate": "egradx-licensing",
         "description": "This deployment's licence.",
@@ -413,6 +419,12 @@
         "coordinate": "egradx-render",
         "description": "Documents from templates.",
         "docs": "/docs/guides/render"
+      },
+      {
+        "name": "egradx-retention",
+        "coordinate": "egradx-retention",
+        "description": "Data retention for an application's own records.",
+        "docs": "/docs/guides/data-retention"
       },
       {
         "name": "egradx-scheduler",

@@ -43,7 +43,7 @@ A changed setting applies within 5 seconds, without reinstalling. `egradx-probe 
 
 ## Read
 
-Scripts get `bacnet`, bound into every run while the pack is active. Declare `"needs": ["bacnet"]` so the hub sends the script only to probes that have the pack.
+Scripts get `bacnet`, bound into every run while the pack is active. Declare `"needs": ["bacnet"]` so the hub sends the script only to probes that have the pack. `bacnet` means reading; a script that writes also declares `bacnet.write` (`"needs": ["bacnet", "bacnet.write"]`, as the `write-command` sample does), so a [work check](/docs/guides/probe-work#checking-work-before-it-is-sent) can refuse writes by name ([capability names](/docs/guides/capability-packs#capability-names)).
 
 | Call | What it does |
 |---|---|
@@ -117,7 +117,7 @@ Pinned by `contracts/probe/bacnet.schema.json`: `discover()` gives `devices`, `o
 - **Nothing outside the allowed networks** is read or written, and nothing at all until they are set.
 - **The edge keeps the checks that must hold even if the cloud is wrong:** the envelope, the write switch, the allowed networks, the priority floor and the hold limit. Anti-short-cycle, rate of change and approvals stay in your app.
 - **Not in this pack yet:** BBMD foreign-device registration (devices on other subnets are reached through their router or by address), MS/TP on a serial port, segmentation, alarms and events services.
-- **The capability name** `bacnet` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+- **Write capability:** `bacnet` and `bacnet.write` are in `contracts/probe/capabilities.json` (2026-12-24). Probes whose pack was built before then report only `bacnet`, so work needing `bacnet.write` waits until their pack is updated. The probe does not yet stop a script that declared only `bacnet` from calling `bacnet.command`: the hub's capability check and your work checks guard what is sent.
 
 ## See also
 

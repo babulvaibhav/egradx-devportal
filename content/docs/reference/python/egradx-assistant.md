@@ -59,11 +59,12 @@ class AppSettings
 | `name` | `str | None` | `None` |
 | `purpose` | `str | None` | `None` |
 | `links` | `dict[str, str]` | `field(default_factory=dict)` |
+| `help_dir` | `str | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(name: str | None = None, purpose: str | None = None, links: dict[str, str] = dict()) -> None
+def __init__(name: str | None = None, purpose: str | None = None, links: dict[str, str] = dict(), help_dir: str | None = None) -> None
 ```
 
 ### `AssistantCaller`
@@ -223,13 +224,16 @@ Create it before `auth.start()`: it contributes the assistant's permissions to e
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, auth: Any, options: AssistantOptions, evictions: Any = None, providers: list[EgradxModelProvider] | None = None, audit: Callable[[EgradxAuditEvent], Any] | None = None, clock: Callable[[], datetime] = _now, on_budget_notice: Callable[[BudgetNotice], Any] | None = None) -> None
+def __init__(engine: AsyncEngine, auth: Any, options: AssistantOptions, evictions: Any = None, providers: list[EgradxModelProvider] | None = None, audit: Callable[[EgradxAuditEvent], Any] | None = None, clock: Callable[[], datetime] = _now, on_budget_notice: Callable[[BudgetNotice], Any] | None = None, retriever: EgradxAssistantRetriever | None = None, gateway_api_styles: Any = None) -> None
 ```
 
 `providers`: the application's own model providers, alongside the built-in ones, as Java's EgradxModelProvider
 beans (contracts/assistant/README.md, "Providers"): between two of them a later one takes an id an earlier one had,
 and one with the id "anthropic" wins over the built-in Anthropic provider. The scripted one (testing.scripted)
-comes last.
+comes last. `retriever`: knowledge for turns (egradx-assistant-knowledge's); it may also be given later with
+`turns.use_retriever`. `gateway_api_styles`: ione-ai-gateway with api_style "route", which style serves an
+organization's model (an EgradxGatewayApiStyles); default: ask the gateway (EgradxGatewayApiStyleLookup, kept
+providers.ione_ai_gateway.route_cache seconds). As Java's EgradxGatewayApiStyles bean.
 
 #### `set_catalog`
 
@@ -352,6 +356,25 @@ def changed(organization_id: str, provider: str) -> None
 
 After a key was set, replaced, refused or removed.
 
+### `EgradxAssistantRetriever`
+
+```python
+class EgradxAssistantRetriever(Protocol)
+```
+
+Knowledge for a turn. Called once at the start of a turn when the organization has retrieval on; what it returns has
+already passed the retrieval gate (contracts/assistant/README.md, section 10), so a person never receives text from a
+document or record they could not open themselves. Without one, a turn uses tools and nothing else.
+
+#### `retrieve`
+
+```python
+async def retrieve(caller: AssistantCaller, settings: Settings, question: str, limit: int) -> list[EgradxRetrieved]
+```
+
+The chunks for this question, best first, each checked for this caller. `settings.retrieval_sources` None:
+every source the application has.
+
 ### `EgradxAssistantSetup`
 
 ```python
@@ -370,11 +393,23 @@ def __init__(options: AssistantOptions, store: EgradxAssistantStore, keys: Egrad
 async def settings(organization_id: str) -> Settings
 ```
 
+#### `endpoint`
+
+```python
+def endpoint(provider: str, organization_id: str | None) -> str | None
+```
+
+The address for a provider: the operator's for this organization (providers.<p>.organizations[<orgId>]), else the
+provider's own (providers.<p>.endpoint), with {orgId} filled in. Configuration only: an organization never sets an
+address. As Java's EgradxAssistantSetup.endpoint.
+
 #### `app_view`
 
 ```python
-def app_view() -> rules.ResolutionApp
+def app_view(organization_id: str | None = None) -> rules.ResolutionApp
 ```
+
+The application's side, for one organization when given: an endpoint the operator set for it counts.
 
 #### `resolve`
 
@@ -403,6 +438,17 @@ Everything a turn needs, or the refusal that comes before the stream. Nothing re
 ```python
 async def credentials(organization_id: str, r: rules.EgradxResolution) -> ProviderCredentials
 ```
+
+#### `credentials_for`
+
+```python
+async def credentials_for(organization_id: str | None, provider: str) -> ProviderCredentials | None
+```
+
+The key and address for a provider's calls outside a turn (egradx-assistant-knowledge's embeddings): the
+organization's own active key for that provider, else the application's; Ollama needs none, only its endpoint.
+None: there is none, so the caller goes without (full text only). `organization_id` None: app-wide text, the
+application's key. As Java's EgradxAssistantSetup.credentialsFor.
 
 #### `record_usage`
 
@@ -688,8 +734,16 @@ class EgradxAssistantTurns
 #### Constructor
 
 ```python
-def __init__(options: AssistantOptions, setup: EgradxAssistantSetup, store: EgradxAssistantStore, catalog: CatalogReader, loopback: EgradxLoopback, audit: AuditSink, clock: Callable[[], datetime], marker: EgradxCallMarker) -> None
+def __init__(options: AssistantOptions, setup: EgradxAssistantSetup, store: EgradxAssistantStore, catalog: CatalogReader, loopback: EgradxLoopback, audit: AuditSink, clock: Callable[[], datetime], marker: EgradxCallMarker, retriever: EgradxAssistantRetriever | None = None) -> None
 ```
+
+#### `use_retriever`
+
+```python
+def use_retriever(retriever: EgradxAssistantRetriever | None) -> None
+```
+
+Turns use this retrieval from now on (egradx-assistant-knowledge calls it); None: tools only.
 
 #### `catalog`
 
@@ -704,6 +758,27 @@ async def visible(caller: AssistantCaller) -> list[EgradxTool]
 ```
 
 The tools this caller sees now (README section 4), sorted by name.
+
+#### `visible_reads`
+
+```python
+async def visible_reads(caller: AssistantCaller) -> list[EgradxTool]
+```
+
+The tools an outside agent may list for this caller: `visible` without the confirm tools, which only the in-app
+panel offers, because only its server-built card can ask the person to confirm.
+
+#### `call_tool`
+
+```python
+async def call_tool(caller: AssistantCaller, name: str, input: dict[str, Any] | None, via_ref: str | None, channel: str) -> ToolOutcome
+```
+
+Runs one read tool for an outside agent, with the rules of a turn: the tool must be one this caller sees now, its
+input is checked against the full schema, it runs by loopback as the caller (their own credentials, so the API's
+guards, record rules and audit apply), its result is trimmed and wrapped as data, and `assistant.tool.invoked` is
+recorded with `channel`. A confirm tool never runs here. `via_ref`: the ref the call marker carries (`mcp:<id>`),
+so a person's call is audited via mcp; None for a service account (audited as itself, without a marker).
 
 #### `profile`
 
@@ -821,6 +896,55 @@ def keyed(text: str) -> str
 A keyed hash of a text under the marker key (64 lower-case hex digits): what a stored action's request is
 checked against, so a change by someone with database access shows as well as drift.
 
+### `EgradxGatewayApiStyleLookup`
+
+```python
+class EgradxGatewayApiStyleLookup
+```
+
+Asks ione-ai-gateway which style serves a model: `GET <endpoint>/route?model=<model>` with the call's own key
+(`Authorization: Bearer`), answered by `{"apiStyle":"openai"}` or `{"apiStyle":"anthropic"}`. The answer is kept
+`cache_for` seconds per key, endpoint and model, so a turn's steps ask once; a route an organization changes is
+followed within that time. 401 or 403 there is a refused key. Call it as an EgradxGatewayApiStyles.
+
+#### Constructor
+
+```python
+def __init__(timeout: float = 30.0, cache_for: float = 300.0, transport: httpx.AsyncBaseTransport | None = None, clock: Callable[[], float] = time.monotonic) -> None
+```
+
+### `EgradxGatewayRoutedModelProvider`
+
+```python
+class EgradxGatewayRoutedModelProvider
+```
+
+ione-ai-gateway with api_style "route". The endpoint is the gateway's Anthropic-style base
+(`<core>/internal/v1/ai/apps/<app>`, optionally with `/orgs/{orgId}`); OpenAI-style calls go to the same base with
+`/v1`. `openai` and `anthropic`: the two styles' providers under the id ione-ai-gateway.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(openai: EgradxModelProvider, anthropic: EgradxModelProvider, styles: EgradxGatewayApiStyles) -> None
+```
+
+#### `stream`
+
+```python
+async def stream(request: ModelRequest, credentials: ProviderCredentials) -> AsyncIterator[ModelEvent]
+```
+
+#### `check`
+
+```python
+async def check(credentials: ProviderCredentials, model: str | None) -> KeyCheck
+```
+
 ### `EgradxLoopback`
 
 ```python
@@ -839,7 +963,8 @@ def __init__(timeout: float, marker: EgradxCallMarker, transport: httpx.AsyncBas
 async def send(caller: LoopbackCaller, request: ToolRequest, conversation_id: str | None, call_id: str | None, now_seconds: int) -> LoopbackResponse
 ```
 
-`conversation_id`: for X-Egradx-Via-Ref; None for a plain call (no marker).
+`conversation_id`: for X-Egradx-Via-Ref (a conversation, or an MCP call's `mcp:<id>`); None for a plain call (no
+marker).
 
 #### `get`
 
@@ -877,6 +1002,57 @@ async def check(credentials: ProviderCredentials, model: str | None) -> KeyCheck
 ```
 
 A minimal call, used when a key is saved and by Test: ok, or refused with the provider's code (scrubbed).
+
+### `EgradxOpenAiModelProvider`
+
+```python
+class EgradxOpenAiModelProvider
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(provider_id: str, timeout: float = 300.0, api_version: str | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None
+```
+
+`provider_id`: openai, azure-openai, ollama or ione-ai-gateway. `timeout`: the request's timeout, the turn's
+deadline (s). `api_version`: Azure OpenAI's, None for 2024-10-21. `transport`: for tests.
+
+#### `base_url`
+
+```python
+def base_url(credentials: ProviderCredentials) -> str
+```
+
+The base URL a call goes to: the credentials' endpoint, else OpenAI's own for `openai`.
+
+#### `forget`
+
+```python
+def forget(credentials: ProviderCredentials) -> None
+```
+
+Nothing to forget: no client is kept between calls (as Java's forget, for the same interface).
+
+#### `stream`
+
+```python
+async def stream(request: ModelRequest, credentials: ProviderCredentials) -> AsyncIterator[ModelEvent]
+```
+
+#### `check`
+
+```python
+async def check(credentials: ProviderCredentials, model: str | None) -> KeyCheck
+```
+
+A minimal call that spends no tokens: the server's model list (GET <base>/models; Azure: GET
+<resource>/openai/models). 401 or 403: refused. Any 2xx, or 404 (a server without the list), accepts the key: the
+turn will say if the model is wrong.
 
 ### `EgradxResolution`
 
@@ -920,6 +1096,29 @@ As the contract's vectors write it.
 
 ```python
 def __init__(state: str, reason: str | None = None, provider: str | None = None, chat_model: str | None = None, light_model: str | None = None, key_source: str | None = None, error_code: str | None = None, user_message: str | None = None, admin_message: str | None = None) -> None
+```
+
+### `EgradxRetrieved`
+
+```python
+class EgradxRetrieved
+```
+
+One retrieved chunk, gate passed, as a turn uses it: its text goes to the model marked as data (never an
+instruction), and its `citation` event goes to the browser.
+
+| Field | Type | Default |
+|---|---|---|
+| `chunk_id` | `str` |  |
+| `kind` | `str` |  |
+| `label` | `str` |  |
+| `href` | `str | None` |  |
+| `text` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(chunk_id: str, kind: str, label: str, href: str | None, text: str) -> None
 ```
 
 ### `EgradxScriptedModelProvider`
@@ -1186,11 +1385,12 @@ class LimitsSettings
 | `turn_timeout` | `float` | `300.0` |
 | `result_max_bytes` | `int` | `16 * 1024` |
 | `result_max_rows` | `int` | `50` |
+| `retrieved_chunks` | `int` | `6` |
 
 #### Constructor
 
 ```python
-def __init__(turn_max_tool_calls: int = 8, turn_max_output_tokens: int = 4096, user_messages_per_minute: int = 10, user_concurrent_turns: int = 2, action_expiry: float = 600.0, turn_timeout: float = 300.0, result_max_bytes: int = 16 * 1024, result_max_rows: int = 50) -> None
+def __init__(turn_max_tool_calls: int = 8, turn_max_output_tokens: int = 4096, user_messages_per_minute: int = 10, user_concurrent_turns: int = 2, action_expiry: float = 600.0, turn_timeout: float = 300.0, result_max_bytes: int = 16 * 1024, result_max_rows: int = 50, retrieved_chunks: int = 6) -> None
 ```
 
 ### `LoopbackCaller`
@@ -1425,11 +1625,15 @@ class ProviderSettings
 |---|---|---|
 | `api_key` | `str | None` | `None` |
 | `endpoint` | `str | None` | `None` |
+| `organizations` | `dict[str, str]` | `field(default_factory=dict)` |
+| `api_version` | `str | None` | `None` |
+| `api_style` | `str` | `'openai'` |
+| `route_cache` | `float` | `300.0` |
 
 #### Constructor
 
 ```python
-def __init__(api_key: str | None = None, endpoint: str | None = None) -> None
+def __init__(api_key: str | None = None, endpoint: str | None = None, organizations: dict[str, str] = dict(), api_version: str | None = None, api_style: str = 'openai', route_cache: float = 300.0) -> None
 ```
 
 ### `ProviderState`
@@ -1463,6 +1667,7 @@ class ProvidersSettings
 | `openai` | `ProviderSettings` | `field(default_factory=ProviderSettings)` |
 | `azure_openai` | `ProviderSettings` | `field(default_factory=ProviderSettings)` |
 | `ollama` | `ProviderSettings` | `field(default_factory=ProviderSettings)` |
+| `ione_ai_gateway` | `ProviderSettings` | `field(default_factory=ProviderSettings)` |
 
 #### `of`
 
@@ -1473,7 +1678,7 @@ def of(provider: str) -> ProviderSettings
 #### Constructor
 
 ```python
-def __init__(enabled: list[str] = list(), anthropic: ProviderSettings = ProviderSettings(), openai: ProviderSettings = ProviderSettings(), azure_openai: ProviderSettings = ProviderSettings(), ollama: ProviderSettings = ProviderSettings()) -> None
+def __init__(enabled: list[str] = list(), anthropic: ProviderSettings = ProviderSettings(), openai: ProviderSettings = ProviderSettings(), azure_openai: ProviderSettings = ProviderSettings(), ollama: ProviderSettings = ProviderSettings(), ione_ai_gateway: ProviderSettings = ProviderSettings()) -> None
 ```
 
 ### `Ready`
@@ -1579,6 +1784,49 @@ The scripted fake provider, for tests only (conformance, browser tests): no netw
 
 ```python
 def __init__(enabled: bool = False, script: str | None = None, providers: list[str] = (lambda: ['anthropic'])()) -> None
+```
+
+### `Settings`
+
+```python
+class Settings
+```
+
+An organization's choices; defaults() when it has made none.
+
+| Field | Type | Default |
+|---|---|---|
+| `organization_id` | `str` |  |
+| `enabled` | `bool` |  |
+| `allow_tools` | `list[str] | None` |  |
+| `deny_tools` | `list[str] | None` |  |
+| `writes_allowed` | `bool` |  |
+| `retrieval_enabled` | `bool` |  |
+| `retrieval_sources` | `list[str] | None` |  |
+| `provider` | `str | None` |  |
+| `chat_model` | `str | None` |  |
+| `light_model` | `str | None` |  |
+| `app_key_cap` | `int | None` |  |
+| `user_messages_per_minute` | `int | None` |  |
+| `user_concurrent_turns` | `int | None` |  |
+| `turn_max_tool_calls` | `int | None` |  |
+| `turn_max_output_tokens` | `int | None` |  |
+| `retention_days` | `int` |  |
+| `updated_by` | `str | None` |  |
+| `updated_at` | `datetime | None` |  |
+| `version` | `int` |  |
+| `mcp_enabled` | `bool` | `False` |
+
+#### `defaults`
+
+```python
+def defaults(organization_id: str, retention_days: int) -> Settings
+```
+
+#### Constructor
+
+```python
+def __init__(organization_id: str, enabled: bool, allow_tools: list[str] | None, deny_tools: list[str] | None, writes_allowed: bool, retrieval_enabled: bool, retrieval_sources: list[str] | None, provider: str | None, chat_model: str | None, light_model: str | None, app_key_cap: int | None, user_messages_per_minute: int | None, user_concurrent_turns: int | None, turn_max_tool_calls: int | None, turn_max_output_tokens: int | None, retention_days: int, updated_by: str | None, updated_at: datetime | None, version: int, mcp_enabled: bool = False) -> None
 ```
 
 ### `Stop`
@@ -1689,6 +1937,28 @@ A tool call the model made, for a provider without state of its own for the step
 
 ```python
 def __init__(call_id: str, name: str, input: dict[str, Any]) -> None
+```
+
+### `ToolOutcome`
+
+```python
+class ToolOutcome
+```
+
+What a call from outside the panel came to: the result as the model would see it, wrapped and trimmed. As Java's
+ToolOutcome.
+
+| Field | Type | Default |
+|---|---|---|
+| `ok` | `bool` |  |
+| `status` | `int` |  |
+| `error_code` | `str | None` |  |
+| `content` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(ok: bool, status: int, error_code: str | None, content: str) -> None
 ```
 
 ### `ToolRequest`
@@ -1819,6 +2089,15 @@ def __init__(input_tokens: int, output_tokens: int, cache_read_tokens: int = 0) 
 
 ## Functions
 
+### `anthropic_sdk_available`
+
+```python
+def anthropic_sdk_available() -> bool
+```
+
+Whether the official SDK (the `anthropic` extra) can be imported. As Java's @ConditionalOnClass on its client:
+without it the built-in Anthropic provider (and ione-ai-gateway's anthropic and route styles) are left out.
+
 ### `assistant_authority_contributor`
 
 ```python
@@ -1833,9 +2112,42 @@ For egradx-auth's catalog (auth.contribute): an organization's Admin gets all bu
 def assistant_migrations() -> Path
 ```
 
-This library's migrations: V1 only, as Java's egradx-assistant ships them. V2 and V3 in contracts/db/postgresql/
-assistant (the chunk table) belong to egradx-assistant-knowledge (phase 3a), so a database Java migrated needs
-nothing more: in a workspace install, where the folder is the contract's, migrate_assistant takes V1 from it.
+This library's migrations: V1 and V4, as Java's egradx-assistant ships them. V2, V3 and V5 in contracts/db/postgresql/
+assistant (the chunk table) belong to egradx-assistant-knowledge, so a database Java migrated needs nothing more: in a
+workspace install, where the folder is the contract's, migrate_assistant takes V1 and V4 from it.
+
+### `citations`
+
+```python
+def citations(knowledge: list[EgradxRetrieved]) -> list[dict[str, Any]]
+```
+
+The `citation` events (contracts/schemas/assistant-events.json): only chunks with a route of the application's.
+
+### `for_organization`
+
+```python
+def for_organization(endpoint: str | None, organization_id: str | None) -> str | None
+```
+
+`endpoint` with {orgId} replaced by the organization's id. Without an organization it stays, so the call fails at
+the gateway rather than going anywhere else. As Java's EgradxAssistantSetup.forOrganization.
+
+### `gateway_base`
+
+```python
+def gateway_base(credentials: ProviderCredentials) -> str
+```
+
+The endpoint without a trailing slash.
+
+### `knowledge_block`
+
+```python
+def knowledge_block(knowledge: list[EgradxRetrieved]) -> str
+```
+
+Retrieved text for the model, wrapped and marked as data (design 7.1, 8.4), with its source for citing.
 
 ### `migrate_assistant`
 
@@ -1843,7 +2155,24 @@ nothing more: in a workspace install, where the folder is the contract's, migrat
 async def migrate_assistant(database: str, log: Callable[[str], None] | None = None) -> MigrateResult
 ```
 
-Applies egradx-assistant's migrations into the history table the Java library uses (after migrate_auth).
+Applies egradx-assistant's migrations (V1, V4) into the history table the Java library uses (after migrate_auth). Out of
+order, as Java's migrator: egradx-assistant-knowledge's V2, V3 and V5 share the history, so either package may come first.
+
+### `openai_body`
+
+```python
+def openai_body(provider_id: str, request: ModelRequest) -> dict[str, Any]
+```
+
+The step as the chat completions API takes it (without `stream`).
+
+### `openai_style`
+
+```python
+def openai_style(credentials: ProviderCredentials) -> ProviderCredentials
+```
+
+The credentials for an OpenAI-style call: the same base with /v1, as the gateway serves it.
 
 ### `resolve`
 
@@ -1875,6 +2204,16 @@ def tool_name(raw: str) -> str
 
 A raw name made a valid tool name: [a-zA-Z0-9_-], at most 64 characters.
 
+### `via_of`
+
+```python
+def via_of(via_ref: str | None) -> str
+```
+
+The via a ref stands for: `mcp` for an `mcp:` ref, else `assistant`. The ref is signed, so the label is bound to
+it: `mcp` is honoured only with an `mcp:` ref and `assistant` never with one (mcpCases in the vectors). As Java's
+EgradxCallMarker.viaOf.
+
 ### `visible`
 
 ```python
@@ -1888,4 +2227,15 @@ The tools a caller sees on this turn (README section 4), sorted by name.
 | Name | Value |
 |---|---|
 | `ASSISTANT_AUDIT_ACTIONS` | `[EgradxAuditActionDefinition(a, d, e) for a, d, e in ((EgradxAssistantAuditActions.TOOL_INVOKED, 'The assistant looked s` |
+| `AZURE_DEFAULT_API_VERSION` | `'2024-10-21'` |
+| `ENDPOINT_REQUIRED` | `frozenset({'azure-openai', 'ione-ai-gateway'})` |
+| `EgradxGatewayApiStyles` | `Callable[[ProviderCredentials, str \| None], str \| Awaitable[str]]` |
+| `GATEWAY_ID` | `'ione-ai-gateway'` |
 | `HISTORY_TABLE` | `'egradx_assistant_schema_history'` |
+| `MCP_REF_PREFIX` | `'mcp:'` |
+| `NO_KEY` | `'no-key'` |
+| `OPENAI_BASE_URL` | `'https://api.openai.com/v1'` |
+| `ORG_ID_PLACEHOLDER` | `'{orgId}'` |
+| `PROVIDERS` | `('anthropic', 'openai', 'azure-openai', 'ollama', 'ione-ai-gateway')` |
+| `VIA_ASSISTANT` | `'assistant'` |
+| `VIA_MCP` | `'mcp'` |

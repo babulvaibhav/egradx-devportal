@@ -179,7 +179,7 @@ if (want('python')) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
   const env = { ...process.env, ...(existsSync(workspaceUv) ? { UV_CACHE_DIR: path.join(monorepo, '.cache', 'uv') } : {}), PYTHONUTF8: '1' };
-  console.log(run(uv, ['run', '--quiet', '--with', 'griffe>=1.5', 'python', path.join(tools, 'python_api.py'), target], { cwd: monorepo, env }).trim());
+  console.log(run(uv, ['run', '--quiet', '--with', windows ? '"griffe>=1.5"' : 'griffe>=1.5', 'python', path.join(tools, 'python_api.py'), target], { cwd: monorepo, env }).trim());
   fixLinks('python');
 }
 

@@ -94,6 +94,37 @@ The application's own mail server, for organizations with no stored configuratio
 def __init__(transport: EmailTransport | None = None, sender: str | None = None, sender_name: str | None = None, reply_to: str | None = None) -> None
 ```
 
+### `EgradxDltTemplate`
+
+```python
+class EgradxDltTemplate
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `text` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(id: str, text: str | None) -> None
+```
+
+### `EgradxDltTemplateException`
+
+```python
+class EgradxDltTemplateException(ValidationException)
+```
+
+An SMS whose type has no registered DLT template, or whose text does not fit it: 400 DLT_TEMPLATE_UNREGISTERED.
+
+#### Constructor
+
+```python
+def __init__(message: str) -> None
+```
+
 ### `EgradxEmailChannel`
 
 ```python
@@ -191,6 +222,44 @@ def __init__(logger: logging.Logger) -> None
 
 ```python
 async def send(request: EgradxDeliveryRequest) -> EgradxDeliveryResult
+```
+
+### `EgradxLoggingVoiceProvider`
+
+```python
+class EgradxLoggingVoiceProvider
+```
+
+Places no call: logs it and keeps the last 100, provider `log`. As Java's EgradxLoggingVoiceProvider.
+
+#### Constructor
+
+```python
+def __init__(logger: logging.Logger | None = None) -> None
+```
+
+#### `validate_settings`
+
+```python
+def validate_settings(settings: dict[str, Any], has_secret: bool) -> None
+```
+
+#### `call`
+
+```python
+def call(call: EgradxVoiceCall) -> EgradxDeliveryResult
+```
+
+#### `calls`
+
+```python
+def calls() -> list[EgradxVoiceCall]
+```
+
+#### `clear`
+
+```python
+def clear() -> None
 ```
 
 ### `EgradxMetaWhatsAppProvider`
@@ -306,11 +375,12 @@ class EgradxSms
 | `text` | `str` |  |
 | `settings` | `dict[str, Any]` |  |
 | `secret` | `str | None` |  |
+| `dlt` | `EgradxSmsDltIds | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(delivery_id: str, to: str, text: str, settings: dict[str, Any], secret: str | None) -> None
+def __init__(delivery_id: str, to: str, text: str, settings: dict[str, Any], secret: str | None, dlt: EgradxSmsDltIds | None = None) -> None
 ```
 
 ### `EgradxSmsChannel`
@@ -319,12 +389,20 @@ def __init__(delivery_id: str, to: str, text: str, settings: dict[str, Any], sec
 class EgradxSmsChannel(_ProviderBackedChannel)
 ```
 
-SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters.
+SMS, through whichever provider the organization's configuration names. Text only, at most 1600 characters. An
+organization whose settings hold `dlt {entityId, header, templates}` sends only registered templates (India DLT);
+`require_dlt` makes that registration mandatory (Java: egradx.notification.channels.sms.require-dlt).
 
 #### Constructor
 
 ```python
-def __init__(configs: EgradxChannelConfigResolver, providers: list[EgradxSmsProvider]) -> None
+def __init__(configs: EgradxChannelConfigResolver, providers: list[EgradxSmsProvider], require_dlt: bool = False) -> None
+```
+
+#### `validate_send`
+
+```python
+async def validate_send(organization_id: str | None, notification_key: str | None, content: EgradxMessageContent) -> None
 ```
 
 #### `validate_content`
@@ -339,6 +417,73 @@ def validate_content(content: EgradxMessageContent) -> None
 async def send(request: EgradxDeliveryRequest) -> EgradxDeliveryResult
 ```
 
+### `EgradxSmsDlt`
+
+```python
+class EgradxSmsDlt
+```
+
+An organization's India DLT registration, from its SMS settings' `dlt`: the principal entity id, the 6-character
+sender header, and each notification's template (its id, optionally its registered text). As Java's EgradxSmsDlt;
+contracts/test-vectors/notification-sms-dlt.json.
+
+| Field | Type | Default |
+|---|---|---|
+| `entity_id` | `str` |  |
+| `header` | `str` |  |
+| `templates` | `dict[str, EgradxDltTemplate]` |  |
+
+#### `read`
+
+```python
+def read(value: Any) -> EgradxSmsDlt | None
+```
+
+None when there is no `dlt` setting; raises ValidationException naming what is wrong.
+
+#### `require`
+
+```python
+def require(notification_key: str | None, text: str) -> EgradxDltTemplate
+```
+
+The registered template for this message, or EgradxDltTemplateException.
+
+#### `fits`
+
+```python
+def fits(registered: str, text: str) -> bool
+```
+
+Whether text fits a registered template: each {#var#} is 0 to 30 characters, runs of whitespace are one space,
+ends trimmed.
+
+#### Constructor
+
+```python
+def __init__(entity_id: str, header: str, templates: dict[str, EgradxDltTemplate]) -> None
+```
+
+### `EgradxSmsDltIds`
+
+```python
+class EgradxSmsDltIds
+```
+
+The DLT ids a gateway sends with an SMS. As Java's EgradxSmsProvider.Dlt.
+
+| Field | Type | Default |
+|---|---|---|
+| `entity_id` | `str` |  |
+| `template_id` | `str` |  |
+| `header` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(entity_id: str, template_id: str, header: str) -> None
+```
+
 ### `EgradxSmsProvider`
 
 ```python
@@ -346,7 +491,8 @@ class EgradxSmsProvider(Protocol)
 ```
 
 An SMS gateway, chosen per organization by its configuration's `provider` setting. Twilio is built in.
-`validate_settings` gets everything stored except `provider`.
+`validate_settings` gets everything stored except `provider` and `dlt`; `send` gets the DLT ids in
+`sms.dlt` when the organization is registered.
 
 | Field | Type | Default |
 |---|---|---|
@@ -454,6 +600,91 @@ def validate_template(notification_key: str, mapping: dict[str, Any]) -> None
 
 ```python
 async def send(message: EgradxWhatsAppMessage) -> EgradxDeliveryResult
+```
+
+### `EgradxVoiceCall`
+
+```python
+class EgradxVoiceCall
+```
+
+A text-to-speech call with a keypad acknowledgement. As Java's EgradxVoiceProvider.Call.
+
+| Field | Type | Default |
+|---|---|---|
+| `delivery_id` | `str` |  |
+| `to` | `str` |  |
+| `text` | `str` |  |
+| `locale` | `str | None` |  |
+| `acknowledge_digit` | `str` |  |
+| `settings` | `dict[str, Any]` |  |
+| `secret` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(delivery_id: str, to: str, text: str, locale: str | None, acknowledge_digit: str, settings: dict[str, Any], secret: str | None) -> None
+```
+
+### `EgradxVoiceChannel`
+
+```python
+class EgradxVoiceChannel(_ProviderBackedChannel)
+```
+
+Channel `voice`: a text-to-speech call through the organization's voice provider, at most 1000 characters, with
+a keypad digit (setting `acknowledgeDigit`, default 1) that acknowledges an escalation. Never digested. As Java's
+EgradxVoiceChannel.
+
+#### Constructor
+
+```python
+def __init__(configs: EgradxChannelConfigResolver, providers: list[EgradxVoiceProvider]) -> None
+```
+
+#### `validate_content`
+
+```python
+def validate_content(content: EgradxMessageContent) -> None
+```
+
+#### `acknowledge_digit`
+
+```python
+async def acknowledge_digit(organization_id: str | None) -> str
+```
+
+The digit that acknowledges for an organization.
+
+#### `send`
+
+```python
+async def send(request: EgradxDeliveryRequest) -> EgradxDeliveryResult
+```
+
+### `EgradxVoiceProvider`
+
+```python
+class EgradxVoiceProvider(Protocol)
+```
+
+A voice gateway, chosen per organization by its voice configuration's `provider`. Its keypad callback calls the
+escalation service's acknowledge_by_keypad(delivery_id, digits). `call` may be async. As Java's EgradxVoiceProvider.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+
+#### `validate_settings`
+
+```python
+def validate_settings(settings: dict[str, Any], has_secret: bool) -> None
+```
+
+#### `call`
+
+```python
+def call(call: EgradxVoiceCall) -> Any
 ```
 
 ### `EgradxWebhookChannel`
@@ -857,6 +1088,223 @@ class RetentionSettings
 
 ```python
 def __init__(sent_seconds: float = 30 * 86400, dead_seconds: float = 90 * 86400, in_app_seconds: float = 365 * 86400, cleanup_interval_seconds: float = 3600) -> None
+```
+
+### `EgradxEscalationClosedException`
+
+```python
+class EgradxEscalationClosedException(DuplicateResourceException)
+```
+
+A resolved escalation cannot be acknowledged: 409 ESCALATION_CLOSED. As Java's EgradxEscalationClosedException.
+
+#### Constructor
+
+```python
+def __init__(message: str) -> None
+```
+
+### `EgradxEscalationLevel`
+
+```python
+class EgradxEscalationLevel
+```
+
+Who a level tells, on which channels, and how long before the next level is told.
+
+| Field | Type | Default |
+|---|---|---|
+| `targets` | `tuple[EgradxEscalationTarget, ...]` |  |
+| `channels` | `tuple[str, ...]` |  |
+| `timeout` | `timedelta` |  |
+
+#### Constructor
+
+```python
+def __init__(targets: tuple[EgradxEscalationTarget, ...], channels: tuple[str, ...], timeout: timedelta) -> None
+```
+
+### `EgradxEscalationPolicy`
+
+```python
+class EgradxEscalationPolicy
+```
+
+Who is told about an alert, level by level; `repeat` reruns the whole policy. As Java's EgradxEscalationPolicy.
+
+#### Constructor
+
+```python
+def __init__(organization_id: str | None, key: str, name: str | None, levels: list[EgradxEscalationLevel] | None, repeat: int) -> None
+```
+
+#### `levels_as_maps`
+
+```python
+def levels_as_maps() -> list[dict[str, Any]]
+```
+
+The stored shape of the levels.
+
+#### `levels_from_maps`
+
+```python
+def levels_from_maps(maps: Any) -> list[EgradxEscalationLevel]
+```
+
+Reads the stored shape strictly.
+
+### `EgradxEscalationRequest`
+
+```python
+class EgradxEscalationRequest
+```
+
+What triggers an escalation. As Java's EgradxEscalationRequest.
+
+| Field | Type | Default |
+|---|---|---|
+| `organization_id` | `str | None` |  |
+| `policy_key` | `str` |  |
+| `notification_key` | `str` |  |
+| `model` | `dict[str, Any]` | `field(default_factory=dict)` |
+| `dedup_key` | `str | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(organization_id: str | None, policy_key: str, notification_key: str, model: dict[str, Any] = dict(), dedup_key: str | None = None) -> None
+```
+
+### `EgradxEscalationService`
+
+```python
+class EgradxEscalationService
+```
+
+Escalation policies and the escalations running them, tables egradx_notification_escalation_policy, _escalation
+and _escalation_notice. trigger() tells level 1 at once (as CRITICAL); the job egradx.notification.escalations
+(advance_due) tells the next level whenever a timeout passes unacknowledged. As Java's EgradxEscalationService.
+
+#### Constructor
+
+```python
+def __init__(deps: EscalationDependencies) -> None
+```
+
+#### `save_policy`
+
+```python
+async def save_policy(policy: EgradxEscalationPolicy, updated_by: str | None) -> EgradxEscalationPolicy
+```
+
+#### `find_policy`
+
+```python
+async def find_policy(organization_id: str | None, key: str) -> EgradxEscalationPolicy | None
+```
+
+#### `list_policies`
+
+```python
+async def list_policies(organization_id: str | None) -> list[EgradxEscalationPolicy]
+```
+
+#### `delete_policy`
+
+```python
+async def delete_policy(organization_id: str | None, key: str) -> bool
+```
+
+#### `trigger`
+
+```python
+async def trigger(request: EgradxEscalationRequest, connection: AsyncConnection | None = None) -> tuple[dict[str, Any], bool]
+```
+
+Starts an escalation and tells level 1, in the caller's transaction (or one of its own). With a dedup key
+matching an open escalation, nothing new starts. Returns the escalation and whether it was such a duplicate.
+
+#### `acknowledge`
+
+```python
+async def acknowledge(organization_id: str | None, escalation_id: str, user_id: str | None, via: str | None = 'api') -> dict[str, Any] | None
+```
+
+Stops the escalation telling further levels. None when there is none in the organization.
+
+#### `resolve`
+
+```python
+async def resolve(organization_id: str | None, escalation_id: str, user_id: str | None) -> dict[str, Any] | None
+```
+
+Closes the escalation. None when there is none in the organization.
+
+#### `resolve_by_dedup_key`
+
+```python
+async def resolve_by_dedup_key(organization_id: str | None, dedup_key: str, user_id: str | None) -> dict[str, Any] | None
+```
+
+Resolves the open escalation with this dedup key, when the alert clears.
+
+#### `acknowledge_by_keypad`
+
+```python
+async def acknowledge_by_keypad(delivery_id: str, digits: str | None) -> str
+```
+
+For a voice provider's keypad callback: the delivery whose call was answered, and the keys pressed.
+
+#### `was_told`
+
+```python
+async def was_told(organization_id: str | None, escalation_id: str, user_id: str) -> bool
+```
+
+Whether the escalation told this person (the self endpoints let only them see it).
+
+#### `find`
+
+```python
+async def find(organization_id: str | None, escalation_id: str) -> dict[str, Any] | None
+```
+
+#### `list`
+
+```python
+async def list(organization_id: str | None, status: str | None, limit: int) -> list[dict[str, Any]]
+```
+
+Newest first; `limit` clamped to 1-200.
+
+#### `advance_due`
+
+```python
+async def advance_due() -> int
+```
+
+Tells the next level of every escalation whose level timed out; the job egradx.notification.escalations.
+Returns how many moved.
+
+### `EgradxEscalationTarget`
+
+```python
+class EgradxEscalationTarget
+```
+
+A person or an on-call schedule, exactly one.
+
+| Field | Type | Default |
+|---|---|---|
+| `user` | `str | None` |  |
+| `schedule` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(user: str | None, schedule: str | None) -> None
 ```
 
 ### `EgradxInAppMessage`
@@ -1271,7 +1719,9 @@ network call with a timeout, expect to be called more than once for the same del
 
 Optional methods a channel may add (each refusing bad input when a message is submitted):
 `unavailable_for(organization_id) -> str | None` (why it can't send for that organization right now),
-`validate_address(address)`, `validate_content(content)`, `validate_configuration(settings, has_secret)`.
+`validate_address(address)`, `validate_content(content)`, `validate_configuration(settings, has_secret)`,
+`async validate_send(organization_id, notification_key, content)` (refuses a send the channel can tell is wrong
+for that organization: an SMS without its registered India DLT template, say; Java's validateSend).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1367,6 +1817,8 @@ a whole audience, which is a bulk send. As Java's EgradxMessageRequest.
 | `skip_unreachable` | `bool` |  |
 | `audience` | `EgradxAudienceKind | None` |  |
 | `respect_preferences` | `bool` |  |
+| `priority` | `EgradxPriority` | `'NORMAL'` |
+| `respect_delivery_settings` | `bool` | `False` |
 | `templated` | `bool` |  |
 | `bulk` | `bool` |  |
 
@@ -1379,7 +1831,7 @@ def on(channel: str) -> EgradxMessageRequestBuilder
 #### Constructor
 
 ```python
-def __init__(channel: str, organization_id: str | None, notification_key: str | None, model: dict[str, Any] | None, content: EgradxMessageContent | None, user_ids: tuple[str, ...], addresses: tuple[str, ...], address_locale: str | None, reply_to: str | None, attachments: tuple[EgradxAttachment, ...], skip_unreachable: bool, audience: EgradxAudienceKind | None, respect_preferences: bool) -> None
+def __init__(channel: str, organization_id: str | None, notification_key: str | None, model: dict[str, Any] | None, content: EgradxMessageContent | None, user_ids: tuple[str, ...], addresses: tuple[str, ...], address_locale: str | None, reply_to: str | None, attachments: tuple[EgradxAttachment, ...], skip_unreachable: bool, audience: EgradxAudienceKind | None, respect_preferences: bool, priority: EgradxPriority = 'NORMAL', respect_delivery_settings: bool = False) -> None
 ```
 
 ### `EgradxMessageRequestBuilder`
@@ -1486,6 +1938,23 @@ def respect_preferences() -> EgradxMessageRequestBuilder
 ```
 
 Skip users who opted out. Needed only for ready-made content or a type not declared user_can_opt_out().
+
+#### `priority`
+
+```python
+def priority(priority: EgradxPriority) -> EgradxMessageRequestBuilder
+```
+
+LOW, NORMAL (the default), HIGH or CRITICAL; CRITICAL is never held or digested.
+
+#### `respect_delivery_settings`
+
+```python
+def respect_delivery_settings() -> EgradxMessageRequestBuilder
+```
+
+Apply each recipient's quiet hours and digest rules (with delivery timing on): one-to-one sends to user ids
+only. Without it, only a type declared hold_during_quiet_hours() or allow_digest() is subject to them.
 
 #### `build`
 
@@ -1609,6 +2078,8 @@ What a send queued. As Java's EgradxSendReceipt.
 | `unreachable` | `list[str]` | `field(default_factory=list)` |
 | `bulk_send_id` | `str | None` | `None` |
 | `opted_out` | `list[str]` | `field(default_factory=list)` |
+| `held` | `list[str]` | `field(default_factory=list)` |
+| `digested` | `list[str]` | `field(default_factory=list)` |
 
 #### `to_json`
 
@@ -1619,7 +2090,7 @@ def to_json() -> dict[str, Any]
 #### Constructor
 
 ```python
-def __init__(message_ids: list[str], recipients: int, unreachable: list[str] = list(), bulk_send_id: str | None = None, opted_out: list[str] = list()) -> None
+def __init__(message_ids: list[str], recipients: int, unreachable: list[str] = list(), bulk_send_id: str | None = None, opted_out: list[str] = list(), held: list[str] = list(), digested: list[str] = list()) -> None
 ```
 
 ### `BuiltInChannels`
@@ -1640,11 +2111,37 @@ unless set: it writes message bodies to the log. `webhook_allow_http`: plain-htt
 | `sms` | `list[EgradxSmsProvider] | bool` | `True` |
 | `whatsapp` | `list[EgradxWhatsAppProvider] | bool` | `True` |
 | `log` | `bool` | `False` |
+| `sms_require_dlt` | `bool` | `False` |
+| `voice` | `list[EgradxVoiceProvider] | bool` | `False` |
+| `voice_logging_provider` | `bool` | `False` |
 
 #### Constructor
 
 ```python
-def __init__(email: ApplicationEmail | bool = True, slack: bool = True, webhook: bool = True, webhook_allow_http: bool = False, sms: list[EgradxSmsProvider] | bool = True, whatsapp: list[EgradxWhatsAppProvider] | bool = True, log: bool = False) -> None
+def __init__(email: ApplicationEmail | bool = True, slack: bool = True, webhook: bool = True, webhook_allow_http: bool = False, sms: list[EgradxSmsProvider] | bool = True, whatsapp: list[EgradxWhatsAppProvider] | bool = True, log: bool = False, sms_require_dlt: bool = False, voice: list[EgradxVoiceProvider] | bool = False, voice_logging_provider: bool = False) -> None
+```
+
+### `DeliveryTimingSettings`
+
+```python
+class DeliveryTimingSettings
+```
+
+Quiet hours and digests (Java: egradx.notification.delivery-timing.*), off by default. Add
+notification_digests_job(notifications) to egradx-scheduler's jobs: digests are released only by that job.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `default_time_zone` | `str` | `'UTC'` |
+| `daily_digest_at` | `str` | `'08:00'` |
+| `release_batch_size` | `int` | `200` |
+| `settings_source` | `EgradxDeliverySettingsSource | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = False, default_time_zone: str = 'UTC', daily_digest_at: str = '08:00', release_batch_size: int = 200, settings_source: EgradxDeliverySettingsSource | None = None) -> None
 ```
 
 ### `EgradxNotificationActor`
@@ -1683,6 +2180,13 @@ class EgradxNotifications
 
 Notifications on the application's engine. Call `start()` from the application's startup (FastAPI's lifespan)
 to start the dispatcher, unless disabled, and `await close()` at shutdown.
+
+| Field | Type | Default |
+|---|---|---|
+| `delivery_timing` | `EgradxDeliveryTiming | None` | `None` |
+| `delivery_settings` | `EgradxStoredDeliverySettings | None` | `None` |
+| `on_call` | `EgradxOnCallService | None` | `None` |
+| `escalations` | `EgradxEscalationService | None` | `None` |
 
 #### Constructor
 
@@ -1818,11 +2322,13 @@ class NotificationsOptions
 | `observations` | `EgradxObservations | None` | `None` |
 | `metrics` | `EgradxMetrics | None` | `None` |
 | `backlog_refresh_seconds` | `float` | `30` |
+| `delivery_timing` | `DeliveryTimingSettings` | `field(default_factory=DeliveryTimingSettings)` |
+| `oncall` | `OnCallSettings` | `field(default_factory=OnCallSettings)` |
 
 #### Constructor
 
 ```python
-def __init__(viewers: NotificationViewerResolver | None = None, actors: NotificationActorResolver | None = None, types: list[EgradxNotificationType] = list(), channels: list[Any] = list(), built_in_channels: BuiltInChannels = BuiltInChannels(), http: httpx.AsyncClient | None = None, template_directories: list[str | Path] = list(), compiled_cache_size: int = 500, template_resolver: EgradxTemplateResolver | None = None, renderer: EgradxTemplateRenderer | None = None, secrets_passphrase: str | None = None, limits: OutboxLimits = OutboxLimits(), dispatcher: DispatcherSettings = DispatcherSettings(), backoff: EgradxBackoffPolicy | None = None, retention: RetentionSettings = RetentionSettings(), bulk_max_recipients: int = 1000, bulk_page_size: int = 200, recipient_resolver: EgradxRecipientResolver | None = None, recipient_directory: EgradxRecipientDirectory | None = None, recipient_preferences: EgradxRecipientPreferences | None = None, inbox: InboxSettings = InboxSettings(), preference_channels: list[str] = (lambda: ['email', 'sms', 'whatsapp', 'slack'])(), broadcaster: Callable[[EgradxInAppNotificationPublished], None] | None = None, logger: logging.Logger | None = None, now: Callable[[], datetime] | None = None, observations: EgradxObservations | None = None, metrics: EgradxMetrics | None = None, backlog_refresh_seconds: float = 30) -> None
+def __init__(viewers: NotificationViewerResolver | None = None, actors: NotificationActorResolver | None = None, types: list[EgradxNotificationType] = list(), channels: list[Any] = list(), built_in_channels: BuiltInChannels = BuiltInChannels(), http: httpx.AsyncClient | None = None, template_directories: list[str | Path] = list(), compiled_cache_size: int = 500, template_resolver: EgradxTemplateResolver | None = None, renderer: EgradxTemplateRenderer | None = None, secrets_passphrase: str | None = None, limits: OutboxLimits = OutboxLimits(), dispatcher: DispatcherSettings = DispatcherSettings(), backoff: EgradxBackoffPolicy | None = None, retention: RetentionSettings = RetentionSettings(), bulk_max_recipients: int = 1000, bulk_page_size: int = 200, recipient_resolver: EgradxRecipientResolver | None = None, recipient_directory: EgradxRecipientDirectory | None = None, recipient_preferences: EgradxRecipientPreferences | None = None, inbox: InboxSettings = InboxSettings(), preference_channels: list[str] = (lambda: ['email', 'sms', 'whatsapp', 'slack'])(), broadcaster: Callable[[EgradxInAppNotificationPublished], None] | None = None, logger: logging.Logger | None = None, now: Callable[[], datetime] | None = None, observations: EgradxObservations | None = None, metrics: EgradxMetrics | None = None, backlog_refresh_seconds: float = 30, delivery_timing: DeliveryTimingSettings = DeliveryTimingSettings(), oncall: OnCallSettings = OnCallSettings()) -> None
 ```
 
 ### `NotificationViewerResolver`
@@ -1838,6 +2344,210 @@ in Java without egradx-notification-auth.
 
 ```python
 def current_viewer() -> Any
+```
+
+### `OnCallSettings`
+
+```python
+class OnCallSettings
+```
+
+On-call schedules and escalation (Java: egradx.notification.oncall.*), off by default. Add
+notification_escalations_job(notifications) to egradx-scheduler's jobs: later levels are told only by that job.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `False` |
+| `batch_size` | `int` | `100` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = False, batch_size: int = 100) -> None
+```
+
+### `EgradxOnCallOverride`
+
+```python
+class EgradxOnCallOverride
+```
+
+Someone covering a schedule for a window [starts_at, ends_at). As Java's EgradxOnCallOverride.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `schedule_key` | `str` |  |
+| `user_id` | `str` |  |
+| `starts_at` | `datetime` |  |
+| `ends_at` | `datetime` |  |
+| `reason` | `str | None` |  |
+| `created_by` | `str | None` |  |
+| `created_at` | `datetime` |  |
+
+#### `covers`
+
+```python
+def covers(at: datetime) -> bool
+```
+
+#### Constructor
+
+```python
+def __init__(id: str, schedule_key: str, user_id: str, starts_at: datetime, ends_at: datetime, reason: str | None, created_by: str | None, created_at: datetime) -> None
+```
+
+### `EgradxOnCallSchedule`
+
+```python
+class EgradxOnCallSchedule
+```
+
+An on-call rotation: participants take turns of a whole-hour shift, the first starting at a local date-time in a
+zone; a shift of whole days hands over at the same wall-clock time across daylight saving. As Java's
+EgradxOnCallSchedule; contracts/test-vectors/notification-oncall-rotation.json.
+
+#### Constructor
+
+```python
+def __init__(organization_id: str | None, key: str, name: str | None, time_zone: str, participants: list[str] | None, rotation_start: Local, shift_length: timedelta | None) -> None
+```
+
+#### `participant_at`
+
+```python
+def participant_at(at: datetime) -> str
+```
+
+Who the rotation has on call at an instant, overrides aside.
+
+#### `shifts`
+
+```python
+def shifts(start: datetime, end: datetime) -> list[EgradxOnCallShift]
+```
+
+The turns overlapping [start, end), at most 1000.
+
+#### `boundary`
+
+```python
+def boundary(k: int) -> datetime
+```
+
+When turn k starts.
+
+#### `index`
+
+```python
+def index(at: datetime) -> int
+```
+
+The turn at an instant; before the start counts backwards.
+
+### `EgradxOnCallService`
+
+```python
+class EgradxOnCallService
+```
+
+On-call schedules and overrides, tables egradx_notification_oncall_schedule and _override, and who is on call.
+As Java's EgradxOnCallService.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, now: Callable[[], datetime]) -> None
+```
+
+#### `save`
+
+```python
+async def save(schedule: EgradxOnCallSchedule, updated_by: str | None) -> EgradxOnCallSchedule
+```
+
+Creates or replaces the schedule under its key; its overrides are kept.
+
+#### `find`
+
+```python
+async def find(organization_id: str | None, key: str) -> EgradxOnCallSchedule | None
+```
+
+#### `list`
+
+```python
+async def list(organization_id: str | None) -> list[EgradxOnCallSchedule]
+```
+
+#### `delete`
+
+```python
+async def delete(organization_id: str | None, key: str) -> bool
+```
+
+#### `add_override`
+
+```python
+async def add_override(organization_id: str | None, key: str, user_id: str, starts_at: datetime, ends_at: datetime, reason: str | None, created_by: str | None) -> EgradxOnCallOverride
+```
+
+Puts someone on call for a window (at most 92 days), whoever the rotation says.
+
+#### `remove_override`
+
+```python
+async def remove_override(organization_id: str | None, key: str, override_id: str) -> bool
+```
+
+#### `overrides`
+
+```python
+async def overrides(organization_id: str | None, key: str, start: datetime, end: datetime) -> list[EgradxOnCallOverride]
+```
+
+The overrides overlapping [start, end), oldest first.
+
+#### `on_call`
+
+```python
+async def on_call(organization_id: str | None, key: str, at: datetime) -> str | None
+```
+
+Who is on call at an instant, the latest covering override first; None when there is no such schedule.
+
+#### `on_call_now`
+
+```python
+async def on_call_now(organization_id: str | None, key: str) -> str | None
+```
+
+#### `shifts`
+
+```python
+async def shifts(organization_id: str | None, key: str, start: datetime, end: datetime) -> list[EgradxOnCallShift]
+```
+
+Consecutive periods of one person each over [start, end) (at most 92 days), overrides applied.
+
+### `EgradxOnCallShift`
+
+```python
+class EgradxOnCallShift
+```
+
+One person's turn: [start, end). As Java's EgradxOnCallSchedule.Shift.
+
+| Field | Type | Default |
+|---|---|---|
+| `user_id` | `str` |  |
+| `start` | `datetime` |  |
+| `end` | `datetime` |  |
+
+#### Constructor
+
+```python
+def __init__(user_id: str, start: datetime, end: datetime) -> None
 ```
 
 ### `EgradxAttachmentStore`
@@ -1965,10 +2675,11 @@ def __init__(engine: AsyncEngine, channels: EgradxChannelRegistry, attachments: 
 #### `submit`
 
 ```python
-async def submit(message: EgradxOutboundMessage, connection: AsyncConnection | None = None) -> str
+async def submit(message: EgradxOutboundMessage, connection: AsyncConnection | None = None, not_before: datetime | None = None) -> str
 ```
 
-Returns the stored message's id, for looking up its deliveries.
+Returns the stored message's id, for looking up its deliveries. `not_before`: the first attempt waits until
+then (a message held for the recipient's quiet hours); None or a time already past sends as soon as it can.
 
 ### `OutboxLimits`
 
@@ -2364,6 +3075,327 @@ The raw text of one template, before rendering. As Java's EgradxTemplateSource.
 def __init__(origin: str, cache_key: str, subject: str | None, body: str, format: EgradxMessageFormat) -> None
 ```
 
+### `EgradxDeliveryAllowed`
+
+```python
+class EgradxDeliveryAllowed
+```
+
+What a send may be subjected to: held during quiet hours, gathered into a digest.
+
+| Field | Type | Default |
+|---|---|---|
+| `quiet_hours` | `bool` |  |
+| `digest` | `bool` |  |
+
+#### Constructor
+
+```python
+def __init__(quiet_hours: bool, digest: bool) -> None
+```
+
+### `EgradxDeliveryDecision`
+
+```python
+class EgradxDeliveryDecision
+```
+
+What happens to one send to one person: sent now, held until `at`, or collected for a digest released at `at`.
+
+| Field | Type | Default |
+|---|---|---|
+| `outcome` | `str` |  |
+| `at` | `datetime | None` | `None` |
+| `frequency` | `str | None` | `None` |
+| `SEND` | `EgradxDeliveryDecision` |  |
+
+#### Constructor
+
+```python
+def __init__(outcome: str, at: datetime | None = None, frequency: str | None = None) -> None
+```
+
+### `EgradxDeliveryPlanner`
+
+```python
+class EgradxDeliveryPlanner
+```
+
+The rules of contracts/test-vectors/notification-delivery-timing.json. As Java's EgradxDeliveryPlanner.
+
+#### `decide`
+
+```python
+def decide(allowed: EgradxDeliveryAllowed, priority: str, notification_key: str | None, channel: str, settings: EgradxDeliverySettings, default_zone: str, default_daily_at: int, now: datetime) -> EgradxDeliveryDecision
+```
+
+#### `next_hour`
+
+```python
+def next_hour(now: datetime, zone: Zone) -> datetime
+```
+
+The next top of the hour in the zone (ZonedDateTime.truncatedTo(HOURS).plusHours(1)).
+
+#### `next_daily`
+
+```python
+def next_daily(now: datetime, at: int, zone: Zone) -> datetime
+```
+
+The next time `at` (minutes) in the zone strictly after now.
+
+### `EgradxDeliverySettings`
+
+```python
+class EgradxDeliverySettings
+```
+
+When a person wants to be told: their zone, quiet hours, daily digest time and digest rules; any may be absent.
+The same shape holds an organization's defaults and the merge of both. As Java's EgradxDeliverySettings.
+
+| Field | Type | Default |
+|---|---|---|
+| `time_zone` | `str | None` |  |
+| `quiet_hours` | `EgradxQuietHours | None` |  |
+| `daily_digest_at` | `int | None` |  |
+| `digests` | `tuple[EgradxDigestRule, ...]` |  |
+
+#### `of`
+
+```python
+def of(time_zone: str | None, quiet_hours: EgradxQuietHours | None, daily_digest_at: int | None, digests: list[EgradxDigestRule] | tuple[EgradxDigestRule, ...]) -> EgradxDeliverySettings
+```
+
+Checked settings: at most 200 rules, one per type and channel, the most specific first.
+
+#### `effective`
+
+```python
+def effective(person: EgradxDeliverySettings | None, organization: EgradxDeliverySettings | None) -> EgradxDeliverySettings
+```
+
+A person's settings over their organization's: field by field, and every rule of theirs before any of the
+organization's.
+
+#### `frequency`
+
+```python
+def frequency(notification_key: str | None, channel: str) -> str | None
+```
+
+The first rule matching the type on the channel decides.
+
+#### `to_map`
+
+```python
+def to_map() -> dict[str, Any]
+```
+
+The stored and answered shape: {timeZone?, quietHours?: {start, end}, dailyDigestAt?, digests: [...]}.
+
+#### `to_body`
+
+```python
+def to_body() -> dict[str, Any]
+```
+
+The HTTP body: every field present, None when unset.
+
+#### `from_map`
+
+```python
+def from_map(source: dict[str, Any] | None) -> EgradxDeliverySettings
+```
+
+Reads the stored shape strictly: an unknown key, zone, time or frequency is refused, naming it.
+
+#### Constructor
+
+```python
+def __init__(time_zone: str | None, quiet_hours: EgradxQuietHours | None, daily_digest_at: int | None, digests: tuple[EgradxDigestRule, ...]) -> None
+```
+
+### `EgradxDeliverySettingsSource`
+
+```python
+class EgradxDeliverySettingsSource(Protocol)
+```
+
+Where a person's and their organization's settings come from: the library's table, or the application's own.
+`settings_for` answers the effective settings: the person's over the organization's (not yet the platform's
+defaults); it may be async.
+
+#### `settings_for`
+
+```python
+def settings_for(organization_id: str | None, user_id: str) -> Any
+```
+
+### `EgradxDeliveryTiming`
+
+```python
+class EgradxDeliveryTiming
+```
+
+Quiet hours and digests for the messenger: which sends they touch, and what happens to each. On only with
+`delivery_timing.enabled`. As Java's EgradxDeliveryTiming.
+
+#### Constructor
+
+```python
+def __init__(settings: EgradxDeliverySettingsSource, types: EgradxNotificationTypeRegistry, digests: EgradxDigestService, default_zone: str, default_daily_at: int, now: Callable[[], datetime]) -> None
+```
+
+#### `allowed`
+
+```python
+def allowed(notification_key: str | None, requested: bool) -> EgradxDeliveryAllowed
+```
+
+What a send may be subjected to: everything when the request asked, else what its type declares.
+
+#### `decide`
+
+```python
+async def decide(organization_id: str | None, user_id: str, channel: str, notification_key: str | None, priority: str, allowed: EgradxDeliveryAllowed) -> EgradxDeliveryDecision
+```
+
+### `EgradxDigestRule`
+
+```python
+class EgradxDigestRule
+```
+
+One digest rule: a type (or `*`) on a channel (or every channel), and how often.
+
+| Field | Type | Default |
+|---|---|---|
+| `type` | `str` |  |
+| `channel` | `str | None` |  |
+| `frequency` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(type: str, channel: str | None, frequency: str) -> None
+```
+
+### `EgradxDigestService`
+
+```python
+class EgradxDigestService
+```
+
+Collects digested messages, and the job egradx.notification.digests releases them: each person's due items on one
+channel become one message of the library type egradx.notification.digest. As Java's EgradxDigestService.
+
+#### Constructor
+
+```python
+def __init__(deps: DigestDependencies) -> None
+```
+
+#### `collect`
+
+```python
+async def collect(organization_id: str | None, user_id: str, channel: str, notification_key: str | None, frequency: str, locale: str | None, content: EgradxMessageContent, due_at: datetime, connection: AsyncConnection | None = None) -> str
+```
+
+Keeps one rendered message for the person's next digest.
+
+#### `items`
+
+```python
+async def items(organization_id: str | None, user_id: str) -> list[dict[str, Any]]
+```
+
+A person's items in an organization, newest first, at most 500.
+
+#### `release_due`
+
+```python
+async def release_due() -> int
+```
+
+Sends every digest that is due, each in its own transaction; deletes released items past retention.
+Returns the digests queued.
+
+### `EgradxQuietHours`
+
+```python
+class EgradxQuietHours
+```
+
+A daily window in which messages wait, start inclusive, end exclusive, past midnight when start is after end;
+start equal to end is no window. Times are minutes since midnight. As Java's EgradxQuietHours.
+
+| Field | Type | Default |
+|---|---|---|
+| `start` | `int` |  |
+| `end` | `int` |  |
+
+#### `none`
+
+```python
+def none() -> bool
+```
+
+#### `release_at`
+
+```python
+def release_at(now: datetime, zone: Zone) -> datetime | None
+```
+
+When a message sent at `now` may go, if it falls inside the window in `zone`; None when outside.
+
+#### Constructor
+
+```python
+def __init__(start: int, end: int) -> None
+```
+
+### `EgradxStoredDeliverySettings`
+
+```python
+class EgradxStoredDeliverySettings
+```
+
+The library's store of delivery settings, table egradx_notification_delivery_settings: an organization's defaults
+(user None) and each person's own. As Java's EgradxStoredDeliverySettings.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, now: Callable[[], datetime]) -> None
+```
+
+#### `settings_for`
+
+```python
+async def settings_for(organization_id: str | None, user_id: str) -> EgradxDeliverySettings
+```
+
+#### `find`
+
+```python
+async def find(organization_id: str | None, user_id: str | None) -> EgradxDeliverySettings | None
+```
+
+What is stored for exactly this scope (user None: the organization's defaults).
+
+#### `save`
+
+```python
+async def save(organization_id: str | None, user_id: str | None, settings: EgradxDeliverySettings, updated_by: str | None) -> EgradxDeliverySettings
+```
+
+#### `delete`
+
+```python
+async def delete(organization_id: str | None, user_id: str | None) -> bool
+```
+
 ### `EgradxChannels`
 
 ```python
@@ -2390,6 +3422,8 @@ template using an undeclared variable is refused when loaded or saved. As Java's
 | `optional` | `tuple[str, ...]` |  |
 | `replaceable` | `bool` | `False` |
 | `user_can_opt_out` | `bool` | `False` |
+| `holds_during_quiet_hours` | `bool` | `False` |
+| `digestible` | `bool` | `False` |
 
 #### `builder`
 
@@ -2408,7 +3442,7 @@ Whether `name` may appear in a model or template for this type.
 #### Constructor
 
 ```python
-def __init__(key: str, description: str | None, required: tuple[str, ...], optional: tuple[str, ...], replaceable: bool = False, user_can_opt_out: bool = False) -> None
+def __init__(key: str, description: str | None, required: tuple[str, ...], optional: tuple[str, ...], replaceable: bool = False, user_can_opt_out: bool = False, holds_during_quiet_hours: bool = False, digestible: bool = False) -> None
 ```
 
 ### `EgradxNotificationTypeBuilder`
@@ -2456,6 +3490,23 @@ def user_can_opt_out() -> EgradxNotificationTypeBuilder
 ```
 
 People may opt out of this kind of message (a digest, a reminder). Leave it off for anything a person must receive.
+
+#### `hold_during_quiet_hours`
+
+```python
+def hold_during_quiet_hours() -> EgradxNotificationTypeBuilder
+```
+
+Sends of this type wait out the recipient's quiet hours, when delivery timing is on: one-to-one sends to
+user ids only, never a CRITICAL one.
+
+#### `allow_digest`
+
+```python
+def allow_digest() -> EgradxNotificationTypeBuilder
+```
+
+Sends of this type may be gathered into the recipient's hourly or daily digest, when their digest rules ask.
 
 #### `build`
 
@@ -2510,6 +3561,12 @@ The notification types this library sends itself (Java: EgradxNotificationTypes)
 def channel_test() -> EgradxNotificationType
 ```
 
+#### `digest`
+
+```python
+def digest() -> EgradxNotificationType
+```
+
 ### `EgradxTemplateException`
 
 ```python
@@ -2539,6 +3596,71 @@ def sign_webhook(secret: str, signed: str) -> str
 ```
 
 HMAC-SHA256 hex, as a receiver recomputes it over "<timestamp>.<body>".
+
+### `escalation_level`
+
+```python
+def escalation_level(targets: list[EgradxEscalationTarget] | None, channels: list[str] | None, timeout: timedelta | None) -> EgradxEscalationLevel
+```
+
+A level, checked: 1-20 targets, 1-5 channels (duplicates dropped), a timeout from PT1M to P1D.
+
+### `escalation_target`
+
+```python
+def escalation_target(user: str | None, schedule: str | None) -> EgradxEscalationTarget
+```
+
+A target, checked: {user} or {schedule}, exactly one.
+
+### `format_duration`
+
+```python
+def format_duration(duration: timedelta) -> str
+```
+
+Duration.toString: hours, minutes and seconds only (P7D is PT168H), PT0S for zero.
+
+### `format_local_datetime`
+
+```python
+def format_local_datetime(local: Local) -> str
+```
+
+LocalDateTime.toString: seconds only when not zero, the fraction in groups of three.
+
+### `instant_text`
+
+```python
+def instant_text(at: datetime | None) -> str | None
+```
+
+Instant.toString of an instant (None for none).
+
+### `parse_duration`
+
+```python
+def parse_duration(text: str) -> timedelta | None
+```
+
+Duration.parse: `PnDTnHnMn.nS`; None when the text is not one (or too long for a timedelta). Nanoseconds below
+a microsecond are dropped.
+
+### `parse_instant`
+
+```python
+def parse_instant(text: str) -> datetime | None
+```
+
+Instant.parse (ISO_INSTANT, an offset allowed); None when the text is not an instant.
+
+### `parse_local_datetime`
+
+```python
+def parse_local_datetime(text: str) -> Local | None
+```
+
+LocalDateTime.parse (ISO_LOCAL_DATE_TIME, also with a space as PostgreSQL writes it); None when it is not one.
 
 ### `content_hash`
 
@@ -2581,6 +3703,22 @@ async def migrate_notification(database: str, log: Callable[[str], None] | None 
 
 Applies egradx-notification's migrations, into the history table the Java library uses.
 
+### `notification_digests_job`
+
+```python
+def notification_digests_job(notifications: EgradxNotifications) -> dict[str, Any]
+```
+
+The digest job for egradx-scheduler's `jobs`: every PT1M, lease 5 minutes, one replica at a time.
+
+### `notification_escalations_job`
+
+```python
+def notification_escalations_job(notifications: EgradxNotifications) -> dict[str, Any]
+```
+
+The escalation job for egradx-scheduler's `jobs`: every PT30S, lease 5 minutes, one replica at a time.
+
 ### `check_template`
 
 ```python
@@ -2610,6 +3748,22 @@ Checks a model against its type, and returns it with every declared-optional var
 present as None, which is what lets the strict renderer tell "optional and absent" from "never declared". As
 Java's EgradxTemplateContract.prepareModel.
 
+### `digest_title`
+
+```python
+def digest_title(content: EgradxMessageContent) -> str
+```
+
+What a digest lists a message by: its subject, else its first non-blank line, HTML stripped, at most 300 characters.
+
+### `parse_frequency`
+
+```python
+def parse_frequency(value: object) -> str | None
+```
+
+EgradxDigestFrequency.parse: trimmed, any case; None when unknown.
+
 ### `channel_id`
 
 ```python
@@ -2627,9 +3781,19 @@ outbound message, so it must stay stable. As Java's EgradxChannel.
 | `E164` | `re.compile('\\+[1-9][0-9]{6,14}')` |
 | `WEBHOOK_SIGNATURE_HEADER` | `'X-Egradx-Signature'` |
 | `WEBHOOK_TIMESTAMP_HEADER` | `'X-Egradx-Timestamp'` |
+| `ESCALATION_STATUSES` | `('TRIGGERED', 'ACKNOWLEDGED', 'EXHAUSTED', 'RESOLVED')` |
+| `EgradxEscalationStatus` | `Literal['TRIGGERED', 'ACKNOWLEDGED', 'EXHAUSTED', 'RESOLVED']` |
+| `EgradxKeypadOutcome` | `Literal['ACKNOWLEDGED', 'ALREADY_ACKNOWLEDGED', 'CLOSED', 'WRONG_DIGITS', 'NOT_AN_ESCALATION_CALL']` |
 | `MAX_PAGE_SIZE` | `100` |
 | `MAX_TITLE_LENGTH` | `500` |
 | `EgradxNotificationScope` | `Literal['USER', 'ORGANIZATION', 'PLATFORM']` |
 | `DEFAULT_LOCALE` | `'und'` |
 | `EgradxMessageFormat` | `Literal['TEXT', 'HTML']` |
+| `NOTIFICATION_DIGESTS_JOB` | `'egradx.notification.digests'` |
+| `NOTIFICATION_ESCALATIONS_JOB` | `'egradx.notification.escalations'` |
+| `ONCALL_KEY` | `re.compile('[a-z0-9][a-z0-9._-]{0,99}')` |
 | `MAX_DELIVERY_PAGE_SIZE` | `100` |
+| `NO_SETTINGS` | `EgradxDeliverySettings(None, None, None, ())` |
+| `PRIORITIES` | `('LOW', 'NORMAL', 'HIGH', 'CRITICAL')` |
+| `EgradxDigestFrequency` | `Literal['IMMEDIATE', 'HOURLY', 'DAILY']` |
+| `EgradxPriority` | `Literal['LOW', 'NORMAL', 'HIGH', 'CRITICAL']` |

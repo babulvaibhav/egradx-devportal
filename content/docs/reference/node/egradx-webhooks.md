@@ -760,7 +760,7 @@ new EgradxWebhookException(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
@@ -902,7 +902,7 @@ new EgradxWebhooks(
 | `guard` | [`EgradxSsrfGuard`](#egradxssrfguard) | `undefined` | - |
 | `types` | readonly [`EgradxWebhookEventType`](#egradxwebhookeventtype)[] | `undefined` | - |
 | `maxSubscriptions` | `number` | `20` | - |
-| `isReplay` | () => `boolean` | `...` | whether the event being handled is a replay by egradx-events (Java's EgradxEventDispatcher.isReplay()); Node's egradx-events has no replay yet, so the default answers false |
+| `isReplay` | () => `boolean` | `eventsIsReplay` | whether the event being handled is a replay by egradx-events (Java's EgradxEventDispatcher.isReplay()); default egradx-events' own isReplay() |
 
 ###### Returns
 
@@ -2168,7 +2168,7 @@ A subscription's signing secret, sealed.
 | <a id="property-disableafter-1"></a> `disableAfter?` | `number` | Deliveries in a row that failed every attempt before the subscription is disabled. Default 15. |
 | <a id="property-eventtypes-2"></a> `eventTypes?` | readonly [`EgradxWebhookEventType`](#egradxwebhookeventtype)[] | The event types offered; pass the same objects to egradx-events as handlers. |
 | <a id="property-instancename-1"></a> `instanceName?` | `string` \| `null` | This replica's name in claims; the host name when empty. |
-| <a id="property-isreplay"></a> `isReplay?` | () => `boolean` | Whether the event being handled is a replay (Java's EgradxEventDispatcher.isReplay()); default never. |
+| <a id="property-isreplay"></a> `isReplay?` | () => `boolean` | Whether the event being handled is a replay; default egradx-events' isReplay() (Java's EgradxEventDispatcher.isReplay()). |
 | <a id="property-log"></a> `log?` | [`DispatcherLog`](#dispatcherlog) | - |
 | <a id="property-lookup"></a> `lookup?` | [`EgradxHostLookup`](#egradxhostlookup) | The resolver the SSRF guard asks (tests); default the system's. |
 | <a id="property-maxattempts-1"></a> `maxAttempts?` | `number` | Attempts per delivery, the first included. Default 8. |

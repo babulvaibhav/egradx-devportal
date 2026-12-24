@@ -6,7 +6,7 @@ import logging
 import selectors
 import socket
 import sys
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import psycopg
@@ -149,6 +149,7 @@ class RunningOim:
     sdk: EgradxSdk
     probes: EgradxProbeService
     licensing: OimLicense | None = None
+    stop_audit: Callable[[], None] | None = None
 
     async def stop(self) -> None:
         if self.oim.assistant is not None:
@@ -156,6 +157,8 @@ class RunningOim:
         if self.licensing is not None:
             await self.licensing.link.stop()
         self.probes.close()
+        if self.stop_audit is not None:
+            self.stop_audit()
         await self.sdk.close()
         await self.oim.engine.dispose()
 
@@ -238,6 +241,8 @@ async def create_oim(config: Config, database_url: str | None = None, platform_a
     licensing = create_license(config, engine, sdk.auth, probes, redis, sdk.files is not None)
     oim.license = licensing.license if licensing is not None else None
     await sdk.start()
+    # The audit hash chain and SIEM export, when configured (AuditOptions chain and siem), as Java starts them.
+    stop_audit = sdk.auditor.start()
     await probes.start()
     await seed(oim, config.seed_admin_password)
     if oim.assistant is not None:
@@ -246,7 +251,7 @@ async def create_oim(config: Config, database_url: str | None = None, platform_a
         await licensing.license.start()
         licensing.link.start()
     # docs:end
-    return RunningOim(oim, sdk, probes, licensing)
+    return RunningOim(oim, sdk, probes, licensing, stop_audit)
 
 
 @dataclass

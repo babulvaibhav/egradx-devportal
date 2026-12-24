@@ -188,6 +188,20 @@ Step 7c (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hu
 
 `packSources` adds the application's own `EgradxProbePackSource`s. Each new file is checked as a probe checks it (purpose `import`), on a worker thread when running from the built package, so a 512 MiB pack never holds up the event loop; the files the app can't use are listed by `GET /egradx/probe/packs/problems`. Assignments (`probes.packs.assign(organizationId, { clusterId } | { probeId }, packId, request)` and `unassign` from code, audited as `application`), plans (sent after Welcome and on each change; the revision raised exactly when the plan changes, or on Retry), the probes' reports, the probe window's requests with the clusters' `localPackRequests` and `localPackFiles`, `FetchPack` with resume, and uploads with `FileStart.purpose` `pack` (4 MiB parts in `egradx_probe_pack_upload_part`) are Java's, word for word. Work is routed by its script's declared `needs` (and `python` for a Python script): refused with 409 `PROBE_CAPABILITY_MISSING` where no probe of the cluster has or is assigned one, and given only to an online probe that isn't draining and has every need active. The permission is `egradx.probe.pack.manage`; the live stream gains `pack` and `pack-catalogue`, and its `probe` event `draining`, `capabilities` and `restartOverdue` (sent again just after `packs.restartGraceMs` when a probe that exited to restart hasn't come back; contracts/test-vectors/probe-restart-overdue.json).
 
+## Listener ports and relay mode
+
+Per probe, an administrator sets up the ports a capability pack may open (`PUT /egradx/probe/probes/{probeId}/listeners/{name}`, `DELETE` to remove) and relay mode for a probe in a DMZ (`PUT /egradx/probe/probes/{probeId}/relay`); `GET /egradx/probe/probes/{probeId}/network` shows them with what the probe last reported (contracts/probe/README.md, "Listener ports and relay mode"). `probes.network` does the same from code. The settings are checked as `contracts/test-vectors/probe-listeners.json` pins (`checkListener`, `listenersClash`, `sourceAllowed`); a probe whose hello says `networkSupported` gets a `NetworkPlan` after Welcome and on every change, and its `ListenersReport` is kept. Every gateway call carrying `egradx-relay-authorization` is checked: the relay's own token, relay mode on, it and its cluster active with a live session, and the calling probe in the relay's organization; otherwise `PROBE_RELAY_REFUSED` (403, `PERMISSION_DENIED`). Turning relay mode off closes the streams that came through it. Settings: `network.enabled` (true), `network.maxListenersPerProbe` (16), `network.maxRelayProbes` (500).
+
+## Without egradx-auth (client mode)
+
+Leave `auth` out of `createProbeService` for a hub that runs as its own process (docs/probe/client-mode.md): the hub signs its own probe tokens, `egpt.<payload>.<signature>` (`tokens.accessTokenLifetimeMs`, 60 minutes), good while the probe's session is live. Serve the gateway with `createGrpcServer({ authenticate: probes.authenticateCaller })`; the admin API reads whatever caller the request context holds, so a client-mode middleware (`@babulvaibhav/egradx-security`'s client mode) works: a person by user id, a service account as `service-account:<id>`.
+
+Hooks for the hosting service: `workChecks` (or `probes.work.addCheck(check)`) run on every send once the script's needs are known, before anything is stored; `sending.fromApplication` tells the application's own sends from people's; throw to refuse. `probes.live.addBroadcaster(broadcaster)` sends every live event to another broadcaster beside the slot egradx-redis takes; one that throws is logged and skipped.
+
+## Testing your own hub
+
+`@babulvaibhav/egradx-probe-service/testing` exports `EgradxTestProbe` (and `EgradxTestStream`, `codeOf`, `refused`): a probe in the test process that enrols, signs in, streams (`hello`, `helloWithNetwork`, `heartbeat`, `next`, `nextNotAck`, `ackLast`), fetches scripts and uploads files over a real gRPC connection; `EgradxTestProbe.connect(address, { relayAuthorization })` sends every call as through a relay. As Java's `egradx-probe-test`. Import it from test files only.
+
 ## The admin API
 
 `probeRoutes(probes)`, the paths and bodies of `contracts/openapi/probe.yaml`, answered as Java answers them: 201 for what is created (a cluster, a probe, a cluster token), 204 for what is removed (a probe, a session, a token), 200 otherwise. Seeing needs `egradx.probe.view`, changing (and sending or cancelling work) `egradx.probe.manage`, registering a script `egradx.probe.script.manage` (a version's body may hold `work.maxScriptBytes` in base64); `GET /runs/{runId}/log` and `GET /results?status=&clusterId=&limit=` (pending and parked, oldest first, by default) need `egradx.probe.view`, `POST /results/{resultId}/retry` (parked or unhandled) and `DELETE /results/{resultId}` (parked only; else `INVALID_REQUEST`) `egradx.probe.manage`, each result with its `payload`; another organization's cluster, probe or token is `NOT_FOUND`; a cluster name in use is `CONFLICT`; a value out of bounds is `INVALID_REQUEST`.
@@ -217,6 +231,7 @@ Step 7c (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hu
 - `envelope.test.ts` reads `contracts/test-vectors/probe-envelope.json` only: the RFCs' test values, each envelope sealed byte for byte and opened, every altered one refused.
 - `reattach.test.ts` reads `contracts/test-vectors/probe-reattach.json`: the re-attach message and signature byte for byte, and every refusal.
 - `probes.test.ts` runs on real PostgreSQL (`EGRADX_TEST_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD`, default `localhost:5432` `postgres`/`postgres`) and a real gRPC server on a free port, with a test probe speaking the protocol: enrolment, sign-in and the session rules, the stream, the device and activation keys, ending sessions, the sweep, stopping and enrolling again (`PROBE_SESSION_ENDED`, `PROBE_DISABLED`, re-attaching with a probe's token or a cluster token and the old key's proof), a hub stopping with a stream open (it ends at once, not after the grace period), the admin API's permissions and organization isolation (its bodies checked against `contracts/openapi/probe.yaml`), and the sealed hub keys.
+- `listenerRules.test.ts` reads `contracts/test-vectors/probe-listeners.json`; `network.test.ts` (as Java's `EgradxProbeNetworkTest`) covers ports, plans, reports, old probes, the REST API against `contracts/openapi/probe.yaml`, and relay mode; `clientMode.test.ts` (as Java's `EgradxProbeClientModeTest` and `EgradxProbeHubTokensTest`) runs the hub without egradx-auth, with a work check and an added broadcaster.
 - `work.test.ts`, as Java's `EgradxProbeWorkTest`: script versions, lightweight work refused, standard work waiting for the probe that connects, redelivery under the same message id after a reconnect, the least busy or the named probe, runs recorded once, another probe's report ignored, cancelling, expiry, disabling a probe, sealed secrets, FetchScript in pieces checked by SHA-256, and the work API's permissions and bodies against `contracts/openapi/probe.yaml`.
 - `live.test.ts`, as Java's `EgradxProbeLiveTest`, reading the live stream over a real HTTP connection: probe, work, run, log and log-dropped events from a test probe with every field in order, filters and organizations, the 400, 404, 401 and 403 answers, the per-person cap and the heartbeat, the endpoint off, the fan-out (published with nobody watching, another instance's delivered, its own skipped), the probe view's figures, `GET /probes` and `GET /scripts/{name}/versions/{version}`; and on their own, the time format, the settings refused, a slow stream closed, and one probe's events in order.
 - `results.test.ts`, as Java's `EgradxProbeResultsTest`, with egradx-file-storage on a temporary folder and egradx-events in-process: results handed over once and in order with duplicates dropped, the log and the run's view, the event published once; unhandled results, read with their payload and retried to a handler registered later; a finish without its start; a failing handler retried, parked, listed, retried over REST and delivered, and a parked result discarded; the backoff; missed runs counted once, with the run id Java's `UUID.nameUUIDFromBytes` gives (a vector computed in Java); log retention and the log cap; a file uploaded in parts over gRPC, resumed, a damaged and a too-long part refused, completed idempotently, handed over with its run and readable with `egradx.probe.view`; a file over the limit, a whole-file SHA-256 mismatch and another probe's work refused; no file storage; `runOffline`'s defaults; and duplicate handlers refused.
@@ -228,8 +243,9 @@ Step 7c (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hu
 How a probe gets in (docs/probe/phase-2-design.md, "Flows"): enrolling with a token, asking for a challenge, signing
 in (the envelope's signature over the challenge proves its key; the device and session rules decide the rest), and,
 for egradx-auth, recognising its access token on every later call (EgradxProbeCallers). Every message in and out is
-an envelope (contracts/probe/README.md); a refusal is an EgradxProbeError, answered as a gRPC status. As Java's
-EgradxProbeAccess.
+an envelope (contracts/probe/README.md); a refusal is an EgradxProbeError, answered as a gRPC status. The access token
+comes from EgradxProbeTokens: egradx-auth's when the application gives it, the hub's own when not. A call through a
+relay probe (EgradxProbeRelay) only reaches a probe of the relay's own organization. As Java's EgradxProbeAccess.
 
 #### Implements
 
@@ -248,7 +264,7 @@ new EgradxProbeAccess(context, tokens): EgradxProbeAccess;
 | Parameter | Type |
 | ------ | ------ |
 | `context` | `EgradxProbeContext` |
-| `tokens` | () => [`EgradxTokenIssuer`](/docs/reference/node/egradx-sdk#egradxtokenissuer) |
+| `tokens` | () => [`EgradxProbeTokens`](#egradxprobetokens) |
 
 ###### Returns
 
@@ -672,7 +688,7 @@ PROBE_SESSION_INVALID, "The session has ended: <reason>": the probe signs in aga
 | ------ | ------ | ------ |
 | `probe` | [`EgradxProbeRow`](#egradxproberow) | `undefined` |
 | `reason` | `string` | `undefined` |
-| `closeCode` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` | `'PROBE_SESSION_INVALID'` |
+| `closeCode` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` | `'PROBE_SESSION_INVALID'` |
 | `closeMessage` | `string` | `...` |
 
 ###### Returns
@@ -1047,6 +1063,89 @@ cluster's switches "Local staff may add packs from the catalogue" and "Local sta
 
 ***
 
+### EgradxProbeAuthTokens
+
+Probe access tokens from egradx-auth, when the application gives it: its token issuer signs them (`userType: Remote`)
+and its caller check recognises them, through the probe service's EgradxProbeCallers. As Java's EgradxProbeAuthTokens.
+
+#### Implements
+
+- [`EgradxProbeTokens`](#egradxprobetokens)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxProbeAuthTokens(issuer, authenticator): EgradxProbeAuthTokens;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `issuer` | () => [`EgradxTokenIssuer`](/docs/reference/node/egradx-sdk#egradxtokenissuer) |
+| `authenticator` | () => \| [`EgradxCallerAuthenticator`](/docs/reference/node/egradx-sdk#egradxcallerauthenticator) \| `undefined` |
+
+###### Returns
+
+[`EgradxProbeAuthTokens`](#egradxprobeauthtokens)
+
+#### Methods
+
+##### authenticate()
+
+```ts
+authenticate(authorization): Promise<EgradxCaller | undefined>;
+```
+
+The signed-in probe an `Authorization` value names ("Bearer …", or the token alone), as egradx-auth names a probe
+(`systemLabel` `probe:<name>`, `sessionId` its session); undefined when it is no probe's token, or no longer good.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxCaller`](/docs/reference/node/egradx-sdk#egradxcaller) \| `undefined`\>
+
+###### Implementation of
+
+[`EgradxProbeTokens`](#egradxprobetokens).[`authenticate`](#authenticate-2)
+
+##### issue()
+
+```ts
+issue(
+   probeId, 
+   organizationId, 
+   sessionId
+): Promise<EgradxProbeIssuedToken>;
+```
+
+The access token for `probeId`'s session `sessionId`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `organizationId` | `string` |
+| `sessionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeIssuedToken`](#egradxprobeissuedtoken)\>
+
+###### Implementation of
+
+[`EgradxProbeTokens`](#egradxprobetokens).[`issue`](#issue-2)
+
+***
+
 ### EgradxProbeConnections
 
 The probes' open streams on this instance, one per probe. A new stream from a probe replaces its old one, which is
@@ -1084,12 +1183,36 @@ Closes the probe's stream, if it has one here.
 | Parameter | Type |
 | ------ | ------ |
 | `probeId` | `string` |
-| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` |
+| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` |
 | `reason` | `string` |
 
 ###### Returns
 
 `void`
+
+##### closeRelayed()
+
+```ts
+closeRelayed(
+   relayProbeId, 
+   code, 
+   reason
+): number;
+```
+
+Closes every stream here that came through `relayProbeId`; the number closed.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `relayProbeId` | `string` |
+| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` |
+| `reason` | `string` |
+
+###### Returns
+
+`number`
 
 ##### connected()
 
@@ -1262,7 +1385,7 @@ new EgradxProbeError(
 | Parameter | Type |
 | ------ | ------ |
 | `status` | `number` |
-| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` |
+| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` |
 | `message` | `string` |
 
 ###### Returns
@@ -1271,13 +1394,13 @@ new EgradxProbeError(
 
 ###### Overrides
 
-[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-23)
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
 
 #### Properties
 
 | Property | Modifier | Type | Overrides | Inherited from |
 | ------ | ------ | ------ | ------ | ------ |
-| <a id="property-code"></a> `code` | `readonly` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) | - |
+| <a id="property-code"></a> `code` | `readonly` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) | - |
 | <a id="property-details"></a> `details` | `readonly` | `unknown` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`details`](/docs/reference/node/egradx-sdk) |
 | <a id="property-status"></a> `status` | `readonly` | `number` | - | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`status`](/docs/reference/node/egradx-sdk) |
 
@@ -1370,6 +1493,20 @@ static notOnline(): EgradxProbeError;
 ```
 
 Lightweight work, and no suitable probe is connected (docs/probe/phase-4-design.md, decision 2).
+
+###### Returns
+
+[`EgradxProbeError`](#egradxprobeerror)
+
+##### relayRefused()
+
+```ts
+static relayRefused(): EgradxProbeError;
+```
+
+A call through a relay probe the hub won't take (contracts/probe/README.md, "Listener ports and relay mode"): the
+relay's own token isn't valid, relay mode is off for it, it or its cluster is disabled, or the probe calling through
+it is in another organization. The words never say which check failed.
 
 ###### Returns
 
@@ -1814,6 +1951,129 @@ The current keys, made and saved if there are none yet.
 
 ***
 
+### EgradxProbeHubTokens
+
+Probe access tokens the hub signs itself, for a hub without egradx-auth (contracts/probe/README.md, "Access tokens"):
+`egpt.<payload>.<signature>`, both base64url without padding. The payload is the UTF-8 text
+`<probe id>.<organization id>.<session id>.<expiry, epoch seconds>`; the signature is the hub's Ed25519 signature over
+`egradx-probe-token/1`, a newline, then the payload. A token is good while its signature checks with the hub's key, it
+has not expired, and its session is still the probe's live one, so ending the session or disabling the probe ends it at
+once. As Java's EgradxProbeHubTokens.
+
+`authenticateCaller` is the check for @babulvaibhav/egradx-grpc's server in such a hub
+(`createGrpcServer({ authenticate: probes.authenticateCaller })`), as Java's EgradxProbeTokenInterceptor: no
+`authorization` goes on anonymous (enrolment and sign-in need none); anything that is not a good hub token is refused
+(UNAUTHENTICATED, SESSION_EXPIRED), so the probe signs in again.
+
+#### Implements
+
+- [`EgradxProbeTokens`](#egradxprobetokens)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxProbeHubTokens(
+   hub, 
+   sessions, 
+   lifetimeMs, 
+   now?
+): EgradxProbeHubTokens;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `hub` | () => [`EgradxProbeHubKeys`](#egradxprobehubkeys) | the hub's keys, looked up when used (after the service has started) |
+| `sessions` | () => [`EgradxProbeSessionCheck`](#egradxprobesessioncheck) | the probe service's check of a probe's session (its EgradxProbeAccess) |
+| `lifetimeMs` | `number` | how long a token works (`tokens.accessTokenLifetimeMs`) |
+| `now` | () => `Date` | - |
+
+###### Returns
+
+[`EgradxProbeHubTokens`](#egradxprobehubtokens)
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-authenticatecaller"></a> `authenticateCaller` | `readonly` | [`EgradxCallerAuthenticator`](/docs/reference/node/egradx-sdk#egradxcallerauthenticator) | The check for egradx-grpc's server: anonymous without credentials, refused for anything but a good hub token. |
+
+#### Methods
+
+##### authenticate()
+
+```ts
+authenticate(authorization): Promise<EgradxCaller | undefined>;
+```
+
+The signed-in probe an `Authorization` value names ("Bearer …", or the token alone), as egradx-auth names a probe
+(`systemLabel` `probe:<name>`, `sessionId` its session); undefined when it is no probe's token, or no longer good.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxCaller`](/docs/reference/node/egradx-sdk#egradxcaller) \| `undefined`\>
+
+###### Implementation of
+
+[`EgradxProbeTokens`](#egradxprobetokens).[`authenticate`](#authenticate-2)
+
+##### claims()
+
+```ts
+claims(authorization): EgradxProbeHubTokenClaims | undefined;
+```
+
+The claims of a good hub token in `authorization`; undefined for anything else.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+[`EgradxProbeHubTokenClaims`](#egradxprobehubtokenclaims) \| `undefined`
+
+##### issue()
+
+```ts
+issue(
+   probeId, 
+   organizationId, 
+   sessionId
+): Promise<EgradxProbeIssuedToken>;
+```
+
+The access token for `probeId`'s session `sessionId`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `organizationId` | `string` |
+| `sessionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeIssuedToken`](#egradxprobeissuedtoken)\>
+
+###### Implementation of
+
+[`EgradxProbeTokens`](#egradxprobetokens).[`issue`](#issue-2)
+
+***
+
 ### EgradxProbeKeys
 
 One side's two key pairs (contracts/probe/README.md, "Keys"): an X25519 agreement key, so a sender can derive a
@@ -2056,6 +2316,27 @@ new EgradxProbeLive(
 
 #### Methods
 
+##### addBroadcaster()
+
+```ts
+addBroadcaster(broadcaster): void;
+```
+
+Another broadcaster, sent every live event this instance makes beside the one in setBroadcaster's slot: an
+application publishing its own events from them (a probe hub telling each app of its work), without taking the slot
+egradx-redis uses. One that throws is logged and the others still get the event. Adding the same one twice adds it
+once. As Java's EgradxProbeLive.addBroadcaster.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `broadcaster` | \| [`EgradxProbeLiveBroadcaster`](#egradxprobelivebroadcaster) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
 ##### catalogueChanged()
 
 ```ts
@@ -2187,6 +2468,24 @@ to restart and still hasn't come back, so the screens show `restartOverdue` with
 
 `void`
 
+##### removeBroadcaster()
+
+```ts
+removeBroadcaster(broadcaster): void;
+```
+
+Stops sending events to a broadcaster addBroadcaster added.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `broadcaster` | \| [`EgradxProbeLiveBroadcaster`](#egradxprobelivebroadcaster) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
 ##### runFinished()
 
 ```ts
@@ -2238,7 +2537,8 @@ A run started on the probe.
 setBroadcaster(broadcaster): void;
 ```
 
-How other instances are reached; until set, a viewer sees only the probes this instance holds.
+How other instances are reached; until set, a viewer sees only the probes this instance holds. One slot, which
+@babulvaibhav/egradx-redis takes; anything else that wants every event adds itself with addBroadcaster.
 
 ###### Parameters
 
@@ -2281,6 +2581,24 @@ How long a probe that exited to restart may stay away before its `restartOverdue
 | Parameter | Type |
 | ------ | ------ |
 | `ms` | `number` \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### setWarn()
+
+```ts
+setWarn(warn): void;
+```
+
+Where a failing added broadcaster is reported; default console.warn.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `warn` | ((`message`) => `void`) \| `null` \| `undefined` |
 
 ###### Returns
 
@@ -2494,7 +2812,7 @@ Hands the event to each viewer here that sees it, without waiting for any of the
 
 ###### Implementation of
 
-[`EgradxProbeLiveListener`](#egradxprobelivelistener).[`deliver`](#deliver-4)
+[`EgradxProbeLiveListener`](#egradxprobelivelistener).[`deliver`](#deliver-5)
 
 ##### isRunning()
 
@@ -2677,6 +2995,382 @@ The file's bytes from `offset`; the caller ends the stream.
 ###### Implementation of
 
 [`EgradxProbePackSource`](#egradxprobepacksource).[`open`](#open-6)
+
+***
+
+### EgradxProbeNetwork
+
+Listener ports on probes and relay mode for DMZs (contracts/probe/README.md, "Listener ports and relay mode";
+docs/probe/relay-listeners-decisions.md).
+
+- Listener ports: an administrator sets up, per probe, each port a capability pack may open (protocol, port, the address
+  to listen on, the senders allowed, limits). The probe gets them all in a `NetworkPlan` after `Welcome` and on every
+  change; a pack's port opens only when that pack asks for it. The probe reports what each port is doing
+  (`ListenersReport`), which `view` shows with the probe's words.
+- Relay mode: off unless an administrator turns it on for a probe (the port named `relay`). That probe then takes, on
+  that port, the gRPC calls of probes that can't reach the hub themselves and passes each one to the hub on its own
+  outbound connection, adding its own access token. Each call through a relay is checked here (`relay`) and refused
+  (PROBE_RELAY_REFUSED) unless relay mode is on for that relay, the relay and its cluster are enabled with a live
+  session, and the calling probe is in the relay's organization.
+
+As Java's EgradxProbeNetwork.
+
+#### Implements
+
+- [`EgradxProbeRelays`](#egradxproberelays)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxProbeNetwork(
+   prisma, 
+   probes, 
+   connections, 
+   settings, 
+   now, 
+   tokens
+): EgradxProbeNetwork;
+```
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | - |
+| `probes` | [`EgradxProbeStore`](#egradxprobestore) | - |
+| `connections` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
+| `settings` | [`ResolvedProbeSettings`](#resolvedprobesettings) | - |
+| `now` | () => `Date` | - |
+| `tokens` | () => [`EgradxProbeTokens`](#egradxprobetokens) \| `null` | Recognises a relay's own token (egradx-auth's, or the hub's own); null recognises none. |
+
+###### Returns
+
+[`EgradxProbeNetwork`](#egradxprobenetwork)
+
+#### Methods
+
+##### connected()
+
+```ts
+connected(
+   probe, 
+   viaRelay, 
+   connection
+): Promise<void>;
+```
+
+The probe was welcomed here: records the relay it came through (or none), and sends its plan when it takes plans.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | [`EgradxProbeRow`](#egradxproberow) |
+| `viaRelay` | `string` \| `null` |
+| `connection` | [`EgradxProbeConnection`](#egradxprobeconnection) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### deliver()
+
+```ts
+deliver(probeId): Promise<void>;
+```
+
+Called for each probe this instance holds, at each delivery round: sends its plan when it changed, and closes its
+stream when it came through a relay that may no longer carry it (relay mode turned off on another instance, the relay
+disabled or its session ended).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### disconnected()
+
+```ts
+disconnected(probeId): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`void`
+
+##### hello()
+
+```ts
+hello(probe, networkSupported): Promise<void>;
+```
+
+The probe's hello: whether it takes plans.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | `Pick`\<[`EgradxProbeRow`](#egradxproberow), `"id"`\> |
+| `networkSupported` | `boolean` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### listener()
+
+```ts
+listener(probeId, name): Promise<EgradxProbeListener | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeListener`](#egradxprobelistener) \| `undefined`\>
+
+##### listeners()
+
+```ts
+listeners(probeId): Promise<EgradxProbeListener[]>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeListener`](#egradxprobelistener)[]\>
+
+##### plan()
+
+```ts
+plan(probeId, revision): Promise<NetworkPlan>;
+```
+
+The plan: every enabled port of the probe, none while the hub has listener ports off.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `revision` | `number` |
+
+###### Returns
+
+`Promise`\<[`NetworkPlan`](#networkplan)\>
+
+##### putListener()
+
+```ts
+putListener(
+   caller, 
+   probeId, 
+   name, 
+   request
+): Promise<EgradxProbeListenerView>;
+```
+
+Sets up (or changes) a pack's port on the probe.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxProbeAdminCaller`](#egradxprobeadmincaller) |
+| `probeId` | `string` |
+| `name` | `string` |
+| `request` | \| [`EgradxProbeListenerRequest`](#egradxprobelistenerrequest) \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeListenerView`](#egradxprobelistenerview)\>
+
+##### putRelay()
+
+```ts
+putRelay(
+   caller, 
+   probeId, 
+   request
+): Promise<EgradxProbeRelayView>;
+```
+
+Turns the probe's relay on (with its port, address, the inner probes' allowed addresses and probes at once) or off.
+Turning it off closes the streams of probes connected through it, here at once and on other instances at their next
+delivery round; the probe closes its relay port.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxProbeAdminCaller`](#egradxprobeadmincaller) |
+| `probeId` | `string` |
+| `request` | [`EgradxProbeRelayRequest`](#egradxproberelayrequest) \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeRelayView`](#egradxproberelayview)\>
+
+##### relay()
+
+```ts
+relay(authorization, peer): Promise<EgradxProbeRelayVia | null>;
+```
+
+The relay behind a call's `egradx-relay-authorization`: its own access token must be a live probe session's, and relay
+mode on for it (relayMayCarry). Null to refuse.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` |
+| `peer` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeRelayVia`](#egradxproberelayvia) \| `null`\>
+
+###### Implementation of
+
+[`EgradxProbeRelays`](#egradxproberelays).[`relay`](#relay-1)
+
+##### relayMayCarry()
+
+```ts
+relayMayCarry(relayId): Promise<boolean>;
+```
+
+Whether the probe may relay now: relay mode on, it active with a live session, its cluster enabled.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `relayId` | `string` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+##### removeListener()
+
+```ts
+removeListener(
+   caller, 
+   probeId, 
+   name
+): Promise<void>;
+```
+
+Removes a pack's port from the probe; the probe closes it.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxProbeAdminCaller`](#egradxprobeadmincaller) |
+| `probeId` | `string` |
+| `name` | `string` |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### reported()
+
+```ts
+reported(probe, report): Promise<void>;
+```
+
+The probe's report: kept (the caller acknowledges it).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | [`EgradxProbeRow`](#egradxproberow) |
+| `report` | [`ListenersReport`](#listenersreport) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### setLive()
+
+```ts
+setLive(live): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `live` | [`EgradxProbeLive`](#egradxprobelive) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### setWork()
+
+```ts
+setWork(work): void;
+```
+
+Work's delivery, to reach the instance holding a probe's stream.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `work` | [`EgradxProbeWork`](#egradxprobework) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### view()
+
+```ts
+view(caller, probeId): Promise<EgradxProbeNetworkView>;
+```
+
+The probe's ports, its relay and what the probe last reported.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxProbeAdminCaller`](#egradxprobeadmincaller) |
+| `probeId` | `string` |
+
+###### Returns
+
+`Promise`\<`EgradxProbeNetworkView`\>
 
 ***
 
@@ -3323,7 +4017,7 @@ The probe's hello: what it can do, whether it understands plans, and its packs a
 | Parameter | Type |
 | ------ | ------ |
 | `probe` | [`EgradxProbeRow`](#egradxproberow) |
-| `hello` | [`Hello`](#hello-2) |
+| `hello` | [`Hello`](#hello-3) |
 
 ###### Returns
 
@@ -6954,18 +7648,6 @@ stop(): void;
 
 ### EgradxProbeWork
 
-Sending work to probes (docs/probe/phase-4-design.md). Work is a row in PostgreSQL from the moment it is sent:
-
-1. `send` picks the least busy connected probe that may take it, or leaves standard work waiting (lightweight work is
-   refused when there is none);
-2. what a probe is to receive goes into its outbox, and the instance holding its stream is nudged (directly, or through
-   the EgradxProbeNudge; a poll every few seconds covers a lost nudge);
-3. that instance sends it; the probe acknowledges each message once it has saved it, and what it has not acknowledged
-   is sent again when it reconnects;
-4. the probe reports each run, recorded in egradx_probe_run.
-
-As Java's EgradxProbeWork.
-
 #### Constructors
 
 ##### Constructor
@@ -7010,6 +7692,24 @@ The probe acknowledged one of the hub's messages.
 ###### Returns
 
 `Promise`\<`void`\>
+
+##### addCheck()
+
+```ts
+addCheck(check): void;
+```
+
+Adds a check of work before it is sent, after those already there.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `check` | [`EgradxProbeWorkCheck`](#egradxprobeworkcheck) |
+
+###### Returns
+
+`void`
 
 ##### assignWaiting()
 
@@ -7283,6 +7983,24 @@ system actor `application`. With no cluster, the probe's own.
 
 `Promise`\<[`EgradxProbeWorkView`](#egradxprobeworkview)\>
 
+##### setChecks()
+
+```ts
+setChecks(checks): void;
+```
+
+The application's checks of work before it is sent, run in this order (EgradxProbeWorkCheck); replaces any set before.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `checks` | \| readonly [`EgradxProbeWorkCheck`](#egradxprobeworkcheck)[] \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
 ##### setLicensed()
 
 ```ts
@@ -7315,6 +8033,24 @@ Where live events go (docs/probe/phase-6-design.md); without it, none are publis
 | Parameter | Type |
 | ------ | ------ |
 | `live` | [`EgradxProbeLive`](#egradxprobelive) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### setNetwork()
+
+```ts
+setNetwork(network): void;
+```
+
+Listener ports and relay mode: plans sent, and relayed streams checked, with each delivery; null without them.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `network` | [`EgradxProbeNetwork`](#egradxprobenetwork) \| `null` \| `undefined` |
 
 ###### Returns
 
@@ -8414,6 +9150,61 @@ PROBE_SESSION_INVALID for a session that expired or was handed over, means sign 
 
 ***
 
+### EgradxListenerClean
+
+The settings put right: defaults filled in, addresses in their usual form, sources without repeats.
+
+#### Extended by
+
+- [`EgradxProbeListener`](#egradxprobelistener)
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-allowedsources"></a> `allowedSources` | `string`[] |
+| <a id="property-bindaddress"></a> `bindAddress` | `string` |
+| <a id="property-maxconnections"></a> `maxConnections` | `number` |
+| <a id="property-maxpacketspersecond"></a> `maxPacketsPerSecond` | `number` |
+| <a id="property-name-4"></a> `name` | `string` |
+| <a id="property-owner"></a> `owner` | `string` |
+| <a id="property-port"></a> `port` | `number` |
+| <a id="property-protocol"></a> `protocol` | `string` |
+
+***
+
+### EgradxListenerProblem
+
+What is wrong with a setting: the field, and words that say how to put it right.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-field"></a> `field` | `string` |
+| <a id="property-message-1"></a> `message` | `string` |
+
+***
+
+### EgradxListenerSettings
+
+A port's settings, as an administrator gives them (null or absent for the defaults).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-allowedsources-1"></a> `allowedSources?` | readonly (`string` \| `null`)[] \| `null` |
+| <a id="property-bindaddress-1"></a> `bindAddress?` | `string` \| `null` |
+| <a id="property-maxconnections-1"></a> `maxConnections?` | `number` \| `null` |
+| <a id="property-maxpacketspersecond-1"></a> `maxPacketsPerSecond?` | `number` \| `null` |
+| <a id="property-name-5"></a> `name?` | `string` \| `null` |
+| <a id="property-owner-1"></a> `owner?` | `string` \| `null` |
+| <a id="property-port-1"></a> `port?` | `number` \| `null` |
+| <a id="property-protocol-1"></a> `protocol?` | `string` \| `null` |
+
+***
+
 ### EgradxProbeAddress
 
 Who sends what to whom; the envelope's header. `sentAt` is milliseconds since 1970-01-01T00:00:00Z.
@@ -8467,7 +9258,7 @@ A connected probe and how busy it is, for picking one.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-name-4"></a> `name` | `string` |
+| <a id="property-name-6"></a> `name` | `string` |
 | <a id="property-packs"></a> `packs` | `string`[] |
 | <a id="property-words"></a> `words` | `string` |
 
@@ -8485,7 +9276,7 @@ A pack of the catalogue, its latest version, its publisher, and where the organi
 | <a id="property-assignedto"></a> `assignedTo` | `string`[] |
 | <a id="property-latestversion"></a> `latestVersion` | `string` \| `null` |
 | <a id="property-load"></a> `load` | `string` \| `null` |
-| <a id="property-name-5"></a> `name` | `string` |
+| <a id="property-name-7"></a> `name` | `string` |
 | <a id="property-packid-1"></a> `packId` | `string` |
 | <a id="property-provides"></a> `provides` | `string`[] |
 | <a id="property-publisher-1"></a> `publisher` | `string` \| `null` |
@@ -8511,7 +9302,7 @@ A cluster of probes, in one organization. Times are microseconds since the epoch
 | <a id="property-id"></a> `id` | `string` | - |
 | <a id="property-localpackfiles"></a> `localPackFiles` | `boolean` | - |
 | <a id="property-localpackrequests"></a> `localPackRequests` | `boolean` | The cluster's two switches for capability packs, each off by default: "Local staff may add packs from the catalogue" and "Local staff may install packs from a file". |
-| <a id="property-name-6"></a> `name` | `string` | - |
+| <a id="property-name-8"></a> `name` | `string` | - |
 | <a id="property-offlinewindowseconds"></a> `offlineWindowSeconds` | `number` | - |
 | <a id="property-organizationid"></a> `organizationId` | `string` | - |
 | <a id="property-updatedat"></a> `updatedAt` | `bigint` | - |
@@ -8530,7 +9321,7 @@ A new cluster; seconds, each defaulting to the settings when absent.
 | <a id="property-heartbeatseconds-1"></a> `heartbeatSeconds?` | `number` \| `null` | - |
 | <a id="property-localpackfiles-1"></a> `localPackFiles?` | `boolean` \| `null` | "Local staff may install packs from a file"; only on a change. |
 | <a id="property-localpackrequests-1"></a> `localPackRequests?` | `boolean` \| `null` | "Local staff may add packs from the catalogue" (capability packs); only on a change. |
-| <a id="property-name-7"></a> `name?` | `string` \| `null` | - |
+| <a id="property-name-9"></a> `name?` | `string` \| `null` | - |
 | <a id="property-offlinewindowseconds-1"></a> `offlineWindowSeconds?` | `number` \| `null` | - |
 
 ***
@@ -8553,7 +9344,7 @@ Sends `close` with the code and reason, and ends the stream.
 
 | Parameter | Type |
 | ------ | ------ |
-| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"INTERNAL_ERROR"` |
+| `code` | \| `"PROBE_MESSAGE_REFUSED"` \| `"PROBE_ENROLMENT_TOKEN_INVALID"` \| `"PROBE_CHALLENGE_INVALID"` \| `"PROBE_SESSION_ACTIVE"` \| `"PROBE_SESSION_INVALID"` \| `"PROBE_SESSION_ENDED"` \| `"PROBE_DISABLED"` \| `"PROBE_DEVICE_CHANGED"` \| `"PROBE_ACTIVATION_KEY_INVALID"` \| `"PROBE_NOT_ONLINE"` \| `"PROBE_FILE_REFUSED"` \| `"PROBE_CAPABILITY_MISSING"` \| `"PROBE_PACK_INVALID"` \| `"PROBE_PACK_UNTRUSTED"` \| `"PROBE_PACK_NOT_ALLOWED"` \| `"PROBE_RELAY_REFUSED"` \| `"PROBE_RELAY_SOURCE_REFUSED"` \| `"PROBE_RELAY_FULL"` \| `"PROBE_RELAY_OFFLINE"` \| `"INTERNAL_ERROR"` |
 | `reason` | `string` |
 
 ###### Returns
@@ -8571,6 +9362,18 @@ Ends the stream without a reason, e.g. as the hub stops; the probe reconnects.
 ###### Returns
 
 `void`
+
+##### relayProbeId()?
+
+```ts
+optional relayProbeId(): string | null;
+```
+
+The relay probe the stream came through (contracts/probe/README.md, "Listener ports and relay mode"); null if none.
+
+###### Returns
+
+`string` \| `null`
 
 ##### send()
 
@@ -8688,7 +9491,7 @@ A file to attach to a new version: `kind` is resource or library.
 | ------ | ------ |
 | <a id="property-data"></a> `data` | `Uint8Array`\<`ArrayBufferLike`\> \| `null` |
 | <a id="property-kind-2"></a> `kind` | `string` \| `null` |
-| <a id="property-name-8"></a> `name` | `string` \| `null` |
+| <a id="property-name-10"></a> `name` | `string` \| `null` |
 
 ***
 
@@ -8703,7 +9506,7 @@ A row of `egradx_probe_file`: a probe's file, tied to its upload in egradx-file-
 | <a id="property-contenttype"></a> `contentType` | `string` \| `null` |
 | <a id="property-createdat-1"></a> `createdAt` | `bigint` |
 | <a id="property-id-1"></a> `id` | `string` |
-| <a id="property-name-9"></a> `name` | `string` |
+| <a id="property-name-11"></a> `name` | `string` |
 | <a id="property-probeid-1"></a> `probeId` | `string` |
 | <a id="property-runid"></a> `runId` | `string` |
 | <a id="property-sha256"></a> `sha256` | `string` |
@@ -8978,7 +9781,7 @@ A script as the folder holds it. `workDefaults`: the settings' `work`, as given,
 | <a id="property-description-2"></a> `description` | `string` \| `null` | - |
 | <a id="property-files-1"></a> `files` | [`EgradxProbeFileRequest`](#egradxprobefilerequest)[] | - |
 | <a id="property-language"></a> `language` | `string` | - |
-| <a id="property-name-10"></a> `name` | `string` | - |
+| <a id="property-name-12"></a> `name` | `string` | - |
 | <a id="property-needs"></a> `needs` | `string`[] | What it declares it needs (capability packs); none when the settings don't say. |
 | <a id="property-retainclassloader"></a> `retainClassloader` | `boolean` | - |
 | <a id="property-sourcesha256"></a> `sourceSha256` | `string` | The source hash a sync compares. |
@@ -9029,6 +9832,21 @@ optional warn(message, fields?): void;
 
 ***
 
+### EgradxProbeHubTokenClaims
+
+What a hub token says, if its signature checks and it has not expired. As Java's EgradxProbeHubTokens.Claims.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-expiresat"></a> `expiresAt` | `Date` |
+| <a id="property-organizationid-2"></a> `organizationId` | `string` |
+| <a id="property-probeid-2"></a> `probeId` | `string` |
+| <a id="property-sessionid"></a> `sessionId` | `string` |
+
+***
+
 ### EgradxProbeIssued
 
 A token or key as issued: the secret is in `value`, shown this once.
@@ -9042,6 +9860,19 @@ A token or key as issued: the secret is in `value`, shown this once.
 
 ***
 
+### EgradxProbeIssuedToken
+
+A token issued to a probe, and when it stops working. As Java's EgradxProbeTokens.Issued.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-expiresat-1"></a> `expiresAt` | `Date` |
+| <a id="property-token-1"></a> `token` | `string` |
+
+***
+
 ### EgradxProbeKnownPack
 
 An EGRADX pack as contracts/probe/capabilities.json's `packs` lists it.
@@ -9051,7 +9882,7 @@ An EGRADX pack as contracts/probe/capabilities.json's `packs` lists it.
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-id-2"></a> `id` | `readonly` | `string` |
-| <a id="property-name-11"></a> `name` | `readonly` | `string` |
+| <a id="property-name-13"></a> `name` | `readonly` | `string` |
 | <a id="property-scriptpackages"></a> `scriptPackages` | `readonly` | readonly `string`[] |
 
 ***
@@ -9068,6 +9899,81 @@ The limits the screens show, in seconds. As Java's EgradxProbeAdmin.Limits.
 | <a id="property-defaulttokenlifetimeseconds"></a> `defaultTokenLifetimeSeconds` | `number` |
 | <a id="property-maxtokenlifetimeseconds"></a> `maxTokenLifetimeSeconds` | `number` |
 | <a id="property-mintokenlifetimeseconds"></a> `minTokenLifetimeSeconds` | `number` |
+
+***
+
+### EgradxProbeListener
+
+A listener port as kept: the clean settings, and whether it is on.
+
+#### Extends
+
+- [`EgradxListenerClean`](#egradxlistenerclean)
+
+#### Properties
+
+| Property | Type | Inherited from |
+| ------ | ------ | ------ |
+| <a id="property-allowedsources-2"></a> `allowedSources` | `string`[] | [`EgradxListenerClean`](#egradxlistenerclean).`allowedSources` |
+| <a id="property-bindaddress-2"></a> `bindAddress` | `string` | [`EgradxListenerClean`](#egradxlistenerclean).`bindAddress` |
+| <a id="property-enabled"></a> `enabled` | `boolean` | - |
+| <a id="property-id-3"></a> `id` | `string` | - |
+| <a id="property-maxconnections-2"></a> `maxConnections` | `number` | [`EgradxListenerClean`](#egradxlistenerclean).`maxConnections` |
+| <a id="property-maxpacketspersecond-2"></a> `maxPacketsPerSecond` | `number` | [`EgradxListenerClean`](#egradxlistenerclean).`maxPacketsPerSecond` |
+| <a id="property-name-14"></a> `name` | `string` | [`EgradxListenerClean`](#egradxlistenerclean).`name` |
+| <a id="property-organizationid-3"></a> `organizationId` | `string` | - |
+| <a id="property-owner-2"></a> `owner` | `string` | [`EgradxListenerClean`](#egradxlistenerclean).`owner` |
+| <a id="property-port-2"></a> `port` | `number` | [`EgradxListenerClean`](#egradxlistenerclean).`port` |
+| <a id="property-probeid-3"></a> `probeId` | `string` | - |
+| <a id="property-protocol-2"></a> `protocol` | `string` | [`EgradxListenerClean`](#egradxlistenerclean).`protocol` |
+| <a id="property-updatedat-1"></a> `updatedAt` | `bigint` | - |
+
+***
+
+### EgradxProbeListenerRequest
+
+An administrator's settings for a pack's port; null or absent leaves the default (or, for `enabled`, on).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-allowedsources-3"></a> `allowedSources?` | (`string` \| `null`)[] \| `null` |
+| <a id="property-bindaddress-3"></a> `bindAddress?` | `string` \| `null` |
+| <a id="property-enabled-1"></a> `enabled?` | `boolean` \| `null` |
+| <a id="property-maxconnections-3"></a> `maxConnections?` | `number` \| `null` |
+| <a id="property-maxpacketspersecond-3"></a> `maxPacketsPerSecond?` | `number` \| `null` |
+| <a id="property-owner-3"></a> `owner?` | `string` \| `null` |
+| <a id="property-port-3"></a> `port?` | `number` \| `null` |
+| <a id="property-protocol-3"></a> `protocol?` | `string` \| `null` |
+
+***
+
+### EgradxProbeListenerView
+
+A port and what the probe last said of it. `state`: open, waiting, failed, off_here, pending (the probe hasn't applied
+this yet), disabled (turned off in the app) or unsupported (a probe too old for ports).
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-accepted"></a> `accepted` | `number` |
+| <a id="property-allowedsources-4"></a> `allowedSources` | `string`[] |
+| <a id="property-bindaddress-4"></a> `bindAddress` | `string` |
+| <a id="property-connections"></a> `connections` | `number` |
+| <a id="property-enabled-2"></a> `enabled` | `boolean` |
+| <a id="property-errorcode-1"></a> `errorCode` | `string` \| `null` |
+| <a id="property-maxconnections-4"></a> `maxConnections` | `number` |
+| <a id="property-maxpacketspersecond-4"></a> `maxPacketsPerSecond` | `number` |
+| <a id="property-message-2"></a> `message` | `string` \| `null` |
+| <a id="property-name-15"></a> `name` | `string` |
+| <a id="property-owner-4"></a> `owner` | `string` |
+| <a id="property-port-4"></a> `port` | `number` |
+| <a id="property-protocol-4"></a> `protocol` | `string` |
+| <a id="property-refused"></a> `refused` | `number` |
+| <a id="property-state"></a> `state` | `string` |
+| <a id="property-updatedat-2"></a> `updatedAt` | `bigint` |
 
 ***
 
@@ -9110,8 +10016,8 @@ One live event, as the live stream sends it and as @babulvaibhav/egradx-redis ca
 | <a id="property-data-1"></a> `data` | `string` | The event's JSON, exactly as the stream sends it. |
 | <a id="property-event"></a> `event` | `string` | The SSE event name: `probe`, `run`, `work`, `log` or `log-dropped`. |
 | <a id="property-instanceid-3"></a> `instanceId` | `string` | The instance that published it, so it skips its own message coming back. |
-| <a id="property-organizationid-2"></a> `organizationId` | `string` | Whose it is: only that organization's viewers see it. |
-| <a id="property-probeid-2"></a> `probeId` | `string` \| `null` | The probe it is about; null for work no probe has taken (expired while waiting). |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` | Whose it is: only that organization's viewers see it. |
+| <a id="property-probeid-4"></a> `probeId` | `string` \| `null` | The probe it is about; null for work no probe has taken (expired while waiting). |
 
 ***
 
@@ -9180,7 +10086,7 @@ What a `pack` event says of a probe's install of a pack.
 | <a id="property-errormessage"></a> `errorMessage` | `string` \| `null` |
 | <a id="property-installedversion"></a> `installedVersion` | `string` \| `null` |
 | <a id="property-packid-2"></a> `packId` | `string` |
-| <a id="property-state"></a> `state` | `string` |
+| <a id="property-state-1"></a> `state` | `string` |
 | <a id="property-wantedversion"></a> `wantedVersion` | `string` \| `null` |
 
 ***
@@ -9253,8 +10159,8 @@ log lines only with `logs`, which needs `probeId`.
 | ------ | ------ |
 | <a id="property-clusterid-1"></a> `clusterId` | `string` \| `null` |
 | <a id="property-logs"></a> `logs` | `boolean` |
-| <a id="property-organizationid-3"></a> `organizationId` | `string` |
-| <a id="property-probeid-3"></a> `probeId` | `string` \| `null` |
+| <a id="property-organizationid-5"></a> `organizationId` | `string` |
+| <a id="property-probeid-5"></a> `probeId` | `string` \| `null` |
 | <a id="property-userid-1"></a> `userId` | `string` |
 
 ***
@@ -9269,7 +10175,7 @@ One line of a run's log. `level`: INFO, WARN or ERROR. `at` in microseconds.
 | ------ | ------ |
 | <a id="property-at"></a> `at` | `bigint` |
 | <a id="property-level"></a> `level` | `string` |
-| <a id="property-message-1"></a> `message` | `string` |
+| <a id="property-message-3"></a> `message` | `string` |
 
 ***
 
@@ -9287,13 +10193,36 @@ Runs of a work that fell due and did not happen, one stretch of them. As Java's 
 | <a id="property-count"></a> `count` | `number` | How many runs were missed. |
 | <a id="property-firstdueat"></a> `firstDueAt` | `Date` \| `null` | - |
 | <a id="property-lastdueat"></a> `lastDueAt` | `Date` \| `null` | - |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` | - |
-| <a id="property-probeid-4"></a> `probeId` | `string` | - |
+| <a id="property-organizationid-6"></a> `organizationId` | `string` | - |
+| <a id="property-probeid-6"></a> `probeId` | `string` | - |
 | <a id="property-reason-3"></a> `reason` | `string` | `offline` (the work may not run offline), `offline_window` (past the cluster's window) or `outbox_full`. |
 | <a id="property-resultid"></a> `resultId` | `string` | - |
 | <a id="property-script"></a> `script` | `string` | - |
 | <a id="property-scriptversion"></a> `scriptVersion` | `number` | - |
 | <a id="property-workid-2"></a> `workId` | `string` | - |
+
+***
+
+### EgradxProbeNetworkView
+
+Everything about one probe's ports. `supported`: its hello said it takes plans. `note`: words for the screens when
+something needs a person, such as an old probe or ports turned off on its machine.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-listeners"></a> `listeners` | [`EgradxProbeListenerView`](#egradxprobelistenerview)[] |
+| <a id="property-listenersallowed"></a> `listenersAllowed` | `boolean` |
+| <a id="property-note"></a> `note` | `string` \| `null` |
+| <a id="property-probeid-7"></a> `probeId` | `string` |
+| <a id="property-relay"></a> `relay` | [`EgradxProbeRelayView`](#egradxproberelayview) |
+| <a id="property-relayallowed"></a> `relayAllowed` | `boolean` |
+| <a id="property-reportedat"></a> `reportedAt` | `bigint` \| `null` |
+| <a id="property-reportedrevision"></a> `reportedRevision` | `number` \| `null` |
+| <a id="property-revision"></a> `revision` | `number` |
+| <a id="property-supported"></a> `supported` | `boolean` |
+| <a id="property-via"></a> `via` | [`EgradxProbeRelayedProbe`](#egradxproberelayedprobe) \| `null` |
 
 ***
 
@@ -9333,9 +10262,9 @@ A message to a probe it has not acknowledged yet; `id` is its envelope's message
 | Property | Type |
 | ------ | ------ |
 | <a id="property-createdat-2"></a> `createdAt` | `bigint` |
-| <a id="property-id-3"></a> `id` | `string` |
+| <a id="property-id-4"></a> `id` | `string` |
 | <a id="property-kind-3"></a> `kind` | `string` |
-| <a id="property-probeid-5"></a> `probeId` | `string` |
+| <a id="property-probeid-8"></a> `probeId` | `string` |
 | <a id="property-reason-4"></a> `reason` | `string` \| `null` |
 | <a id="property-sentat-1"></a> `sentAt` | `bigint` \| `null` |
 | <a id="property-workid-3"></a> `workId` | `string` |
@@ -9350,11 +10279,11 @@ A pack read and checked; `signatureChecked` false when it came from `read`.
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-id-4"></a> `id` | `readonly` | `string` |
+| <a id="property-id-5"></a> `id` | `readonly` | `string` |
 | <a id="property-keyid-1"></a> `keyId` | `readonly` | `string` \| `null` |
 | <a id="property-manifest"></a> `manifest` | `readonly` | [`EgradxProbePackManifest`](#egradxprobepackmanifest) |
 | <a id="property-manifestbytes"></a> `manifestBytes` | `readonly` | `Buffer` |
-| <a id="property-name-12"></a> `name` | `readonly` | `string` |
+| <a id="property-name-16"></a> `name` | `readonly` | `string` |
 | <a id="property-paths"></a> `paths` | `readonly` | readonly `string`[] |
 | <a id="property-signature"></a> `signature` | `readonly` | `Buffer`\<`ArrayBufferLike`\> \| `null` |
 | <a id="property-signaturechecked"></a> `signatureChecked` | `readonly` | `boolean` |
@@ -9374,12 +10303,12 @@ A pack read and checked; `signatureChecked` false when it came from `read`.
 | <a id="property-createdat-3"></a> `createdAt` | `bigint` |
 | <a id="property-createdby"></a> `createdBy` | `string` \| `null` |
 | <a id="property-exclude-1"></a> `exclude` | `boolean` |
-| <a id="property-id-5"></a> `id` | `string` |
-| <a id="property-organizationid-5"></a> `organizationId` | `string` |
+| <a id="property-id-6"></a> `id` | `string` |
+| <a id="property-organizationid-7"></a> `organizationId` | `string` |
 | <a id="property-origin"></a> `origin` | `string` |
 | <a id="property-packid-3"></a> `packId` | `string` |
 | <a id="property-pinned-1"></a> `pinned` | `boolean` |
-| <a id="property-probeid-6"></a> `probeId` | `string` \| `null` |
+| <a id="property-probeid-9"></a> `probeId` | `string` \| `null` |
 | <a id="property-settingsjson"></a> `settingsJson` | `string` \| `null` |
 | <a id="property-version-3"></a> `version` | `string` \| `null` |
 
@@ -9409,11 +10338,11 @@ An assignment as it can be shown: its settings without the secret ones' values.
 | <a id="property-createdby-1"></a> `createdBy` | `string` \| `null` |
 | <a id="property-exclude-2"></a> `exclude` | `boolean` |
 | <a id="property-hassecrets"></a> `hasSecrets` | `boolean` |
-| <a id="property-id-6"></a> `id` | `string` |
+| <a id="property-id-7"></a> `id` | `string` |
 | <a id="property-origin-1"></a> `origin` | `string` |
 | <a id="property-packid-4"></a> `packId` | `string` |
 | <a id="property-pinned-2"></a> `pinned` | `boolean` |
-| <a id="property-probeid-7"></a> `probeId` | `string` \| `null` |
+| <a id="property-probeid-10"></a> `probeId` | `string` \| `null` |
 | <a id="property-settings-1"></a> `settings` | `Record`\<`string`, `unknown`\> |
 | <a id="property-version-4"></a> `version` | `string` \| `null` |
 
@@ -9497,7 +10426,7 @@ A probe of the cluster as the hub sees it; `capabilities` null: it reported none
 | <a id="property-capabilities"></a> `capabilities` | `readonly` | readonly `string`[] \| `null` |
 | <a id="property-draining-1"></a> `draining` | `readonly` | `boolean` |
 | <a id="property-heapusedpercent-1"></a> `heapUsedPercent` | `readonly` | `number` |
-| <a id="property-id-7"></a> `id` | `readonly` | `string` |
+| <a id="property-id-8"></a> `id` | `readonly` | `string` |
 | <a id="property-online"></a> `online` | `readonly` | `boolean` |
 | <a id="property-pendingcapabilities"></a> `pendingCapabilities` | `readonly` | readonly `string`[] |
 | <a id="property-running-1"></a> `running` | `readonly` | `number` |
@@ -9536,7 +10465,7 @@ A file the manifest lists.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-connections"></a> `connections` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
+| <a id="property-connections-1"></a> `connections` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
 | <a id="property-log"></a> `log` | `object` | - |
 | `log.error` | `void` | - |
 | `log.info` | `void` | - |
@@ -9571,14 +10500,14 @@ What a probe last reported of a pack.
 | ------ | ------ |
 | <a id="property-bytesdone-1"></a> `bytesDone` | `number` |
 | <a id="property-bytestotal-1"></a> `bytesTotal` | `number` |
-| <a id="property-errorcode-1"></a> `errorCode` | `string` \| `null` |
+| <a id="property-errorcode-2"></a> `errorCode` | `string` \| `null` |
 | <a id="property-errormessage-1"></a> `errorMessage` | `string` \| `null` |
 | <a id="property-installedversion-1"></a> `installedVersion` | `string` \| `null` |
 | <a id="property-packid-5"></a> `packId` | `string` |
-| <a id="property-probeid-8"></a> `probeId` | `string` |
+| <a id="property-probeid-11"></a> `probeId` | `string` |
 | <a id="property-rolledbackto"></a> `rolledBackTo` | `string` \| `null` |
-| <a id="property-state-1"></a> `state` | `string` |
-| <a id="property-updatedat-1"></a> `updatedAt` | `bigint` |
+| <a id="property-state-2"></a> `state` | `string` |
+| <a id="property-updatedat-3"></a> `updatedAt` | `bigint` |
 | <a id="property-wantedversion-1"></a> `wantedVersion` | `string` \| `null` |
 
 ***
@@ -9594,13 +10523,13 @@ A probe's state of one pack, as it last reported it, or `assigned` before its fi
 | <a id="property-bytesdone-2"></a> `bytesDone` | `number` |
 | <a id="property-bytestotal-2"></a> `bytesTotal` | `number` |
 | <a id="property-error"></a> `error` | `string` \| `null` |
-| <a id="property-errorcode-2"></a> `errorCode` | `string` \| `null` |
+| <a id="property-errorcode-3"></a> `errorCode` | `string` \| `null` |
 | <a id="property-installedversion-2"></a> `installedVersion` | `string` \| `null` |
 | <a id="property-packid-6"></a> `packId` | `string` |
-| <a id="property-probeid-9"></a> `probeId` | `string` |
+| <a id="property-probeid-12"></a> `probeId` | `string` |
 | <a id="property-rolledbackto-1"></a> `rolledBackTo` | `string` \| `null` |
-| <a id="property-state-2"></a> `state` | `string` |
-| <a id="property-updatedat-2"></a> `updatedAt` | `bigint` \| `null` |
+| <a id="property-state-3"></a> `state` | `string` |
+| <a id="property-updatedat-4"></a> `updatedAt` | `bigint` \| `null` |
 | <a id="property-wantedversion-2"></a> `wantedVersion` | `string` \| `null` |
 
 ***
@@ -9615,7 +10544,7 @@ The probe picked, or null; `missing`: declared needs no probe of the cluster has
 | ------ | ------ | ------ |
 | <a id="property-capabilitymissing"></a> `capabilityMissing` | `readonly` | `boolean` |
 | <a id="property-missing"></a> `missing` | `readonly` | readonly `string`[] |
-| <a id="property-probeid-10"></a> `probeId` | `readonly` | `string` \| `null` |
+| <a id="property-probeid-13"></a> `probeId` | `readonly` | `string` \| `null` |
 
 ***
 
@@ -9628,9 +10557,9 @@ A file a source holds that the sync couldn't use.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-at-1"></a> `at` | `bigint` |
-| <a id="property-errorcode-3"></a> `errorCode` | `string` |
-| <a id="property-id-8"></a> `id` | `string` |
-| <a id="property-message-2"></a> `message` | `string` |
+| <a id="property-errorcode-4"></a> `errorCode` | `string` |
+| <a id="property-id-9"></a> `id` | `string` |
+| <a id="property-message-4"></a> `message` | `string` |
 | <a id="property-reason-6"></a> `reason` | `string` |
 | <a id="property-source"></a> `source` | `string` |
 | <a id="property-sourceref"></a> `sourceRef` | `string` |
@@ -9644,8 +10573,8 @@ A file a source holds that the sync couldn't use.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-at-2"></a> `at` | `bigint` |
-| <a id="property-errorcode-4"></a> `errorCode` | `string` |
-| <a id="property-message-3"></a> `message` | `string` |
+| <a id="property-errorcode-5"></a> `errorCode` | `string` |
+| <a id="property-message-5"></a> `message` | `string` |
 | <a id="property-reason-7"></a> `reason` | `string` |
 | <a id="property-source-1"></a> `source` | `string` |
 | <a id="property-sourceref-1"></a> `sourceRef` | `string` |
@@ -9661,7 +10590,7 @@ A publisher's public key, as `egradx-pack keygen` writes it and the app's settin
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-keyid-3"></a> `keyId` | `readonly` | `string` |
-| <a id="property-name-13"></a> `name` | `readonly` | `string` |
+| <a id="property-name-17"></a> `name` | `readonly` | `string` |
 | <a id="property-publickey"></a> `publicKey` | `readonly` | `Buffer` |
 
 ***
@@ -9674,9 +10603,9 @@ A publisher key the app trusts: `origin` egradx or app; `status` active, retired
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-id-9"></a> `id` | `string` |
+| <a id="property-id-10"></a> `id` | `string` |
 | <a id="property-keyid-4"></a> `keyId` | `string` |
-| <a id="property-name-14"></a> `name` | `string` |
+| <a id="property-name-18"></a> `name` | `string` |
 | <a id="property-origin-2"></a> `origin` | `string` |
 | <a id="property-publickey-1"></a> `publicKey` | `Buffer` |
 | <a id="property-reason-8"></a> `reason` | `string` \| `null` |
@@ -9694,7 +10623,7 @@ A publisher key the application trusts, as `egradx-pack keygen` wrote it in its 
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-keyid-5"></a> `keyId?` | `string` \| `null` | Checked against the public key's own when given. |
-| <a id="property-name-15"></a> `name` | `string` \| `null` | - |
+| <a id="property-name-19"></a> `name` | `string` \| `null` | - |
 | <a id="property-publickey-2"></a> `publicKey` | `string` \| `null` | The raw Ed25519 public key (32 bytes), base64url. |
 
 ***
@@ -9706,7 +10635,7 @@ A publisher key the application trusts, as `egradx-pack keygen` wrote it in its 
 | Property | Type |
 | ------ | ------ |
 | <a id="property-keyid-6"></a> `keyId` | `string` |
-| <a id="property-name-16"></a> `name` | `string` |
+| <a id="property-name-20"></a> `name` | `string` |
 | <a id="property-origin-3"></a> `origin` | `string` |
 | <a id="property-reason-9"></a> `reason` | `string` \| `null` |
 | <a id="property-status-2"></a> `status` | `string` |
@@ -9723,12 +10652,12 @@ A request from a probe window or a probe's command line.
 | ------ | ------ |
 | <a id="property-action"></a> `action` | `string` |
 | <a id="property-at-3"></a> `at` | `bigint` |
-| <a id="property-id-10"></a> `id` | `string` |
+| <a id="property-id-11"></a> `id` | `string` |
 | <a id="property-localuser"></a> `localUser` | `string` \| `null` |
 | <a id="property-machine"></a> `machine` | `string` \| `null` |
-| <a id="property-organizationid-6"></a> `organizationId` | `string` |
+| <a id="property-organizationid-8"></a> `organizationId` | `string` |
 | <a id="property-packid-7"></a> `packId` | `string` \| `null` |
-| <a id="property-probeid-11"></a> `probeId` | `string` |
+| <a id="property-probeid-14"></a> `probeId` | `string` |
 | <a id="property-refusal"></a> `refusal` | `string` \| `null` |
 | <a id="property-refusalcode"></a> `refusalCode` | `string` \| `null` |
 | <a id="property-requestid"></a> `requestId` | `string` |
@@ -9745,11 +10674,11 @@ A request from a probe window or a probe's command line.
 | ------ | ------ |
 | <a id="property-action-1"></a> `action` | `string` |
 | <a id="property-at-4"></a> `at` | `bigint` |
-| <a id="property-id-11"></a> `id` | `string` |
+| <a id="property-id-12"></a> `id` | `string` |
 | <a id="property-localuser-1"></a> `localUser` | `string` \| `null` |
 | <a id="property-machine-1"></a> `machine` | `string` \| `null` |
 | <a id="property-packid-8"></a> `packId` | `string` \| `null` |
-| <a id="property-probeid-12"></a> `probeId` | `string` |
+| <a id="property-probeid-15"></a> `probeId` | `string` |
 | <a id="property-refusal-1"></a> `refusal` | `string` \| `null` |
 | <a id="property-refusalcode-1"></a> `refusalCode` | `string` \| `null` |
 | <a id="property-status-4"></a> `status` | `string` |
@@ -9768,13 +10697,13 @@ A pack of the catalogue: `organizationId` null for the app's own (its pack sourc
 | <a id="property-createdat-5"></a> `createdAt` | `bigint` |
 | <a id="property-icon-1"></a> `icon` | `Buffer`\<`ArrayBufferLike`\> \| `null` |
 | <a id="property-icontype"></a> `iconType` | `string` \| `null` |
-| <a id="property-id-12"></a> `id` | `string` |
+| <a id="property-id-13"></a> `id` | `string` |
 | <a id="property-latestversion-1"></a> `latestVersion` | `string` \| `null` |
-| <a id="property-name-17"></a> `name` | `string` |
-| <a id="property-organizationid-7"></a> `organizationId` | `string` \| `null` |
+| <a id="property-name-21"></a> `name` | `string` |
+| <a id="property-organizationid-9"></a> `organizationId` | `string` \| `null` |
 | <a id="property-packid-9"></a> `packId` | `string` |
 | <a id="property-summary-2"></a> `summary` | `string` |
-| <a id="property-updatedat-3"></a> `updatedAt` | `bigint` |
+| <a id="property-updatedat-5"></a> `updatedAt` | `bigint` |
 
 ***
 
@@ -9787,7 +10716,7 @@ The capability packs' settings, as Java's `egradx.probe.packs.*`.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-blockedkeys"></a> `blockedKeys?` | [`EgradxProbePackBlockedKeySetting`](#egradxprobepackblockedkeysetting)[] | Blocked publisher key ids, EGRADX's or the application's. |
-| <a id="property-enabled"></a> `enabled?` | `boolean` | Off: no packs, no pack REST routes, and the gateway serves no packs (FetchPack UNIMPLEMENTED). Default true. |
+| <a id="property-enabled-3"></a> `enabled?` | `boolean` | Off: no packs, no pack REST routes, and the gateway serves no packs (FetchPack UNIMPLEMENTED). Default true. |
 | <a id="property-filestorage"></a> `fileStorage?` | `object` | egradx-file-storage's blob store as the writable pack source (uploads, packs installed from a file, copies of Maven packs), when the service is given one (`packStore`, or `files.store` through `setPackStore`). |
 | `fileStorage.enabled?` | `boolean` | Default true. |
 | `fileStorage.prefix?` | `string` \| `null` | Where in the blob store the packs and their index.json are kept. Default `probe-packs/`. |
@@ -9881,7 +10810,7 @@ from the hub, which reads the bytes back from the source. As Java's EgradxProbeP
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-name-18"></a> `name` | `readonly` | `string` | Its type as the catalogue records it: `folder`, `file-storage`, `maven` or the app's own. |
+| <a id="property-name-22"></a> `name` | `readonly` | `string` | Its type as the catalogue records it: `folder`, `file-storage`, `maven` or the app's own. |
 
 #### Methods
 
@@ -9989,7 +10918,7 @@ A trusted key.
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
 | <a id="property-keyid-8"></a> `keyId` | `readonly` | `string` |
-| <a id="property-name-19"></a> `name` | `readonly` | `string` |
+| <a id="property-name-23"></a> `name` | `readonly` | `string` |
 | <a id="property-origin-4"></a> `origin` | `readonly` | [`EgradxProbePackOrigin`](#egradxprobepackorigin) |
 | <a id="property-publickey-3"></a> `publicKey` | `readonly` | `Uint8Array` |
 | <a id="property-status-5"></a> `status` | `readonly` | [`EgradxProbePackKeyStatus`](#egradxprobepackkeystatus) |
@@ -10007,9 +10936,9 @@ A pack a probe is uploading to install from a file.
 | <a id="property-completedat"></a> `completedAt` | `bigint` \| `null` |
 | <a id="property-createdat-6"></a> `createdAt` | `bigint` |
 | <a id="property-fileid"></a> `fileId` | `string` |
-| <a id="property-name-20"></a> `name` | `string` |
+| <a id="property-name-24"></a> `name` | `string` |
 | <a id="property-partsize"></a> `partSize` | `number` |
-| <a id="property-probeid-13"></a> `probeId` | `string` |
+| <a id="property-probeid-16"></a> `probeId` | `string` |
 | <a id="property-sha256-3"></a> `sha256` | `string` |
 | <a id="property-size-3"></a> `size` | `number` |
 
@@ -10027,10 +10956,10 @@ A version of a pack: `status` available or withdrawn. `manifest`: pack.json's ex
 | <a id="property-checkedat"></a> `checkedAt` | `bigint` |
 | <a id="property-createdat-7"></a> `createdAt` | `bigint` |
 | <a id="property-createdby-2"></a> `createdBy` | `string` \| `null` |
-| <a id="property-id-13"></a> `id` | `string` |
+| <a id="property-id-14"></a> `id` | `string` |
 | <a id="property-manifest-1"></a> `manifest` | `Buffer` |
 | <a id="property-manifestjson"></a> `manifestJson` | `string` |
-| <a id="property-organizationid-8"></a> `organizationId` | `string` \| `null` |
+| <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` |
 | <a id="property-pack-1"></a> `pack` | `string` |
 | <a id="property-packid-10"></a> `packId` | `string` |
 | <a id="property-publisherkeyid-1"></a> `publisherKeyId` | `string` |
@@ -10079,8 +11008,8 @@ parts arrive in sequence order, before its finish. As Java's EgradxProbePartial.
 | <a id="property-data-2"></a> `data` | `unknown` | What the script sent, or null. |
 | <a id="property-end"></a> `end` | `boolean` | The script said this was its last part. |
 | <a id="property-files-2"></a> `files` | [`EgradxProbeRunFile`](#egradxproberunfile)[] | The files sent with this part (sendInterimFile). |
-| <a id="property-organizationid-9"></a> `organizationId` | `string` | - |
-| <a id="property-probeid-14"></a> `probeId` | `string` | - |
+| <a id="property-organizationid-11"></a> `organizationId` | `string` | - |
+| <a id="property-probeid-17"></a> `probeId` | `string` | - |
 | <a id="property-resultid-1"></a> `resultId` | `string` | - |
 | <a id="property-runid-1"></a> `runId` | `string` | - |
 | <a id="property-script-1"></a> `script` | `string` | - |
@@ -10104,6 +11033,89 @@ A version and what it holds.
 
 ***
 
+### EgradxProbeRelayedProbe
+
+A probe connected, or last connected, through a relay.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-connected"></a> `connected` | `boolean` |
+| <a id="property-id-15"></a> `id` | `string` |
+| <a id="property-name-25"></a> `name` | `string` |
+
+***
+
+### EgradxProbeRelayRequest
+
+An administrator's relay settings: on or off, its port, address, allowed probes' addresses and probes at once.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-allowedsources-5"></a> `allowedSources?` | (`string` \| `null`)[] \| `null` |
+| <a id="property-bindaddress-5"></a> `bindAddress?` | `string` \| `null` |
+| <a id="property-enabled-4"></a> `enabled` | `boolean` |
+| <a id="property-maxprobes"></a> `maxProbes?` | `number` \| `null` |
+| <a id="property-port-5"></a> `port?` | `number` \| `null` |
+
+***
+
+### EgradxProbeRelays
+
+Finds the relay from its `egradx-relay-authorization` value and the peer it names; null to refuse.
+
+#### Methods
+
+##### relay()
+
+```ts
+relay(authorization, peer): Promise<EgradxProbeRelayVia | null>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` |
+| `peer` | `string` \| `null` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeRelayVia`](#egradxproberelayvia) \| `null`\>
+
+***
+
+### EgradxProbeRelayVia
+
+The relay probe a call came through, its organization, and the address the relay says the call came from.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-organizationid-12"></a> `organizationId` | `string` |
+| <a id="property-peer"></a> `peer` | `string` \| `null` |
+| <a id="property-relayprobeid"></a> `relayProbeId` | `string` |
+
+***
+
+### EgradxProbeRelayView
+
+The relay: whether it is on, its port (when set up) with its state, and the probes using it.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-enabled-5"></a> `enabled` | `boolean` |
+| <a id="property-listener"></a> `listener` | [`EgradxProbeListenerView`](#egradxprobelistenerview) \| `null` |
+| <a id="property-probes-1"></a> `probes` | [`EgradxProbeRelayedProbe`](#egradxproberelayedprobe)[] |
+
+***
+
 ### EgradxProbeResult
 
 A run that ended, as a handler's `finished` gets it. As Java's EgradxProbeResult.
@@ -10118,8 +11130,8 @@ A run that ended, as a handler's `finished` gets it. As Java's EgradxProbeResult
 | <a id="property-error-1"></a> `error` | `string` \| `null` | For `failed`: what went wrong. |
 | <a id="property-files-4"></a> `files` | [`EgradxProbeRunFile`](#egradxproberunfile)[] | The files the script uploaded, each with its stored file id. |
 | <a id="property-finishedat"></a> `finishedAt` | `Date` \| `null` | - |
-| <a id="property-organizationid-10"></a> `organizationId` | `string` | - |
-| <a id="property-probeid-15"></a> `probeId` | `string` | The probe that ran it. |
+| <a id="property-organizationid-13"></a> `organizationId` | `string` | - |
+| <a id="property-probeid-18"></a> `probeId` | `string` | The probe that ran it. |
 | <a id="property-result"></a> `result` | `unknown` | The script's return value (any JSON), or null when it returned none. |
 | <a id="property-resultid-2"></a> `resultId` | `string` | This delivery's row; the same on every attempt. |
 | <a id="property-runid-2"></a> `runId` | `string` | - |
@@ -10212,11 +11224,11 @@ A row of `egradx_probe_result`. `payload` is JSON: what the handler gets. Times 
 | <a id="property-clusterid-7"></a> `clusterId` | `string` |
 | <a id="property-createdat-8"></a> `createdAt` | `bigint` |
 | <a id="property-deliveredat"></a> `deliveredAt` | `bigint` \| `null` |
-| <a id="property-id-14"></a> `id` | `string` |
+| <a id="property-id-16"></a> `id` | `string` |
 | <a id="property-kind-4"></a> `kind` | `string` |
 | <a id="property-lasterror"></a> `lastError` | `string` \| `null` |
 | <a id="property-nextattemptat"></a> `nextAttemptAt` | `bigint` |
-| <a id="property-organizationid-11"></a> `organizationId` | `string` |
+| <a id="property-organizationid-14"></a> `organizationId` | `string` |
 | <a id="property-payload"></a> `payload` | `string` |
 | <a id="property-runid-3"></a> `runId` | `string` |
 | <a id="property-script-4"></a> `script` | `string` |
@@ -10237,7 +11249,7 @@ A row of `egradx_probe_result`. `payload` is JSON: what the handler gets. Times 
 | `log.warn` | `void` |
 | <a id="property-now-1"></a> `now` | () => `Date` |
 | <a id="property-prisma-1"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) |
-| <a id="property-probes-1"></a> `probes` | [`EgradxProbeStore`](#egradxprobestore) |
+| <a id="property-probes-2"></a> `probes` | [`EgradxProbeStore`](#egradxprobestore) |
 | <a id="property-settings-3"></a> `settings` | [`ResolvedProbeSettings`](#resolvedprobesettings) |
 | <a id="property-store-1"></a> `store` | [`EgradxProbeResultStore`](#egradxproberesultstore) |
 | <a id="property-work"></a> `work` | [`EgradxProbeWorkStore`](#egradxprobeworkstore) |
@@ -10258,7 +11270,7 @@ result no handler took can still be read.
 | <a id="property-clusterid-8"></a> `clusterId` | `string` |
 | <a id="property-createdat-9"></a> `createdAt` | `bigint` |
 | <a id="property-deliveredat-1"></a> `deliveredAt` | `bigint` \| `null` |
-| <a id="property-id-15"></a> `id` | `string` |
+| <a id="property-id-17"></a> `id` | `string` |
 | <a id="property-kind-5"></a> `kind` | `string` |
 | <a id="property-lasterror-1"></a> `lastError` | `string` \| `null` |
 | <a id="property-nextattemptat-1"></a> `nextAttemptAt` | `bigint` |
@@ -10289,15 +11301,15 @@ result no handler took can still be read.
 | <a id="property-heapusedpercent-2"></a> `heapUsedPercent` | `number` | - |
 | <a id="property-heartbeatseconds-2"></a> `heartbeatSeconds` | `number` | Its cluster's heartbeat. |
 | <a id="property-hostname-1"></a> `hostName` | `string` \| `null` | - |
-| <a id="property-id-16"></a> `id` | `string` | - |
+| <a id="property-id-18"></a> `id` | `string` | - |
 | <a id="property-keyfingerprint"></a> `keyFingerprint` | `string` \| `null` | - |
 | <a id="property-lastseenat"></a> `lastSeenAt` | `bigint` \| `null` | - |
 | <a id="property-lastsessionendreason"></a> `lastSessionEndReason` | `string` \| `null` | The end reason of its latest session (null while that one is live, or when it has none). |
 | <a id="property-lastsigninat"></a> `lastSignInAt` | `bigint` \| `null` | - |
 | <a id="property-migratedfrom"></a> `migratedFrom` | `string`[] \| `null` | What it had built in before it became the light probe, as its hellos said (V10); null when it never said. |
-| <a id="property-name-21"></a> `name` | `string` | - |
+| <a id="property-name-26"></a> `name` | `string` | - |
 | <a id="property-operatingsystem-1"></a> `operatingSystem` | `string` \| `null` | - |
-| <a id="property-organizationid-12"></a> `organizationId` | `string` | - |
+| <a id="property-organizationid-15"></a> `organizationId` | `string` | - |
 | <a id="property-outboxsize"></a> `outboxSize` | `number` | - |
 | <a id="property-packplanrevision"></a> `packPlanRevision` | `number` | The revision of its pack plan (only ever raised). |
 | <a id="property-packssupported"></a> `packsSupported` | `boolean` | Whether it understands pack plans. |
@@ -10323,14 +11335,14 @@ array of EgradxProbeRunFile. Its log is read on its own (`runLog`), being large.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-error-2"></a> `error` | `string` \| `null` | - |
-| <a id="property-errorcode-5"></a> `errorCode` | `string` \| `null` | For a failed run, why in a form code can read: `pack_missing` or `capability_missing`; null otherwise. |
+| <a id="property-errorcode-6"></a> `errorCode` | `string` \| `null` | For a failed run, why in a form code can read: `pack_missing` or `capability_missing`; null otherwise. |
 | <a id="property-errordetail"></a> `errorDetail` | `string` \| `null` | With errorCode: the pack's id, or the missing capabilities, comma-joined. |
 | <a id="property-files-5"></a> `files` | `string` \| `null` | JSON, or null. |
 | <a id="property-finishedat-1"></a> `finishedAt` | `bigint` \| `null` | - |
-| <a id="property-id-17"></a> `id` | `string` | - |
+| <a id="property-id-19"></a> `id` | `string` | - |
 | <a id="property-logdropped"></a> `logDropped` | `number` | Log lines past the cap. |
 | <a id="property-partials"></a> `partials` | `number` | - |
-| <a id="property-probeid-16"></a> `probeId` | `string` \| `null` | - |
+| <a id="property-probeid-19"></a> `probeId` | `string` \| `null` | - |
 | <a id="property-result-1"></a> `result` | `string` \| `null` | JSON text. |
 | <a id="property-scriptversion-3"></a> `scriptVersion` | `number` | - |
 | <a id="property-startedat-1"></a> `startedAt` | `bigint` | - |
@@ -10350,7 +11362,7 @@ A file a script uploaded during a run (contracts/probe, RunFile). As Java's Egra
 | <a id="property-contenttype-2"></a> `contentType` | `string` \| `null` | - |
 | <a id="property-error-3"></a> `error` | `string` \| `null` | Why it was not stored (the probe could not keep it, or the hub refused it); null when it was. |
 | <a id="property-fileid-1"></a> `fileId` | `string` | The probe's own id for the file. |
-| <a id="property-name-22"></a> `name` | `string` | - |
+| <a id="property-name-27"></a> `name` | `string` | - |
 | <a id="property-sha256-6"></a> `sha256` | `string` \| `null` | - |
 | <a id="property-size-6"></a> `size` | `number` | - |
 | <a id="property-storedfileid-1"></a> `storedFileId` | `string` \| `null` | The file in egradx-file-storage, read with its EgradxFileService; null when it was not stored. |
@@ -10414,10 +11426,10 @@ A script, by name per organization; every change is a new version. Times are mic
 | <a id="property-createdat-11"></a> `createdAt` | `bigint` | - |
 | <a id="property-currentversion"></a> `currentVersion` | `number` | - |
 | <a id="property-filessha256"></a> `filesSha256?` | `string` \| `null` | The source hash it was last registered from the application's files with; null (or absent) if never. |
-| <a id="property-id-18"></a> `id` | `string` | - |
-| <a id="property-name-23"></a> `name` | `string` | - |
-| <a id="property-organizationid-13"></a> `organizationId` | `string` | - |
-| <a id="property-updatedat-4"></a> `updatedAt` | `bigint` | - |
+| <a id="property-id-20"></a> `id` | `string` | - |
+| <a id="property-name-28"></a> `name` | `string` | - |
+| <a id="property-organizationid-16"></a> `organizationId` | `string` | - |
+| <a id="property-updatedat-6"></a> `updatedAt` | `bigint` | - |
 
 ***
 
@@ -10430,7 +11442,7 @@ A file attached to a version, without its bytes.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-kind-6"></a> `kind` | `string` |
-| <a id="property-name-24"></a> `name` | `string` |
+| <a id="property-name-29"></a> `name` | `string` |
 | <a id="property-position"></a> `position` | `number` |
 | <a id="property-sha256-7"></a> `sha256` | `string` |
 | <a id="property-size-7"></a> `size` | `number` |
@@ -10450,7 +11462,7 @@ libraries' class loader between runs.
 | <a id="property-description-3"></a> `description?` | `string` \| `null` | What the script does: null or absent keeps the current version's; blank clears it. |
 | <a id="property-files-6"></a> `files?` | \| ([`EgradxProbeFileRequest`](#egradxprobefilerequest) \| `null`)[] \| `null` | - |
 | <a id="property-language-1"></a> `language` | `string` \| `null` | - |
-| <a id="property-name-25"></a> `name` | `string` \| `null` | - |
+| <a id="property-name-30"></a> `name` | `string` \| `null` | - |
 | <a id="property-needs-1"></a> `needs?` | readonly `unknown`[] \| `null` | The capabilities it declares it needs (capability packs: ssh, snmp, python, ...): work goes only to probes that have every one. Null or absent keeps the current version's; empty clears them. |
 | <a id="property-retainclassloader-1"></a> `retainClassloader?` | `boolean` | - |
 | <a id="property-stopscript-1"></a> `stopScript?` | `string` \| `null` | - |
@@ -10490,11 +11502,36 @@ libraries' class loader between runs.
 | <a id="property-currentidsha256"></a> `currentIdSha256` | `string` |
 | <a id="property-endedat"></a> `endedAt` | `bigint` \| `null` |
 | <a id="property-endreason"></a> `endReason` | `string` \| `null` |
-| <a id="property-id-19"></a> `id` | `string` |
+| <a id="property-id-21"></a> `id` | `string` |
 | <a id="property-lastseenat-1"></a> `lastSeenAt` | `bigint` |
 | <a id="property-previousidsha256"></a> `previousIdSha256` | `string` \| `null` |
-| <a id="property-probeid-17"></a> `probeId` | `string` |
+| <a id="property-probeid-20"></a> `probeId` | `string` |
 | <a id="property-startedat-2"></a> `startedAt` | `bigint` |
+
+***
+
+### EgradxProbeSessionCheck
+
+Recognises a probe's live session: the probe service's EgradxProbeAccess.
+
+#### Methods
+
+##### byToken()
+
+```ts
+byToken(probeId, sessionId): Promise<EgradxProbeCaller | undefined>;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `sessionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeCaller`](/docs/reference/node/egradx-sdk#egradxprobecaller) \| `undefined`\>
 
 ***
 
@@ -10506,8 +11543,8 @@ What a sync of the application's files did with one script in one organization.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-name-26"></a> `name` | `string` | - |
-| <a id="property-organizationid-14"></a> `organizationId` | `string` | - |
+| <a id="property-name-31"></a> `name` | `string` | - |
+| <a id="property-organizationid-17"></a> `organizationId` | `string` | - |
 | <a id="property-status-13"></a> `status` | `"registered"` \| `"unchanged"` | `registered`: a new version from the files; `unchanged`: the files are those it was last registered from. |
 | <a id="property-version-11"></a> `version` | `number` | - |
 
@@ -10521,14 +11558,73 @@ What a sync of the application's files did with one script in one organization.
 | ------ | ------ |
 | <a id="property-clusterid-10"></a> `clusterId` | `string` |
 | <a id="property-createdat-13"></a> `createdAt` | `bigint` |
-| <a id="property-expiresat"></a> `expiresAt` | `bigint` |
-| <a id="property-id-20"></a> `id` | `string` |
+| <a id="property-expiresat-2"></a> `expiresAt` | `bigint` |
+| <a id="property-id-22"></a> `id` | `string` |
 | <a id="property-kind-7"></a> `kind` | [`EgradxProbeTokenKind`](#egradxprobetokenkind) |
-| <a id="property-organizationid-15"></a> `organizationId` | `string` |
-| <a id="property-probeid-18"></a> `probeId` | `string` \| `null` |
+| <a id="property-organizationid-18"></a> `organizationId` | `string` |
+| <a id="property-probeid-21"></a> `probeId` | `string` \| `null` |
 | <a id="property-revokedat"></a> `revokedAt` | `bigint` \| `null` |
 | <a id="property-uses"></a> `uses` | `number` |
 | <a id="property-usesallowed"></a> `usesAllowed` | `number` |
+
+***
+
+### EgradxProbeTokens
+
+How a probe's access token is made at sign-in and recognised on its later calls (docs/probe/phase-2-design.md,
+"Flows"; contracts/probe/README.md, "Access tokens"). Two kinds are built in, chosen by whether the application gives
+the probe service egradx-auth:
+
+- with egradx-auth, its token issuer signs them and its caller check recognises them, as before (EgradxProbeAuthTokens);
+- without it (a probe hub that runs as its own process in client mode, with its own database), the hub signs them with
+  its own key (EgradxProbeHubTokens) and recognises them itself.
+
+The probe treats the token as opaque either way. As Java's EgradxProbeTokens.
+
+#### Methods
+
+##### authenticate()
+
+```ts
+authenticate(authorization): Promise<EgradxCaller | undefined>;
+```
+
+The signed-in probe an `Authorization` value names ("Bearer …", or the token alone), as egradx-auth names a probe
+(`systemLabel` `probe:<name>`, `sessionId` its session); undefined when it is no probe's token, or no longer good.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `authorization` | `string` \| `null` \| `undefined` |
+
+###### Returns
+
+`Promise`\<[`EgradxCaller`](/docs/reference/node/egradx-sdk#egradxcaller) \| `undefined`\>
+
+##### issue()
+
+```ts
+issue(
+   probeId, 
+   organizationId, 
+   sessionId
+): Promise<EgradxProbeIssuedToken>;
+```
+
+The access token for `probeId`'s session `sessionId`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probeId` | `string` |
+| `organizationId` | `string` |
+| `sessionId` | `string` |
+
+###### Returns
+
+`Promise`\<[`EgradxProbeIssuedToken`](#egradxprobeissuedtoken)\>
 
 ***
 
@@ -10540,7 +11636,7 @@ A resumable upload under way, as egradx-file-storage answers it.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-id-21"></a> `id` | `string` |
+| <a id="property-id-23"></a> `id` | `string` |
 | <a id="property-partcount"></a> `partCount` | `number` |
 | <a id="property-partsize-1"></a> `partSize` | `number` |
 | <a id="property-receivedparts"></a> `receivedParts` | `number`[] |
@@ -10553,13 +11649,13 @@ A resumable upload under way, as egradx-file-storage answers it.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-connections-1"></a> `connections` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
+| <a id="property-connections-2"></a> `connections` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
 | <a id="property-log-3"></a> `log` | `object` | - |
 | `log.warn` | `void` | - |
 | <a id="property-now-2"></a> `now` | () => `Date` | - |
 | <a id="property-passphrase-1"></a> `passphrase` | `string` | Seals the work's secrets at rest (Java: egradx.security.crypto.passphrase). |
 | <a id="property-prisma-2"></a> `prisma` | [`PrismaLike`](/docs/reference/node/egradx-sdk#prismalike) | - |
-| <a id="property-probes-2"></a> `probes` | [`EgradxProbeStore`](#egradxprobestore) | - |
+| <a id="property-probes-3"></a> `probes` | [`EgradxProbeStore`](#egradxprobestore) | - |
 | <a id="property-results"></a> `results` | [`EgradxProbeResults`](#egradxproberesults) | Where run_partial, run_finished and runs_missed are recorded for the application's handlers. |
 | <a id="property-settings-4"></a> `settings` | [`ResolvedProbeSettings`](#resolvedprobesettings) | - |
 | <a id="property-store-2"></a> `store` | [`EgradxProbeWorkStore`](#egradxprobeworkstore) | - |
@@ -10583,7 +11679,7 @@ window; absent, on for standard work and off for lightweight.
 | <a id="property-deliverwithinms"></a> `deliverWithinMs?` | `number` \| `null` | - |
 | <a id="property-kind-8"></a> `kind?` | `string` \| `null` | - |
 | <a id="property-parameters"></a> `parameters?` | `Record`\<`string`, `unknown`\> \| `null` | - |
-| <a id="property-probeid-19"></a> `probeId?` | `string` \| `null` | - |
+| <a id="property-probeid-22"></a> `probeId?` | `string` \| `null` | - |
 | <a id="property-runoffline"></a> `runOffline?` | `boolean` \| `null` | - |
 | <a id="property-runtimeoutms"></a> `runTimeoutMs?` | `number` \| `null` | - |
 | <a id="property-schedule"></a> `schedule?` | [`EgradxProbeSchedule`](#egradxprobeschedule) \| `null` | - |
@@ -10606,12 +11702,12 @@ window; absent, on for standard work and off for lightweight.
 | <a id="property-deliverby"></a> `deliverBy` | `bigint` \| `null` | - |
 | <a id="property-deliveredat-2"></a> `deliveredAt` | `bigint` \| `null` | - |
 | <a id="property-endedat-1"></a> `endedAt` | `bigint` \| `null` | - |
-| <a id="property-id-22"></a> `id` | `string` | - |
+| <a id="property-id-24"></a> `id` | `string` | - |
 | <a id="property-kind-9"></a> `kind` | `string` | - |
 | <a id="property-missedruns"></a> `missedRuns` | `number` | Runs that fell due and did not happen, as the probe reported them. |
-| <a id="property-organizationid-16"></a> `organizationId` | `string` | - |
+| <a id="property-organizationid-19"></a> `organizationId` | `string` | - |
 | <a id="property-parameters-1"></a> `parameters` | `string` | JSON. |
-| <a id="property-probeid-20"></a> `probeId` | `string` \| `null` | The probe it was given to. |
+| <a id="property-probeid-23"></a> `probeId` | `string` \| `null` | The probe it was given to. |
 | <a id="property-runcount"></a> `runCount` | `number` | - |
 | <a id="property-runoffline-1"></a> `runOffline` | `boolean` | Its runs go on while the probe is offline, within the cluster's offline window. |
 | <a id="property-runtimeoutms-1"></a> `runTimeoutMs` | `number` | - |
@@ -10625,6 +11721,25 @@ window; absent, on for standard work and off for lightweight.
 
 ***
 
+### EgradxProbeWorkSending
+
+Work about to be sent (EgradxProbeWorkCheck). `needs`: the capabilities the script declares
+(contracts/probe/capabilities.json), such as `bacnet.write`; empty when it declares none. As Java's
+EgradxProbeWorkCheck.Sending.
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-caller"></a> `caller` | `readonly` | [`EgradxProbeAdminCaller`](#egradxprobeadmincaller) | Who sends it. |
+| <a id="property-clusterid-13"></a> `clusterId` | `readonly` | `string` | The cluster it goes to (from the probe when only a probe was named). |
+| <a id="property-fromapplication"></a> `fromApplication` | `readonly` | `boolean` | Sent by the application's code (`work.send(organizationId, request)`), not a person. |
+| <a id="property-needs-3"></a> `needs` | `readonly` | readonly `string`[] | - |
+| <a id="property-organizationid-20"></a> `organizationId` | `readonly` | `string` | - |
+| <a id="property-request"></a> `request` | `readonly` | [`EgradxProbeWorkRequest`](#egradxprobeworkrequest) | - |
+
+***
+
 ### EgradxProbeWorkView
 
 Work as it can be shown: everything but its secrets. Times are microseconds since the epoch. `missedRuns`: runs that
@@ -10635,18 +11750,18 @@ fell due and did not happen, as the probe reported them.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-acceptedat-1"></a> `acceptedAt` | `bigint` \| `null` |
-| <a id="property-clusterid-13"></a> `clusterId` | `string` |
+| <a id="property-clusterid-14"></a> `clusterId` | `string` |
 | <a id="property-correlation-5"></a> `correlation` | `string` \| `null` |
 | <a id="property-createdat-15"></a> `createdAt` | `bigint` |
 | <a id="property-deliverby-1"></a> `deliverBy` | `bigint` \| `null` |
 | <a id="property-deliveredat-3"></a> `deliveredAt` | `bigint` \| `null` |
 | <a id="property-endedat-2"></a> `endedAt` | `bigint` \| `null` |
 | <a id="property-hassecrets-1"></a> `hasSecrets` | `boolean` |
-| <a id="property-id-23"></a> `id` | `string` |
+| <a id="property-id-25"></a> `id` | `string` |
 | <a id="property-kind-10"></a> `kind` | `string` |
 | <a id="property-missedruns-1"></a> `missedRuns` | `number` |
 | <a id="property-parameters-2"></a> `parameters` | `Record`\<`string`, `unknown`\> |
-| <a id="property-probeid-21"></a> `probeId` | `string` \| `null` |
+| <a id="property-probeid-24"></a> `probeId` | `string` \| `null` |
 | <a id="property-runcount-1"></a> `runCount` | `number` |
 | <a id="property-runoffline-2"></a> `runOffline` | `boolean` |
 | <a id="property-runtimeoutms-2"></a> `runTimeoutMs` | `number` |
@@ -10668,7 +11783,7 @@ fell due and did not happen, as the probe reported them.
 | <a id="property-device"></a> `device` | [`DeviceInfo`](#deviceinfo) \| `undefined` | - |
 | <a id="property-enrolmenttoken"></a> `enrolmentToken` | `string` | - |
 | <a id="property-keys-1"></a> `keys` | [`PublicKeys`](#publickeys-1) \| `undefined` | the probe's new keys; the envelope is signed with this signing key |
-| <a id="property-name-27"></a> `name` | `string` | optional, e.g. the host name; the administrator may have named it already |
+| <a id="property-name-32"></a> `name` | `string` | optional, e.g. the host name; the administrator may have named it already |
 | <a id="property-previous"></a> `previous` | [`PreviousIdentity`](#previousidentity) \| `undefined` | set when a machine that still holds its old identity enrols again |
 
 ***
@@ -10679,9 +11794,9 @@ fell due and did not happen, as the probe reported them.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-clusterid-14"></a> `clusterId` | `string` |
-| <a id="property-organizationid-17"></a> `organizationId` | `string` |
-| <a id="property-probeid-22"></a> `probeId` | `string` |
+| <a id="property-clusterid-15"></a> `clusterId` | `string` |
+| <a id="property-organizationid-21"></a> `organizationId` | `string` |
+| <a id="property-probeid-25"></a> `probeId` | `string` |
 
 ***
 
@@ -10787,7 +11902,7 @@ Work and results join the stream in phases 4 and 5; new fields and messages are 
 | ------ | ------ | ------ |
 | <a id="property-contenttype-3"></a> `contentType` | `string` | - |
 | <a id="property-fileid-5"></a> `fileId` | `string` | - |
-| <a id="property-name-28"></a> `name` | `string` | - |
+| <a id="property-name-33"></a> `name` | `string` | - |
 | <a id="property-purpose"></a> `purpose` | `string` | "" (a run's file) or "pack" (a pack installed from a file on the probe; no work id) |
 | <a id="property-runid-6"></a> `runId` | `string` | - |
 | <a id="property-sha256-11"></a> `sha256` | `string` | of the whole file, hex |
@@ -10838,10 +11953,11 @@ The first message on every stream. Sending the session id from SignInResult conf
 | <a id="property-capabilities-2"></a> `capabilities` | `string`[] | - |
 | <a id="property-device-1"></a> `device` | [`DeviceInfo`](#deviceinfo) \| `undefined` | - |
 | <a id="property-migratedfrom-1"></a> `migratedFrom` | `string`[] | - |
+| <a id="property-networksupported"></a> `networkSupported` | `boolean` | Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode"): whether the probe understands NetworkPlan. A hub sends none to a probe without it, and the app says the probe needs updating. |
 | <a id="property-packs-1"></a> `packs` | [`InstalledPack`](#installedpack)[] | Capability packs (docs/probe/capability-packs-design.md, "What the probe reports"). Each installed pack and its state; everything the probe can do now (contracts/probe/capabilities.json: "javascript", "ping", each active pack's provides); whether it understands PackPlan at all (a hub sends none to a probe without it); and, on a probe that became the light probe, the capabilities it had built in before, so the hub can assign the matching packs. |
 | <a id="property-packssupported-1"></a> `packsSupported` | `boolean` | - |
 | <a id="property-scriptlanguages-2"></a> `scriptLanguages` | `string`[] | The script languages this probe can run now, by the names scripts use ("JavaScript", "Python"), in the probe's order. JavaScript is always there; Python only with the Python scripts pack (egradx.python). Probes older than this field send none: the hub shows that as unknown. |
-| <a id="property-sessionid"></a> `sessionId` | `string` | - |
+| <a id="property-sessionid-1"></a> `sessionId` | `string` | - |
 
 ***
 
@@ -10862,7 +11978,7 @@ The first message on every stream. Sending the session id from SignInResult conf
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-body"></a> `body` | \| \{ `$case`: `"welcome"`; `value`: [`Welcome`](#welcome); \} \| \{ `$case`: `"ack"`; `value`: [`Ack`](#ack); \} \| \{ `$case`: `"close"`; `value`: [`Close`](#close-1); \} \| \{ `$case`: `"work"`; `value`: [`Work`](#work-2); \} \| \{ `$case`: `"cancelWork"`; `value`: [`CancelWork`](#cancelwork); \} \| \{ `$case`: `"packPlan"`; `value`: [`PackPlan`](#packplan-1); \} \| \{ `$case`: `"packRequestAnswer"`; `value`: [`PackRequestAnswer`](#packrequestanswer); \} \| \{ `$case`: `"packCatalogue"`; `value`: [`PackCatalogue`](#packcatalogue); \} \| \{ `$case`: `"restart"`; `value`: [`RestartRequest`](#restartrequest); \} \| `undefined` |
+| <a id="property-body"></a> `body` | \| \{ `$case`: `"welcome"`; `value`: [`Welcome`](#welcome); \} \| \{ `$case`: `"ack"`; `value`: [`Ack`](#ack); \} \| \{ `$case`: `"close"`; `value`: [`Close`](#close-1); \} \| \{ `$case`: `"work"`; `value`: [`Work`](#work-2); \} \| \{ `$case`: `"cancelWork"`; `value`: [`CancelWork`](#cancelwork); \} \| \{ `$case`: `"packPlan"`; `value`: [`PackPlan`](#packplan-1); \} \| \{ `$case`: `"packRequestAnswer"`; `value`: [`PackRequestAnswer`](#packrequestanswer); \} \| \{ `$case`: `"packCatalogue"`; `value`: [`PackCatalogue`](#packcatalogue); \} \| \{ `$case`: `"restart"`; `value`: [`RestartRequest`](#restartrequest); \} \| \{ `$case`: `"networkPlan"`; `value`: [`NetworkPlan`](#networkplan); \} \| `undefined` |
 
 ***
 
@@ -10873,12 +11989,65 @@ The first message on every stream. Sending the session id from SignInResult conf
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-error-4"></a> `error` | `string` | its words |
-| <a id="property-errorcode-6"></a> `errorCode` | `string` | a refusal reason, e.g. "changed_file" or "older_version" |
+| <a id="property-errorcode-7"></a> `errorCode` | `string` | a refusal reason, e.g. "changed_file" or "older_version" |
 | <a id="property-keyid-9"></a> `keyId` | `string` | - |
 | <a id="property-packid-13"></a> `packId` | `string` | - |
 | <a id="property-rolledbackto-2"></a> `rolledBackTo` | `string` | - |
-| <a id="property-state-3"></a> `state` | `string` | "downloading", "checking", "installing", "active", "pending_restart", "failed", "removing", "refused", "blocked" or "built_in" |
+| <a id="property-state-4"></a> `state` | `string` | "downloading", "checking", "installing", "active", "pending_restart", "failed", "removing", "refused", "blocked" or "built_in" |
 | <a id="property-version-15"></a> `version` | `string` | - |
+
+***
+
+### ListenerPort
+
+One port the probe may open. Owner "relay" is the probe's relay for probes that can't reach the hub themselves; any
+other owner is a capability pack's id, and only that pack may take the port (com.egradx.probe.packs.
+EgradxProbeListeners). A pack's port opens only once its pack asks for it.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-allowedsources-6"></a> `allowedSources` | `string`[] | IPv4/IPv6 addresses or CIDR blocks; empty: any sender |
+| <a id="property-bindaddress-6"></a> `bindAddress` | `string` | an IP address of the machine, "0.0.0.0" or "::" for all of them |
+| <a id="property-maxconnections-5"></a> `maxConnections` | `number` | tcp: connections at once (relay: probes at once); past it, refused |
+| <a id="property-maxpacketspersecond-5"></a> `maxPacketsPerSecond` | `number` | udp: packets taken per second, the rest dropped; 0: no limit |
+| <a id="property-name-34"></a> `name` | `string` | unique on the probe, e.g. "relay" or "syslog-udp" |
+| <a id="property-owner-5"></a> `owner` | `string` | "relay" or a pack id, e.g. "egradx.netflow-syslog" |
+| <a id="property-port-6"></a> `port` | `number` | 1 to 65535 |
+| <a id="property-protocol-5"></a> `protocol` | `string` | "tcp" or "udp" |
+
+***
+
+### ListenersReport
+
+What the probe's ports are doing: after each Welcome, and on every change.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-listeners-1"></a> `listeners` | [`ListenerState`](#listenerstate)[] | - |
+| <a id="property-listenersallowed-1"></a> `listenersAllowed` | `boolean` | false: the probe's owner turned listener ports off on its machine |
+| <a id="property-planrevision"></a> `planRevision` | `number` | the plan this describes |
+| <a id="property-relayallowed-1"></a> `relayAllowed` | `boolean` | false: the probe's owner turned relay mode off on its machine |
+
+***
+
+### ListenerState
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-accepted-1"></a> `accepted` | `number` | connections or packets taken since the port opened |
+| <a id="property-connections-3"></a> `connections` | `number` | tcp: connections open now (relay: probes connected through it now) |
+| <a id="property-errorcode-8"></a> `errorCode` | `string` | "in_use", "needs_rights", "no_such_address", "not_owner" or "other" |
+| <a id="property-message-6"></a> `message` | `string` | the probe's words, with the next step |
+| <a id="property-name-35"></a> `name` | `string` | - |
+| <a id="property-port-7"></a> `port` | `number` | the port open, when open |
+| <a id="property-refused-1"></a> `refused` | `number` | from a sender not allowed, past max_connections or the packet limit |
+| <a id="property-state-5"></a> `state` | `string` | "open", "waiting" (its pack hasn't asked for it: the pack isn't installed or doesn't use it yet), "failed" (see error_code) or "off_here" (turned off by the probe's owner) |
 
 ***
 
@@ -10902,7 +12071,7 @@ The first message on every stream. Sending the session id from SignInResult conf
 | <a id="property-at-5"></a> `at` | `number` | milliseconds |
 | <a id="property-level-1"></a> `level` | `string` | "INFO", "WARN" or "ERROR" |
 | <a id="property-logger"></a> `logger` | `string` | - |
-| <a id="property-message-4"></a> `message` | `string` | at most 8 KiB |
+| <a id="property-message-7"></a> `message` | `string` | at most 8 KiB |
 | <a id="property-runid-7"></a> `runId` | `string` | - |
 | <a id="property-source-4"></a> `source` | `string` | "script" (a running script's line) or "probe" (the probe's own WARN and ERROR) |
 | <a id="property-workid-10"></a> `workId` | `string` | script lines |
@@ -10917,7 +12086,7 @@ The first message on every stream. Sending the session id from SignInResult conf
 | ------ | ------ | ------ |
 | <a id="property-at-6"></a> `at` | `number` | milliseconds |
 | <a id="property-level-2"></a> `level` | `string` | "INFO", "WARN" or "ERROR" |
-| <a id="property-message-5"></a> `message` | `string` | at most 8 KiB |
+| <a id="property-message-8"></a> `message` | `string` | at most 8 KiB |
 
 ***
 
@@ -11043,6 +12212,20 @@ toJSON(message): unknown;
 
 ***
 
+### NetworkPlan
+
+The ports the app set up for one probe, all of them, each time anything changes. Sent after Welcome to a probe whose
+hello said network_supported, and on every change; a plan with a lower revision than one already applied is ignored.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-listeners-2"></a> `listeners` | [`ListenerPort`](#listenerport)[] |
+| <a id="property-revision-1"></a> `revision` | `number` |
+
+***
+
 ### PackCatalogue
 
 #### Properties
@@ -11091,7 +12274,7 @@ every change; acknowledged. A plan with a lower revision than one already applie
 | <a id="property-keys-3"></a> `keys` | [`PublisherKey`](#publisherkey)[] | - |
 | <a id="property-keystatements"></a> `keyStatements` | `Uint8Array`\<`ArrayBufferLike`\>[] | rotation and revocation statements, as signed |
 | <a id="property-packs-3"></a> `packs` | [`PlannedPack`](#plannedpack)[] | - |
-| <a id="property-revision"></a> `revision` | `number` | - |
+| <a id="property-revision-2"></a> `revision` | `number` | - |
 | <a id="property-scriptpackages-1"></a> `scriptPackages` | [`ScriptPackage`](#scriptpackage)[] | the catalogue's script package prefixes, to name a missing pack |
 
 ***
@@ -11134,9 +12317,9 @@ A request from the probe window or the probe's command line; acknowledged, answe
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-accepted"></a> `accepted` | `boolean` | - |
+| <a id="property-accepted-2"></a> `accepted` | `boolean` | - |
 | <a id="property-code-2"></a> `code` | `string` | when refused: an error code, e.g. "PROBE_PACK_NOT_ALLOWED" |
-| <a id="property-message-6"></a> `message` | `string` | - |
+| <a id="property-message-9"></a> `message` | `string` | - |
 | <a id="property-requestid-2"></a> `requestId` | `string` | - |
 
 ***
@@ -11152,7 +12335,7 @@ The probe's packs on every change; acknowledged and sent again after a reconnect
 | <a id="property-capabilities-3"></a> `capabilities` | `string`[] | - |
 | <a id="property-draining-3"></a> `draining` | `boolean` | taking no new work before a restart |
 | <a id="property-packs-4"></a> `packs` | [`InstalledPack`](#installedpack)[] | - |
-| <a id="property-planrevision"></a> `planRevision` | `number` | - |
+| <a id="property-planrevision-1"></a> `planRevision` | `number` | - |
 | <a id="property-restartpending"></a> `restartPending` | `string`[] | pack ids waiting for the restart |
 
 ***
@@ -11187,7 +12370,7 @@ a probe that is not there (deleted, or another organization's) is ignored, and t
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-probeid-23"></a> `probeId` | `string` | - |
+| <a id="property-probeid-26"></a> `probeId` | `string` | - |
 | <a id="property-signature-3"></a> `signature` | `Uint8Array` | Ed25519, 64 bytes |
 
 ***
@@ -11912,7 +13095,22 @@ warn(message, fields?): void;
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-body-2"></a> `body` | \| \{ `$case`: `"hello"`; `value`: [`Hello`](#hello-2); \} \| \{ `$case`: `"heartbeat"`; `value`: [`Heartbeat`](#heartbeat-1); \} \| \{ `$case`: `"ack"`; `value`: [`Ack`](#ack); \} \| \{ `$case`: `"workAccepted"`; `value`: [`WorkAccepted`](#workaccepted); \} \| \{ `$case`: `"runStarted"`; `value`: [`RunStarted`](#runstarted-2); \} \| \{ `$case`: `"runPartial"`; `value`: [`RunPartial`](#runpartial-1); \} \| \{ `$case`: `"runFinished"`; `value`: [`RunFinished`](#runfinished-2); \} \| \{ `$case`: `"workCancelled"`; `value`: [`WorkCancelled`](#workcancelled); \} \| \{ `$case`: `"workFinished"`; `value`: [`WorkFinished`](#workfinished); \} \| \{ `$case`: `"runsMissed"`; `value`: [`RunsMissed`](#runsmissed); \} \| \{ `$case`: `"liveLog"`; `value`: [`LiveLog`](#livelog); \} \| \{ `$case`: `"packsReport"`; `value`: [`PacksReport`](#packsreport); \} \| \{ `$case`: `"packProgress"`; `value`: [`PackProgress`](#packprogress); \} \| \{ `$case`: `"packRequest"`; `value`: [`PackRequest`](#packrequest); \} \| \{ `$case`: `"catalogueRequest"`; `value`: [`CatalogueRequest`](#cataloguerequest); \} \| `undefined` |
+| <a id="property-body-2"></a> `body` | \| \{ `$case`: `"hello"`; `value`: [`Hello`](#hello-3); \} \| \{ `$case`: `"heartbeat"`; `value`: [`Heartbeat`](#heartbeat-1); \} \| \{ `$case`: `"ack"`; `value`: [`Ack`](#ack); \} \| \{ `$case`: `"workAccepted"`; `value`: [`WorkAccepted`](#workaccepted); \} \| \{ `$case`: `"runStarted"`; `value`: [`RunStarted`](#runstarted-2); \} \| \{ `$case`: `"runPartial"`; `value`: [`RunPartial`](#runpartial-1); \} \| \{ `$case`: `"runFinished"`; `value`: [`RunFinished`](#runfinished-2); \} \| \{ `$case`: `"workCancelled"`; `value`: [`WorkCancelled`](#workcancelled); \} \| \{ `$case`: `"workFinished"`; `value`: [`WorkFinished`](#workfinished); \} \| \{ `$case`: `"runsMissed"`; `value`: [`RunsMissed`](#runsmissed); \} \| \{ `$case`: `"liveLog"`; `value`: [`LiveLog`](#livelog); \} \| \{ `$case`: `"packsReport"`; `value`: [`PacksReport`](#packsreport); \} \| \{ `$case`: `"packProgress"`; `value`: [`PackProgress`](#packprogress); \} \| \{ `$case`: `"packRequest"`; `value`: [`PackRequest`](#packrequest); \} \| \{ `$case`: `"catalogueRequest"`; `value`: [`CatalogueRequest`](#cataloguerequest); \} \| \{ `$case`: `"listenersReport"`; `value`: [`ListenersReport`](#listenersreport); \} \| `undefined` |
+
+***
+
+### ProbeNetworkSettings
+
+Listener ports on probes and relay mode for DMZs (contracts/probe/README.md, "Listener ports and relay mode";
+docs/probe/relay-listeners-decisions.md). As Java's `egradx.probe.network.*`.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-enabled-6"></a> `enabled?` | `boolean` | The admin API, plans to probes and relayed calls. Off: no probe is told to open a port, and every relayed call is refused. Default true. |
+| <a id="property-maxlistenersperprobe"></a> `maxListenersPerProbe?` | `number` | The most listener ports one probe may have, its relay included. Default 16. |
+| <a id="property-maxrelayprobes"></a> `maxRelayProbes?` | `number` | The highest "probes at once" an administrator may give a relay. Default 500. |
 
 ***
 
@@ -11924,10 +13122,12 @@ warn(message, fields?): void;
 | ------ | ------ | ------ | ------ |
 | <a id="property-access-2"></a> `access` | `readonly` | [`EgradxProbeAccess`](#egradxprobeaccess) | Enrolment, sign-in and the stream's first messages; egradx-auth's probe-caller hook. |
 | <a id="property-admin"></a> `admin` | `readonly` | [`EgradxProbeAdmin`](#egradxprobeadmin) | Clusters, probes, tokens and sessions, for an organization's administrators. |
-| <a id="property-connections-2"></a> `connections` | `readonly` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
+| <a id="property-authenticatecaller-1"></a> `authenticateCaller` | `readonly` | \| [`EgradxCallerAuthenticator`](/docs/reference/node/egradx-sdk#egradxcallerauthenticator) \| `null` | Without egradx-auth (no `auth` option): the caller check for @babulvaibhav/egradx-grpc's server, which recognises the hub's own probe tokens (`createGrpcServer({ authenticate: probes.authenticateCaller })`). Null with egradx-auth, whose `auth.authenticateCaller` does it. |
+| <a id="property-connections-4"></a> `connections` | `readonly` | [`EgradxProbeConnections`](#egradxprobeconnections) | - |
 | <a id="property-gateway"></a> `gateway` | `readonly` | [`ProbeGatewayServer`](#probegatewayserver) | The ProbeGateway service, for `grpc.addService(ProbeGatewayService, probes.gateway)` on @babulvaibhav/egradx-grpc's server. |
 | <a id="property-live"></a> `live` | `readonly` | [`EgradxProbeLive`](#egradxprobelive) \| `null` | Live events about the organization's probes, runs and work (docs/probe/phase-6-design.md); null when `live.enabled` is false. @babulvaibhav/egradx-redis carries them to the other instances (`redis.connect({ probes })`); without it, a viewer sees only the probes this instance holds. |
 | <a id="property-livestreams"></a> `liveStreams` | `readonly` | [`EgradxProbeLiveStreams`](#egradxprobelivestreams) \| `null` | This instance's live streams, `GET /egradx/probe/live`; null when `live.enabled` is false. |
+| <a id="property-network"></a> `network` | `readonly` | [`EgradxProbeNetwork`](#egradxprobenetwork) \| `null` | Listener ports on probes and relay mode for DMZs (contracts/probe/README.md, "Listener ports and relay mode"); null when `network.enabled` is false. |
 | <a id="property-packs-5"></a> `packs` | `readonly` | [`EgradxProbePackHub`](#egradxprobepackhub) \| `null` | Capability packs (docs/probe/capability-packs-design.md, "The hub side"): the catalogue, publisher keys, assignments (`packs.assign`/`packs.unassign` from code), plans and routing by declared needs; null when `packs.enabled` is false. |
 | <a id="property-packstore"></a> `packStore` | `readonly` | [`EgradxProbePackStore`](#egradxprobepackstore) | The capability packs' tables. |
 | <a id="property-results-1"></a> `results` | `readonly` | [`EgradxProbeResults`](#egradxproberesults) | What probes report, handed to the application's handlers; parked results and run logs for administrators. |
@@ -11936,6 +13136,7 @@ warn(message, fields?): void;
 | <a id="property-settings-5"></a> `settings` | `readonly` | `Readonly`\<[`ResolvedProbeSettings`](#resolvedprobesettings)\> | - |
 | <a id="property-store-3"></a> `store` | `readonly` | [`EgradxProbeStore`](#egradxprobestore) | - |
 | <a id="property-sweep"></a> `sweep` | `readonly` | [`EgradxProbeSweep`](#egradxprobesweep) | - |
+| <a id="property-tokens"></a> `tokens` | `readonly` | [`EgradxProbeTokens`](#egradxprobetokens) | How probes' access tokens are made and recognised: egradx-auth's, or the hub's own without it. |
 | <a id="property-work-1"></a> `work` | `readonly` | [`EgradxProbeWork`](#egradxprobework) | Sending work to probes, and what they report back; the application's API for both. |
 | <a id="property-workstore"></a> `workStore` | `readonly` | [`EgradxProbeWorkStore`](#egradxprobeworkstore) | The tables of scripts, work and runs. |
 
@@ -12065,7 +13266,7 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 
 | Property | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-auth"></a> `auth` | `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"setProbeCallers"` \| `"tokenIssuer"`\> | egradx-auth: the probe permissions are contributed to it (before auth.start()), it recognises probes' tokens through this service, and it issues them. | - |
+| <a id="property-auth"></a> `auth?` | \| `Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"contribute"` \| `"setProbeCallers"` \| `"tokenIssuer"`\> & `Partial`\<`Pick`\<[`Auth`](/docs/reference/node/egradx-sdk#auth), `"authenticateCaller"`\>\> \| `null` | egradx-auth: the probe permissions are contributed to it (before auth.start()), it recognises probes' tokens through this service, and it issues them; its `authenticateCaller` also recognises a relay probe's token. Leave it out for a probe hub without egradx-auth (docs/probe/client-mode.md): the hub then signs its own probe tokens (`egpt.<payload>.<signature>`, contracts/probe/README.md, "Access tokens"), and the gRPC server checks them with `probes.authenticateCaller`; the admin API takes the caller a client-mode middleware put in the request context. | - |
 | <a id="property-defaults"></a> `defaults?` | `object` | What a new cluster gets unless the administrator says otherwise. | [`ProbeSettings`](#probesettings).`defaults` |
 | `defaults.heartbeatMs?` | `number` | How often a probe sends its heartbeat; keep it well inside the proxy's stream timeouts. Default 15 seconds. | - |
 | `defaults.offlineWindowMs?` | `number` | How long the cluster's probes may work offline; their sessions last this long plus the margin. Default 7 days. | - |
@@ -12077,6 +13278,7 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | `live.maxStreamsPerUser?` | `number` | The most live streams one person has open; the oldest closes when they open more. At least 1. Default 5. | - |
 | `live.timeoutMs?` | `number` | A live stream ends after this; the client reconnects. Default 30 minutes. | - |
 | <a id="property-log-4"></a> `log?` | [`ProbeLog`](#probelog) | - | - |
+| <a id="property-network-1"></a> `network?` | [`ProbeNetworkSettings`](#probenetworksettings) | Listener ports on probes and relay mode (`egradx.probe.network.*`). | [`ProbeSettings`](#probesettings).`network` |
 | <a id="property-now-3"></a> `now?` | () => `Date` | - | - |
 | <a id="property-packs-6"></a> `packs?` | [`EgradxProbePackSettings`](#egradxprobepacksettings) | Capability packs (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hub-notes.md). As Java's `egradx.probe.packs.*`. | [`ProbeSettings`](#probesettings).`packs` |
 | <a id="property-packsources"></a> `packSources?` | [`EgradxProbePackSource`](#egradxprobepacksource)[] | The application's own pack sources, after the folder and file storage, before Maven. | - |
@@ -12097,7 +13299,8 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | `sessions.marginMs?` | `number` | Added to the cluster's offline window before an unseen session ends. Default 1 day. | - |
 | `sessions.sweep?` | `boolean` | Run the sweep on a timer at all. Default true; `sweep.run()` works either way. | - |
 | `sessions.sweepIntervalMs?` | `number` | How often sessions past their window and old challenges are swept. Default 5 minutes. | - |
-| <a id="property-tokens"></a> `tokens?` | `object` | - | [`ProbeSettings`](#probesettings).`tokens` |
+| <a id="property-tokens-1"></a> `tokens?` | `object` | - | [`ProbeSettings`](#probesettings).`tokens` |
+| `tokens.accessTokenLifetimeMs?` | `number` | How long a probe's access token works when the hub signs it itself, without egradx-auth (contracts/probe/README.md, "Access tokens"); with egradx-auth, its own token lifetime applies. Default 60 minutes. As Java's `egradx.probe.tokens.access-token-lifetime`. | - |
 | `tokens.activationLifetimeMs?` | `number` | How long an activation key works. Default 1 day. | - |
 | `tokens.challengeLifetimeMs?` | `number` | How long a sign-in challenge works. Default 2 minutes. | - |
 | `tokens.enrolmentLifetimeMs?` | `number` | How long an enrolment token works unless the administrator says otherwise. Default 7 days. | - |
@@ -12108,6 +13311,7 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | `work.maxScriptBytes?` | `number` | The most a script version may hold: its content, stop script, resources and libraries together. Default 32 MiB. | - |
 | `work.pollIntervalMs?` | `number` | How often each instance looks for work for the probes it holds, when no nudge reached it. Default 5 seconds. | - |
 | `work.runTimeoutMs?` | `number` | A run's time limit unless the sender says otherwise. Default 10 minutes. | - |
+| <a id="property-workchecks"></a> `workChecks?` | [`EgradxProbeWorkCheck`](#egradxprobeworkcheck)[] | The application's checks of work before it is sent (EgradxProbeWorkCheck), in order; `probes.work.addCheck` adds more later. | - |
 
 ***
 
@@ -12131,6 +13335,7 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | `live.heartbeatMs?` | `number` | How often a live stream sends a comment, inside proxies' idle window; shorter than `timeoutMs`. Default 15 seconds. |
 | `live.maxStreamsPerUser?` | `number` | The most live streams one person has open; the oldest closes when they open more. At least 1. Default 5. |
 | `live.timeoutMs?` | `number` | A live stream ends after this; the client reconnects. Default 30 minutes. |
+| <a id="property-network-2"></a> `network?` | [`ProbeNetworkSettings`](#probenetworksettings) | Listener ports on probes and relay mode (`egradx.probe.network.*`). |
 | <a id="property-packs-7"></a> `packs?` | [`EgradxProbePackSettings`](#egradxprobepacksettings) | Capability packs (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hub-notes.md). As Java's `egradx.probe.packs.*`. |
 | <a id="property-results-3"></a> `results?` | `object` | Results, files and logs (docs/probe/phase-5-design.md). As Java's `egradx.probe.results.*`. |
 | `results.events?` | `boolean` | Publish each finished run as the platform event `egradx.probe.run.finished.v1` (needs `events`). Default false. |
@@ -12146,7 +13351,8 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | `sessions.marginMs?` | `number` | Added to the cluster's offline window before an unseen session ends. Default 1 day. |
 | `sessions.sweep?` | `boolean` | Run the sweep on a timer at all. Default true; `sweep.run()` works either way. |
 | `sessions.sweepIntervalMs?` | `number` | How often sessions past their window and old challenges are swept. Default 5 minutes. |
-| <a id="property-tokens-1"></a> `tokens?` | `object` | - |
+| <a id="property-tokens-2"></a> `tokens?` | `object` | - |
+| `tokens.accessTokenLifetimeMs?` | `number` | How long a probe's access token works when the hub signs it itself, without egradx-auth (contracts/probe/README.md, "Access tokens"); with egradx-auth, its own token lifetime applies. Default 60 minutes. As Java's `egradx.probe.tokens.access-token-lifetime`. |
 | `tokens.activationLifetimeMs?` | `number` | How long an activation key works. Default 1 day. |
 | `tokens.challengeLifetimeMs?` | `number` | How long a sign-in challenge works. Default 2 minutes. |
 | `tokens.enrolmentLifetimeMs?` | `number` | How long an enrolment token works unless the administrator says otherwise. Default 7 days. |
@@ -12178,7 +13384,7 @@ The probe service's settings, as Java's `egradx.probe.*`, in milliseconds; every
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-keyid-10"></a> `keyId` | `string` | - |
-| <a id="property-name-29"></a> `name` | `string` | - |
+| <a id="property-name-36"></a> `name` | `string` | - |
 | <a id="property-origin-5"></a> `origin` | `string` | "egradx" or "app" |
 | <a id="property-publickey-4"></a> `publicKey` | `Uint8Array` | Ed25519, 32 bytes |
 | <a id="property-status-16"></a> `status` | `string` | "active", "retired" or "blocked" |
@@ -12194,7 +13400,7 @@ The capability packs' settings in force.
 | Property | Type |
 | ------ | ------ |
 | <a id="property-blockedkeys-1"></a> `blockedKeys` | [`EgradxProbePackBlockedKeySetting`](#egradxprobepackblockedkeysetting)[] |
-| <a id="property-enabled-1"></a> `enabled` | `boolean` |
+| <a id="property-enabled-7"></a> `enabled` | `boolean` |
 | <a id="property-filestorageenabled"></a> `fileStorageEnabled` | `boolean` |
 | <a id="property-filestorageprefix"></a> `fileStoragePrefix` | `string` |
 | <a id="property-keysfile-1"></a> `keysFile` | `string` \| `null` |
@@ -12218,35 +13424,37 @@ The settings in force, every default filled in.
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-activationlifetimems"></a> `activationLifetimeMs` | `number` |
-| <a id="property-challengelifetimems"></a> `challengeLifetimeMs` | `number` |
-| <a id="property-deliverwithinms-1"></a> `deliverWithinMs` | `number` |
-| <a id="property-enrolmentlifetimems"></a> `enrolmentLifetimeMs` | `number` |
-| <a id="property-events-1"></a> `events` | `boolean` |
-| <a id="property-firstretryms"></a> `firstRetryMs` | `number` |
-| <a id="property-heartbeatms"></a> `heartbeatMs` | `number` |
-| <a id="property-liveenabled"></a> `liveEnabled` | `boolean` |
-| <a id="property-liveheartbeatms"></a> `liveHeartbeatMs` | `number` |
-| <a id="property-livemaxstreamsperuser"></a> `liveMaxStreamsPerUser` | `number` |
-| <a id="property-livetimeoutms"></a> `liveTimeoutMs` | `number` |
-| <a id="property-logretentionms"></a> `logRetentionMs` | `number` |
-| <a id="property-marginms"></a> `marginMs` | `number` |
-| <a id="property-maxattempts"></a> `maxAttempts` | `number` |
-| <a id="property-maxfilesize"></a> `maxFileSize` | `number` |
-| <a id="property-maxretryms"></a> `maxRetryMs` | `number` |
-| <a id="property-maxruntimeoutms"></a> `maxRunTimeoutMs` | `number` |
-| <a id="property-maxscriptbytes"></a> `maxScriptBytes` | `number` |
-| <a id="property-maxtokenlifetimems"></a> `maxTokenLifetimeMs` | `number` |
-| <a id="property-offlinewindowms"></a> `offlineWindowMs` | `number` |
-| <a id="property-packs-8"></a> `packs` | [`ResolvedProbePackSettings`](#resolvedprobepacksettings) |
-| <a id="property-pollintervalms"></a> `pollIntervalMs` | `number` |
-| <a id="property-retentionms"></a> `retentionMs` | `number` |
-| <a id="property-runtimeoutms-3"></a> `runTimeoutMs` | `number` |
-| <a id="property-scriptslocation"></a> `scriptsLocation` | `string` \| `null` |
-| <a id="property-sweep-1"></a> `sweep` | `boolean` |
-| <a id="property-sweepintervalms"></a> `sweepIntervalMs` | `number` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-accesstokenlifetimems"></a> `accessTokenLifetimeMs` | `number` | How long a hub-signed probe access token works (client mode). |
+| <a id="property-activationlifetimems"></a> `activationLifetimeMs` | `number` | - |
+| <a id="property-challengelifetimems"></a> `challengeLifetimeMs` | `number` | - |
+| <a id="property-deliverwithinms-1"></a> `deliverWithinMs` | `number` | - |
+| <a id="property-enrolmentlifetimems"></a> `enrolmentLifetimeMs` | `number` | - |
+| <a id="property-events-1"></a> `events` | `boolean` | - |
+| <a id="property-firstretryms"></a> `firstRetryMs` | `number` | - |
+| <a id="property-heartbeatms"></a> `heartbeatMs` | `number` | - |
+| <a id="property-liveenabled"></a> `liveEnabled` | `boolean` | - |
+| <a id="property-liveheartbeatms"></a> `liveHeartbeatMs` | `number` | - |
+| <a id="property-livemaxstreamsperuser"></a> `liveMaxStreamsPerUser` | `number` | - |
+| <a id="property-livetimeoutms"></a> `liveTimeoutMs` | `number` | - |
+| <a id="property-logretentionms"></a> `logRetentionMs` | `number` | - |
+| <a id="property-marginms"></a> `marginMs` | `number` | - |
+| <a id="property-maxattempts"></a> `maxAttempts` | `number` | - |
+| <a id="property-maxfilesize"></a> `maxFileSize` | `number` | - |
+| <a id="property-maxretryms"></a> `maxRetryMs` | `number` | - |
+| <a id="property-maxruntimeoutms"></a> `maxRunTimeoutMs` | `number` | - |
+| <a id="property-maxscriptbytes"></a> `maxScriptBytes` | `number` | - |
+| <a id="property-maxtokenlifetimems"></a> `maxTokenLifetimeMs` | `number` | - |
+| <a id="property-network-3"></a> `network` | `Required`\<[`ProbeNetworkSettings`](#probenetworksettings)\> | - |
+| <a id="property-offlinewindowms"></a> `offlineWindowMs` | `number` | - |
+| <a id="property-packs-8"></a> `packs` | [`ResolvedProbePackSettings`](#resolvedprobepacksettings) | - |
+| <a id="property-pollintervalms"></a> `pollIntervalMs` | `number` | - |
+| <a id="property-retentionms"></a> `retentionMs` | `number` | - |
+| <a id="property-runtimeoutms-3"></a> `runTimeoutMs` | `number` | - |
+| <a id="property-scriptslocation"></a> `scriptsLocation` | `string` \| `null` | - |
+| <a id="property-sweep-1"></a> `sweep` | `boolean` | - |
+| <a id="property-sweepintervalms"></a> `sweepIntervalMs` | `number` | - |
 
 ***
 
@@ -12273,7 +13481,7 @@ A file a script uploaded. The message naming it is sent once the file is stored 
 | <a id="property-contenttype-4"></a> `contentType` | `string` | - |
 | <a id="property-error-5"></a> `error` | `string` | set when the probe could not keep it or the hub refused it |
 | <a id="property-fileid-8"></a> `fileId` | `string` | a UUID the probe makes |
-| <a id="property-name-30"></a> `name` | `string` | - |
+| <a id="property-name-37"></a> `name` | `string` | - |
 | <a id="property-sha256-14"></a> `sha256` | `string` | hex |
 | <a id="property-size-11"></a> `size` | `number` | - |
 
@@ -12286,7 +13494,7 @@ A file a script uploaded. The message naming it is sent once the file is stored 
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-error-6"></a> `error` | `string` | for "failed": what went wrong |
-| <a id="property-errorcode-7"></a> `errorCode` | `string` | For "failed", why in a form code can read (contracts/probe/README.md, "Capabilities"); empty for any other failure. "pack_missing": the script used a class of a pack this probe doesn't have (error_detail: the pack's id). "capability_missing": the work's declared needs aren't all active here (error_detail: the missing ones, comma-joined). |
+| <a id="property-errorcode-9"></a> `errorCode` | `string` | For "failed", why in a form code can read (contracts/probe/README.md, "Capabilities"); empty for any other failure. "pack_missing": the script used a class of a pack this probe doesn't have (error_detail: the pack's id). "capability_missing": the work's declared needs aren't all active here (error_detail: the missing ones, comma-joined). |
 | <a id="property-errordetail-1"></a> `errorDetail` | `string` | - |
 | <a id="property-files-8"></a> `files` | [`RunFile`](#runfile)[] | files the script uploaded |
 | <a id="property-finishedat-2"></a> `finishedAt` | `number` | milliseconds |
@@ -12379,7 +13587,7 @@ Runs that fell due but did not run, one message per stretch of them.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-kind-12"></a> `kind` | `string` | "content", "stop_script", "resource" or "library" |
-| <a id="property-name-31"></a> `name` | `string` | - |
+| <a id="property-name-38"></a> `name` | `string` | - |
 | <a id="property-sha256-15"></a> `sha256` | `string` | hex |
 | <a id="property-size-12"></a> `size` | `number` | - |
 
@@ -12406,7 +13614,7 @@ Runs that fell due but did not run, one message per stretch of them.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-name-32"></a> `name` | `string` | the pack's shown name, for the refusal's words |
+| <a id="property-name-39"></a> `name` | `string` | the pack's shown name, for the refusal's words |
 | <a id="property-packid-18"></a> `packId` | `string` | - |
 | <a id="property-prefix-1"></a> `prefix` | `string` | e.g. "com.egradx.probe.helpers.ssh." |
 
@@ -12419,7 +13627,7 @@ Runs that fell due but did not run, one message per stretch of them.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-challenge"></a> `challenge` | `Uint8Array` | 32 random bytes, single use |
-| <a id="property-expiresat-1"></a> `expiresAt` | `number` | milliseconds; a short time after it was issued |
+| <a id="property-expiresat-3"></a> `expiresAt` | `number` | milliseconds; a short time after it was issued |
 
 ***
 
@@ -12432,8 +13640,8 @@ Runs that fell due but did not run, one message per stretch of them.
 | <a id="property-activationkey"></a> `activationKey` | `string` | An administrator's one-time key (egpa_...): needed when the device fingerprint changed; it also lets the probe start a new session, ending any old one. |
 | <a id="property-challenge-1"></a> `challenge` | `Uint8Array` | as received; the envelope's signature covers it |
 | <a id="property-device-2"></a> `device` | [`DeviceInfo`](#deviceinfo) \| `undefined` | - |
-| <a id="property-probeid-24"></a> `probeId` | `string` | - |
-| <a id="property-sessionid-1"></a> `sessionId` | `string` | empty for a new session; the saved one to resume |
+| <a id="property-probeid-27"></a> `probeId` | `string` | - |
+| <a id="property-sessionid-2"></a> `sessionId` | `string` | empty for a new session; the saved one to resume |
 
 ***
 
@@ -12445,7 +13653,7 @@ Runs that fell due but did not run, one message per stretch of them.
 | ------ | ------ | ------ |
 | <a id="property-accesstoken"></a> `accessToken` | `string` | for opening Connect |
 | <a id="property-accesstokenexpiresat"></a> `accessTokenExpiresAt` | `number` | - |
-| <a id="property-sessionid-2"></a> `sessionId` | `string` | save it, then send it in Hello; the previous one stays valid until then |
+| <a id="property-sessionid-3"></a> `sessionId` | `string` | save it, then send it in Hello; the previous one stays valid until then |
 | <a id="property-settings-6"></a> `settings` | `ProbeSettings` \| `undefined` | - |
 
 ***
@@ -12456,7 +13664,7 @@ Runs that fell due but did not run, one message per stretch of them.
 
 | Property | Type |
 | ------ | ------ |
-| <a id="property-probeid-25"></a> `probeId` | `string` |
+| <a id="property-probeid-28"></a> `probeId` | `string` |
 
 ***
 
@@ -12480,7 +13688,7 @@ Work for the probe to keep and run on its schedule (kind "work").
 | ------ | ------ | ------ |
 | <a id="property-correlation-6"></a> `correlation` | `string` | the sender's own value, returned with every run |
 | <a id="property-kind-13"></a> `kind` | `string` | "standard" or "lightweight" |
-| <a id="property-needs-3"></a> `needs` | `string`[] | What the script declares it needs (capability packs: contracts/probe/README.md, "Capabilities"), as its version holds them; empty when it declares none. A probe without one of them active fails the run at once, with RunFinished.error_code "capability_missing". A Python script's language is checked as before, by the language. |
+| <a id="property-needs-4"></a> `needs` | `string`[] | What the script declares it needs (capability packs: contracts/probe/README.md, "Capabilities"), as its version holds them; empty when it declares none. A probe without one of them active fails the run at once, with RunFinished.error_code "capability_missing". A Python script's language is checked as before, by the language. |
 | <a id="property-parametersjson"></a> `parametersJson` | `string` | a JSON object; the script sees it, with the secrets, as serviceParameters |
 | <a id="property-runoffline-3"></a> `runOffline` | `boolean` | runs while the probe is offline, within its cluster's offline window |
 | <a id="property-runtimeoutms-4"></a> `runTimeoutMs` | `number` | a run past it is stopped and finishes as "timed_out" |
@@ -12537,6 +13745,24 @@ type DeepPartial<T> = T extends Builtin ? T : T extends infer U[] ? DeepPartial<
 | Type Parameter |
 | ------ |
 | `T` |
+
+***
+
+### EgradxListenerChecked
+
+```ts
+type EgradxListenerChecked = 
+  | {
+  clean: EgradxListenerClean;
+  problem: null;
+}
+  | {
+  clean: null;
+  problem: EgradxListenerProblem;
+};
+```
+
+Either the clean settings, or the first problem.
 
 ***
 
@@ -12742,6 +13968,30 @@ type EgradxProbeTokenKind = "enrol_probe" | "enrol_cluster" | "activate";
 
 ***
 
+### EgradxProbeWorkCheck
+
+```ts
+type EgradxProbeWorkCheck = (sending) => void | Promise<void>;
+```
+
+The application's own check of work before it is sent (`work.send`), whoever sends it: an administrator through the
+admin API, the application's code, or a pack's "try it". Each runs, in the order added, after the service's own checks
+of the cluster, probe and script and once the script's needs are known, before anything is stored. Throw to refuse: an
+EGRADX error (AuthorizationException, ValidationException, ...) is answered as such (403, 400, ...); the work is not
+sent. As Java's EgradxProbeWorkCheck.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sending` | [`EgradxProbeWorkSending`](#egradxprobeworksending) |
+
+#### Returns
+
+`void` \| `Promise`\<`void`\>
+
+***
+
 ### EgradxProbeWorkDefaults
 
 ```ts
@@ -12914,6 +14164,24 @@ Close: MessageFns<Close>;
 
 ***
 
+### DEFAULT\_MAX\_CONNECTIONS
+
+```ts
+const DEFAULT_MAX_CONNECTIONS: 100 = 100;
+```
+
+A TCP port's connections at once when none is given; the relay's probes at once.
+
+***
+
+### DEFAULT\_RELAY\_PROBES
+
+```ts
+const DEFAULT_RELAY_PROBES: 50 = 50;
+```
+
+***
+
 ### DeviceInfo
 
 ```ts
@@ -12959,6 +14227,8 @@ What egradx-probe-service records (docs/probe/phase-2-design.md, "Permissions an
 | <a id="property-cluster_created"></a> `CLUSTER_CREATED` | `"probe.cluster.created"` | `'probe.cluster.created'` |
 | <a id="property-cluster_updated"></a> `CLUSTER_UPDATED` | `"probe.cluster.updated"` | `'probe.cluster.updated'` |
 | <a id="property-device_changed"></a> `DEVICE_CHANGED` | `"probe.device.changed"` | `'probe.device.changed'` |
+| <a id="property-listener_removed"></a> `LISTENER_REMOVED` | `"probe.listener.removed"` | `'probe.listener.removed'` |
+| <a id="property-listener_updated"></a> `LISTENER_UPDATED` | `"probe.listener.updated"` | `'probe.listener.updated'` |
 | <a id="property-pack_assigned"></a> `PACK_ASSIGNED` | `"probe.pack.assigned"` | `'probe.pack.assigned'` |
 | <a id="property-pack_blocked"></a> `PACK_BLOCKED` | `"probe.pack.blocked"` | `'probe.pack.blocked'` |
 | <a id="property-pack_failed"></a> `PACK_FAILED` | `"probe.pack.failed"` | `'probe.pack.failed'` |
@@ -12983,6 +14253,7 @@ What egradx-probe-service records (docs/probe/phase-2-design.md, "Permissions an
 | <a id="property-probe_disabled"></a> `PROBE_DISABLED` | `"probe.probe.disabled"` | `'probe.probe.disabled'` |
 | <a id="property-probe_enabled"></a> `PROBE_ENABLED` | `"probe.probe.enabled"` | `'probe.probe.enabled'` |
 | <a id="property-probe_enrolled"></a> `PROBE_ENROLLED` | `"probe.probe.enrolled"` | `'probe.probe.enrolled'` |
+| <a id="property-relay_updated"></a> `RELAY_UPDATED` | `"probe.relay.updated"` | `'probe.relay.updated'` |
 | <a id="property-result_discarded"></a> `RESULT_DISCARDED` | `"probe.result.discarded"` | `'probe.result.discarded'` |
 | <a id="property-result_retried"></a> `RESULT_RETRIED` | `"probe.result.retried"` | `'probe.result.retried'` |
 | <a id="property-script_registered"></a> `SCRIPT_REGISTERED` | `"probe.script.registered"` | `'probe.script.registered'` |
@@ -13155,6 +14426,29 @@ compared plainly (so >=1.0.0 <2.0.0 holds for 2.0.0-rc.1).
 | `isValid()` | (`version`) => `version is string` | - |
 | `isValidRange()` | (`range`) => `range is string` | - |
 | `matches()` | (`range`, `version`) => `boolean` | - |
+
+***
+
+### EgradxProbeRelay
+
+```ts
+const EgradxProbeRelay: object;
+```
+
+Whether the gRPC call now running came through a relay probe (contracts/probe/README.md, "Listener ports and relay
+mode"), as the gateway found it from the call's `egradx-relay-authorization` metadata before handling it. The gateway
+and the sign-in steps check it once they know which organization the calling probe is in: a relay only ever carries
+probes of its own organization. As Java's EgradxProbeRelay with EgradxProbeRelayInterceptor.
+
+#### Type Declaration
+
+| Name | Type | Description |
+| ------ | ------ | ------ |
+| `current()` | () => [`EgradxProbeRelayVia`](#egradxproberelayvia) \| `null` | The relay the current call came through; null for a call straight from a probe. Refuses a call whose relay was refused. |
+| `relayProbeId()` | () => `string` \| `null` | The relay probe's id, or null for a direct call. |
+| `requireOrganization()` | (`organizationId`) => `void` | Refuses a relayed call for a probe of another organization than its relay's. |
+| `requireValid()` | () => `void` | Refuses a call whose relay metadata the hub didn't accept, before anything else is done with it. |
+| `run()` | ( `metadata`, `relays`, `fn`, `log?` ) => `Promise`\<`T`\> | Runs `fn` with the relay of the call whose metadata this is: none without relay metadata; the relay when `relays` accepts it; otherwise marked refused, so the first check refuses the call (PROBE_RELAY_REFUSED) with its EGRADX code. |
 
 ***
 
@@ -13376,6 +14670,36 @@ const HUB_KEYS_ADVISORY_LOCK: 7366623000301n = 7366623000301n;
 
 ***
 
+### HUB\_TOKEN\_DOMAIN
+
+```ts
+const HUB_TOKEN_DOMAIN: "egradx-probe-token/1" = 'egradx-probe-token/1';
+```
+
+What a hub token's signature is over, before the payload.
+
+***
+
+### HUB\_TOKEN\_ISSUER
+
+```ts
+const HUB_TOKEN_ISSUER: "egradx-probe-hub" = 'egradx-probe-hub';
+```
+
+The issuer a hub-token caller carries, in place of an identity service's.
+
+***
+
+### HUB\_TOKEN\_PREFIX
+
+```ts
+const HUB_TOKEN_PREFIX: "egpt." = 'egpt.';
+```
+
+How a hub token starts.
+
+***
+
 ### HubKeys
 
 ```ts
@@ -13396,6 +14720,30 @@ HubMessage: MessageFns<HubMessage>;
 
 ```ts
 InstalledPack: MessageFns<InstalledPack>;
+```
+
+***
+
+### ListenerPort
+
+```ts
+ListenerPort: MessageFns<ListenerPort>;
+```
+
+***
+
+### ListenersReport
+
+```ts
+ListenersReport: MessageFns<ListenersReport>;
+```
+
+***
+
+### ListenerState
+
+```ts
+ListenerState: MessageFns<ListenerState>;
 ```
 
 ***
@@ -13428,6 +14776,14 @@ LogLine: MessageFns<LogLine>;
 
 ```ts
 const MAVEN_SOURCE: "maven" = 'maven';
+```
+
+***
+
+### MAX\_CONNECTIONS
+
+```ts
+const MAX_CONNECTIONS: 10000 = 10_000;
 ```
 
 ***
@@ -13508,6 +14864,14 @@ The largest pack, as the contract limits it unpacked; a file larger than that ca
 
 ***
 
+### MAX\_PACKETS\_PER\_SECOND
+
+```ts
+const MAX_PACKETS_PER_SECOND: 1000000 = 1_000_000;
+```
+
+***
+
 ### MAX\_PROBES\_LISTED
 
 ```ts
@@ -13518,6 +14882,14 @@ The most probes probesInOrganization lists at once.
 
 ***
 
+### MAX\_SOURCES
+
+```ts
+const MAX_SOURCES: 64 = 64;
+```
+
+***
+
 ### MUST\_ENROL\_AGAIN
 
 ```ts
@@ -13525,6 +14897,34 @@ const MUST_ENROL_AGAIN: "This probe must enrol again; give its machine a new enr
 ```
 
 Asked for an activation key for a probe that must enrol again; word for word in every SDK.
+
+***
+
+### NETWORK\_NOT\_SUPPORTED
+
+```ts
+const NETWORK_NOT_SUPPORTED: "This probe's version can't open listener ports or relay for other probes. Update the probe to use them." = 'This probe\'s version can\'t open listener ports or relay for other probes. Update the probe to use them.';
+```
+
+What a probe that can't take plans shows; word for word in every SDK.
+
+***
+
+### NETWORK\_PENDING\_WORDS
+
+```ts
+const NETWORK_PENDING_WORDS: "Waiting for the probe to apply this. It gets it the next time it connects." = 'Waiting for the probe to apply this. It gets it the next time it connects.';
+```
+
+A port the probe hasn't reported on since it changed.
+
+***
+
+### NetworkPlan
+
+```ts
+NetworkPlan: MessageFns<NetworkPlan>;
+```
 
 ***
 
@@ -13577,7 +14977,7 @@ Install states (contracts/probe/README.md, "Packs"); `assigned` only on the hub,
 | <a id="property-downloading"></a> `DOWNLOADING` | `"downloading"` | `'downloading'` |
 | <a id="property-failed"></a> `FAILED` | `"failed"` | `'failed'` |
 | <a id="property-pending_restart"></a> `PENDING_RESTART` | `"pending_restart"` | `'pending_restart'` |
-| <a id="property-refused"></a> `REFUSED` | `"refused"` | `'refused'` |
+| <a id="property-refused-2"></a> `REFUSED` | `"refused"` | `'refused'` |
 
 ***
 
@@ -13990,6 +15390,46 @@ Frames waiting to be written to one stream before it is closed as too slow.
 
 ***
 
+### RELAY
+
+```ts
+const RELAY: "relay" = 'relay';
+```
+
+The owner, and the name, of a probe's relay.
+
+***
+
+### RELAY\_AUTHORIZATION
+
+```ts
+const RELAY_AUTHORIZATION: "egradx-relay-authorization" = 'egradx-relay-authorization';
+```
+
+The metadata a relay probe adds to each call it carries: its own access token ("Bearer ...").
+
+***
+
+### RELAY\_PEER
+
+```ts
+const RELAY_PEER: "egradx-relay-peer" = 'egradx-relay-peer';
+```
+
+The metadata a relay probe adds to each call it carries: the address the call came from.
+
+***
+
+### RELAY\_STOPPED
+
+```ts
+const RELAY_STOPPED: "The relay probe this probe connects through may no longer carry it" = 'The relay probe this probe connects through may no longer carry it';
+```
+
+What a probe connected through a relay closes its stream with when the relay may no longer carry it.
+
+***
+
 ### RESTART\_GRACE\_MS
 
 ```ts
@@ -14148,6 +15588,22 @@ The first line of the source hash's text.
 
 ***
 
+### TCP
+
+```ts
+const TCP: "tcp" = 'tcp';
+```
+
+***
+
+### UDP
+
+```ts
+const UDP: "udp" = 'udp';
+```
+
+***
+
 ### Welcome
 
 ```ts
@@ -14187,6 +15643,46 @@ WorkFinished: MessageFns<WorkFinished>;
 ```
 
 ## Functions
+
+### bindAddress()
+
+```ts
+function bindAddress(value): string;
+```
+
+An IP address of the machine, or `0.0.0.0`/`::` for all of them; empty means `0.0.0.0`. Throws with words when not one.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `value` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`string`
+
+***
+
+### checkListener()
+
+```ts
+function checkListener(s): EgradxListenerChecked;
+```
+
+Checks a port's settings and fills in the defaults.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `s` | [`EgradxListenerSettings`](#egradxlistenersettings) |
+
+#### Returns
+
+[`EgradxListenerChecked`](#egradxlistenerchecked)
+
+***
 
 ### checkNeeds()
 
@@ -14367,6 +15863,27 @@ Whether the pack's platforms take a probe on `operatingSystem` ("Windows 11", "U
 
 ***
 
+### listenersClash()
+
+```ts
+function listenersClash(a, b): boolean;
+```
+
+Whether two ports on one probe would take the same socket: same protocol and port, and an address in common.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `a` | `Pick`\<[`EgradxListenerClean`](#egradxlistenerclean), `"protocol"` \| `"port"` \| `"bindAddress"`\> |
+| `b` | `Pick`\<[`EgradxListenerClean`](#egradxlistenerclean), `"protocol"` \| `"port"` \| `"bindAddress"`\> |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### liveTime()
 
 ```ts
@@ -14471,6 +15988,27 @@ As Java's UUID.nameUUIDFromBytes: a version 3 UUID, the MD5 of the UTF-8 bytes (
 
 ***
 
+### normalizeSources()
+
+```ts
+function normalizeSources(values): string[];
+```
+
+The allowed sources in their usual form (`10.0.0.0/8`, `192.168.1.7/32`, `fd00::/8`), without repeats; an empty list
+for any sender. A block's host bits are cleared. Throws with words for one that isn't an address or block.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `values` | readonly (`string` \| `null`)[] \| `null` \| `undefined` |
+
+#### Returns
+
+`string`[]
+
+***
+
 ### probeConnected()
 
 ```ts
@@ -14535,7 +16073,8 @@ function probeGateway(
    log, 
    files, 
    live?, 
-   packs?
+   packs?, 
+   network?
 ): ProbeGatewayServer;
 ```
 
@@ -14550,7 +16089,11 @@ work messages (contracts/probe/README.md, "Work"), each acknowledged once record
 in pieces. `StartFile`, `UploadPart` and `CompleteFile` carry the files scripts upload (docs/probe/phase-5-design.md,
 "Files") to `files`, which refuses every file when the hub has no file storage. Live events (docs/probe/phase-6-design.md)
 go to `live`: the probe on connect, each heartbeat and disconnect, and its `live_log` lines, which are never acknowledged
-nor stored. As Java's EgradxProbeGateway.
+nor stored. Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode") go to `network`:
+plans after Welcome, the probe's reports, and which relay a stream came through. Every call is checked for relay
+metadata first (`egradx-relay-authorization`): a call through a relay the hub won't take is refused with
+PROBE_RELAY_REFUSED, and a relay only carries probes of its own organization. As Java's EgradxProbeGateway with
+EgradxProbeRelayInterceptor.
 
 #### Parameters
 
@@ -14566,6 +16109,7 @@ nor stored. As Java's EgradxProbeGateway.
 | `files` | () => [`EgradxProbeFiles`](#egradxprobefiles) |
 | `live` | () => [`EgradxProbeLive`](#egradxprobelive) \| `null` \| `undefined` |
 | `packs` | () => [`EgradxProbePackHub`](#egradxprobepackhub) \| `null` \| `undefined` |
+| `network` | () => [`EgradxProbeNetwork`](#egradxprobenetwork) \| `null` \| `undefined` |
 
 #### Returns
 
@@ -14798,6 +16342,27 @@ A key id as people see it: its first four characters and an ellipsis.
 #### Returns
 
 `string`
+
+***
+
+### sourceAllowed()
+
+```ts
+function sourceAllowed(sources, address): boolean;
+```
+
+Whether `address` may send to a port with these (clean) allowed sources; any address when there are none.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sources` | readonly `string`[] \| `null` \| `undefined` |
+| `address` | `string` \| `null` \| `undefined` |
+
+#### Returns
+
+`boolean`
 
 ***
 

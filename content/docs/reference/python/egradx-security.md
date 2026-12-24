@@ -65,6 +65,28 @@ async def authenticate(authorization: str | None) -> CallerResult
 
 What an `Authorization` value amounts to.
 
+### `ClientModeRegistration`
+
+```python
+class ClientModeRegistration
+```
+
+Registering this app's manifest with the identity service at start-up (`PUT /egradx/auth/apps/{app}`). As
+Java's registration.*.
+
+| Field | Type | Default |
+|---|---|---|
+| `manifest` | `dict[str, Any] | str | Path` |  |
+| `key` | `str` |  |
+| `uri` | `str | None` | `None` |
+| `required` | `bool` | `False` |
+
+#### Constructor
+
+```python
+def __init__(manifest: dict[str, Any] | str | Path, key: str, uri: str | None = None, required: bool = False) -> None
+```
+
 ### `EgradxCallerAuthenticator`
 
 ```python
@@ -85,6 +107,166 @@ def __init__(verifier: TokenVerifier, resolve: Resolve | None = None) -> None
 
 ```python
 async def authenticate(authorization: str | None) -> CallerResult
+```
+
+### `EgradxClientAuthorities`
+
+```python
+class EgradxClientAuthorities
+```
+
+Asks the identity service's authority API for a caller's live authorities, and caches the answers. As Java's
+EgradxClientAuthorities.
+
+`cache_ttl_seconds` default 60 (egradx.security.client-mode.cache-ttl); `cache_max_entries` default 10,000 (past
+it, expired entries go first, then the oldest); `connect_timeout_seconds` 2 and `read_timeout_seconds` 5.
+`now`: the clock in epoch seconds.
+
+| Field | Type | Default |
+|---|---|---|
+| `size` | `int` |  |
+
+#### Constructor
+
+```python
+def __init__(authorities_uri: str, app: str | None = None, cache_ttl_seconds: float = 60, cache_max_entries: int = 10000, connect_timeout_seconds: float = 2, read_timeout_seconds: float = 5, http: httpx.AsyncClient | None = None, now: Callable[[], float] | None = None) -> None
+```
+
+#### `resolve`
+
+```python
+async def resolve(token: EgradxUserTokenContext) -> EgradxClientAuthoritiesResult
+```
+
+The caller's live authorities, from the cache while its entry lasts: the shortest of the TTL, the answer's
+maxAgeSeconds and the token's remaining life. Refusals are cached too; an outage is not.
+
+#### `evict_role`
+
+```python
+def evict_role(role_id: str) -> None
+```
+
+Drops every answer that came from the role: when it changed (a relay such as egradx-redis calls these).
+
+#### `evict_user`
+
+```python
+def evict_user(user_id: str) -> None
+```
+
+#### `evict_session`
+
+```python
+def evict_session(session_id: str) -> None
+```
+
+#### `evict_all`
+
+```python
+def evict_all() -> None
+```
+
+### `EgradxClientCaller`
+
+```python
+class EgradxClientCaller(EgradxUserTokenContext)
+```
+
+The caller of a client-mode request: the token's fields, with what the authority API answered. As Java's
+EgradxClientCaller.
+
+| Field | Type | Default |
+|---|---|---|
+| `app` | `str | None` | `None` |
+| `platform_session` | `bool` | `False` |
+| `authorities` | `frozenset[str]` | `field(default_factory=frozenset)` |
+| `role_ids` | `tuple[str, ...]` | `()` |
+| `caller_app` | `str | None` | `None` |
+
+#### `has`
+
+```python
+def has(authority: str) -> bool
+```
+
+#### Constructor
+
+```python
+def __init__(token: str, issuer: str, user_id: str, session_id: str, user_type: UserType, primary_account_id: str | None, active_account_id: str | None, organization_id: str | None, role_id: str | None, platform_roles: frozenset[str], scope: frozenset[str], issued_at: datetime, expires_at: datetime, claims: dict[str, Any] = dict(), app: str | None = None, platform_session: bool = False, authorities: frozenset[str] = frozenset(), role_ids: tuple[str, ...] = (), caller_app: str | None = None) -> None
+```
+
+### `EgradxClientMode`
+
+```python
+class EgradxClientMode
+```
+
+Client mode for an app service (docs/auth/client-mode.md). Use `authenticator` with egradx-fastapi's
+install_egradx(app, authenticator=...) or egradx-grpc's server, and add `EgradxClientModeGate` outside it so an
+outage is answered 503 with Retry-After 5. Call `start()` at start-up to register the manifest.
+
+#### Constructor
+
+```python
+def __init__(issuer_uri: str, app: str | None = None, authorities_uri: str | None = None, cache_ttl_seconds: float = 60, cache_max_entries: int = 10000, connect_timeout_seconds: float = 2, read_timeout_seconds: float = 5, registration: ClientModeRegistration | None = None, http: httpx.AsyncClient | None = None, now: Callable[[], float] | None = None, verifier: TokenVerifier | None = None) -> None
+```
+
+#### `resolve`
+
+```python
+async def resolve(token: EgradxUserTokenContext) -> EgradxClientCaller
+```
+
+The caller a verified token belongs to (a `Resolve`): raises TokenRejectedException when the identity
+service refuses it, EgradxIdentityUnavailableException (503) when it cannot be asked.
+
+#### `register_manifest`
+
+```python
+async def register_manifest() -> None
+```
+
+Sends the manifest (registration); raises on failure.
+
+#### `start`
+
+```python
+async def start() -> None
+```
+
+As register_manifest, but only logs a failure unless registration.required; nothing without a registration.
+
+### `EgradxClientModeGate`
+
+```python
+class EgradxClientModeGate
+```
+
+ASGI middleware, added after install_egradx (so it runs first): asks the authority API for a bearer token before
+the request goes on, and answers 503 INTERNAL_ERROR with Retry-After 5 at once when the identity service cannot be
+asked. The answer is cached, so the authenticator after it does not ask again. `app.add_middleware(EgradxClientModeGate,
+client_mode=mode)`.
+
+#### Constructor
+
+```python
+def __init__(app: ASGIApp, client_mode: EgradxClientMode) -> None
+```
+
+### `EgradxIdentityUnavailableException`
+
+```python
+class EgradxIdentityUnavailableException(EgradxError)
+```
+
+The identity service could not be asked: answered 503 INTERNAL_ERROR with Retry-After 5, never with unchecked
+authorities.
+
+#### Constructor
+
+```python
+def __init__() -> None
 ```
 
 ### `EgradxUserTokenContext`
@@ -116,6 +298,36 @@ The caller, from a verified access token. The same fields as the Java SDK's Egra
 
 ```python
 def __init__(token: str, issuer: str, user_id: str, session_id: str, user_type: UserType, primary_account_id: str | None, active_account_id: str | None, organization_id: str | None, role_id: str | None, platform_roles: frozenset[str], scope: frozenset[str], issued_at: datetime, expires_at: datetime, claims: dict[str, Any] = dict()) -> None
+```
+
+### `Live`
+
+```python
+class Live
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `caller` | `EgradxClientCaller` |  |
+
+#### Constructor
+
+```python
+def __init__(caller: EgradxClientCaller) -> None
+```
+
+### `Refused`
+
+```python
+class Refused
+```
+
+The authority API answered 401/403: the session is over.
+
+#### Constructor
+
+```python
+def __init__() -> None
 ```
 
 ### `Rejected`
@@ -185,7 +397,33 @@ async def verify(token: str) -> EgradxUserTokenContext
 
 Verifies a token (with or without its `Bearer ` prefix). Raises TokenRejectedException.
 
+### `Unavailable`
+
+```python
+class Unavailable
+```
+
+Nothing that can be trusted: the identity service could not be reached, or answered otherwise.
+
+| Field | Type | Default |
+|---|---|---|
+| `reason` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(reason: str) -> None
+```
+
 ## Functions
+
+### `client_caller_has`
+
+```python
+def client_caller_has(caller: EgradxClientCaller | None, authority: str) -> bool
+```
+
+Whether the caller holds the authority.
 
 ### `create_token_verifier`
 
@@ -206,4 +444,5 @@ Otherwise the keys come from `jwks_uri`, or are discovered from
 | Name | Value |
 |---|---|
 | `CallerResult` | `Anonymous \| Rejected \| Authenticated` |
+| `EgradxClientAuthoritiesResult` | `Live \| Refused \| Unavailable` |
 | `Resolve` | `Callable[[EgradxUserTokenContext], Awaitable[Any \| None]]` |

@@ -47,13 +47,16 @@ Import from `egradx.files`.
 class Caller
 ```
 
-Who is asking.
+Who is asking: a person (or service account) with its authorities, or, with `system` set, the application itself
+(see system_caller). As Java's EgradxFileService.Caller.
 
 | Field | Type | Default |
 |---|---|---|
-| `user_id` | `str` |  |
+| `user_id` | `str | None` |  |
 | `organization_id` | `str | None` |  |
-| `authorities` | `frozenset[str]` |  |
+| `authorities` | `frozenset[str]` | `frozenset()` |
+| `system` | `str | None` | `None` |
+| `is_system` | `bool` |  |
 
 #### `has`
 
@@ -61,10 +64,24 @@ Who is asking.
 def has(authority: str) -> bool
 ```
 
+#### `owns`
+
+```python
+def owns(uploaded_by: str | None) -> bool
+```
+
+Whether a file uploaded by `uploaded_by` is this caller's own: a person's, or the system's for the system.
+
+#### `actor`
+
+```python
+def actor() -> EgradxAuditActor
+```
+
 #### Constructor
 
 ```python
-def __init__(user_id: str, organization_id: str | None, authorities: frozenset[str]) -> None
+def __init__(user_id: str | None, organization_id: str | None, authorities: frozenset[str] = frozenset(), system: str | None = None) -> None
 ```
 
 ### `Content`
@@ -197,6 +214,27 @@ type (FilesOptions.policies). Without one, the built-in permissions decide. `dec
 def __init__(attached_type: str, decide: Callable[[FileAccessRequest], FileDecision | Awaitable[FileDecision]]) -> None
 ```
 
+### `EgradxFileEvents`
+
+```python
+class EgradxFileEvents(Protocol)
+```
+
+Where file storage reports stored and deleted files (contracts/events/asyncapi.yaml), inside the transaction that
+writes the file's row. platform_file_events(events) publishes them through egradx-events. As Java's EgradxFileEvents.
+
+#### `stored`
+
+```python
+async def stored(file: dict[str, Any]) -> None
+```
+
+#### `deleted`
+
+```python
+async def deleted(file: dict[str, Any], at: datetime) -> None
+```
+
 ### `EgradxFileException`
 
 ```python
@@ -212,6 +250,27 @@ A refusal particular to files, with the HTTP status it answers: `FILE_TOO_LARGE`
 
 ```python
 def __init__(status: int, code: str, message: str, details: Any = None, cause: BaseException | None = None) -> None
+```
+
+### `EgradxFileKeys`
+
+```python
+class EgradxFileKeys(Protocol)
+```
+
+Seals and opens a file's own key with its organization's data key: egradx-secrets' envelope encryption. As Java's
+EgradxFileKeys; secrets_file_keys(secrets) makes one from egradx-secrets.
+
+#### `seal`
+
+```python
+async def seal(organization_id: str, file_key: bytes) -> str
+```
+
+#### `open`
+
+```python
+async def open(organization_id: str, sealed: str) -> bytes
 ```
 
 ### `EgradxFileScanner`
@@ -243,6 +302,14 @@ class EgradxFileService
 ```python
 def __init__(engine: AsyncEngine, store: EgradxBlobStore, options: FilesOptions, observations: EgradxObservations | None = None, logger: logging.Logger | None = None, clock: Callable[[], datetime] | None = None) -> None
 ```
+
+#### `set_file_events`
+
+```python
+def set_file_events(file_events: EgradxFileEvents | None) -> None
+```
+
+Where stored and deleted files are published (egradx-events); None for nowhere. As Java's setFileEvents.
 
 #### `upload`
 
@@ -355,8 +422,19 @@ A file's bytes, all of them or one range, or â€” with pre-signed downloads on â€
 async def delete(caller: Caller, file_id: str) -> None
 ```
 
-NotFoundException when there is no such file in the caller's organization; AuthorizationException when the
-caller may not delete it.
+Deletes a file. A system caller may delete any file of its organization. NotFoundException when there is no
+such file in the caller's organization; AuthorizationException when the caller may not delete it; FILE_LOCKED
+while a retention or legal hold keeps it.
+
+#### `delete_as_system`
+
+```python
+async def delete_as_system(organization_id: str, file_id: str, system: str) -> None
+```
+
+Deletes a file as the application itself, whatever the permissions and access policies say: for work no person
+asked for, such as a retention purge. A file under a retention or legal hold is still refused (FILE_LOCKED).
+Audited as the system named `system` (egradx-retention).
 
 #### `remove_pending_bytes`
 
@@ -365,6 +443,76 @@ async def remove_pending_bytes(limit: int) -> int
 ```
 
 Removes the bytes of deleted files whose removal failed, up to `limit` of them; returns how many were removed.
+
+#### `stage`
+
+```python
+async def stage(caller: Caller, upload: Upload, stage: Stage | None = None) -> dict[str, Any]
+```
+
+Writes a file to a staging key, before the transaction that records what it belongs to: streamed, hashed and
+(with encryption on) encrypted on the way, and checked by the scanners. Promote it in that transaction, or discard
+it; one left alone is removed after staging.ttl_seconds (24 hours). The staging row commits at once, whatever
+becomes of the caller's transaction. Refuses with FILE_TOO_LARGE (over staging.max_size), FILE_TYPE_NOT_ALLOWED,
+FILE_EMPTY, FILE_CHECKSUM_MISMATCH, FILE_REJECTED, FILE_STORAGE_UNAVAILABLE; AuthorizationException without
+egradx.file.write (or the record's policy allowing it). Answers Java's EgradxStagedFileDto.
+
+#### `promote`
+
+```python
+async def promote(caller: Caller, staged_id: str, attached_type: str | None = None, attached_id: str | None = None) -> dict[str, Any]
+```
+
+Makes a staged file a file: its row is written in the caller's transaction (an egradx_transaction joined), so it
+exists if and only if that transaction commits, and after the commit its bytes move from the staging key to their
+own. Outside a transaction both happen at once. Promoting a file promoted already answers it again.
+`attached_type` with `attached_id`: the record it belongs to, if not given when staging; None keeps those.
+FILE_STAGING_NOT_FOUND: not the caller's, discarded, or past its expiry.
+
+#### `discard`
+
+```python
+async def discard(caller: Caller, staged_id: str) -> None
+```
+
+Removes a staged file that will not be promoted; a no-op for one gone already. ValidationException for one
+promoted already: delete the file instead.
+
+#### `sweep_staging`
+
+```python
+async def sweep_staging(limit: int) -> int
+```
+
+The clean-up's part for staging, up to `limit` staged files: finishes promotions that did not run after their
+commit, and removes staged files never promoted once past their expiry. Returns how many were finished or removed.
+
+#### `lock_of`
+
+```python
+async def lock_of(caller: Caller, file_id: str) -> dict[str, Any]
+```
+
+A file's lock (Java's EgradxFileLockDto: fileId, mode, retainUntil, legalHold, storageEnforced).
+
+#### `retain`
+
+```python
+async def retain(caller: Caller, file_id: str, mode: RetentionMode | str, retain_until: datetime) -> dict[str, Any]
+```
+
+Keeps a file from deletion until `retain_until`: by this library always, and by the store itself on S3 with
+object lock. A retention may be extended, never shortened, and COMPLIANCE never relaxed to GOVERNANCE.
+AuthorizationException without egradx.file.lock; FILE_LOCK_UNSUPPORTED when the store cannot enforce it and
+object_lock_require_storage is on, or the S3 bucket has no object lock; FILE_STORAGE_UNAVAILABLE.
+
+#### `legal_hold`
+
+```python
+async def legal_hold(caller: Caller, file_id: str, on: bool) -> dict[str, Any]
+```
+
+Puts a file under a legal hold, or lifts it: held, it cannot be deleted whatever its retention. Refuses as retain.
 
 ### `EgradxFiles`
 
@@ -383,8 +531,12 @@ file permissions to every organization's Admin role. The endpoints are `egradx.f
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, auth: EgradxAuth, options: FilesOptions | None = None) -> None
+def __init__(engine: AsyncEngine, auth: EgradxAuth | None = None, options: FilesOptions | None = None) -> None
 ```
+
+`auth`: egradx-auth, which the file permissions are contributed to and profile photos set through. Optional:
+without it (a service whose callers another process signs in) the permissions are not contributed and the
+profile-photo endpoints are not mounted, as Java's file storage without egradx-auth.
 
 #### `start`
 
@@ -460,6 +612,14 @@ async def open(key: str, offset: int, length: int) -> AsyncIterator[bytes]
 async def delete(key: str) -> None
 ```
 
+#### `move`
+
+```python
+async def move(source: str, target: str, size: int, content_type: str) -> None
+```
+
+A rename on the same disk: a reader sees the file under one key or the other, never half of it.
+
 #### `presigned_download`
 
 ```python
@@ -495,6 +655,14 @@ async def complete_parts(key: str, handle: str | None, parts: Sequence[Part], co
 ```python
 async def abort_parts(key: str, handle: str | None, parts: Sequence[Part]) -> None
 ```
+
+### `EgradxLockUnsupported`
+
+```python
+class EgradxLockUnsupported(Exception)
+```
+
+A store's refusal to lock an object it cannot lock (Java's UnsupportedOperationException): FILE_LOCK_UNSUPPORTED.
 
 ### `FileAccessRequest`
 
@@ -553,6 +721,14 @@ class FilesOptions
 | `resumable` | `ResumableSettings` | `field(default_factory=ResumableSettings)` |
 | `cleanup_enabled` | `bool` | `True` |
 | `cleanup_interval_seconds` | `float` | `3600` |
+| `staging` | `StagingSettings` | `field(default_factory=StagingSettings)` |
+| `encryption_enabled` | `bool` | `False` |
+| `keys` | `EgradxFileKeys | None` | `None` |
+| `encryption_policy` | `Callable[[str], bool] | None` | `None` |
+| `object_lock_require_storage` | `bool` | `False` |
+| `events_enabled` | `bool` | `True` |
+| `event_publisher` | `Any` | `None` |
+| `file_events` | `EgradxFileEvents | None` | `None` |
 | `store` | `EgradxBlobStore | None` | `None` |
 | `policies` | `list[EgradxFileAccessPolicy]` | `field(default_factory=list)` |
 | `scanners` | `list[EgradxFileScanner]` | `field(default_factory=list)` |
@@ -562,7 +738,7 @@ class FilesOptions
 #### Constructor
 
 ```python
-def __init__(backend: str = 'local', max_size: int = 25 * MB, allowed_content_types: list[str] = list(), local: LocalSettings = LocalSettings(), s3: S3Settings = S3Settings(), profile_photo: ProfilePhotoSettings = ProfilePhotoSettings(), resumable: ResumableSettings = ResumableSettings(), cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, store: EgradxBlobStore | None = None, policies: list[EgradxFileAccessPolicy] = list(), scanners: list[EgradxFileScanner] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
+def __init__(backend: str = 'local', max_size: int = 25 * MB, allowed_content_types: list[str] = list(), local: LocalSettings = LocalSettings(), s3: S3Settings = S3Settings(), profile_photo: ProfilePhotoSettings = ProfilePhotoSettings(), resumable: ResumableSettings = ResumableSettings(), cleanup_enabled: bool = True, cleanup_interval_seconds: float = 3600, staging: StagingSettings = StagingSettings(), encryption_enabled: bool = False, keys: EgradxFileKeys | None = None, encryption_policy: Callable[[str], bool] | None = None, object_lock_require_storage: bool = False, events_enabled: bool = True, event_publisher: Any = None, file_events: EgradxFileEvents | None = None, store: EgradxBlobStore | None = None, policies: list[EgradxFileAccessPolicy] = list(), scanners: list[EgradxFileScanner] = list(), logger: logging.Logger | None = None, observations: EgradxObservations | None = None) -> None
 ```
 
 ### `LocalSettings`
@@ -641,6 +817,14 @@ Large files sent in parts that survive a dropped connection: /egradx/files/uploa
 def __init__(enabled: bool = True, part_size: int = 8 * MB, max_size: int = 5 * 1024 * MB, ttl_seconds: float = 24 * 3600) -> None
 ```
 
+### `RetentionMode`
+
+```python
+class RetentionMode(StrEnum)
+```
+
+How strictly a retention holds, as S3 Object Lock's modes.
+
 ### `S3Settings`
 
 ```python
@@ -686,6 +870,47 @@ What a scanner is shown. `open()` gives the stored bytes from the start, each ti
 
 ```python
 def __init__(organization_id: str, name: str, content_type: str, size: int, open: Callable[[], Awaitable[AsyncIterator[bytes]]]) -> None
+```
+
+### `Stage`
+
+```python
+class Stage
+```
+
+How a file is staged: what it will be, as for upload, and the SHA-256 it must have, when the caller knows it. The
+record it is attached to may be left to promote. As Java's EgradxFileService.Stage.
+
+| Field | Type | Default |
+|---|---|---|
+| `purpose` | `str | None` | `None` |
+| `attached_type` | `str | None` | `None` |
+| `attached_id` | `str | None` | `None` |
+| `expected_sha256` | `str | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(purpose: str | None = None, attached_type: str | None = None, attached_id: str | None = None, expected_sha256: str | None = None) -> None
+```
+
+### `StagingSettings`
+
+```python
+class StagingSettings
+```
+
+Staging then promote (docs/files/design.md, "Staging"). As Java's egradx.files.staging.*.
+
+| Field | Type | Default |
+|---|---|---|
+| `max_size` | `int` | `5 * 1024 * MB` |
+| `ttl_seconds` | `float` | `24 * 3600` |
+
+#### Constructor
+
+```python
+def __init__(max_size: int = 5 * 1024 * MB, ttl_seconds: float = 24 * 3600) -> None
 ```
 
 ### `StartUpload`
@@ -750,6 +975,22 @@ def create_store(options: FilesOptions) -> EgradxBlobStore
 
 The backend the options name: the application's own, local disk (the default) or S3 (the `s3` extra).
 
+### `file_deleted_data`
+
+```python
+def file_deleted_data(file: dict[str, Any], at: datetime) -> dict[str, Any]
+```
+
+egradx.files.file.deleted.v1's data (contracts/events/schemas/egradx.files.file.deleted.v1.json).
+
+### `file_stored_data`
+
+```python
+def file_stored_data(file: dict[str, Any]) -> dict[str, Any]
+```
+
+egradx.files.file.stored.v1's data (contracts/events/schemas/egradx.files.file.stored.v1.json).
+
 ### `files_migrations`
 
 ```python
@@ -773,6 +1014,35 @@ def part_key(key: str, number: int) -> str
 
 Where part `number` of `key` is kept by the default implementation.
 
+### `platform_file_events`
+
+```python
+def platform_file_events(events: Any) -> EgradxFileEvents
+```
+
+File events through egradx-events (EgradxEvents, its publisher, or a function giving one, asked at each event):
+written to its outbox in the file's own transaction, subject the file's id. Without a publisher nothing is published.
+As Java's EgradxPlatformFileEvents.
+
+### `secrets_file_keys`
+
+```python
+def secrets_file_keys(secrets: Any) -> EgradxFileKeys
+```
+
+EgradxFileKeys by egradx-secrets (`encrypt_bytes`, `decrypt_bytes`). Removing an organization's data keys makes
+its encrypted files unreadable for good (crypto-shredding).
+
+### `system_caller`
+
+```python
+def system_caller(organization_id: str, name: str) -> Caller
+```
+
+The application itself, in one organization: for work no person asked for (a retention purge, a scripted import's
+files). It passes every permission and access policy, leaves the uploader empty, and is audited as the system named
+`name`. A retention or legal hold still refuses its delete. Never build one from a request's input.
+
 ## Constants
 
 | Name | Value |
@@ -780,6 +1050,7 @@ Where part `number` of `key` is kept by the default implementation.
 | `ATTACHMENT` | `'attachment'` |
 | `FILES_AUDIT_ACTIONS` | `[EgradxAuditActionDefinition(EgradxFilesAuditActions.UPLOADED, 'Uploaded a file', 'file'), EgradxAuditActionDefinition(E` |
 | `FILES_ERROR_CODES` | `(EgradxFileException.FILE_TOO_LARGE, EgradxFileException.FILE_TYPE_NOT_ALLOWED, EgradxFileException.FILE_EMPTY, EgradxFi` |
+| `FILE_DELETED` | `'egradx.files.file.deleted.v1'` |
+| `FILE_STORED` | `'egradx.files.file.stored.v1'` |
 | `HISTORY_TABLE` | `'egradx_files_schema_history'` |
 | `PROFILE_PHOTO` | `'profile-photo'` |
-| `files_authority_contributor` | `EgradxAuthorityContributor(authorities=(EgradxAuthorityDefinition(EgradxFilesAuthorities.READ, "See and download the org` |

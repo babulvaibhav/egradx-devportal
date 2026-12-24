@@ -1,6 +1,6 @@
 ---
 title: Rate limits and quotas
-description: Java and Node. egradx-ratelimit limits requests per IP, user, organization, API key or route — token bucket, fixed or sliding window, the standard RateLimit headers and 429 — in process by default, shared through Redis when you have it, never broken by Redis being down; plus quotas per hour, day or month, and plan tiers from the licence.
+description: Java, Node and Python. egradx-ratelimit limits requests per IP, user, organization, API key or route — token bucket, fixed or sliding window, the standard RateLimit headers and 429 — in process by default, shared through Redis when you have it, never broken by Redis being down; plus quotas per hour, day or month, and plan tiers from the licence.
 ---
 
 <Parity id="blocks.ratelimit" />
@@ -18,11 +18,11 @@ A sign-in endpoint hammered from one address, a customer's script calling a repo
 - **Quotas:** units per calendar hour, day, week, month or year, counted exactly in PostgreSQL; 429 `QUOTA_EXCEEDED`.
 - **Plan tiers** from the organization's licence: a rule takes its limit from a licence limit.
 
-It is a Java module of its own, `egradx-ratelimit`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-ratelimit`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. It serves no endpoint of its own. The rules are `contracts/ratelimit/README.md`, with `contracts/test-vectors/ratelimit-algorithms.json`; Java and Node use the same Redis keys and script and the same quota table, so replicas in both languages share limits and quotas.
+It is a Java module of its own, `egradx-ratelimit`, added 2026-12-23, a Node package, `@babulvaibhav/egradx-ratelimit`, and a Python package, `egradx-ratelimit` (imported as `egradx.ratelimit`), both added 2026-12-24; all three are in the repository and arrive with the next republish. It serves no endpoint of its own. The rules are `contracts/ratelimit/README.md`, with `contracts/test-vectors/ratelimit-algorithms.json`; the three use the same Redis keys and script and the same quota table, so replicas in any of them share limits and quotas.
 
 ## Add it
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -82,11 +82,39 @@ app.use(errorHandler());
 Creating it turns it on; there is no `enabled` flag. The options are Java's keys in camelCase: `store` (`'local'`), `replicas`, `maxKeys`, `trustedProxies`, `rules.<name>.paths|methods|key|limit|period|algorithm|licenseLimit|enabled` (`period` as ISO-8601 or milliseconds), `quota.store`, `quota.zone`, `redis.keyPrefix`. Where `rateLimitRules` is mounted takes the place of `filter-order`. Redis (any client with `isReady` and `sendCommand`, such as egradx-redis's), licensing and observability are optional.
 
 </Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-ratelimit[fastapi]"        # [fastapi,redis] for store="redis"
+```
+
+```python title="main.py"
+from egradx.fastapi import install_egradx
+from egradx.ratelimit import create_rate_limits, migrate_rate_limit
+from egradx.ratelimit.fastapi import install_rate_limits
+
+await migrate_rate_limit(database_url)             # the quota table, history egradx_ratelimit_schema_history
+rate_limits = create_rate_limits(
+    engine=engine,                                 # quotas in PostgreSQL (else in memory)
+    trusted_proxies=["10.0.0.0/8"],
+    rules={
+        "anonymous": {"paths": ["/api/**"], "key": "ip", "limit": 20},
+        "signed-in": {"paths": ["/api/**"], "key": "user", "limit": 600},
+    },
+    # store="redis", redis=coordination.redis, license=license, metrics=metrics
+)
+install_egradx(app, authenticator=auth.callers)
+install_rate_limits(app, rate_limits)              # path rules, just inside egradx-fastapi's middleware
+```
+
+Creating it turns it on. The keywords are Java's keys in snake case: `store` (`"local"`), `replicas`, `max_keys`, `trusted_proxies`, `rules={"<name>": {"paths", "methods", "key", "limit", "period", "algorithm", "license_limit", "enabled"}}` (`period` as ISO-8601, milliseconds or a `timedelta`), `quota_store`, `quota_zone`, `redis_key_prefix`. Redis is any `redis.asyncio` client (egradx-redis's `coordination.redis` works); a 429 raised by a route is answered by egradx-fastapi's error handlers with `Retry-After`.
+
+</Tab>
 </Languages>
 
 ## Rules
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="ReportController.java"
@@ -110,6 +138,23 @@ app.post('/api/exports',
 ```
 
 A route rule needs a `name` in Node; pass an array for several limits on one route.
+
+</Tab>
+<Tab value="Python">
+
+```python title="routes.py"
+from fastapi import Depends
+from egradx.ratelimit.fastapi import rate_limit
+
+@app.get("/api/reports", dependencies=[Depends(rate_limit(rate_limits, key="user", limit=600, per="PT1M"))])
+async def reports(): ...
+
+@app.post("/api/exports", dependencies=[Depends(rate_limit(rate_limits, name="exports", key="org", limit=10, per="PT1H",
+                                                          license_limit="exports.per-hour"))])
+async def export(): ...
+```
+
+The default name is the endpoint function's qualified name; give `name` when replicas in other languages must share the limit. Pass several `RateLimitSpec`s for several limits on one route.
 
 </Tab>
 </Languages>
@@ -147,7 +192,7 @@ The decision's `reset` and `retryAfter` follow `contracts/ratelimit/README.md` e
 
 ## Limits from code, and quotas
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="Exports.java"
@@ -174,6 +219,22 @@ const usage = await rateLimits.quotas.usage(`exports:${orgId}`, 'month', 100);
 ```
 
 Periods are `'hour'`, `'day'`, `'week'`, `'month'` and `'year'`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="exports.py"
+from egradx.ratelimit import EgradxRateLimit, require_rate_limit
+
+# jobs, gRPC, anything that isn't a route: raises RATE_LIMITED when spent
+await require_rate_limit(rate_limits.limiter, EgradxRateLimit.per_minute(f"sync|org:{org_id}", 30))
+
+# 100 exports a month per organization: raises QUOTA_EXCEEDED when used up
+await rate_limits.quotas.require(f"exports:{org_id}", "month", 100, 1)
+usage = await rate_limits.quotas.usage(f"exports:{org_id}", "month", 100)
+```
+
+Periods are `"hour"`, `"day"`, `"week"`, `"month"` and `"year"` (or `EgradxQuotaPeriod`).
 
 </Tab>
 </Languages>
@@ -212,19 +273,19 @@ All keys are on [configuration](/docs/reference/configuration#rate-limits-and-qu
 - **Client clock:** times are the instance's clock, with Redis too; keep replicas on NTP.
 - **While Redis is down** a client spread over n replicas gets about the limit with `replicas: n`, or up to n times it with `replicas: 1`.
 - Service accounts are limited only by rules that count them (`api-key`, or `user` by their id); exempting them is a rule choice.
-- **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge; Python.
+- **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge.
 
 ## Differences between languages
 
-- **Turning it on:** Java with `egradx.ratelimit.enabled`; Node by calling `createRateLimits` (and `migrateRateLimit` for the quota table).
+- **Turning it on:** Java with `egradx.ratelimit.enabled`; Node by calling `createRateLimits` (and `migrateRateLimit` for the quota table); Python by calling `create_rate_limits` (and `migrate_rate_limit`) and `install_rate_limits(app, rate_limits)`.
 - **Route rules** are `@EgradxRateLimit` in Java, named `<Controller>.<method>` by default; in Node `rateLimit(rateLimits, spec)`, and `name` is required, since Express handlers have no name.
-- **Plan tiers per organization:** Node's egradx-licensing has only the deployment licence, so a rule's `licenseLimit` is read from it even for a request with an organization; Java reads the organization's licence first.
+- **Plan tiers per organization:** in all three languages the organization's licence is read first (Node `forOrganisation`, Python `for_organisation`, since their egradx-licensing gained organization licences on 2026-12-24), then the deployment's. Node's `licenseRateLimitTiers(license)` and Python's `license_rate_limit_tiers(license)` work on anything with `limit(name)`.
 - **The 429 answer** is written by egradx-express's `errorHandler()` in Node; add `rateLimitErrors()` before it so 429s thrown by routes (quotas, `requireRateLimit`) carry `Retry-After`.
 - **The client address** is Express's `request.ip`, with `X-Forwarded-For` read only from `trustedProxies`, as Java; if the app sets Express's `trust proxy`, `request.ip` is already the client.
-- **Calls are async in Node:** `limiter.acquire` and the quota calls return promises.
-- **Python** has no port yet; it follows later, on the same keys, script and table.
+- **Calls are async in Node and Python:** `limiter.acquire` and the quota calls return promises or coroutines (Python's local limiter also has a synchronous `acquire_now`).
+- **Python route rules** are FastAPI dependencies (`Depends(rate_limit(...))`), not annotations; a router's `dependencies=[...]` gives a class-level rule. Default names are Python qualified names (`reports`), which differ from Java's `<Controller>.<method>`: replicas of different languages share a route limit only when the rule names it. `filter-order` has no Python counterpart: `install_rate_limits` places the middleware inside egradx-fastapi's. The client address is written as a servlet container gives it, so `ip:` keys match Java replicas.
 
 ## See also
 
-- [Recipe: limit an API by plan](/docs/recipes/limit-an-api-by-plan) · [Node API](/docs/reference/node/egradx-ratelimit)
+- [Recipe: limit an API by plan](/docs/recipes/limit-an-api-by-plan) · [Node API](/docs/reference/node/egradx-ratelimit) · [Python API](/docs/reference/python/egradx-ratelimit)
 - [Licensing](/docs/guides/licensing) · [Several instances](/docs/recipes/two-instances) · [Configuration](/docs/reference/configuration#rate-limits-and-quotas-egradx-ratelimit)

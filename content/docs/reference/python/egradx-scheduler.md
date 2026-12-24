@@ -793,6 +793,15 @@ def scheduler_authority_contributor() -> Any
 The scheduler's permissions for egradx-auth's catalogue (`auth.contribute`). Jobs belong to the deployment, so
 both are platform-only. As Java's EgradxSchedulerAuthorities. Needs egradx-auth installed.
 
+### `scheduler_license_catalog`
+
+```python
+def scheduler_license_catalog() -> EgradxLicenseCatalog
+```
+
+Every route of the admin API (`/egradx/scheduler/**`) belongs to the feature egradx.scheduler, so the licence
+gate never meets an undeclared scheduler route.
+
 ## Constants
 
 | Name | Value |
@@ -800,4 +809,5 @@ both are platform-only. As Java's EgradxSchedulerAuthorities. Needs egradx-auth 
 | `EgradxJobTrigger` | `Literal['SCHEDULE', 'CATCH_UP', 'MANUAL']` |
 | `EgradxMissedRuns` | `Literal['ONCE', 'SKIP', 'EVERY']` |
 | `HISTORY_PURGE` | `'egradx.scheduler.history-purge'` |
+| `SCHEDULER_FEATURE` | `'egradx.scheduler'` |
 | `SCHEDULER_HISTORY_TABLE` | `'egradx_scheduler_schema_history'` |

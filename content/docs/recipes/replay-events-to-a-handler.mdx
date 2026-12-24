@@ -1,13 +1,16 @@
 ---
 title: Replay events to a handler
-description: Java. After fixing a handler, run it again on the last days' events — a dry run first, then in pages — without other handlers or services seeing them again.
+description: Java, Node and Python. After fixing a handler, run it again on the last days' events — a dry run first, then in pages — without other handlers or services seeing them again.
 ---
 
 <Parity id="events.replay" />
 
-A handler had a bug and built a wrong read model for two days. [Replay](/docs/guides/events#replay-java) runs that one handler again on the events this application stored. It is in Java since 2026-12-22, arriving with the next republish.
+A handler had a bug and built a wrong read model for two days. [Replay](/docs/guides/events#replay) runs that one handler again on the events this application stored. It is in Java since 2026-12-22 and in Node and Python since 2026-12-24, all arriving with the next republish.
 
 ## 1. Make the handler safe to run again
+
+<Languages>
+<Tab value="Java">
 
 ```java title="InvoiceProjection.java"
 @Component
@@ -23,6 +26,49 @@ class InvoiceProjection implements EgradxEventHandler {
   }
 }
 ```
+
+The replay endpoints come with egradx-platform-events while `egradx.events.replay.enabled` is on (the default).
+
+</Tab>
+<Tab value="Node">
+
+```ts title="invoice-projection.ts"
+import { isReplay } from '@babulvaibhav/egradx-events';
+import { eventsReplayRoutes } from '@babulvaibhav/egradx-events/express';
+
+export const invoiceProjection = {
+  type: 'shop.order.paid.v1', name: 'billing.invoice-projection',
+  handle: async (event, tx) => {
+    await invoices.upsertFrom(event.data, tx);          // the same result however often it runs
+    if (!isReplay()) await mail.sendReceipt(event.data); // only the first time
+  },
+};
+// once: mount the endpoints and give egradx-auth the permission
+if (events.replay) api.use(eventsReplayRoutes(events.replay));   // eventsAuthorityContributor to egradx-auth
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="invoice_projection.py"
+from egradx.events import event_handler, is_replay
+from egradx.events.fastapi import events_replay_routes
+
+async def project(event, connection):
+    await invoices.upsert_from(event.data, connection)   # the same result however often it runs
+    if not is_replay():
+        await mail.send_receipt(event.data)               # only the first time
+
+invoice_projection = event_handler("shop.order.paid.v1", "billing.invoice-projection", project)
+# once: include the endpoints and give egradx-auth the permission
+if events.replay:
+    app.include_router(events_replay_routes(events.replay))   # auth.contribute(events_authority_contributor())
+```
+
+</Tab>
+</Languages>
+
+The endpoints belong to the licence feature `egradx.events.replay`: under egradx-licensing, the deployment's licence must list it (Node `events.licenseCatalog()`, Python `events.license_catalog()` declare it).
 
 ## 2. Count first
 
@@ -54,5 +100,5 @@ While `next` is not `null`, send the request again with `"after": "<next>"`. Eac
 ## Rules
 
 - Replay reaches only the handler you name, in this application. To make another service handle events again, replay there.
-- Events are kept for `egradx.events.replay.retention` (7 days). Lengthen it before you need an older window.
+- Events are kept for the replay retention (7 days: Java `egradx.events.replay.retention`, Node `replay.retentionMs`, Python `ReplaySettings(retention=...)`). Lengthen it before you need an older window.
 - Dead letters never reached a handler: move them back as [dead letters](/docs/recipes/dead-letters) shows.

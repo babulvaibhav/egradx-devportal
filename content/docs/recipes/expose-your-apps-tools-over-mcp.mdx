@@ -1,15 +1,15 @@
 ---
 title: Expose your app's tools over MCP
-description: Java and Node. Let an outside agent (Claude Desktop, an IDE, an operations bot) read from your application with the assistant's read tools over MCP — as a person or a service account, with your permissions and audit.
+description: Java, Node and Python. Let an outside agent (Claude Desktop, an IDE, an operations bot) read from your application with the assistant's read tools over MCP — as a person or a service account, with your permissions and audit.
 ---
 
 <Parity id="assistant.mcp" />
 
-An operations team wants its agent to look up orders and stock levels in your application. The [assistant MCP server](/docs/guides/assistant-mcp) serves the same read tools the in-app panel has, to an MCP client, as the caller. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-assistant-mcp` added 2026-12-24) and arrives with the next republish; Python follows later.
+An operations team wants its agent to look up orders and stock levels in your application. The [assistant MCP server](/docs/guides/assistant-mcp) serves the same read tools the in-app panel has, to an MCP client, as the caller. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-assistant-mcp` and Python `egradx-assistant-mcp` added 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -36,6 +36,17 @@ import { mcpRoutes } from '@babulvaibhav/egradx-assistant-mcp/express';
 api.use(authenticateWith(auth));
 api.use(assistantCallMarker(assistant));
 api.use(mcpRoutes(assistant));        // POST /egradx/assistant/mcp
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="main.py"
+from egradx.assistant.fastapi import AssistantCallMarker
+from egradx.assistant_mcp.fastapi import mcp_routes
+
+app.add_middleware(AssistantCallMarker, assistant=assistant)
+app.include_router(mcp_routes(assistant))    # POST /egradx/assistant/mcp
 ```
 
 </Tab>
@@ -66,7 +77,7 @@ curl -s https://ops.example.com/api/egradx/assistant/mcp -H "Authorization: Bear
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
 ```
 
-The answer lists the read tools this caller sees. A 403 with `ASSISTANT_DISABLED` means the assistant or `mcpEnabled` is off for the organization; `ACCESS_DENIED`, that the caller lacks `egradx.assistant.use`. Every call is in the audit trail as `assistant.tool.invoked` with `channel: "mcp"`.
+The answer lists the read tools this caller sees. A 403 with `ASSISTANT_DISABLED` means the assistant or `mcpEnabled` is off for the organization; `ACCESS_DENIED`, that the caller lacks `egradx.assistant.use`. Every call is in the audit trail as `assistant.tool.invoked` with `channel: "mcp"`, and what a person's agent did through your API shows **via MCP** in the audit log.
 
 ## Rules
 

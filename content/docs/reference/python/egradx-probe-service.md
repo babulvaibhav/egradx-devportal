@@ -74,6 +74,20 @@ On the stream, the hub sends `work` and `cancel_work` and acknowledges each `wor
 
 Tokens read `egpe_<secret>.<hub fingerprint>` (enrolment) and `egpa_<secret>` (activation): 32 random bytes, base64url, kept only as SHA-256 hex, as are session ids and challenges. Sign-in messages more than 5 minutes from the hub's clock are refused. One stream per probe: a second closes the first with `PROBE_SESSION_ACTIVE`; ending a session closes it with `PROBE_SESSION_ENDED` (an administrator), `PROBE_DISABLED` (disabling the probe or its cluster) or `PROBE_SESSION_INVALID` (the sweep, a deleted probe, an activation key, a re-enrolment).
 
+## Listener ports and relay mode
+
+Per probe, an administrator sets up the ports a capability pack may open (`PUT /egradx/probe/probes/{probeId}/listeners/{name}`, `DELETE` to remove) and relay mode for a probe in a DMZ (`PUT /egradx/probe/probes/{probeId}/relay`); `GET /egradx/probe/probes/{probeId}/network` shows them with what the probe last reported (contracts/probe/README.md, "Listener ports and relay mode"; V11). `probes.network` (`EgradxProbeNetwork`: `view`, `put_listener`, `remove_listener`, `put_relay`) does the same from code. The settings are checked as `contracts/test-vectors/probe-listeners.json` pins (`check_listener`, `listeners_clash`, `source_allowed`); a probe whose hello says `network_supported` gets a `NetworkPlan` after Welcome and on every change, and its `ListenersReport` is kept and acknowledged. Every gateway call carrying `egradx-relay-authorization` is checked: the relay's own token, relay mode on, it and its cluster active with a live session, and the calling probe in the relay's organization; otherwise `PROBE_RELAY_REFUSED` (403, `PERMISSION_DENIED`). Turning relay mode off closes the streams that came through it. `ProbeNetworkSettings`: `enabled` (True; off, no routes and every relayed call refused), `max_listeners_per_probe` (16), `max_relay_probes` (500).
+
+## Without egradx-auth (client mode)
+
+Pass `auth=None` for a hub that runs as its own process (docs/probe/client-mode.md): the hub signs its own probe tokens, `egpt.<payload>.<signature>` (`EgradxProbeHubTokens`; `tokens.access_token_lifetime_seconds`, 60 minutes), good while the probe's session is live. Serve the gateway with `EgradxGrpcServer(settings, authenticator=probes.authenticator)`; the admin API reads whatever caller the request context holds with authorities, so egradx-security's client mode (`EgradxClientCaller`) works: a person by user id, a service account as `service-account:<id>` (`probe_principal`).
+
+Hooks for the hosting service: `work_checks=[...]` (or `probes.work.add_check(check)`) run on every send once the script's needs are known, before anything is stored, plain or `async`; `sending.from_application` tells the application's own sends from people's; raise to refuse. `probes.live.add_broadcaster(broadcaster)` sends every live event to another broadcaster beside the slot egradx-redis takes; one that raises is logged and skipped.
+
+## Testing your own hub
+
+`egradx.probe_service.testing` holds `EgradxTestProbe` (and `EgradxTestStream`, `code_of`): a probe in the test process that enrols, signs in, streams (`hello`, `hello_with_network`, `heartbeat`, `next`, `next_not_ack`, `ack_last`), fetches scripts and uploads files over a real gRPC connection; `EgradxTestProbe(port, relay_authorization)` sends every call as through a relay. As Java's `egradx-probe-test`. Import it from test code only.
+
 ## Generated code
 
 `src/egradx/probe_service/v1/` is generated from `contracts/probe/egradx/probe/v1/gateway.proto` and checked in. After the contract changes, run this from the workspace root:
@@ -90,7 +104,8 @@ The script makes the gRPC stubs' import relative; the descriptor keeps the contr
 - `tests/test_probe_work.py` (phase 4), the same way: Java's `EgradxProbeWorkTest` case for case (script versions, lightweight work refused, standard work waiting for a probe, redelivery after a reconnect under the same message id, the least busy or the named probe, runs recorded once, another probe's report ignored, cancelling, expiry, disabling a probe, sealed secrets, fetching a script in pieces, the script permission), plus every work answer checked against probe.yaml.
 - `tests/test_probe_results.py` (phase 5), on its own host with egradx-file-storage and egradx-events: Java's `EgradxProbeResultsTest` case for case (results once and in order, the log and the event; unhandled results, read with their payload and retried to a handler registered later; retried, parked, retried over REST and discarded; missed runs counted once, and their v3 id against Java's; log and result retention; a file uploaded in parts, resumed, a damaged part refused and sent again, then handed over with its run and readable with `egradx.probe.view`; an oversized file and another probe's work refused; a whole-file checksum mismatch; no file storage; `runOffline` defaults; duplicate handlers; the settings).
 - `tests/test_probe_live.py` (phase 6), on its own host served over a real HTTP connection (a small ASGI server in the test, so the stream is read as it is written): Java's `EgradxProbeLiveTest` case for case (probe, run, work and log events from `LabProbe`, filters and organizations, the 400, 404 and 401 refusals, the cap per person and the heartbeat comment, the probe view's figures, `GET /probes` and a script version), plus the times, the cut of a line, order per probe, the dropped count, a stream falling behind, another instance's event and the settings.
-- `tests/test_probe_service.py`, on PostgreSQL and a real gRPC server on a free port, with a probe speaking the contract (`tests/conftest.py`'s `LabProbe`): Java's `EgradxProbeServiceTest` case for case, plus a second stream closing the first, a hub stopping with a stream open (the stream ends at once, not after the grace period), a stale or undecryptable message refused, every admin answer checked against probe.yaml, the routes, `ProbeErrorCode` and the migration history.
+- `tests/test_probe_listeners_contract.py` reads `contracts/test-vectors/probe-listeners.json`; `tests/test_probe_network.py` (as Java's `EgradxProbeNetworkTest`) covers ports, plans, reports, old probes, the REST API against probe.yaml, and relay mode; `tests/test_probe_client_mode.py` (as Java's `EgradxProbeClientModeTest` and `EgradxProbeHubTokensTest`) runs the hub without egradx-auth, with a work check and an added broadcaster.
+- `tests/test_probe_service.py`, on PostgreSQL and a real gRPC server on a free port, with a probe speaking the contract (`LabProbe`, the test kit's `EgradxTestProbe`): Java's `EgradxProbeServiceTest` case for case, plus a second stream closing the first, a hub stopping with a stream open (the stream ends at once, not after the grace period), a stale or undecryptable message refused, every admin answer checked against probe.yaml, the routes, `ProbeErrorCode` and the migration history.
 
 Import from `egradx.probe_service`.
 
@@ -237,7 +252,7 @@ Also egradx-auth's EgradxProbeCallers: how a probe's access token is recognised 
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, store: EgradxProbeStore, hub: EgradxProbeHubKeys, tokens: EgradxTokenIssuer, options: ProbeOptions, connections: EgradxProbeConnections, log: logging.Logger) -> None
+def __init__(engine: AsyncEngine, store: EgradxProbeStore, hub: EgradxProbeHubKeys, tokens: EgradxProbeTokens, options: ProbeOptions, connections: EgradxProbeConnections, log: logging.Logger) -> None
 ```
 
 #### `settings`
@@ -550,6 +565,33 @@ for deleted probes).
 class EgradxProbeAuditActions
 ```
 
+### `EgradxProbeAuthTokens`
+
+```python
+class EgradxProbeAuthTokens
+```
+
+Probe access tokens from egradx-auth, when the application gives it: its token issuer signs them (`Remote`) and
+its caller check (`auth.callers`) recognises them, through the probe service's EgradxProbeCallers.
+
+#### Constructor
+
+```python
+def __init__(issuer: 'EgradxTokenIssuer', callers: Any | None = None) -> None
+```
+
+#### `issue`
+
+```python
+async def issue(probe_id: str, organization_id: str, session_id: str) -> tuple[str, datetime]
+```
+
+#### `authenticate`
+
+```python
+async def authenticate(authorization: str | None) -> CallerResult
+```
+
 ### `EgradxProbeAuthorities`
 
 ```python
@@ -629,6 +671,15 @@ def connected(probe_id: str) -> bool
 ```
 
 Whether the probe has a stream on this instance.
+
+#### `close_relayed`
+
+```python
+def close_relayed(relay_probe_id: str, code: str, reason: str) -> int
+```
+
+Closes every stream here that came through `relay_probe_id` (contracts/probe/README.md, "Listener ports and
+relay mode"); the number closed.
 
 ### `EgradxProbeException`
 
@@ -712,6 +763,16 @@ def file_refused(why: str) -> EgradxProbeException
 
 A file the hub will not store (412 FAILED_PRECONDITION): too large, a type not allowed, refused by a scanner,
 or no file storage. The probe records it in RunFile.error and does not send the file again.
+
+#### `relay_refused`
+
+```python
+def relay_refused() -> EgradxProbeException
+```
+
+A call through a relay probe the hub won't take (403, PERMISSION_DENIED): the relay's own token isn't valid,
+relay mode is off for it, it or its cluster is disabled, or the probe calling through it is in another
+organization. The words never say which check failed.
 
 ### `EgradxProbeFileStorage`
 
@@ -802,6 +863,16 @@ class EgradxProbeGateway(ProbeGatewayServicer)
 ```python
 def __init__(access: EgradxProbeAccess, hub: EgradxProbeHubKeys, store: EgradxProbeStore, connections: EgradxProbeConnections, work: EgradxProbeWork, scripts: EgradxProbeScripts, log: logging.Logger, files: EgradxProbeFiles) -> None
 ```
+
+#### `set_network`
+
+```python
+def set_network(network: EgradxProbeNetwork | None) -> None
+```
+
+Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode"): plans after Welcome,
+the probe's reports, and the check of every call through a relay probe. Without it (ProbeOptions.network.enabled
+off) no plan is sent, a report is only acknowledged, and every relayed call is refused.
 
 #### `set_packs`
 
@@ -933,6 +1004,58 @@ def fingerprint() -> str
 
 The hub's fingerprint, which every enrolment token carries.
 
+### `EgradxProbeHubTokens`
+
+```python
+class EgradxProbeHubTokens
+```
+
+Probe access tokens the hub signs itself, for a hub without egradx-auth (contracts/probe/README.md, "Access
+tokens"): `egpt.<payload>.<signature>`, both base64url without padding. The payload is the UTF-8 text
+`<probe id>.<organization id>.<session id>.<expiry, epoch seconds>`; the signature is the hub's Ed25519 signature
+over `egradx-probe-token/1`, a newline, then the payload. A token is good while its signature checks with the hub's
+key, it has not expired, and its session is still the probe's live one, so ending the session or disabling the probe
+ends it at once.
+
+It is also the caller check for egradx-grpc's server in such a hub (`EgradxGrpcServer(settings,
+authenticator=probes.tokens)`), as Java's EgradxProbeTokenInterceptor: no `authorization` goes on anonymous
+(enrolment and sign-in need none); anything that is not a good hub token is refused (UNAUTHENTICATED,
+SESSION_EXPIRED), so the probe signs in again.
+
+#### Constructor
+
+```python
+def __init__(hub: 'EgradxProbeHubKeys', sessions: Callable[[], EgradxProbeSessionCheck], lifetime_seconds: int, now: Callable[[], datetime] = _now) -> None
+```
+
+#### `issue`
+
+```python
+async def issue(probe_id: str, organization_id: str, session_id: str) -> tuple[str, datetime]
+```
+
+#### `caller`
+
+```python
+async def caller(authorization: str | None) -> EgradxCaller | None
+```
+
+The signed-in probe a good hub token names; None for anything else.
+
+#### `authenticate`
+
+```python
+async def authenticate(authorization: str | None) -> CallerResult
+```
+
+#### `claims`
+
+```python
+def claims(authorization: str | None) -> HubTokenClaims | None
+```
+
+The claims of a good hub token in `authorization`; None for anything else.
+
 ### `EgradxProbeLive`
 
 ```python
@@ -956,6 +1079,24 @@ def set_broadcaster(broadcaster: ProbeLiveBroadcaster | None) -> None
 ```
 
 How other instances are reached; until set, a viewer sees only the probes this instance holds.
+
+#### `add_broadcaster`
+
+```python
+def add_broadcaster(broadcaster: ProbeLiveBroadcaster) -> None
+```
+
+Adds a broadcaster beside the one that reaches other instances: every live event is also handed to it, in the
+live events' own tasks, whoever is watching. One that fails is logged and the others still get the event. Adding
+the same one twice adds it once. As Java's EgradxProbeLive.addBroadcaster.
+
+#### `remove_broadcaster`
+
+```python
+def remove_broadcaster(broadcaster: ProbeLiveBroadcaster) -> None
+```
+
+Removes a broadcaster added with add_broadcaster.
 
 #### `set_listener`
 
@@ -1195,6 +1336,146 @@ Runs of a work that fell due and did not happen, one stretch of them, as a handl
 
 ```python
 def __init__(result_id: str, organization_id: str, cluster_id: str, work_id: str, probe_id: str | None, script: str, script_version: int, correlation: str | None, count: int, first_due_at: datetime | None, last_due_at: datetime | None, reason: str | None, attempt: int) -> None
+```
+
+### `EgradxProbeNetwork`
+
+```python
+class EgradxProbeNetwork
+```
+
+Also the gateway's EgradxProbeRelays: it recognises the relay behind a relayed call.
+
+#### Constructor
+
+```python
+def __init__(engine: AsyncEngine, probes: EgradxProbeStore, connections: EgradxProbeConnections, options: ProbeOptions, tokens: Callable[[], 'EgradxProbeTokens | None'], log: logging.Logger | None = None) -> None
+```
+
+#### `set_live`
+
+```python
+def set_live(live: 'EgradxProbeLive | None') -> None
+```
+
+#### `set_work`
+
+```python
+def set_work(work: 'EgradxProbeWork | None') -> None
+```
+
+Work's delivery, to reach the instance holding a probe's stream.
+
+#### `view`
+
+```python
+async def view(caller: AdminCaller, probe_id: str) -> NetworkView
+```
+
+The probe's ports, its relay and what the probe last reported.
+
+#### `put_listener`
+
+```python
+async def put_listener(caller: AdminCaller, probe_id: str, name: str, request: ListenerRequest | None) -> ListenerView
+```
+
+Sets up (or changes) a pack's port on the probe.
+
+#### `remove_listener`
+
+```python
+async def remove_listener(caller: AdminCaller, probe_id: str, name: str) -> None
+```
+
+Removes a pack's port from the probe; the probe closes it.
+
+#### `put_relay`
+
+```python
+async def put_relay(caller: AdminCaller, probe_id: str, request: RelayRequest | None) -> RelayView
+```
+
+Turns the probe's relay on (with its port, address, the inner probes' allowed addresses and probes at once) or
+off. Turning it off closes the streams of probes connected through it, here at once and on other instances at
+their next delivery round; the probe closes its relay port.
+
+#### `hello`
+
+```python
+async def hello(probe_id: str, network_supported: bool) -> None
+```
+
+The probe's hello: whether it takes plans.
+
+#### `connected`
+
+```python
+async def connected(probe: Probe, via_relay: str | None, connection: ProbeConnection) -> None
+```
+
+The probe was welcomed here: records the relay it came through (or none), and sends its plan when it takes
+plans.
+
+#### `disconnected`
+
+```python
+def disconnected(probe_id: str) -> None
+```
+
+#### `deliver`
+
+```python
+async def deliver(probe_id: str) -> None
+```
+
+Called for each probe this instance holds, at each delivery round: sends its plan when it changed, and closes its
+stream when it came through a relay that may no longer carry it (relay mode turned off on another instance, the
+relay disabled or its session ended).
+
+#### `plan`
+
+```python
+async def plan(probe_id: str, revision: int) -> NetworkPlan
+```
+
+The plan: every enabled port of the probe, none while the hub has listener ports off.
+
+#### `reported`
+
+```python
+async def reported(probe: Probe, report: ListenersReport) -> None
+```
+
+The probe's report: kept (the caller acknowledges it), as the same JSON document Java keeps.
+
+#### `relay`
+
+```python
+async def relay(authorization: str, peer: str | None) -> RelayVia | None
+```
+
+The relay behind a call's `egradx-relay-authorization`: its own access token must be a live probe session's,
+and relay mode on for it (relay_may_carry). None to refuse.
+
+#### `relay_may_carry`
+
+```python
+async def relay_may_carry(relay_id: str) -> bool
+```
+
+Whether the probe may relay now: relay mode on, it active with a live session, its cluster enabled.
+
+#### `listeners`
+
+```python
+async def listeners(probe_id: str) -> list[ProbeListener]
+```
+
+#### `listener`
+
+```python
+async def listener(probe_id: str, name: str) -> ProbeListener | None
 ```
 
 ### `EgradxProbePackStore`
@@ -1923,6 +2204,71 @@ A run's parts arrive in sequence order (1, 2, ...), before its finish. `data`: w
 def __init__(result_id: str, organization_id: str, cluster_id: str, work_id: str, run_id: str, probe_id: str | None, script: str, script_version: int, correlation: str | None, sequence: int, data: Any, end: bool, files: list[EgradxProbeRunFile], attempt: int) -> None
 ```
 
+### `EgradxProbeRelay`
+
+```python
+class EgradxProbeRelay
+```
+
+The relay of the call now running.
+
+#### `enter`
+
+```python
+async def enter(metadata: Iterable[tuple[str, Any]] | None, relays: EgradxProbeRelays | None, log: logging.Logger | None = None) -> None
+```
+
+Sets the relay of the call whose metadata this is, for the rest of the call: none without relay metadata; the
+relay when `relays` accepts it; otherwise marked refused, so the first check refuses the call
+(PROBE_RELAY_REFUSED) with its EGRADX code. Each gRPC call runs in its own task, so this ends with the call.
+
+#### `current`
+
+```python
+def current() -> RelayVia | None
+```
+
+The relay the current call came through; None for a call straight from a probe. Refuses a call whose relay was
+refused.
+
+#### `require_valid`
+
+```python
+def require_valid() -> None
+```
+
+Refuses a call whose relay metadata the hub didn't accept, before anything else is done with it.
+
+#### `require_organization`
+
+```python
+def require_organization(organization_id: str) -> None
+```
+
+Refuses a relayed call for a probe of another organization than its relay's.
+
+#### `relay_probe_id`
+
+```python
+def relay_probe_id() -> str | None
+```
+
+The relay probe's id, or None for a direct call.
+
+### `EgradxProbeRelays`
+
+```python
+class EgradxProbeRelays(Protocol)
+```
+
+#### `relay`
+
+```python
+async def relay(authorization: str, peer: str | None) -> RelayVia | None
+```
+
+The relay from its `egradx-relay-authorization` value and the peer it names; None to refuse.
+
 ### `EgradxProbeResult`
 
 ```python
@@ -2507,17 +2853,34 @@ script's declared `needs`::
 
     await probes.packs.assign(organization_id, Target.cluster(cluster_id), "acme.ssh-tools")
 
+Listener ports and relay mode (contracts/probe/README.md, "Listener ports and relay mode"): `probes.network` (unless
+`options.network.enabled` is off) keeps each probe's ports and relay, sends them in plans, and checks every call
+through a relay probe.
+
+Client mode, without egradx-auth (a probe hub that runs as its own process with its own database): pass `auth=None`.
+The hub then signs the probes' access tokens itself (`probes.tokens`, an EgradxProbeHubTokens) and recognises them on
+gRPC; give the server `probes.authenticator`, and the admin API egradx-security's client mode::
+
+    probes = EgradxProbeService(engine, None, ProbeOptions(passphrase=...))
+    grpc_server = EgradxGrpcServer(load_grpc_settings(), authenticator=probes.authenticator)
+
+`work_checks`: the application's own checks of work before it is sent (EgradxProbeWorkCheck), in order; more with
+`probes.work.add_check`.
+
 | Field | Type | Default |
 |---|---|---|
 | `live_streams` | `EgradxProbeLiveStreams | None` | `EgradxProbeLiveStreams(live.timeout_seconds, live.heartbeat_seconds, live.max_streams_per_user, self.log) if live.enabled else None` |
+| `tokens` | `EgradxProbeTokens` | `EgradxProbeAuthTokens(auth.token_issuer, auth.callers) if auth is not None else EgradxProbeHubTokens(self.hub, lambda: self.access, options.tokens.access_token_lifetime_seconds)` |
+| `authenticator` | `Any` | `auth.callers if auth is not None else self.tokens` |
 | `files` | `EgradxProbeFiles` | `NO_FILES if files is None else EgradxProbeFileStorage(files, self.result_store, self.work_store, engine, options)` |
 | `packs` | `EgradxProbePacks | None` | `None` |
+| `network` | `EgradxProbeNetwork | None` | `None` |
 | `live` | `EgradxProbeLive | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(engine: AsyncEngine, auth: EgradxAuth, options: ProbeOptions | None = None, files: EgradxFiles | None = None, events: ProbeEventSink | None = None) -> None
+def __init__(engine: AsyncEngine, auth: EgradxAuth | None, options: ProbeOptions | None = None, files: EgradxFiles | None = None, events: ProbeEventSink | None = None, work_checks: list[EgradxProbeWorkCheck] | None = None) -> None
 ```
 
 #### `on_result`
@@ -2577,6 +2940,20 @@ def close() -> None
 Ends the probes' streams, and stops the sweep, the poll, the deliveries under way and the result handlers
 (one cancelled mid-way is handed over again at once, on the next start or another instance), then ends the live
 streams and the live events under way.
+
+### `EgradxProbeSessionCheck`
+
+```python
+class EgradxProbeSessionCheck(Protocol)
+```
+
+#### `by_token`
+
+```python
+async def by_token(probe_id: str, session_id: str) -> ProbeCaller | None
+```
+
+The probe, if the session is still its live one: the probe service's EgradxProbeAccess.
 
 ### `EgradxProbeStore`
 
@@ -2919,6 +3296,30 @@ Runs a minute from now, then every sweep interval.
 def close() -> None
 ```
 
+### `EgradxProbeTokens`
+
+```python
+class EgradxProbeTokens(Protocol)
+```
+
+#### `issue`
+
+```python
+async def issue(probe_id: str, organization_id: str, session_id: str) -> tuple[str, datetime]
+```
+
+The access token for `probe_id`'s session `session_id`, and when it stops working.
+
+#### `authenticate`
+
+```python
+async def authenticate(authorization: str | None) -> CallerResult
+```
+
+What an `Authorization` value ("Bearer ...", or the token alone) amounts to: Authenticated with the signed-in
+probe, as egradx-auth names a probe (`system_label` `probe:<name>`, `session_id` its session); Anonymous
+without one; Rejected when it is no probe's good token.
+
 ### `EgradxProbeWork`
 
 ```python
@@ -2930,6 +3331,31 @@ class EgradxProbeWork
 ```python
 def __init__(engine: AsyncEngine, probes: EgradxProbeStore, store: EgradxProbeWorkStore, connections: EgradxProbeConnections, options: ProbeOptions, log: logging.Logger, results: EgradxProbeResults) -> None
 ```
+
+#### `set_network`
+
+```python
+def set_network(network: EgradxProbeNetwork | None) -> None
+```
+
+Listener ports and relay mode: each delivery round also sends a changed plan, and closes the stream of a probe
+whose relay may no longer carry it.
+
+#### `set_checks`
+
+```python
+def set_checks(checks: list[EgradxProbeWorkCheck] | None) -> None
+```
+
+The application's checks of work before it is sent, in order (replacing any before).
+
+#### `add_check`
+
+```python
+def add_check(check: EgradxProbeWorkCheck) -> None
+```
+
+Adds a check of work before it is sent, after the others.
 
 #### `set_nudge`
 
@@ -3598,6 +4024,27 @@ the source hash a sync compares.
 def __init__(name: str, language: str, content: str, stop_script: str | None, retain_classloader: bool, description: str | None, work_defaults: dict[str, Any] | None, files: list[FolderFile] = list(), source_sha256: str = '', needs: list[str] = list()) -> None
 ```
 
+### `HubTokenClaims`
+
+```python
+class HubTokenClaims
+```
+
+What a hub token says, if its signature checks and it has not expired.
+
+| Field | Type | Default |
+|---|---|---|
+| `probe_id` | `str` |  |
+| `organization_id` | `str` |  |
+| `session_id` | `str` |  |
+| `expires_at` | `datetime` |  |
+
+#### Constructor
+
+```python
+def __init__(probe_id: str, organization_id: str, session_id: str, expires_at: datetime) -> None
+```
+
 ### `Issued`
 
 ```python
@@ -3690,6 +4137,167 @@ lifetime may take, the default, and how long an activation key works.
 def __init__(min_token_lifetime_seconds: int, max_token_lifetime_seconds: int, default_token_lifetime_seconds: int, activation_key_lifetime_seconds: int) -> None
 ```
 
+### `ListenerChecked`
+
+```python
+class ListenerChecked
+```
+
+Either the clean settings, or the first problem.
+
+| Field | Type | Default |
+|---|---|---|
+| `clean` | `ListenerClean | None` |  |
+| `problem` | `ListenerProblem | None` |  |
+
+#### Constructor
+
+```python
+def __init__(clean: ListenerClean | None, problem: ListenerProblem | None) -> None
+```
+
+### `ListenerClean`
+
+```python
+class ListenerClean
+```
+
+The settings put right: defaults filled in, addresses in their usual form, sources without repeats.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+| `owner` | `str` |  |
+| `protocol` | `str` |  |
+| `port` | `int` |  |
+| `bind_address` | `str` |  |
+| `allowed_sources` | `list[str]` | `field(default_factory=list)` |
+| `max_connections` | `int` | `0` |
+| `max_packets_per_second` | `int` | `0` |
+
+#### `to_json`
+
+```python
+def to_json() -> dict[str, Any]
+```
+
+#### Constructor
+
+```python
+def __init__(name: str, owner: str, protocol: str, port: int, bind_address: str, allowed_sources: list[str] = list(), max_connections: int = 0, max_packets_per_second: int = 0) -> None
+```
+
+### `ListenerProblem`
+
+```python
+class ListenerProblem
+```
+
+What is wrong with a setting: the field (as the REST body names it), and words that say how to put it right.
+
+| Field | Type | Default |
+|---|---|---|
+| `field` | `str` |  |
+| `message` | `str` |  |
+
+#### Constructor
+
+```python
+def __init__(field: str, message: str) -> None
+```
+
+### `ListenerRequest`
+
+```python
+class ListenerRequest
+```
+
+An administrator's settings for a pack's port; None leaves the default (or, for `enabled`, on).
+
+| Field | Type | Default |
+|---|---|---|
+| `owner` | `str | None` | `None` |
+| `protocol` | `str | None` | `None` |
+| `port` | `int | None` | `None` |
+| `bind_address` | `str | None` | `None` |
+| `allowed_sources` | `list[str | None] | None` | `None` |
+| `max_connections` | `int | None` | `None` |
+| `max_packets_per_second` | `int | None` | `None` |
+| `enabled` | `bool | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(owner: str | None = None, protocol: str | None = None, port: int | None = None, bind_address: str | None = None, allowed_sources: list[str | None] | None = None, max_connections: int | None = None, max_packets_per_second: int | None = None, enabled: bool | None = None) -> None
+```
+
+### `ListenerSettings`
+
+```python
+class ListenerSettings
+```
+
+A port's settings, as an administrator gives them (None for the defaults).
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str | None` | `None` |
+| `owner` | `str | None` | `None` |
+| `protocol` | `str | None` | `None` |
+| `port` | `int | None` | `None` |
+| `bind_address` | `str | None` | `None` |
+| `allowed_sources` | `list[str | None] | None` | `None` |
+| `max_connections` | `int | None` | `None` |
+| `max_packets_per_second` | `int | None` | `None` |
+
+#### `from_json`
+
+```python
+def from_json(body: Mapping[str, Any]) -> 'ListenerSettings'
+```
+
+From the REST body's camelCase names.
+
+#### Constructor
+
+```python
+def __init__(name: str | None = None, owner: str | None = None, protocol: str | None = None, port: int | None = None, bind_address: str | None = None, allowed_sources: list[str | None] | None = None, max_connections: int | None = None, max_packets_per_second: int | None = None) -> None
+```
+
+### `ListenerView`
+
+```python
+class ListenerView
+```
+
+A port and what the probe last said of it. `state`: open, waiting, failed, off_here, pending (the probe hasn't
+applied this yet), disabled (turned off in the app) or unsupported (a probe too old for ports).
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` |  |
+| `owner` | `str` |  |
+| `protocol` | `str` |  |
+| `port` | `int` |  |
+| `bind_address` | `str` |  |
+| `allowed_sources` | `list[str]` |  |
+| `max_connections` | `int` |  |
+| `max_packets_per_second` | `int` |  |
+| `enabled` | `bool` |  |
+| `updated_at` | `datetime` |  |
+| `state` | `str` |  |
+| `error_code` | `str | None` |  |
+| `message` | `str | None` |  |
+| `connections` | `int` |  |
+| `accepted` | `int` |  |
+| `refused` | `int` |  |
+
+#### Constructor
+
+```python
+def __init__(name: str, owner: str, protocol: str, port: int, bind_address: str, allowed_sources: list[str], max_connections: int, max_packets_per_second: int, enabled: bool, updated_at: datetime, state: str, error_code: str | None, message: str | None, connections: int, accepted: int, refused: int) -> None
+```
+
 ### `LogLineView`
 
 ```python
@@ -3749,6 +4357,35 @@ def writable() -> bool
 
 ```python
 async def store(file_name: str, file: Path, sha256: str) -> PackRef
+```
+
+### `NetworkView`
+
+```python
+class NetworkView
+```
+
+Everything about one probe's ports. `supported`: its hello said it takes plans. `note`: words for the screens
+when something needs a person, such as an old probe or ports turned off on its machine.
+
+| Field | Type | Default |
+|---|---|---|
+| `probe_id` | `str` |  |
+| `supported` | `bool` |  |
+| `revision` | `int` |  |
+| `reported_revision` | `int | None` |  |
+| `reported_at` | `datetime | None` |  |
+| `listeners_allowed` | `bool` |  |
+| `relay_allowed` | `bool` |  |
+| `listeners` | `list[ListenerView]` |  |
+| `relay` | `RelayView` |  |
+| `via` | `RelayedProbe | None` |  |
+| `note` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(probe_id: str, supported: bool, revision: int, reported_revision: int | None, reported_at: datetime | None, listeners_allowed: bool, relay_allowed: bool, listeners: list[ListenerView], relay: RelayView, via: RelayedProbe | None, note: str | None) -> None
 ```
 
 ### `Pack`
@@ -4303,6 +4940,36 @@ def sign(data: bytes) -> bytes
 
 An Ed25519 signature of `data` with this side's signing key.
 
+### `ProbeListener`
+
+```python
+class ProbeListener
+```
+
+A listener port as kept: the clean settings, and whether it is on.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `organization_id` | `str` |  |
+| `probe_id` | `str` |  |
+| `name` | `str` |  |
+| `owner` | `str` |  |
+| `protocol` | `str` |  |
+| `port` | `int` |  |
+| `bind_address` | `str` |  |
+| `allowed_sources` | `list[str]` |  |
+| `max_connections` | `int` |  |
+| `max_packets_per_second` | `int` |  |
+| `enabled` | `bool` |  |
+| `updated_at` | `datetime` |  |
+
+#### Constructor
+
+```python
+def __init__(id: str, organization_id: str, probe_id: str, name: str, owner: str, protocol: str, port: int, bind_address: str, allowed_sources: list[str], max_connections: int, max_packets_per_second: int, enabled: bool, updated_at: datetime) -> None
+```
+
 ### `ProbeLiveBroadcaster`
 
 ```python
@@ -4420,6 +5087,27 @@ Whether an event about `probe_id` in `cluster_id` of `organization_id` is this v
 def __init__(user_id: str, organization_id: str, cluster_id: str | None = None, probe_id: str | None = None, logs: bool = False) -> None
 ```
 
+### `ProbeNetworkSettings`
+
+```python
+class ProbeNetworkSettings
+```
+
+Listener ports on probes and relay mode (contracts/probe/README.md, "Listener ports and relay mode"; Java:
+egradx.probe.network.*).
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` | `True` |
+| `max_listeners_per_probe` | `int` | `16` |
+| `max_relay_probes` | `int` | `500` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool = True, max_listeners_per_probe: int = 16, max_relay_probes: int = 500) -> None
+```
+
 ### `ProbeNudge`
 
 ```python
@@ -4452,13 +5140,14 @@ class ProbeOptions
 | `results` | `ProbeResultsSettings` | `field(default_factory=ProbeResultsSettings)` |
 | `live` | `ProbeLiveSettings` | `field(default_factory=ProbeLiveSettings)` |
 | `packs` | `ProbePackSettings` | `field(default_factory=ProbePackSettings)` |
+| `network` | `ProbeNetworkSettings` | `field(default_factory=ProbeNetworkSettings)` |
 | `logger` | `logging.Logger | None` | `None` |
 | `scripts_location` | `str | None` | `field(default_factory=lambda: os.environ.get('EGRADX_PROBE_SCRIPTS_LOCATION') or None)` |
 
 #### Constructor
 
 ```python
-def __init__(passphrase: str | None = None, defaults: ProbeDefaults = ProbeDefaults(), tokens: ProbeTokenSettings = ProbeTokenSettings(), sessions: ProbeSessionSettings = ProbeSessionSettings(), work: ProbeWorkSettings = ProbeWorkSettings(), results: ProbeResultsSettings = ProbeResultsSettings(), live: ProbeLiveSettings = ProbeLiveSettings(), packs: ProbePackSettings = ProbePackSettings(), logger: logging.Logger | None = None, scripts_location: str | None = (lambda: os.environ.get('EGRADX_PROBE_SCRIPTS_LOCATION') or None)()) -> None
+def __init__(passphrase: str | None = None, defaults: ProbeDefaults = ProbeDefaults(), tokens: ProbeTokenSettings = ProbeTokenSettings(), sessions: ProbeSessionSettings = ProbeSessionSettings(), work: ProbeWorkSettings = ProbeWorkSettings(), results: ProbeResultsSettings = ProbeResultsSettings(), live: ProbeLiveSettings = ProbeLiveSettings(), packs: ProbePackSettings = ProbePackSettings(), network: ProbeNetworkSettings = ProbeNetworkSettings(), logger: logging.Logger | None = None, scripts_location: str | None = (lambda: os.environ.get('EGRADX_PROBE_SCRIPTS_LOCATION') or None)()) -> None
 ```
 
 ### `ProbePackMavenSettings`
@@ -4570,11 +5259,12 @@ class ProbeTokenSettings
 | `activation_lifetime_seconds` | `int` | `DAY` |
 | `challenge_lifetime_seconds` | `int` | `120` |
 | `max_lifetime_days` | `int | float` | `field(default_factory=_max_token_lifetime_days)` |
+| `access_token_lifetime_seconds` | `int` | `3600` |
 
 #### Constructor
 
 ```python
-def __init__(enrolment_lifetime_seconds: int = 7 * DAY, activation_lifetime_seconds: int = DAY, challenge_lifetime_seconds: int = 120, max_lifetime_days: int | float = _max_token_lifetime_days()) -> None
+def __init__(enrolment_lifetime_seconds: int = 7 * DAY, activation_lifetime_seconds: int = DAY, challenge_lifetime_seconds: int = 120, max_lifetime_days: int | float = _max_token_lifetime_days(), access_token_lifetime_seconds: int = 3600) -> None
 ```
 
 ### `ProbeWorkSettings`
@@ -4617,6 +5307,88 @@ A version and what it holds.
 
 ```python
 def __init__(script: Script, version: ScriptVersion, files: list[ScriptFile]) -> None
+```
+
+### `RelayRequest`
+
+```python
+class RelayRequest
+```
+
+An administrator's relay settings: on or off, its port, address, allowed probes' addresses and probes at once.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool | None` |  |
+| `port` | `int | None` | `None` |
+| `bind_address` | `str | None` | `None` |
+| `allowed_sources` | `list[str | None] | None` | `None` |
+| `max_probes` | `int | None` | `None` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool | None, port: int | None = None, bind_address: str | None = None, allowed_sources: list[str | None] | None = None, max_probes: int | None = None) -> None
+```
+
+### `RelayVia`
+
+```python
+class RelayVia
+```
+
+The relay probe a call came through, its organization, and the address the relay says the call came from.
+
+| Field | Type | Default |
+|---|---|---|
+| `relay_probe_id` | `str` |  |
+| `organization_id` | `str` |  |
+| `peer` | `str | None` |  |
+
+#### Constructor
+
+```python
+def __init__(relay_probe_id: str, organization_id: str, peer: str | None) -> None
+```
+
+### `RelayView`
+
+```python
+class RelayView
+```
+
+The relay: whether it is on, its port (when set up) with its state, and the probes using it.
+
+| Field | Type | Default |
+|---|---|---|
+| `enabled` | `bool` |  |
+| `listener` | `ListenerView | None` |  |
+| `probes` | `list[RelayedProbe]` | `field(default_factory=list)` |
+
+#### Constructor
+
+```python
+def __init__(enabled: bool, listener: ListenerView | None, probes: list[RelayedProbe] = list()) -> None
+```
+
+### `RelayedProbe`
+
+```python
+class RelayedProbe
+```
+
+A probe connected, or last connected, through a relay.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` |  |
+| `name` | `str` |  |
+| `connected` | `bool` |  |
+
+#### Constructor
+
+```python
+def __init__(id: str, name: str, connected: bool) -> None
 ```
 
 ### `Result`
@@ -5145,6 +5917,31 @@ default, on for standard work and off for lightweight. None takes the service's 
 def __init__(cluster_id: str | None, script: str | None, probe_id: str | None = None, kind: str | None = None, schedule: ScheduleSpec | None = None, parameters: dict[str, Any] | None = None, secrets: dict[str, Any] | None = None, run_timeout_seconds: float | None = None, deliver_within_seconds: float | None = None, correlation: str | None = None, run_offline: bool | None = None) -> None
 ```
 
+### `WorkSending`
+
+```python
+class WorkSending
+```
+
+Work about to be sent, for the application's checks (EgradxProbeWorkCheck): who sends it, where, the request,
+and what the script needs. `from_application`: sent by the application's code (`work.send(organization_id,
+request)`), not a person. As Java's EgradxProbeWorkCheck.Sending.
+
+| Field | Type | Default |
+|---|---|---|
+| `caller` | `Any` |  |
+| `organization_id` | `str` |  |
+| `cluster_id` | `str` |  |
+| `request` | `WorkRequest` |  |
+| `needs` | `tuple[str, ...]` |  |
+| `from_application` | `bool` |  |
+
+#### Constructor
+
+```python
+def __init__(caller: Any, organization_id: str, cluster_id: str, request: WorkRequest, needs: tuple[str, ...], from_application: bool) -> None
+```
+
 ### `WorkView`
 
 ```python
@@ -5186,6 +5983,24 @@ def __init__(id: str, cluster_id: str, kind: str, target_probe_id: str | None, p
 ```
 
 ## Functions
+
+### `bind_address`
+
+```python
+def bind_address(value: str | None) -> str
+```
+
+An IP address of the machine, or `0.0.0.0`/`::` for all of them; empty means `0.0.0.0`.
+
+Raises ValueError with words when not one.
+
+### `check_listener`
+
+```python
+def check_listener(s: ListenerSettings) -> ListenerChecked
+```
+
+Checks a port's settings and fills in the defaults.
 
 ### `check_needs`
 
@@ -5259,6 +6074,16 @@ def hkdf_sha256(ikm: bytes, salt: bytes, info: bytes, length: int) -> bytes
 
 RFC 5869 HKDF with HMAC-SHA256.
 
+### `listeners_clash`
+
+```python
+def listeners_clash(a: Mapping[str, Any] | ListenerClean, b: Mapping[str, Any] | ListenerClean) -> bool
+```
+
+Whether two ports on one probe would take the same socket: same protocol and port, and an address in common.
+
+Takes clean ports, or mappings with protocol, port and bindAddress.
+
 ### `live_time`
 
 ```python
@@ -5294,6 +6119,17 @@ def new_secret() -> str
 ```
 
 A new secret for a token, key or session id: 32 random bytes, base64url without padding.
+
+### `normalize_sources`
+
+```python
+def normalize_sources(values: Iterable[str | None] | None) -> list[str]
+```
+
+The allowed sources in their usual form (`10.0.0.0/8`, `192.168.1.7/32`, `fd00::/8`), without repeats.
+
+An empty list for any sender. A block's host bits are cleared. Raises ValueError with words for one that isn't an
+address or block.
 
 ### `open_envelope`
 
@@ -5421,6 +6257,14 @@ def sign_pack(pack: bytes, private_key: bytes) -> bytes
 Checks the layout, then writes the pack again with pack.sig for `private_key` (replacing any). The manifest's
 publisher key id must be this key's (else PackRefused key_mismatch).
 
+### `source_allowed`
+
+```python
+def source_allowed(sources: Iterable[str] | None, address: str | None) -> bool
+```
+
+Whether `address` may send to a port with these (clean) allowed sources; any address when there are none.
+
 ### `token_lifetime_message`
 
 ```python
@@ -5447,16 +6291,27 @@ Checks the envelope's signature with the sender's raw Ed25519 public key; raises
 | `CHUNK_BYTES` | `1024 * 1024` |
 | `CLOCK_SKEW` | `timedelta(minutes=5)` |
 | `CREATE_LOCK` | `7366623000301` |
+| `DEFAULT_MAX_CONNECTIONS` | `100` |
+| `DEFAULT_RELAY_PROBES` | `50` |
 | `ENROLMENT_PREFIX` | `'egpe_'` |
 | `EVENT_TYPE` | `'egradx.probe.run.finished.v1'` |
+| `EgradxProbeWorkCheck` | `Callable[[WorkSending], 'Awaitable[None] \| None']` |
 | `FILE_ATTACHED_TYPE` | `'probe_run'` |
 | `FILE_PURPOSE` | `'probe-result'` |
 | `HISTORY_TABLE` | `'egradx_probe_schema_history'` |
 | `HUB_ID` | `'hub'` |
+| `HUB_TOKEN_DOMAIN` | `'egradx-probe-token/1'` |
+| `HUB_TOKEN_ISSUER` | `'egradx-probe-hub'` |
+| `HUB_TOKEN_PREFIX` | `'egpt.'` |
 | `KEY_LENGTH` | `32` |
 | `LOG` | `'log'` |
 | `LOG_DROPPED` | `'log-dropped'` |
+| `MAX_CONNECTIONS` | `10000` |
 | `MAX_NEEDS` | `50` |
+| `MAX_PACKETS_PER_SECOND` | `1000000` |
+| `MAX_SOURCES` | `64` |
+| `NETWORK_NOT_SUPPORTED` | `"This probe's version can't open listener ports or relay for other probes. Update the probe to use them."` |
+| `NETWORK_PENDING_WORDS` | `'Waiting for the probe to apply this. It gets it the next time it connects.'` |
 | `NO_FILES` | `_NoFiles()` |
 | `PACK` | `'pack'` |
 | `PACK_CATALOGUE` | `'pack-catalogue'` |
@@ -5465,6 +6320,10 @@ Checks the envelope's signature with the sender's raw Ed25519 public key; raises
 | `PROBE_ERROR_CODES` | `(EgradxProbeException.MESSAGE_REFUSED, EgradxProbeException.ENROLMENT_TOKEN_INVALID, EgradxProbeException.CHALLENGE_INVA` |
 | `QUEUED_PER_STREAM` | `2000` |
 | `REATTACH_DOMAIN` | `'egradx-probe-reattach/1'` |
+| `RELAY` | `'relay'` |
+| `RELAY_AUTHORIZATION` | `'egradx-relay-authorization'` |
+| `RELAY_PEER` | `'egradx-relay-peer'` |
+| `RELAY_STOPPED` | `'The relay probe this probe connects through may no longer carry it'` |
 | `RESTART_GRACE_SECONDS` | `180.0` |
 | `RUN` | `'run'` |
 | `RefusalReason` | `Literal['version', 'receiver', 'signature', 'agreement', 'nonce', 'decrypt']` |

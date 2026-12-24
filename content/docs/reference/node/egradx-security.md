@@ -16,6 +16,166 @@ Tests sign tokens with the claims Java's `EgradxTokenIssuer` issues. A token fro
 
 ## Classes
 
+### EgradxClientAuthorities
+
+Asks the identity service's authority API for a caller's live authorities, and caches the answers. As Java's EgradxClientAuthorities.
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxClientAuthorities(options): EgradxClientAuthorities;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`ClientAuthoritiesOptions`](#clientauthoritiesoptions) |
+
+###### Returns
+
+[`EgradxClientAuthorities`](#egradxclientauthorities)
+
+#### Properties
+
+| Property | Modifier | Type |
+| ------ | ------ | ------ |
+| <a id="property-app"></a> `app` | `readonly` | `string` \| `undefined` |
+
+#### Accessors
+
+##### size
+
+###### Get Signature
+
+```ts
+get size(): number;
+```
+
+###### Returns
+
+`number`
+
+#### Methods
+
+##### evictAll()
+
+```ts
+evictAll(): void;
+```
+
+###### Returns
+
+`void`
+
+##### evictRole()
+
+```ts
+evictRole(roleId): void;
+```
+
+Drops every answer that came from the role: when it changed (a relay such as egradx-redis calls these).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `roleId` | `string` |
+
+###### Returns
+
+`void`
+
+##### evictSession()
+
+```ts
+evictSession(sessionId): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `sessionId` | `string` |
+
+###### Returns
+
+`void`
+
+##### evictUser()
+
+```ts
+evictUser(userId): void;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `userId` | `string` |
+
+###### Returns
+
+`void`
+
+##### resolve()
+
+```ts
+resolve(token): Promise<EgradxClientAuthoritiesResult>;
+```
+
+The caller's live authorities, from the cache while its entry lasts: the shortest of the TTL, the answer's
+maxAgeSeconds and the token's remaining life. Refusals are cached too; an outage is not.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `token` | [`EgradxUserTokenContext`](#egradxusertokencontext) |
+
+###### Returns
+
+`Promise`\<[`EgradxClientAuthoritiesResult`](#egradxclientauthoritiesresult)\>
+
+***
+
+### EgradxIdentityUnavailableException
+
+The identity service could not be asked: answered 503 INTERNAL_ERROR with Retry-After 5, never with unchecked authorities.
+
+#### Extends
+
+- [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new EgradxIdentityUnavailableException(): EgradxIdentityUnavailableException;
+```
+
+###### Returns
+
+[`EgradxIdentityUnavailableException`](#egradxidentityunavailableexception)
+
+###### Overrides
+
+[`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`constructor`](/docs/reference/node/egradx-sdk#constructor-28)
+
+#### Properties
+
+| Property | Modifier | Type | Default value | Inherited from |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-code"></a> `code` | `readonly` | `Code` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details"></a> `details` | `readonly` | `unknown` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-retryafterseconds"></a> `retryAfterSeconds` | `readonly` | `5` | `5` | - |
+| <a id="property-status"></a> `status` | `readonly` | `number` | `undefined` | [`EgradxError`](/docs/reference/node/egradx-sdk#egradxerror).[`status`](/docs/reference/node/egradx-sdk) |
+
+***
+
 ### TokenRejectedException
 
 A presented token was refused: bad signature, wrong issuer, expired, or not an EGRADX access token.
@@ -50,35 +210,203 @@ new TokenRejectedException(reason): TokenRejectedException;
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code"></a> `code` | `readonly` | `Code` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`code`](/docs/reference/node/egradx-sdk) |
-| <a id="property-details"></a> `details` | `readonly` | `unknown` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`details`](/docs/reference/node/egradx-sdk) |
-| <a id="property-status"></a> `status` | `readonly` | `number` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`status`](/docs/reference/node/egradx-sdk) |
+| <a id="property-code-1"></a> `code` | `readonly` | `Code` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`code`](/docs/reference/node/egradx-sdk) |
+| <a id="property-details-1"></a> `details` | `readonly` | `unknown` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`details`](/docs/reference/node/egradx-sdk) |
+| <a id="property-status-1"></a> `status` | `readonly` | `number` | [`AuthenticationException`](/docs/reference/node/egradx-sdk#authenticationexception).[`status`](/docs/reference/node/egradx-sdk) |
 
 ## Interfaces
+
+### ClientAuthoritiesOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-app-1"></a> `app?` | `string` \| `null` | The app whose roles count (`?app=`); unset: only organization roles. |
+| <a id="property-authoritiesuri"></a> `authoritiesUri` | `string` | The authority API: `{issuer}/egradx/auth/authorities` by default in createClientMode. |
+| <a id="property-cachemaxentries"></a> `cacheMaxEntries?` | `number` | Default 10,000 (cache-max-entries); past it, expired entries go first, then the oldest. |
+| <a id="property-cachettlms"></a> `cacheTtlMs?` | `number` | How long an answer is kept at most. Default 60 s (egradx.security.client-mode.cache-ttl). |
+| <a id="property-connecttimeoutms"></a> `connectTimeoutMs?` | `number` | Default 2 s (connect-timeout). Node's fetch has one timeout: this and readTimeoutMs together bound the call. |
+| <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | Default: the global fetch. |
+| <a id="property-log"></a> `log?` | `object` | - |
+| `log.warn` | `void` | - |
+| <a id="property-now"></a> `now?` | () => `number` | The clock, in epoch milliseconds. Default Date.now. |
+| <a id="property-readtimeoutms"></a> `readTimeoutMs?` | `number` | Default 5 s (read-timeout). |
+
+***
+
+### ClientModeOptions
+
+As Java's egradx.security.client-mode.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-app-2"></a> `app?` | `string` \| `null` | The app this service is: the authority API's `app`. |
+| <a id="property-authoritiesuri-1"></a> `authoritiesUri?` | `string` \| `null` | Default `{issuerUri}/egradx/auth/authorities`. |
+| <a id="property-cachemaxentries-1"></a> `cacheMaxEntries?` | `number` | - |
+| <a id="property-cachettlms-1"></a> `cacheTtlMs?` | `number` | - |
+| <a id="property-connecttimeoutms-1"></a> `connectTimeoutMs?` | `number` | - |
+| <a id="property-fetch-1"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | - |
+| <a id="property-issueruri"></a> `issuerUri` | `string` | The identity service's issuer: its public URL, context path included. Required. |
+| <a id="property-log-1"></a> `log?` | `object` | - |
+| `log.info` | `void` | - |
+| `log.warn` | `void` | - |
+| <a id="property-now-1"></a> `now?` | () => `number` | - |
+| <a id="property-readtimeoutms-1"></a> `readTimeoutMs?` | `number` | - |
+| <a id="property-registration"></a> `registration?` | [`ClientModeRegistration`](#clientmoderegistration) \| `null` | - |
+
+***
+
+### ClientModeRegistration
+
+Registering this app's manifest with the identity service at start-up (`PUT /egradx/auth/apps/{app}`). As Java's registration.*.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-key"></a> `key` | `string` | The API key (`egx_…`) of a platform-organization service account holding egradx.app.register. |
+| <a id="property-manifest"></a> `manifest` | `string` \| `Record`\<`string`, `unknown`\> | The manifest: an object, JSON text, or the path of a JSON file. |
+| <a id="property-required"></a> `required?` | `boolean` | Default false: a failed registration is logged, and the app starts anyway with the manifest registered before. |
+| <a id="property-uri"></a> `uri?` | `string` \| `null` | Default `{issuerUri}/egradx/auth/apps/{app}`. |
+
+***
+
+### EgradxClientCaller
+
+The caller of a client-mode request: the token's fields, with what the authority API answered. As Java's EgradxClientCaller.
+
+#### Extends
+
+- [`EgradxUserTokenContext`](#egradxusertokencontext)
+
+#### Properties
+
+| Property | Modifier | Type | Description | Inherited from |
+| ------ | ------ | ------ | ------ | ------ |
+| <a id="property-activeaccountid"></a> `activeAccountId` | `readonly` | `string` \| `undefined` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`activeAccountId` |
+| <a id="property-app-3"></a> `app` | `readonly` | `string` \| `undefined` | The app this service is, the one the authorities were asked for; undefined when none is configured. | - |
+| <a id="property-authorities"></a> `authorities` | `readonly` | `ReadonlySet`\<`string`\> | The caller's live authorities: the organization role's and, with an app, their role's in it. | - |
+| <a id="property-callerapp"></a> `callerApp` | `readonly` | `string` \| `null` | The app a service account calls as, when its account is bound to one (the authority API's `callerApp`); null otherwise. | - |
+| <a id="property-claims"></a> `claims` | `readonly` | `Readonly`\<`Record`\<`string`, `unknown`\>\> | The free-form `claims` claim, or {}. | [`EgradxUserTokenContext`](#egradxusertokencontext).`claims` |
+| <a id="property-expiresat"></a> `expiresAt` | `readonly` | `Date` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`expiresAt` |
+| <a id="property-issuedat"></a> `issuedAt` | `readonly` | `Date` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`issuedAt` |
+| <a id="property-issuer"></a> `issuer` | `readonly` | `string` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`issuer` |
+| <a id="property-organizationid"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in; absent when there is none. | [`EgradxUserTokenContext`](#egradxusertokencontext).`organizationId` |
+| <a id="property-platformroles"></a> `platformRoles` | `readonly` | `ReadonlySet`\<`string`\> | From `platformAccess.roles`, which egradx-auth doesn't issue (see docs/architecture/restructure-log.md R2). | [`EgradxUserTokenContext`](#egradxusertokencontext).`platformRoles` |
+| <a id="property-platformsession"></a> `platformSession` | `readonly` | `boolean` | - | - |
+| <a id="property-primaryaccountid"></a> `primaryAccountId` | `readonly` | `string` \| `undefined` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`primaryAccountId` |
+| <a id="property-roleid"></a> `roleId` | `readonly` | `string` \| `undefined` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`roleId` |
+| <a id="property-roleids"></a> `roleIds` | `readonly` | readonly `string`[] | The roles the answer comes from: evictRole(id) drops it. | - |
+| <a id="property-scope"></a> `scope` | `readonly` | `ReadonlySet`\<`string`\> | From the comma-delimited `scope` claim. | [`EgradxUserTokenContext`](#egradxusertokencontext).`scope` |
+| <a id="property-sessionid"></a> `sessionId` | `readonly` | `string` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`sessionId` |
+| <a id="property-token"></a> `token` | `readonly` | `string` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`token` |
+| <a id="property-userid"></a> `userId` | `readonly` | `string` | The `sub` claim. | [`EgradxUserTokenContext`](#egradxusertokencontext).`userId` |
+| <a id="property-usertype"></a> `userType` | `readonly` | `"Human"` \| `"Remote"` \| `"System"` \| `"Service"` \| `"Guest"` | - | [`EgradxUserTokenContext`](#egradxusertokencontext).`userType` |
+
+***
+
+### EgradxClientMode
+
+#### Properties
+
+| Property | Modifier | Type | Description |
+| ------ | ------ | ------ | ------ |
+| <a id="property-authorities-1"></a> `authorities` | `readonly` | [`EgradxClientAuthorities`](#egradxclientauthorities) | - |
+| <a id="property-verifier"></a> `verifier` | `readonly` | [`TokenVerifier`](#tokenverifier) | Verifies tokens with the identity service's JWKS, discovered on first use. |
+
+#### Methods
+
+##### authenticate()
+
+```ts
+authenticate(): (request, response, next) => void;
+```
+
+Middleware for Express (or node:http), after requestContext(): a verified token whose authorities the identity service
+answered becomes the context's user; an API key, a refused token or one the identity service refuses marks the
+request's token as rejected (requireAuthenticated() then answers SESSION_EXPIRED); an outage is answered 503
+INTERNAL_ERROR with Retry-After 5 at once. Whether a route needs a caller stays the route's to say.
+
+###### Returns
+
+(`request`, `response`, `next`) => `void`
+
+##### registerManifest()
+
+```ts
+registerManifest(): Promise<void>;
+```
+
+Sends the manifest (registration); throws on failure.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### resolve()
+
+```ts
+resolve(token): Promise<EgradxClientCaller>;
+```
+
+The caller a verified token belongs to, for `@babulvaibhav/egradx-express`'s authenticate({ verifier, resolve }):
+throws TokenRejectedException when the identity service refuses it, EgradxIdentityUnavailableException (503) when it
+cannot be asked.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `token` | [`EgradxUserTokenContext`](#egradxusertokencontext) |
+
+###### Returns
+
+`Promise`\<[`EgradxClientCaller`](#egradxclientcaller)\>
+
+##### start()
+
+```ts
+start(): Promise<void>;
+```
+
+As registerManifest, but only logs a failure unless registration.required; nothing without a registration. Call at start-up.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+***
 
 ### EgradxUserTokenContext
 
 The caller, from a verified access token (contracts/schemas/jwt-claims.json). The same fields as the
 Java SDK's EgradxUserTokenContext.
 
+#### Extended by
+
+- [`EgradxClientCaller`](#egradxclientcaller)
+
 #### Properties
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-activeaccountid"></a> `activeAccountId` | `readonly` | `string` \| `undefined` | - |
-| <a id="property-claims"></a> `claims` | `readonly` | `Readonly`\<`Record`\<`string`, `unknown`\>\> | The free-form `claims` claim, or {}. |
-| <a id="property-expiresat"></a> `expiresAt` | `readonly` | `Date` | - |
-| <a id="property-issuedat"></a> `issuedAt` | `readonly` | `Date` | - |
-| <a id="property-issuer"></a> `issuer` | `readonly` | `string` | - |
-| <a id="property-organizationid"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in; absent when there is none. |
-| <a id="property-platformroles"></a> `platformRoles` | `readonly` | `ReadonlySet`\<`string`\> | From `platformAccess.roles`, which egradx-auth doesn't issue (see docs/architecture/restructure-log.md R2). |
-| <a id="property-primaryaccountid"></a> `primaryAccountId` | `readonly` | `string` \| `undefined` | - |
-| <a id="property-roleid"></a> `roleId` | `readonly` | `string` \| `undefined` | - |
-| <a id="property-scope"></a> `scope` | `readonly` | `ReadonlySet`\<`string`\> | From the comma-delimited `scope` claim. |
-| <a id="property-sessionid"></a> `sessionId` | `readonly` | `string` | - |
-| <a id="property-token"></a> `token` | `readonly` | `string` | - |
-| <a id="property-userid"></a> `userId` | `readonly` | `string` | The `sub` claim. |
-| <a id="property-usertype"></a> `userType` | `readonly` | `"Human"` \| `"Remote"` \| `"System"` \| `"Service"` \| `"Guest"` | - |
+| <a id="property-activeaccountid-1"></a> `activeAccountId` | `readonly` | `string` \| `undefined` | - |
+| <a id="property-claims-1"></a> `claims` | `readonly` | `Readonly`\<`Record`\<`string`, `unknown`\>\> | The free-form `claims` claim, or {}. |
+| <a id="property-expiresat-1"></a> `expiresAt` | `readonly` | `Date` | - |
+| <a id="property-issuedat-1"></a> `issuedAt` | `readonly` | `Date` | - |
+| <a id="property-issuer-1"></a> `issuer` | `readonly` | `string` | - |
+| <a id="property-organizationid-1"></a> `organizationId` | `readonly` | `string` \| `undefined` | The organization the session acts in; absent when there is none. |
+| <a id="property-platformroles-1"></a> `platformRoles` | `readonly` | `ReadonlySet`\<`string`\> | From `platformAccess.roles`, which egradx-auth doesn't issue (see docs/architecture/restructure-log.md R2). |
+| <a id="property-primaryaccountid-1"></a> `primaryAccountId` | `readonly` | `string` \| `undefined` | - |
+| <a id="property-roleid-1"></a> `roleId` | `readonly` | `string` \| `undefined` | - |
+| <a id="property-scope-1"></a> `scope` | `readonly` | `ReadonlySet`\<`string`\> | From the comma-delimited `scope` claim. |
+| <a id="property-sessionid-1"></a> `sessionId` | `readonly` | `string` | - |
+| <a id="property-token-1"></a> `token` | `readonly` | `string` | - |
+| <a id="property-userid-1"></a> `userId` | `readonly` | `string` | The `sub` claim. |
+| <a id="property-usertype-1"></a> `userType` | `readonly` | `"Human"` \| `"Remote"` \| `"System"` \| `"Service"` \| `"Guest"` | - |
 
 ***
 
@@ -109,10 +437,10 @@ A valid access token for calling another service; cached, renewed shortly before
 | <a id="property-clientid"></a> `clientId` | `string` | - |
 | <a id="property-clientsecret"></a> `clientSecret` | `string` | - |
 | <a id="property-expiryskewms"></a> `expirySkewMs?` | `number` | Renew this long before the token expires. Default 30 s. |
-| <a id="property-fetch"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | - |
+| <a id="property-fetch-2"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | - |
 | <a id="property-granttype"></a> `grantType?` | `string` | Default `client_credentials`. |
-| <a id="property-issuer-1"></a> `issuer?` | `string` | The OAuth issuer. Its token endpoint is discovered from `${issuer}/.well-known/openid-configuration` unless `tokenEndpoint` is given. |
-| <a id="property-scope-1"></a> `scope?` | `string` | - |
+| <a id="property-issuer-2"></a> `issuer?` | `string` | The OAuth issuer. Its token endpoint is discovered from `${issuer}/.well-known/openid-configuration` unless `tokenEndpoint` is given. |
+| <a id="property-scope-2"></a> `scope?` | `string` | - |
 | <a id="property-tokenendpoint"></a> `tokenEndpoint?` | `string` | - |
 
 ***
@@ -148,13 +476,75 @@ Verifies a token (with or without its `Bearer ` prefix). Throws TokenRejectedExc
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-clocktoleranceseconds"></a> `clockToleranceSeconds?` | `number` | Seconds of clock difference to tolerate on `exp`. Default 0, as the Java SDK. |
-| <a id="property-fetch-1"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | For discovery. Default: the global fetch. |
-| <a id="property-issuer-2"></a> `issuer` | `string` | The `iss` every accepted token must carry (egradx.auth.issuer-uri of the issuing application). |
+| <a id="property-fetch-3"></a> `fetch?` | (`input`, `init?`) => `Promise`\<`Response`\> | For discovery. Default: the global fetch. |
+| <a id="property-issuer-3"></a> `issuer` | `string` | The `iss` every accepted token must carry (egradx.auth.issuer-uri of the issuing application). |
 | <a id="property-jwksuri"></a> `jwksUri?` | `string` | Where the issuer publishes its keys. Without `keyResolver`, `publicKey` or this, it is discovered from `${issuer}/.well-known/openid-configuration`. |
 | <a id="property-keyresolver"></a> `keyResolver?` | (`kid`) => \| `CryptoKey` \| `KeyObject` \| `Promise`\<`CryptoKey` \| `KeyObject` \| `null`\> \| `null` | Finds the key a token names in its `kid` (undefined when it has none), or null when that key is unknown or retired: the token is then refused. egradx-auth passes its rotating signing keys. As Java's EgradxJwtTokenUtil keyResolver. |
 | <a id="property-publickey"></a> `publicKey?` | `string` \| `CryptoKey` \| `KeyObject` | The issuer's RSA public key (a PEM SPKI string, or a key object). Use it when this application issued the tokens itself or was given the key. |
 
+## Type Aliases
+
+### EgradxClientAuthoritiesResult
+
+```ts
+type EgradxClientAuthoritiesResult = 
+  | {
+  caller: EgradxClientCaller;
+  kind: "live";
+}
+  | {
+  kind: "refused";
+}
+  | {
+  kind: "unavailable";
+  reason: string;
+};
+```
+
+What the authority API said: the caller, a refusal (401/403: the session is over), or nothing that can be trusted.
+
 ## Functions
+
+### clientCallerHas()
+
+```ts
+function clientCallerHas(caller, authority): boolean;
+```
+
+Whether the caller holds the authority.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`EgradxClientCaller`](#egradxclientcaller) \| `null` \| `undefined` |
+| `authority` | `string` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### createClientMode()
+
+```ts
+function createClientMode(options): EgradxClientMode;
+```
+
+Client mode for an app service (docs/auth/client-mode.md).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`ClientModeOptions`](#clientmodeoptions) |
+
+#### Returns
+
+[`EgradxClientMode`](#egradxclientmode)
+
+***
 
 ### createServiceTokenManager()
 

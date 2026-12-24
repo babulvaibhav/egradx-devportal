@@ -41,11 +41,12 @@ One action a library or application records, described for an audit screen's lab
 | `action` | `str` |  |
 | `description` | `str` |  |
 | `entity_type` | `str | None` | `None` |
+| `source` | `str | None` | `None` |
 
 #### Constructor
 
 ```python
-def __init__(action: str, description: str, entity_type: str | None = None) -> None
+def __init__(action: str, description: str, entity_type: str | None = None, source: str | None = None) -> None
 ```
 
 ### `EgradxAuditActor`
@@ -275,7 +276,8 @@ class EgradxAuditVia
 ```
 
 Who acted through what (contracts/assistant/audit-via.md): `assistant` when the in-app assistant made the request
-on the signed-in user's behalf, with the conversation as `via_ref`. Put on the current request's context
+on the signed-in user's behalf, with the conversation as `via_ref`; `assistant-job` for a background agent; `mcp`
+when an outside agent made it through the assistant's MCP server on the user's behalf, `mcp:<call id>` as its ref. Put on the current request's context
 (`audit_via`) only by egradx-assistant, after it verified the request's signed call marker (contracts/assistant/
 README.md, section 6), so a user cannot make their own clicks look like the assistant's. As Java's EgradxAuditVia.
 
@@ -971,6 +973,27 @@ class EgradxOutboxEventStatus(StrEnum)
 
 ## Functions
 
+### `audit_action_problems`
+
+```python
+def audit_action_problems(definitions: list[EgradxAuditActionDefinition] | tuple[EgradxAuditActionDefinition, ...] | None = None) -> list[str]
+```
+
+The declared actions an event would refuse, each as `"<action>"`, followed by ` (<source>)` when the definition
+names one; empty when all are well formed (default: every registered action). Every action name follows
+AUDIT_ACTION_PATTERN: dot-separated segments of lower-case letters, digits and underscores, such as
+`net.sidecar_key.rotated`, never a hyphen (`sidecar-key`). egradx-audit checks every registered action at start,
+so a typo shows then, not as a 400 on the first request that records it. As Java's EgradxAuditActionCatalog.problems.
+
+### `is_valid_audit_action`
+
+```python
+def is_valid_audit_action(action: str | None) -> bool
+```
+
+Whether `action` is a well-formed action name (AUDIT_ACTION_PATTERN, at most MAX_AUDIT_ACTION). As Java's
+EgradxAuditEvent.isValidAction.
+
 ### `publish_audit_event`
 
 ```python
@@ -1282,6 +1305,8 @@ absent or without text. `required`: those are 400 INVALID_REQUEST in Spring's wo
 
 | Name | Value |
 |---|---|
+| `AUDIT_ACTION_PATTERN` | `'^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'` |
+| `MAX_AUDIT_ACTION` | `128` |
 | `EgradxAuditActorType` | `Literal['USER', 'ANONYMOUS', 'SYSTEM', 'UNKNOWN']` |
 | `EgradxAuditDurability` | `Literal['WITH_TRANSACTION', 'INDEPENDENT']` |
 | `EgradxAuditOutcome` | `Literal['SUCCESS', 'FAILURE', 'DENIED']` |

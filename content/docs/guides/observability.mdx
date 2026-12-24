@@ -77,7 +77,7 @@ What the SDK measures, with the same names everywhere (each timer tagged `egradx
 | Notifications | `egradx.notification.send`, `.submit`, `.bulk.submit`, `.bulk.expansion`, `.delivery` | `egradx.notification.delivery.enqueued`, `.delivery.dead` (alert on it), `.delivery.discarded`, `.delivery.backlog` (gauge), `.inbox.published`, `.inbox.connections` (gauge) |
 | Events | `egradx.events.publish`, `.send`, `.handle` | — |
 
-In Prometheus they read `egradx_auth_login_seconds_count` and so on (Node leaves out `_seconds`). Your own metrics can use the same helpers: `EgradxMetrics` / `otelMetrics()` / `OtelMetrics()`. Tag names that identify a person or an id are refused, so cardinality stays bounded.
+In Prometheus they read `egradx_auth_login_seconds_count` and so on (Node leaves out `_seconds` unless you pass `prometheusTimerViews()`, [below](#dashboards-and-slos)). Your own metrics can use the same helpers: `EgradxMetrics` / `otelMetrics()` / `OtelMetrics()`. Tag names that identify a person or an id are refused, so cardinality stays bounded.
 
 ## Log shipping
 
@@ -129,11 +129,36 @@ The same operations view for every service, as code (added 2026-12-23). `EgradxO
 | `contracts/observability/prometheus/egradx-slo-rules.yaml` | SLO recording rules and burn-rate alerts |
 | `contracts/observability/prometheus/egradx-alerts.yaml` | Alerts whatever the traffic: `EgradxServiceDown`, `EgradxDatabasePoolExhausted`, `EgradxAuditWriteFailed`, `EgradxAuditChainBroken`, `EgradxAuditChainStalled`, `EgradxAuditSiemFailing`, `EgradxNotificationDeadLetters`, `EgradxNotificationBacklogGrowing`, `EgradxLicenceExpiringSoon`, `EgradxLicenceExpiring`, `EgradxLicenceRefusals`, `EgradxOrganizationLicenceStale`, `EgradxRedisFailing`, `EgradxRealtimeOverflows` |
 
-**Using them.** Import the dashboards in Grafana (Dashboards, New, Import, or file provisioning) and pick the Prometheus data source. Add both rule files to Prometheus' `rule_files:` (or wrap them in a `PrometheusRule` for the Prometheus Operator). Every rule keeps the `job` label, so one copy covers every service. Route on `severity`: `critical` pages, `warning` makes a ticket. To get the files out of the jar:
+**Using them.** Import the dashboards in Grafana (Dashboards, New, Import, or file provisioning) and pick the Prometheus data source. Add both rule files to Prometheus' `rule_files:` (or wrap them in a `PrometheusRule` for the Prometheus Operator). Every rule keeps the `job` label, so one copy covers every service. Route on `severity`: `critical` pages, `warning` makes a ticket. The files ship inside each language's package (Java's jar, Node's `operations/` folder, Python's `egradx/observability/operations/`), the same bytes as `contracts/observability/`. To write them to a folder:
+
+<Languages>
+<Tab value="Java">
 
 ```bash
 java -cp egradx-observability-1.0.0.jar com.egradx.observability.ops.EgradxOperationsAsCode out/
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="write-operations.ts"
+import { operationsFiles, writeOperations } from '@babulvaibhav/egradx-observability';
+
+await writeOperations('out');     // dashboards, rules and metrics.json
+console.log(operationsFiles());   // what ships; operationsResource(path) reads one, metricCatalog() the registry
+```
+
+</Tab>
+<Tab value="Python">
+
+```bash
+python -m egradx.observability.operations out/
+```
+
+In code: `write_operations(dir)`, `operations_files()`, `operations_resource(path)` and `metric_catalog()` from `egradx.observability`.
+
+</Tab>
+</Languages>
 
 **The SLOs** are error ratios per service over 30 days, recorded over 5m, 30m, 1h, 2h, 6h, 1d, 3d and 30d as `egradx_slo:error_ratio:rate<window>{slo, capability}`, with `egradx_slo:burn_rate:rate1h` and `egradx_slo:error_budget_remaining:ratio30d`:
 
@@ -153,7 +178,19 @@ The alerts are the multi-window, multi-burn-rate ones from Google's SRE workbook
 
 **Latency needs buckets.** Micrometer publishes no histogram buckets unless asked. `egradx.observability.metrics.slo-buckets` (default `true`) gives egradx timers and `http.server.requests` the buckets every SDK uses (`EgradxSloBuckets.TIMER_BUCKETS`, 5 ms to 10 s), through the bean `egradxSloBuckets`, which you may replace. Buckets you set yourself (`management.metrics.distribution.slo.*`) win.
 
-**Node and Python services.** Python's exporter names timers as Micrometer does, so the same files work. Node's leaves out the `_seconds` unit, so its timer panels and timer SLOs stay empty for now. The HTTP and JVM panels and the HTTP SLOs read Spring Boot's meters, which Node and Python services do not have.
+**Node and Python services** (2026-12-24, in the repository; arrives with the next republish). Python's Prometheus exporter names timers as Micrometer does (`_seconds`, `_total`), so the same files work as they are. Node's exporter (`@opentelemetry/exporter-prometheus`) leaves out the `_seconds` unit, so a Node service scraped by Prometheus passes the views that put it back:
+
+```ts title="metrics.ts"
+import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
+import { prometheusTimerViews } from '@babulvaibhav/egradx-observability';
+
+const meterProvider = new MeterProvider({ readers: [new PrometheusExporter({ port: 9464 })], views: prometheusTimerViews() });
+```
+
+Without them a Node timer is `egradx_auth_login_bucket` and its panels and timer SLOs stay empty. They are opt-in because an OTLP pipeline through the OpenTelemetry Collector already adds the unit, and would add it twice. Node and Python timers always publish the buckets, so there is nothing like `slo-buckets` to set.
+
+Some panels stay empty for Node and Python services whatever you do: the HTTP and JVM panels and the HTTP SLOs read Spring Boot's and Micrometer's `http_server_requests_seconds_*`, `jvm_*` and `hikaricp_*`, and the two `_max` panels read Micrometer's max series, which OpenTelemetry histograms don't have.
 
 **Adding a meter** to an EGRADX library means adding it to `EgradxMetricCatalog` in the same change; a test fails on any series a dashboard or rule reads that the registry does not list. See the recipe [import the default dashboards and SLO alerts](/docs/recipes/import-the-default-dashboards-and-slo-alerts).
 
@@ -167,6 +204,12 @@ The SDK has none of its own yet. Java applications use Actuator's `/actuator/hea
 - **Untrusted ids are refused**: an incoming request id must be 1–64 characters of letters, digits, `.`, `_`, `-`; otherwise a new one is made.
 - **gRPC calls too**: the `x-request-id` metadata is read and sent back the same way, and is on every log line of the call ([serve gRPC](/docs/guides/grpc)).
 - **No metrics for dead events yet**: watch the outbox's `dead_at`, `<queue>.dead` and `.DLT`.
+
+## Differences between languages
+
+- **Timer names in Prometheus:** Java and Python carry `_seconds`; Node needs `views: prometheusTimerViews()` on its `MeterProvider`.
+- **The operations files:** Java `EgradxOperationsAsCode` (`main(dir)`), Node `writeOperations(dir)` and its siblings, Python `write_operations(dir)` and `python -m egradx.observability.operations <dir>`; the same files in all three.
+- **Spring-only panels:** HTTP, JVM, database pool and `_max` panels need Spring Boot's meters, so they are empty for Node and Python services.
 
 ## In OIM
 

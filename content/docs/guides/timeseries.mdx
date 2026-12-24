@@ -1,6 +1,6 @@
 ---
 title: Time series
-description: Java and Node. egradx-timeseries stores readings of many series per organization — TimescaleDB in production with compression, retention and an hourly rollup, plain PostgreSQL as a fallback with the same answers — and reads them back as readings, buckets, downsampled charts or last values, with optional Kafka ingestion.
+description: Java, Node and Python. egradx-timeseries stores readings of many series per organization — TimescaleDB in production with compression, retention and an hourly rollup, plain PostgreSQL as a fallback with the same answers — and reads them back as readings, buckets, downsampled charts or last values, with optional Kafka ingestion.
 ---
 
 <Parity id="blocks.timeseries" />
@@ -16,11 +16,11 @@ Sensors, meters, probes and devices all produce readings: a value at a time, for
 - **Batched writes** that skip bad points instead of failing the batch, and ignore duplicates, so a redelivered batch is harmless.
 - **Kafka ingestion** of points messages, off by default.
 
-It is a Java module of its own, `egradx-timeseries`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-timeseries`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. Both serve **no endpoints**: expose your own query routes with your own permissions (who may see which point is your rule). They share the tables, set-up scripts, SQL and series ids (`contracts/timeseries/README.md`), so readings written by a Java service read back the same from a Node service.
+It is a Java module of its own, `egradx-timeseries`, added 2026-12-23, a Node package, `@babulvaibhav/egradx-timeseries`, and a Python package, `egradx-timeseries` (imported as `egradx.timeseries`), both added 2026-12-24; all three are in the repository and arrive with the next republish. None serves **endpoints**: expose your own query routes with your own permissions (who may see which point is your rule). They share the tables, set-up scripts, SQL and series ids (`contracts/timeseries/README.md`), so readings written by a Java service read back the same from a Node or Python service.
 
 ## Add it
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```xml title="pom.xml"
@@ -65,6 +65,25 @@ process.on('SIGTERM', () => void stop());
 Calling `createTimeseries` is `enabled: true`: it migrates the same tables into `egradx_timeseries_schema_history` and runs the same engine set-up under the same lock. The options are Java's keys in camelCase (`engine`, `createExtension`, `chunkInterval`, `compressAfter`, `retention.raw`, `retention.hourly`, `retention.rules`, `rollup.startOffset`, `rollup.refreshEvery`, `ingest.batchSize`, `ingest.maxFuture`, `query.maxSeries`, `query.maxPoints`, `kafka.*`), with the same defaults. Durations are milliseconds, ISO-8601 (`PT1H`, `P7D`) or Spring's short form (`1h`, `7d`).
 
 </Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-timeseries            # egradx-timeseries[kafka] for Kafka ingestion
+```
+
+```python title="main.py"
+from egradx.timeseries import create_timeseries
+
+setup = await create_timeseries(engine, engine_choice="auto", retention_raw="90d", retention_hourly="1825d")
+ts = setup.timeseries
+# in the lifespan:
+await setup.start()              # plain engine: hourly refresh and retention; retention rules; Kafka
+# on shutdown: await setup.stop()
+```
+
+`engine` is the application's SQLAlchemy `AsyncEngine`. Calling `create_timeseries` is `enabled: true`: it migrates the same tables into `egradx_timeseries_schema_history` (`migrate_timeseries`) and runs the same engine set-up under the same lock. The keywords are Java's keys in snake case (`engine_choice`, `create_extension`, `chunk_interval`, `compress_after`, `retention_raw`, `retention_hourly`, `retention_rules`, `retention_rule_sources`, `rollup_start_offset`, `rollup_refresh_every`, `batch_size`, `max_future`, `max_series`, `max_points`, `kafka_*`), with the same defaults. Durations are a `timedelta`, milliseconds, ISO-8601 or Spring's short form.
+
+</Tab>
 </Languages>
 
 ## Engines
@@ -83,7 +102,7 @@ The library never installs anything. With `create-extension: true` it runs `CREA
 
 ## Writing
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="PointHistory.java"
@@ -106,7 +125,23 @@ const r = await ts.write(orgId, [
 // r.received, r.inserted, r.duplicates, r.rejected, r.problems
 ```
 
-Times are ISO-8601 text, a `Date` or microseconds; times read back are Java `Instant` text (`2027-03-01T04:30:00.250Z`). `ts.writeReporting(orgId, points)` also lists the points stored, in Java's order.
+Times are ISO-8601 text, a `Date` or microseconds; times read back are Java `Instant` text (`2027-03-01T04:30:00.250Z`).
+
+</Tab>
+<Tab value="Python">
+
+```python title="point_history.py"
+from datetime import UTC, datetime, timedelta
+from egradx.timeseries import BAD, EgradxPoint
+
+r = await ts.write(org_id, [
+    EgradxPoint.of(point_id, datetime.now(UTC), 21.5),
+    EgradxPoint.of(point_id, datetime.now(UTC) - timedelta(seconds=60), None, BAD),
+])
+# r.received, r.inserted, r.duplicates, r.rejected, r.problems
+```
+
+Times are a `datetime`, ISO-8601 text or microseconds; times read back are Java `Instant` text. Writes join the surrounding `egradx_transaction`.
 
 </Tab>
 </Languages>
@@ -115,12 +150,13 @@ Times are ISO-8601 text, a `Date` or microseconds; times read back are Java `Ins
 - **Bad points are skipped and counted, never the batch:** no series or time, a value that is not finite, a quality outside 0 to 3, or a time later than now plus `ingest.max-future` (5 minutes, a clock-skew guard). `problems()` gives the first ten as `point <index>: <reason>`.
 - **Duplicates are ignored:** the first reading at a time wins, so writing the same batch again is safe.
 - Points go in `ingest.batch-size` (2,000) per statement.
+- **Passing on only what is new:** `ts.writeReporting(orgId, points)` (Python `write_reporting`) is a write that also lists the points stored, as stored, by series then time, in `stored()` (Node and Python `stored`): not the refused ones nor those a series already had. Use it when a write fans out (live updates, alerts) so a redelivered batch is not sent on twice. A plain `write` leaves `stored` null and costs nothing more.
 
-**Names instead of ids:** `EgradxSeries.id(orgId, "device-17/cpu")` is the series' UUID (UUIDv5 of `"<orgId>/<key>"`), the same in every SDK, so you need no lookup table. `ts.register(orgId, key, tags)` records a key with tags (at most 32) and returns the id; `ts.findSeries(orgId, Map.of("site", "north"))` finds series having all the tags given. In Node: `EgradxSeries.id(orgId, key)`, `await ts.register(orgId, key, { site: 'north' })`, `await ts.findSeries(orgId, { site: 'north' })`.
+**Names instead of ids:** `EgradxSeries.id(orgId, "device-17/cpu")` is the series' UUID (UUIDv5 of `"<orgId>/<key>"`), the same in every SDK, so you need no lookup table. `ts.register(orgId, key, tags)` records a key with tags (at most 32) and returns the id; `ts.findSeries(orgId, Map.of("site", "north"))` finds series having all the tags given. In Node: `EgradxSeries.id(orgId, key)`, `await ts.register(orgId, key, { site: 'north' })`, `await ts.findSeries(orgId, { site: 'north' })`. In Python: `EgradxSeries.id(org_id, key)`, `await ts.register(org_id, key, {"site": "north"})`, `await ts.find_series(org_id, {"site": "north"})`.
 
 ## Querying
 
-<Languages items={['Java', 'Node']}>
+<Languages items={['Java', 'Node', 'Python']}>
 <Tab value="Java">
 
 ```java title="PointHistory.java"
@@ -159,6 +195,27 @@ const now = await ts.last(orgId, [a, b, c]);
 `chart.series` is a `Map` from series id to buckets; `chart.bucket` is in milliseconds. Force a source with `.withSource('RAW')` or `'HOURLY'`.
 
 </Tab>
+<Tab value="Python">
+
+```python title="point_history.py"
+from egradx.timeseries import EgradxSeriesQuery
+
+# A chart: at most 500 buckets over the range, the bucket width chosen for you
+chart = await ts.rollup(org_id, EgradxSeriesQuery.range(point_id, start, end).max_points(500))
+
+# Fixed buckets (whole seconds: "PT1H", "1h", a timedelta or milliseconds)
+hourly = await ts.rollup(org_id, EgradxSeriesQuery.range([a, b], start, end).rollup("PT1H"))
+
+# The readings themselves
+raw = await ts.readings(org_id, EgradxSeriesQuery.range(point_id, start, end))
+
+# The newest reading of each series: a dict in the order asked
+now = await ts.last(org_id, [a, b, c])
+```
+
+`chart.series` is a `dict` from series id to buckets; `chart.bucket` is a `timedelta`. Force a source with `.with_source("RAW")` or `"HOURLY"`; after a backfill, `await ts.refresh_rollup(start, end)`.
+
+</Tab>
 </Languages>
 
 - **Buckets** (`EgradxBucket`) carry `avg`, `min`, `max`, `sum` and `count` over readings with a value; buckets without readings are absent. `chart.series()` has every series asked for, in the order asked.
@@ -169,6 +226,66 @@ const now = await ts.last(orgId, [a, b, c]);
 - **After a backfill** of old readings, `ts.refreshRollup(from, to)` recomputes the hourly buckets of that range.
 
 Every call takes the organization. There is **no row-level security** on these tables (TimescaleDB does not support it on compressed chunks): every statement filters by organization instead, and the organization is part of the key, so one organization's writes never touch another's readings.
+
+## Retention per organization or tag
+
+`retention.raw` and `retention.hourly` are for the whole deployment. **Retention rules** keep less for one organization (its plan), for series with some tags, or both:
+
+<Languages items={['Java', 'Node', 'Python']}>
+<Tab value="Java">
+
+```yaml title="application.yml"
+egradx:
+  timeseries:
+    retention:
+      raw: 400d                  # the longest any organization keeps
+      rules:
+        - tags: { kind: debug }
+          raw: 7d
+```
+
+```java title="PlanRetention.java"
+@Bean
+EgradxRetentionRules planRetention(Plans plans) {     // asked at every run, so a changed plan applies at the next
+  return () -> plans.basicOrganizations().stream()
+      .map(org -> EgradxRetentionRule.organization(org, Duration.ofDays(30), Duration.ofDays(365)))
+      .toList();
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+import { EgradxRetentionRule } from '@babulvaibhav/egradx-timeseries';
+
+await createTimeseries({
+  pool, prisma,
+  retention: { raw: '400d', rules: [{ tags: { kind: 'debug' }, raw: '7d' }] },
+  retentionRules: [async () => (await plans.basicOrganizations()).map((org) => EgradxRetentionRule.organization(org, '30d', '365d'))],
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="main.py"
+from egradx.timeseries import EgradxRetentionRule
+
+async def plan_retention() -> list[EgradxRetentionRule]:
+    return [EgradxRetentionRule.organization(org, "30d", "365d") for org in await plans.basic_organizations()]
+
+setup = await create_timeseries(engine, retention_raw="400d",
+                                retention_rules=[{"tags": {"kind": "debug"}, "raw": "7d"}],
+                                retention_rule_sources=[plan_retention])
+```
+
+</Tab>
+</Languages>
+
+- **A rule only shortens.** The global retention (TimescaleDB's chunk drop) still removes everything older, so set `retention.raw` and `retention.hourly` to the longest any organization keeps. Where rules overlap, the shortest applies.
+- A rule names an organization, tags (all must match the series' registered tags) or both; `raw` or `hourly` unset or `0` leaves that table alone. None by default; with none, nothing runs.
+- Every hour (first run 90 seconds after start), one replica at a time under an advisory lock, each rule deletes readings older than its `raw`, 10,000 rows per statement, and on the plain engine hourly buckets older than its `hourly`. **TimescaleDB's hourly aggregate takes no deletes,** so there a rule's `hourly` is not applied (logged once) and `retention.hourly` holds. Deleting from compressed chunks needs TimescaleDB 2.11 or later.
 
 ## From Kafka
 
@@ -183,7 +300,7 @@ egradx:
       bootstrap-servers: kafka:9092     # the connection is egradx-platform-events' (TLS and SASL too)
 ```
 
-Add `spring-kafka`. In Node, install `@confluentinc/kafka-javascript` and pass `kafka: { enabled: true, topic: 'telemetry.points', brokers: 'kafka:9092', properties: { … } }` to `createTimeseries` (`properties` are librdkafka settings, for TLS and SASL). A consumer group (`kafka.group-id`, `<spring.application.name>-timeseries` by default) reads **points messages**, already normalised:
+Add `spring-kafka`. In Node, install `@confluentinc/kafka-javascript` and pass `kafka: { enabled: true, topic: 'telemetry.points', brokers: 'kafka:9092', properties: { … } }` to `createTimeseries` (`properties` are librdkafka settings, for TLS and SASL). In Python, install `egradx-timeseries[kafka]` (confluent-kafka) and pass `kafka_enabled=True, kafka_topic="telemetry.points", kafka_bootstrap_servers="kafka:9092", kafka_properties={…}` to `create_timeseries`. A consumer group (`kafka.group-id`, `<spring.application.name>-timeseries` by default) reads **points messages**, already normalised:
 
 ```json
 {"orgId": "…", "points": [{"seriesId": "…", "ts": "2027-03-01T10:00:00Z", "value": 21.5, "quality": 0},
@@ -199,7 +316,7 @@ Each point has a `seriesId` or a `key`. Unreadable messages and bad points are s
 | `TIMESERIES_TOO_MANY_POINTS` | 422 | the answer would pass `query.max-points` (`details.points`, `details.max`) |
 | `TIMESERIES_TIMESCALE_UNAVAILABLE` | 503 | `engine: timescale` and TimescaleDB is not in the database (at start) |
 
-A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`. In Node they are `EgradxTimeseriesException`, and a Kafka message that is not a points message is `EgradxTimeseriesMessageError`. They are raised to your code: an endpoint of yours that lets one through answers with it.
+A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`. In Node and Python they are `EgradxTimeseriesException`, and a Kafka message that is not a points message is `EgradxTimeseriesMessageError`. They are raised to your code: an endpoint of yours that lets one through answers with it.
 
 ## Configuration
 
@@ -210,6 +327,7 @@ A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`
 | `create-extension` | `false` | create the TimescaleDB extension when the server offers it |
 | `chunk-interval`, `compress-after` | `1d`, `7d` | TimescaleDB chunk width, and compression age (`0` turns it off) |
 | `retention.raw`, `retention.hourly` | `90d`, `1825d` | how long readings and hourly buckets are kept (`0` keeps them) |
+| `retention.rules` | none | shorter retention per organization, tags or both (`organization-id`, `tags`, `raw`, `hourly`); more from `EgradxRetentionRules` beans |
 | `rollup.start-offset`, `rollup.refresh-every` | `7d`, `30m` | how far back each hourly refresh looks, and how often it runs |
 | `ingest.batch-size`, `ingest.max-future` | `2000`, `5m` | points per statement, and the clock-skew guard |
 | `query.max-series`, `query.max-points` | `100`, `10000` | query limits |
@@ -219,20 +337,20 @@ A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`
 ## Guarantees and limits
 
 - **Same answers on both engines and in every language:** `contracts/test-vectors/timeseries-queries.json` pins the buckets from readings and from the rollup, before and after a refresh, and as another organization; `timeseries-rules.json` pins series ids, alignment and the downsample ladder; `timeseries-messages.json` the Kafka messages.
-- **Retention is per deployment,** not per organization or plan.
-- **Not yet:** an HTTP query API (on purpose: permissions are yours), deleting one series' data (retention removes it in time), calendar or local-time buckets, Python.
+- **Retention per organization or tag only shortens** the deployment's retention; per-organization hourly retention on TimescaleDB is not done.
+- **Not yet:** an HTTP query API (on purpose: permissions are yours), deleting one series' data (retention removes it in time), calendar or local-time buckets.
 
 ## Differences between languages
 
-- **Durations** are Java `Duration`s; in Node, milliseconds, ISO-8601 text or Spring's short form. `EgradxRollup.bucket` is milliseconds in Node.
+- **Durations** are Java `Duration`s; in Node, milliseconds, ISO-8601 text or Spring's short form; in Python, a `timedelta` or the same forms. `EgradxRollup.bucket` is milliseconds in Node and a `timedelta` in Python.
 - **Times** in Node go in as ISO-8601 text, a `Date` or microseconds, and come back as Java `Instant` text. Fraction digits past the microsecond are dropped in Node; PostgreSQL rounds Java's nanoseconds instead, so a time with seven or more fraction digits can land 1 µs apart.
 - **Series ids** in Node must be canonical UUID text (8-4-4-4-12); Java also takes short forms such as `1-1-1-1-1`. A non-UUID series in a write is refused as `series is not a UUID`; in a query it is 400 `INVALID_REQUEST`.
 - **A missing organization** is a `TypeError` in Node (Java: `NullPointerException`).
 - **Series keys with a lone UTF-16 surrogate** hash to a different UUID: Node encodes it as U+FFFD, Java as `?`.
 - **Wiring:** Spring starts the background work; in Node you call `start()` and `stop()`. Rule sources are functions in `retentionRules` (Java: `EgradxRetentionRules` beans). Kafka's connection is `kafka.brokers` and `kafka.properties` (Java: egradx-platform-events' connection).
-- **Python** has no port yet.
+- **Python:** snake_case names (`write_reporting`, `find_series`, `refresh_rollup`, `max_points`, `with_source`), `dict`s in the order asked; `create_timeseries(engine, …)` returns a setup with `start()` and `stop()` for the lifespan, and the background work runs as asyncio tasks under the same advisory locks. Rule sources are functions in `retention_rule_sources`. Kafka is confluent-kafka (the `kafka` extra), its connection `kafka_bootstrap_servers` and `kafka_properties`. Values are written as Jackson writes doubles, so stored text matches Java's.
 
 ## See also
 
-- [Recipe: store and chart sensor readings](/docs/recipes/store-and-chart-sensor-readings) · [Node API](/docs/reference/node/egradx-timeseries)
+- [Recipe: store and chart sensor readings](/docs/recipes/store-and-chart-sensor-readings) · [Node API](/docs/reference/node/egradx-timeseries) · [Python API](/docs/reference/python/egradx-timeseries)
 - [MQTT devices](/docs/guides/mqtt) · [Data retention](/docs/guides/data-retention) · [Configuration](/docs/reference/configuration#time-series-egradx-timeseries)

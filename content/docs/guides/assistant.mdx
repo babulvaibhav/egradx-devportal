@@ -11,9 +11,9 @@ panel, and all three OIM backends use it: the same endpoints, server-sent events
 contract vectors, conformance and parity. Added in Java on 2026-12-23 (P3, in the repository; it arrives with the next republish, 2026-12-23):
 built-in OpenAI, Azure OpenAI, local (Ollama) and gateway providers ([below](#providers)), knowledge from your help
 pages, records and files ([assistant knowledge](/docs/guides/assistant-knowledge)), and the read tools for outside
-agents over MCP ([assistant MCP server](/docs/guides/assistant-mcp)). Knowledge and MCP came to Node on 2026-12-24
-(`@babulvaibhav/egradx-assistant-knowledge`, `@babulvaibhav/egradx-assistant-mcp`, in the repository); the P3 providers
-and Python follow later.
+agents over MCP ([assistant MCP server](/docs/guides/assistant-mcp)). On 2026-12-24 (in the repository; arriving with the
+next republish) knowledge and MCP came to Node and Python, and the P3 providers to both, with `{orgId}` in an endpoint and
+`api-style: route` for the gateway in all three languages.
 </Callout>
 
 ## What it does
@@ -132,14 +132,16 @@ it, in every language, and `anthropic` counts even without the Anthropic SDK ins
 | Id | Java | Node, Python | Needs |
 |---|---|---|---|
 | `anthropic` | built in (`com.anthropic:anthropic-java`) | built in (`@anthropic-ai/sdk`, `egradx-assistant[anthropic]`) | a key |
-| `openai` | built in since 2026-12-23, through Spring AI's OpenAI module | a provider of your own | a key; `endpoint` optional (another OpenAI-compatible base URL) |
-| `azure-openai` | built in since 2026-12-23 | a provider of your own | an `endpoint` (`https://<resource>.openai.azure.com`) and a key; the model is the **deployment name**; `api-version` optional |
-| `ollama` | built in since 2026-12-23: Ollama or any local OpenAI-compatible server | a provider of your own | an `endpoint` (the base URL with its `/v1`); no key |
-| `ione-ai-gateway` | built in since 2026-12-23: the suite's shared AI gateway | a provider of your own | an `endpoint` and a key; `api-style` `openai` (default) or `anthropic` |
+| `openai` | built in since 2026-12-23, through Spring AI's OpenAI module | built in since 2026-12-24, no extra package | a key; `endpoint` optional (another OpenAI-compatible base URL) |
+| `azure-openai` | built in since 2026-12-23 | built in since 2026-12-24 | an `endpoint` (`https://<resource>.openai.azure.com`) and a key; the model is the **deployment name**; `api-version` optional (default `2024-10-21`) |
+| `ollama` | built in since 2026-12-23: Ollama or any local OpenAI-compatible server | built in since 2026-12-24 | an `endpoint` (the base URL with its `/v1`); no key |
+| `ione-ai-gateway` | built in since 2026-12-23: the suite's shared AI gateway | built in since 2026-12-24 | an `endpoint` and a key; `api-style` `openai` (default), `anthropic` or `route` |
 
 In Java, the OpenAI-style providers need Spring AI's OpenAI module on the classpath
-(`org.springframework.ai:spring-ai-openai`, which [assistant knowledge](/docs/guides/assistant-knowledge) brings); the
-assistant still runs the tools itself, the model only streams. **Addresses are the operator's alone:**
+(`org.springframework.ai:spring-ai-openai`, which [assistant knowledge](/docs/guides/assistant-knowledge) brings). Node
+and Python speak the same OpenAI-style API with their own HTTP client (`EgradxOpenAiModelProvider`), so they need nothing
+extra; the gateway's `anthropic` and `route` styles need the Anthropic SDK (`@anthropic-ai/sdk`, `egradx-assistant[anthropic]`),
+as Java needs both libraries. The assistant still runs the tools itself, the model only streams. **Addresses are the operator's alone:**
 `egradx.assistant.providers.<id>.endpoint`, overridden for one organization by
 `egradx.assistant.providers.<id>.organizations.<orgId>.endpoint` (a customer's own Azure resource or local server); an
 organization never sets one in its settings. Without an endpoint, `azure-openai`, `ollama` and `ione-ai-gateway` answer
@@ -159,6 +161,47 @@ egradx:
         organizations:
           3f6c1a2e-0000-4000-8000-000000000001: { endpoint: http://gpu.customer.internal:11434/v1 }
 ```
+
+```ts title="Node: createAssistant({ ... })"
+providers: {
+  enabled: ['anthropic', 'azure-openai', 'ollama'],
+  azureOpenai: { endpoint: 'https://contoso-ai.openai.azure.com', apiKey: process.env.AZURE_OPENAI_KEY, apiVersion: '2024-10-21' },
+  ollama: { endpoint: 'http://ollama.internal:11434/v1',
+            organizations: { '3f6c1a2e-0000-4000-8000-000000000001': { endpoint: 'http://gpu.customer.internal:11434/v1' } } },
+},
+```
+
+```python title="Python: AssistantOptions(...)"
+providers=ProvidersSettings(
+    enabled=["anthropic", "azure-openai", "ollama"],
+    azure_openai=ProviderSettings(endpoint="https://contoso-ai.openai.azure.com", api_key=os.environ.get("AZURE_OPENAI_KEY"),
+                                  api_version="2024-10-21"),
+    ollama=ProviderSettings(endpoint="http://ollama.internal:11434/v1",
+                            organizations={"3f6c1a2e-0000-4000-8000-000000000001": "http://gpu.customer.internal:11434/v1"}),
+),
+```
+
+#### One gateway entry for every organization: `{orgId}`
+
+`{orgId}` anywhere in an endpoint is replaced by the calling organization's id (2026-12-24, all three languages), so one
+entry serves every organization with a platform key: `endpoint: https://core.internal/internal/v1/ai/orgs/{orgId}/apps/ops`.
+Without an organization the placeholder stays as written and the gateway refuses the call, rather than it going elsewhere.
+Resolution, credentials, saving and testing a key all use the replaced endpoint.
+
+#### Following the organization's route: `api-style: route`
+
+With `api-style: route` on `ione-ai-gateway`, each call asks the gateway which style serves the organization's model
+(`GET <endpoint>/route?model=<model>` with the call's own key as `Authorization: Bearer`, answered
+`{"apiStyle":"openai"}` or `{"apiStyle":"anthropic"}`) and goes in that style. The answer is kept per key, endpoint and
+model for the route cache (5 minutes); a 401 or 403 there is a refused key. The endpoint is then the Anthropic-style
+base, and OpenAI-style calls add `/v1`. The gateway must serve `/route` before this can be used; until then each call
+fails plainly. The default stays `openai`: nothing changes unless an operator sets `route` or writes `{orgId}`.
+
+| | Java | Node | Python |
+|---|---|---|---|
+| The style | `egradx.assistant.providers.ione-ai-gateway.api-style: route` | `providers: { ioneAiGateway: { apiStyle: 'route' } }` | `ione_ai_gateway=ProviderSettings(api_style="route")` |
+| The cache | `...ione-ai-gateway.route-cache` (5 min) | `routeCache` (ms, 300000) | `route_cache` (s, 300) |
+| Your own choice instead of asking | an `EgradxGatewayApiStyles` bean | `createAssistant({ gatewayApiStyles: (credentials, model) => 'openai' })` | `EgradxAssistant(..., gateway_api_styles=...)` |
 
 ## Mark your operations
 
@@ -300,5 +343,19 @@ three backends (`apps/egradx-oim/backend/src/main/resources/assistant/scripted-p
 | Tables | `contracts/db/postgresql/assistant/` |
 | Error codes | [the assistant's codes](/docs/reference/errors) |
 | Test vectors, checked by each language's own library code | `contracts/test-vectors/assistant-*.json` |
-| Knowledge: chunker, retrieval gate, per-organization indexes (Java, Node) | section 10; [assistant knowledge](/docs/guides/assistant-knowledge) |
-| MCP for outside agents (Java, Node) | section 14; [assistant MCP server](/docs/guides/assistant-mcp) |
+| Knowledge: chunker, retrieval gate, per-organization indexes | section 10; [assistant knowledge](/docs/guides/assistant-knowledge) |
+| MCP for outside agents | section 14; [assistant MCP server](/docs/guides/assistant-mcp) |
+
+## Differences between languages
+
+- **OpenAI-style providers:** Java goes through Spring AI (with its retries and logging); Node and Python speak the same wire API directly with `fetch` / `httpx` and retry a 429, a 5xx or a lost connection twice before anything has streamed. A refused key (401/403) is never retried in any language.
+- **Always there:** Node and Python register `openai`, `azure-openai`, `ollama` and `ione-ai-gateway` whatever is installed; Java registers them when Spring AI's OpenAI module is on the classpath. A provider of your own with the same id wins.
+- **Per-organization endpoints:** Java `providers.<id>.organizations.<orgId>.endpoint`, Node `organizations: { <orgId>: { endpoint } }`, Python `organizations={<org_id>: endpoint}`.
+- **The route cache** is a duration in Java, milliseconds in Node (`routeCache`), seconds in Python (`route_cache`).
+- **The start-up warning** about a missing provider names the Node or Python package to install instead of a Maven artifact.
+- Reasoning effort is sent to Anthropic only, in every language.
+
+## See also
+
+- [Assistant knowledge](/docs/guides/assistant-knowledge) · [Assistant MCP server](/docs/guides/assistant-mcp) · [HTTP: assistant](/docs/reference/http/assistant)
+- [Node API](/docs/reference/node/egradx-assistant) · [Python API](/docs/reference/python/egradx-assistant)

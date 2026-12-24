@@ -1,11 +1,11 @@
 ---
 title: Attach a file to a record created later
-description: Java. A delivery note uploaded on step one of a form, before the order exists — staged at once, promoted in the transaction that saves the order, gone by itself if the order is never saved.
+description: Java, Node and Python. A delivery note uploaded on step one of a form, before the order exists — staged at once, promoted in the transaction that saves the order, gone by itself if the order is never saved.
 ---
 
 <Parity id="files.staging" />
 
-The new-order form takes the delivery note on its first step; the order is saved on the last. Uploading the note "attached to nothing" and patching it later leaves orphans whenever someone gives up halfway. [Staging](/docs/guides/files#staging-then-promote-java) keeps the file aside until the order's transaction commits, and sweeps it after 24 hours otherwise. Java API only, in `egradx-file-storage` since 2026-12-22, arriving with the next republish.
+The new-order form takes the delivery note on its first step; the order is saved on the last. Uploading the note "attached to nothing" and patching it later leaves orphans whenever someone gives up halfway. [Staging](/docs/guides/files#staging-then-promote) keeps the file aside until the order's transaction commits, and sweeps it after 24 hours otherwise. A server API only, in `egradx-file-storage`: Java since 2026-12-22, Node and Python since 2026-12-24, arriving with the next republish. The steps below are Java's; [Node and Python](#in-node-and-python) follow them with the same calls.
 
 ## 1. The caller
 
@@ -66,6 +66,64 @@ files.discard(FileCallers.current(), draft.deliveryNoteId());
 ```
 
 Call it when the person cancels the draft. Forgotten drafts need nothing: the files clean-up removes staged files older than `egradx.files.staging.ttl` (24 hours), audited as `files.staging.swept`. With egradx-scheduler on, that clean-up runs as the scheduler job `egradx.files.cleanup`, on one instance at a time.
+
+## In Node and Python
+
+The caller is built from the request context's user, as the SDK's own endpoints do; the calls are on `files.service`, and promotion runs inside core's transaction.
+
+<Languages items={['Node', 'Python']}>
+<Tab value="Node">
+
+```ts
+import { currentUser } from '@babulvaibhav/egradx-express';
+import { egradxTransaction } from '@babulvaibhav/egradx-core';
+
+const me = currentUser() as { userId: string; organizationId?: string; authorities: ReadonlySet<string> };
+const caller = { userId: me.userId, organizationId: me.organizationId, authorities: me.authorities };
+
+// step 2: when the file arrives
+const staged = await files.service.stage(caller, upload, {});            // attached to nothing yet
+await drafts.rememberDeliveryNote(draftId, staged.id);
+
+// step 3: with the order
+await egradxTransaction(prisma, async () => {
+  const order = await orders.save(form);
+  if (form.deliveryNoteId) await files.service.promote(caller, form.deliveryNoteId, 'order', order.id);
+});
+
+// step 4: a cancelled draft
+await files.service.discard(caller, draft.deliveryNoteId);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.core import egradx_transaction
+from egradx.fastapi import signed_in_user
+from egradx.files import Caller, Stage, Upload
+
+me = signed_in_user()
+caller = Caller(me.user_id, me.organization_id, frozenset(me.authorities))
+
+# step 2: when the file arrives
+staged = await files.service.stage(caller, Upload(file.filename, file.content_type, file.size, file.file), Stage())
+await drafts.remember_delivery_note(draft_id, staged["id"])
+
+# step 3: with the order
+async with egradx_transaction(engine):
+    order = await orders.save(form)
+    if form.delivery_note_id:
+        await files.service.promote(caller, form.delivery_note_id, "order", str(order.id))
+
+# step 4: a cancelled draft
+await files.service.discard(caller, draft.delivery_note_id)
+```
+
+</Tab>
+</Languages>
+
+The clean-up sweeps forgotten staged files in Node and Python too. To run it as a scheduler job, turn its timer off (`cleanup: { enabled: false }`, `cleanup_enabled=False`) and call `files.cleanup()` / `await files.clean_up()` from a job named `egradx.files.cleanup`.
 
 ## Rules
 

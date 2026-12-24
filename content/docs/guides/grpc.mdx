@@ -218,6 +218,10 @@ Read the caller where your method runs. Don't copy it into a holder of your own 
 
 The whole caller check, with the permission check in each language, is the recipe [require a permission on a gRPC method](/docs/recipes/require-a-permission-on-a-grpc-method).
 
+### Without egradx-auth
+
+A platform service that runs as its own process may serve gRPC without egradx-auth in the process (since 2026-12-24). Java's `egradx-grpc-service` then installs no caller check of its own, and the service decides who calls; in Node and Python you give the server whatever authenticator the service has. The [probe hub](/docs/guides/probes#without-egradx-auth-a-hub-of-its-own) does so with its own probe tokens: Java's probe service installs its own interceptor, Node passes `createGrpcServer({ authenticate: probes.authenticateCaller })`, Python `EgradxGrpcServer(settings, authenticator=probes.authenticator)`. Person and service-account tokens are checked over REST through [client mode](/docs/recipes/run-an-app-service-in-client-mode), not over gRPC.
+
 ## What callers get
 
 ### Metadata in
