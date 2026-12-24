@@ -47,6 +47,7 @@ A migration whose text changed after release without changing what it does (comm
 | <a id="property-database"></a> `database` | `string` \| `Pool` \| `Client` | A pg Pool or Client, or a connection string. A connection is borrowed for the run and returned. |
 | <a id="property-location"></a> `location` | `string` | The folder of `V<version>__<description>.sql` files, e.g. a capability package's copy of contracts/db/postgresql/<capability>/. |
 | <a id="property-log"></a> `log?` | (`message`) => `void` | Default console.info. |
+| <a id="property-outoforder"></a> `outOfOrder?` | `boolean` | Flyway's outOfOrder: a migration below the version already applied is applied too, instead of failing. For a capability whose migrations come from several packages into one history (egradx-assistant V1, V4 and egradx-assistant-knowledge V2, V3, V5), so they can be added in either order. Default false. |
 | <a id="property-table"></a> `table` | `string` | The history table, e.g. `egradx_audit_schema_history`: the same name the Java library uses, so a database either SDK migrated is recognised by the other. |
 
 ***

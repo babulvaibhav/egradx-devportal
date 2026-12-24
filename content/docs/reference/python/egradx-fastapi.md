@@ -83,7 +83,10 @@ def install_error_handlers(app: FastAPI) -> None
 Every failure becomes the error envelope (contracts/schemas/error.json):
 
 - EgradxErrors with their status, code and any headers they carry (a 5xx one logged, its message withheld);
-- a body that isn't JSON, or doesn't fit the endpoint's model: 400 INVALID_REQUEST;
+- a body that isn't JSON, is missing, or is not the model's kind: 400 INVALID_REQUEST "The request body could not be
+  read", Java's words; one that doesn't fit the endpoint's model field by field: 400 INVALID_REQUEST naming the fields;
+- a body model's body sent without a Content-Type, or as anything but application/json or application/*+json:
+  415 INVALID_REQUEST in Spring's words ("Content-Type 'text/plain' is not supported"), as Java answers;
 - an unknown path: 404 NOT_FOUND; a method the path doesn't take: 405 INVALID_REQUEST, with Allow;
 - other HTTP errors with their status and the generic code for it.
 

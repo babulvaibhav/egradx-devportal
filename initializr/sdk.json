@@ -50,6 +50,12 @@
         "capability": "files"
       },
       {
+        "name": "egradx-probe-test",
+        "coordinate": "com.egradx:egradx-probe-test",
+        "description": "EGRADX probe test kit.",
+        "docs": "/docs/guides/testing"
+      },
+      {
         "name": "egradx-probe-service",
         "coordinate": "com.egradx:egradx-probe-service",
         "description": "The application side of EGRADX probes.",
@@ -85,7 +91,7 @@
         "name": "egradx-tenancy-test",
         "coordinate": "com.egradx:egradx-tenancy-test",
         "description": "EGRADX tenancy test kit.",
-        "docs": "/docs/guides/multi-tenancy"
+        "docs": "/docs/guides/testing"
       },
       {
         "name": "egradx-scheduler",
@@ -186,11 +192,28 @@
     ],
     "node": [
       {
-        "name": "@babulvaibhav/egradx-assistant",
-        "coordinate": "@babulvaibhav/egradx-assistant",
-        "description": "The in-app assistant.",
-        "docs": "/docs/guides/assistant",
-        "capability": "assistant"
+        "name": "@babulvaibhav/egradx-approvals",
+        "coordinate": "@babulvaibhav/egradx-approvals",
+        "description": "Approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit, on PostgreSQL.",
+        "docs": "/docs/guides/approvals"
+      },
+      {
+        "name": "@babulvaibhav/egradx-assistant-knowledge",
+        "coordinate": "@babulvaibhav/egradx-assistant-knowledge",
+        "description": "Knowledge (RAG) for the assistant.",
+        "docs": "/docs/guides/assistant-knowledge"
+      },
+      {
+        "name": "@babulvaibhav/egradx-assistant-mcp",
+        "coordinate": "@babulvaibhav/egradx-assistant-mcp",
+        "description": "An MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials.",
+        "docs": "/docs/guides/assistant-mcp"
+      },
+      {
+        "name": "@babulvaibhav/egradx-connectors",
+        "coordinate": "@babulvaibhav/egradx-connectors",
+        "description": "The kit for integrations with external systems.",
+        "docs": "/docs/guides/connectors"
       },
       {
         "name": "@babulvaibhav/egradx-events",
@@ -214,11 +237,29 @@
         "capability": "grpc"
       },
       {
+        "name": "@babulvaibhav/egradx-i18n",
+        "coordinate": "@babulvaibhav/egradx-i18n",
+        "description": "Translated messages from JSON bundles with ICU message syntax, a person's language from their profile, organisation and Accept-Language, right-to-left flags, client bundles for i18next and a translation report.",
+        "docs": "/docs/guides/i18n"
+      },
+      {
+        "name": "@babulvaibhav/egradx-import",
+        "coordinate": "@babulvaibhav/egradx-import",
+        "description": "Bulk import of CSV and Excel files.",
+        "docs": "/docs/guides/importing-records"
+      },
+      {
         "name": "@babulvaibhav/egradx-licensing",
         "coordinate": "@babulvaibhav/egradx-licensing",
         "description": "This deployment's licence.",
         "docs": "/docs/guides/licensing",
         "capability": "licensing"
+      },
+      {
+        "name": "@babulvaibhav/egradx-mqtt",
+        "coordinate": "@babulvaibhav/egradx-mqtt",
+        "description": "MQTT for devices.",
+        "docs": "/docs/guides/mqtt"
       },
       {
         "name": "@babulvaibhav/egradx-probe-service",
@@ -228,20 +269,78 @@
         "capability": "probes"
       },
       {
-        "name": "@babulvaibhav/egradx-redis",
-        "coordinate": "@babulvaibhav/egradx-redis",
-        "description": "Several instances of an application acting as one, through Redis.",
-        "docs": "/docs/recipes/two-instances",
-        "capability": "redis"
+        "name": "@babulvaibhav/egradx-ratelimit",
+        "coordinate": "@babulvaibhav/egradx-ratelimit",
+        "description": "Rate limits and quotas.",
+        "docs": "/docs/guides/rate-limits"
+      },
+      {
+        "name": "@babulvaibhav/egradx-realtime",
+        "coordinate": "@babulvaibhav/egradx-realtime",
+        "description": "Live events to browsers over server-sent events, with topics, per-topic authorisation, Last-Event-ID resume and fan-out across replicas (in process, Redis or PostgreSQL).",
+        "docs": "/docs/guides/realtime"
+      },
+      {
+        "name": "@babulvaibhav/egradx-render",
+        "coordinate": "@babulvaibhav/egradx-render",
+        "description": "Documents for apps.",
+        "docs": "/docs/guides/render"
+      },
+      {
+        "name": "@babulvaibhav/egradx-retention",
+        "coordinate": "@babulvaibhav/egradx-retention",
+        "description": "Data retention.",
+        "docs": "/docs/guides/data-retention"
+      },
+      {
+        "name": "@babulvaibhav/egradx-scim",
+        "coordinate": "@babulvaibhav/egradx-scim",
+        "description": "A SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth, groups mapped to roles.",
+        "docs": "/docs/guides/scim"
+      },
+      {
+        "name": "@babulvaibhav/egradx-search",
+        "coordinate": "@babulvaibhav/egradx-search",
+        "description": "One search API over PostgreSQL full text.",
+        "docs": "/docs/guides/search"
+      },
+      {
+        "name": "@babulvaibhav/egradx-tenancy-test",
+        "coordinate": "@babulvaibhav/egradx-tenancy-test",
+        "description": "The test kit for egradx-tenancy.",
+        "docs": "/docs/guides/testing"
+      },
+      {
+        "name": "@babulvaibhav/egradx-timeseries",
+        "coordinate": "@babulvaibhav/egradx-timeseries",
+        "description": "Time-series storage on PostgreSQL or TimescaleDB.",
+        "docs": "/docs/guides/timeseries"
       }
     ],
     "python": [
       {
-        "name": "egradx-assistant",
-        "coordinate": "egradx-assistant",
-        "description": "The in-app assistant, sharing egradx-assistant's contract, tables, rules and wire format with the Java and Node SDKs.",
-        "docs": "/docs/guides/assistant",
-        "capability": "assistant"
+        "name": "egradx-approvals",
+        "coordinate": "egradx-approvals",
+        "description": "Approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit.",
+        "docs": "/docs/guides/approvals"
+      },
+      {
+        "name": "egradx-assistant-knowledge",
+        "coordinate": "egradx-assistant-knowledge",
+        "description": "Knowledge for the in-app assistant (RAG).",
+        "docs": "/docs/guides/assistant-knowledge"
+      },
+      {
+        "name": "egradx-assistant-mcp",
+        "coordinate": "egradx-assistant-mcp",
+        "description": "An MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials.",
+        "docs": "/docs/guides/assistant-mcp"
+      },
+      {
+        "name": "egradx-connectors",
+        "coordinate": "egradx-connectors",
+        "description": "Connections to outside systems with sealed credentials, scheduled and on-demand syncs claimed across replicas, an HTTP connector, rate limits, record hashing and an admin API.",
+        "docs": "/docs/guides/connectors"
       },
       {
         "name": "egradx-events",
@@ -265,11 +364,23 @@
         "capability": "grpc"
       },
       {
+        "name": "egradx-i18n",
+        "coordinate": "egradx-i18n",
+        "description": "Message bundles in ICU MessageFormat, a person's language from profile, organisation and Accept-Language, right-to-left and native names, and the bundle API.",
+        "docs": "/docs/guides/i18n"
+      },
+      {
         "name": "egradx-licensing",
         "coordinate": "egradx-licensing",
         "description": "This deployment's licence.",
         "docs": "/docs/guides/licensing",
         "capability": "licensing"
+      },
+      {
+        "name": "egradx-mqtt",
+        "coordinate": "egradx-mqtt",
+        "description": "MQTT devices through EMQX.",
+        "docs": "/docs/guides/mqtt"
       },
       {
         "name": "egradx-probe-service",
@@ -279,11 +390,59 @@
         "capability": "probes"
       },
       {
+        "name": "egradx-ratelimit",
+        "coordinate": "egradx-ratelimit",
+        "description": "Rate limits and quotas.",
+        "docs": "/docs/guides/rate-limits"
+      },
+      {
+        "name": "egradx-realtime",
+        "coordinate": "egradx-realtime",
+        "description": "Live updates to browsers over server-sent events.",
+        "docs": "/docs/guides/realtime"
+      },
+      {
         "name": "egradx-redis",
         "coordinate": "egradx-redis",
         "description": "Several instances of an application acting as one, through Redis.",
         "docs": "/docs/operate/multiple-instances",
         "capability": "redis"
+      },
+      {
+        "name": "egradx-render",
+        "coordinate": "egradx-render",
+        "description": "Documents from templates.",
+        "docs": "/docs/guides/render"
+      },
+      {
+        "name": "egradx-scheduler",
+        "coordinate": "egradx-scheduler",
+        "description": "Durable jobs that run once across all replicas, on Spring's cron or a fixed delay, per organisation if asked, with leases, run history, leader work and an admin API.",
+        "docs": "/docs/guides/scheduler"
+      },
+      {
+        "name": "egradx-scim",
+        "coordinate": "egradx-scim",
+        "description": "A SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth.",
+        "docs": "/docs/guides/scim"
+      },
+      {
+        "name": "egradx-search",
+        "coordinate": "egradx-search",
+        "description": "Search across an application's records with PostgreSQL full-text search.",
+        "docs": "/docs/guides/search"
+      },
+      {
+        "name": "egradx-tenancy-test",
+        "coordinate": "egradx-tenancy-test",
+        "description": "The test kit for egradx-tenancy.",
+        "docs": "/docs/guides/testing"
+      },
+      {
+        "name": "egradx-timeseries",
+        "coordinate": "egradx-timeseries",
+        "description": "Time series on TimescaleDB, or plain PostgreSQL with the same results.",
+        "docs": "/docs/guides/timeseries"
       }
     ]
   }

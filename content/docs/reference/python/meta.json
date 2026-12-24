@@ -19,7 +19,25 @@
     "egradx-file-storage",
     "egradx-grpc",
     "egradx-probe-service",
+    "egradx-api",
+    "egradx-approvals",
     "egradx-assistant",
-    "egradx-licensing"
+    "egradx-assistant-knowledge",
+    "egradx-assistant-mcp",
+    "egradx-connectors",
+    "egradx-i18n",
+    "egradx-licensing",
+    "egradx-mqtt",
+    "egradx-ratelimit",
+    "egradx-realtime",
+    "egradx-render",
+    "egradx-scheduler",
+    "egradx-scim",
+    "egradx-search",
+    "egradx-secrets",
+    "egradx-tenancy",
+    "egradx-tenancy-test",
+    "egradx-timeseries",
+    "egradx-webhooks"
   ]
 }

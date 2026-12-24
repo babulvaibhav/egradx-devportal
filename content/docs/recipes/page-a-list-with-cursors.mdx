@@ -1,13 +1,16 @@
 ---
 title: Page a list with cursors
-description: Java. A list endpoint that answers {items, nextCursor}, reads one page with a keyset query, and refuses a bad cursor or limit before your code runs.
+description: Java, Node and Python. A list endpoint that answers {items, nextCursor}, reads one page with a keyset query, and refuses a bad cursor or limit before your code runs.
 ---
 
 <Parity id="core.api-conventions" />
 
-Offset pages (`?page=40`) slow down as the table grows and skip or repeat rows when rows are added between two pages. A cursor says where the last page ended. [egradx-api](/docs/guides/public-api#cursor-pages) is in the repository (added 2026-12-22) and arrives with the next republish.
+Offset pages (`?page=40`) slow down as the table grows and skip or repeat rows when rows are added between two pages. A cursor says where the last page ended. [egradx-api](/docs/guides/public-api#cursor-pages) is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -22,6 +25,39 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-api
+```
+
+```ts title="server.ts"
+import { createApi } from '@babulvaibhav/egradx-api/express';
+
+const api = createApi();
+app.use(requestContext());
+app.use(api.middleware());
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-api[fastapi]"
+```
+
+```python title="main.py"
+from egradx.api.fastapi import EgradxApi
+
+api = EgradxApi()
+install_egradx(app)
+api.install(app)
+```
+
+</Tab>
+</Languages>
+
 ## 2. Index the sort keys
 
 Order by keys whose last one is unique. Newest first, by time then id:
@@ -31,6 +67,9 @@ CREATE INDEX ticket_created_desc ON ticket (created_at DESC, id DESC);
 ```
 
 ## 3. Read one page
+
+<Languages>
+<Tab value="Java">
 
 ```java title="TicketController.java"
 @GetMapping("/tickets")
@@ -45,7 +84,41 @@ EgradxPage<TicketView> list(EgradxPageRequest page) {
 }
 ```
 
-- `fetchSize()` is the limit plus one. `page(rows, sortKeys)` drops the extra row and, when there was one, makes `nextCursor` from the last row kept.
+</Tab>
+<Tab value="Node">
+
+```ts title="tickets.ts"
+import { EgradxPage } from '@babulvaibhav/egradx-api';
+
+app.get('/tickets', async (req, res) => {
+  const page = api.page(req);
+  const rows = page.hasCursor
+    ? await prisma.$queryRawUnsafe(`SELECT * FROM ticket WHERE (created_at, id) < ($1::timestamptz, $2::uuid)
+        ORDER BY created_at DESC, id DESC LIMIT $3`, page.cursor!.getInstant(0), page.cursor!.getUuid(1), page.fetchSize)
+    : await prisma.$queryRawUnsafe('SELECT * FROM ticket ORDER BY created_at DESC, id DESC LIMIT $1', page.fetchSize);
+  res.json(EgradxPage.map(page.page(rows, (t) => [t.created_at, t.id]), ticketView));
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="tickets.py"
+@app.get("/tickets")
+async def tickets(page: EgradxPageRequest = Depends(api.page_request)) -> EgradxPage[TicketView]:
+    if page.has_cursor:
+        rows = await read("SELECT * FROM ticket WHERE (created_at, id) < (CAST(:at AS timestamptz), CAST(:id AS uuid))"
+                          " ORDER BY created_at DESC, id DESC LIMIT :n",
+                          at=page.cursor.get_instant(0), id=page.cursor.get_uuid(1), n=page.fetch_size)
+    else:
+        rows = await read("SELECT * FROM ticket ORDER BY created_at DESC, id DESC LIMIT :n", n=page.fetch_size)
+    return page.page(rows, lambda t: (t.created_at, t.id)).map(TicketView.of)
+```
+
+</Tab>
+</Languages>
+
+- `fetchSize()` (Node `fetchSize`, Python `fetch_size`) is the limit plus one. `page(rows, sortKeys)` drops the extra row and, when there was one, makes `nextCursor` from the last row kept.
 - Newest first means `<` after the cursor; oldest first would be `>`.
 - The query still filters by the caller's organization (or [row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) does): a cursor only says where to start.
 
@@ -60,7 +133,7 @@ GET /api/tickets?limit=2
   "nextCursor": "WyIyMDI3LTAxLTA1VDEwOjAwOjAwWiIsIjAxOTQuLi4iXQ" }
 ```
 
-The client sends `nextCursor` back unchanged as `?cursor=` until it is `null`. `limit` is 50 when absent and at most 200 (`egradx.api.pagination.*`). `limit=0`, `limit=500`, `limit=+5` or a cursor that doesn't decode answers `400 INVALID_REQUEST` with `details.parameter` naming which.
+The client sends `nextCursor` back unchanged as `?cursor=` until it is `null`. `limit` is 50 when absent and at most 200 (`egradx.api.pagination.*`; Node `defaultLimit` / `maxLimit`, Python `default_limit` / `max_limit`). `limit=0`, `limit=500`, `limit=+5` or a cursor that doesn't decode answers `400 INVALID_REQUEST` with `details.parameter` naming which.
 
 ## Rules
 

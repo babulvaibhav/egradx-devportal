@@ -1,11 +1,14 @@
 ---
 title: Keep organizations apart with row-level security
-description: Java. Protect your table with a PostgreSQL policy, connect as a role that is held to it, and prove it in a test.
+description: Java, Node and Python. Protect your table with a PostgreSQL policy, connect as a role that is held to it, and prove it in a test.
 ---
 
-With `egradx-tenancy`, PostgreSQL refuses to show or change another organization's rows, even when a query forgets its filter. It is in the repository and arrives with the next republish. The background is in [multi-tenancy](/docs/guides/multi-tenancy#row-level-security-java).
+With `egradx-tenancy`, PostgreSQL refuses to show or change another organization's rows, even when a query forgets its filter. Java's module is in the repository and arrives with the next republish; the Node package `@babulvaibhav/egradx-tenancy` and the Python package `egradx-tenancy` were added 2026-12-24 and arrive with it too. The background is in [multi-tenancy](/docs/guides/multi-tenancy#row-level-security-java).
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -25,6 +28,37 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-tenancy
+npm install -D @babulvaibhav/egradx-tenancy-test
+```
+
+```ts title="db.ts"
+export const tenancy = createTenancy({ transactions: () => prisma });
+await tenancy.migrate(ownerUrl);             // before your migrations
+export const prisma = tenancyPrisma(new PrismaClient({ adapter: new PrismaPg(tenancy.createPool(appUrl)) }));
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-tenancy
+pip install egradx-tenancy-test          # a test dependency
+```
+
+```python title="db.py"
+tenancy = create_tenancy(transactions=lambda: engine)
+await tenancy.migrate(owner_url)         # before your migrations
+engine = tenancy.create_engine(app_url)
+```
+
+</Tab>
+</Languages>
+
 ## 2. Protect the table
 
 Every table an organization owns has `org_id UUID NOT NULL` and the standard policy:
@@ -43,7 +77,7 @@ CREATE POLICY work_order_egradx_org ON work_order
     WITH CHECK (org_id = (SELECT egradx_org_id('app.org_id')));
 ```
 
-`FORCE` holds the table's owner to the policy too, so it still applies when the application's role owns the table. `egradx_org_id()` exists by then, because the SDK's migration runs before yours. In a Flyway Java migration, `EgradxRls.enable(context.getConnection(), "work_order")` does the same.
+`FORCE` holds the table's owner to the policy too, so it still applies when the application's role owns the table. `egradx_org_id()` exists by then, because the SDK's migration runs before yours. In a Flyway Java migration, `EgradxRls.enable(context.getConnection(), "work_order")` does the same; in Node `await enableRls(db, 'work_order')`, in Python `await enable_rls(db, "work_order")`.
 
 ## 3. Connect as a role the policy holds
 
@@ -52,7 +86,7 @@ CREATE ROLE acme_app LOGIN PASSWORD '…' NOSUPERUSER NOBYPASSRLS;
 CREATE DATABASE acme OWNER acme_app;
 ```
 
-Connect the application as `acme_app`. A superuser or a `BYPASSRLS` role skips every policy, and the start-up log says so:
+Connect the application as `acme_app`. A superuser or a `BYPASSRLS` role skips every policy, and the start-up check says so (Java at start; Node and Python when you call `await tenancy.check(db)` after your migrations):
 
 ```text
 egradx-tenancy: The connection's role postgres is a superuser, so it skips every policy. Connect the application as a role that is neither.
@@ -64,6 +98,9 @@ When all is well, the log says `every table with org_id has its organisation pol
 
 Keep the `org_id` filter in your queries: it uses the index, and row-level security is the safety net. A row you insert takes the organization from the caller:
 
+<Languages>
+<Tab value="Java">
+
 ```java title="WorkOrders.java"
 public UUID create(String number) {
   UUID id = UUID.randomUUID();
@@ -72,9 +109,39 @@ public UUID create(String number) {
 }
 ```
 
-`scope` is the `EgradxOrgScope` bean. `require()` throws when there is no organization, rather than writing a row nobody can read.
+`scope` is the `EgradxOrgScope` bean.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="work-orders.ts"
+export async function create(db: SqlClient, number: string): Promise<string> {
+  const id = randomUUID();
+  await db.$executeRawUnsafe('INSERT INTO work_order (id, org_id, number) VALUES ($1::uuid, $2::uuid, $3)', id, tenancy.scope.require(), number);
+  return id;
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="work_orders.py"
+async def create(connection: AsyncConnection, number: str) -> str:
+    id = str(uuid.uuid4())
+    await connection.execute(text("INSERT INTO work_order (id, org_id, number) VALUES (:id, :org, :number)"),
+                             {"id": id, "org": tenancy.scope.require(), "number": number})
+    return id
+```
+
+</Tab>
+</Languages>
+
+`require()` throws when there is no organization, rather than writing a row nobody can read.
 
 ## 5. Prove it
+
+<Languages>
+<Tab value="Java">
 
 ```java title="src/test/java/…/WorkOrderRlsTest.java"
 @SpringBootTest
@@ -92,13 +159,53 @@ class WorkOrderRlsTest {
 }
 ```
 
-Run the test against PostgreSQL as the application's role, not as `postgres`. Before the tests, `@EgradxRlsTest` fails the class if any table with `org_id` lacks its policy or the role skips policies.
+Before the tests, `@EgradxRlsTest` fails the class if any table with `org_id` lacks its policy or the role skips policies.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="test/work-order.rls.test.ts"
+import { assertRlsInPlace, createRlsTester } from '@babulvaibhav/egradx-tenancy-test';
+
+beforeAll(() => assertRlsInPlace(prisma));
+
+it('keeps work orders with their organization', async () => {
+  const rls = createRlsTester(tenancy.scope, { transactions: prisma });
+  const id = await rls.asOrg(rls.orgA, (tx) => create(tx!, 'WO-1'));
+  await rls.assertHidden(rls.orgB, (tx) => tx!.$queryRawUnsafe('SELECT id FROM work_order WHERE id = $1::uuid', id));
+  await rls.assertWriteRefused(rls.orgB, (tx) => tx!.$executeRawUnsafe(
+    'INSERT INTO work_order (id, org_id, number) VALUES (gen_random_uuid(), $1::uuid, $2)', rls.orgA, 'WO-2'));
+});
+```
+
+`assertRlsInPlace` fails if any table with `org_id` lacks its policy or the role skips policies.
+
+</Tab>
+<Tab value="Python">
+
+```python title="tests/test_work_order_rls.py"
+from egradx.tenancy_test import assert_rls_in_place, create_rls_tester
+
+async def test_work_orders_stay_with_their_organization():
+    await assert_rls_in_place(engine)
+    rls = create_rls_tester(tenancy.scope, transactions=engine)
+    id = await rls.as_org(rls.org_a, lambda tx: create(tx, "WO-1"))
+    await rls.assert_hidden(rls.org_b, lambda tx: find(tx, id))
+    await rls.assert_write_refused(rls.org_b, lambda tx: create_for(tx, rls.org_a, "WO-2"))
+```
+
+`assert_rls_in_place` fails if any table with `org_id` lacks its policy or the role skips policies.
+
+</Tab>
+</Languages>
+
+Run the test against PostgreSQL as the application's role, not as `postgres`.
 
 ## When it goes wrong
 
 | You see | It means | Do |
 |---|---|---|
-| `egradx-tenancy: no organisation is set for this work` (SQLSTATE `EGT01`) | code touched a protected table with no caller and no `runAs` | run it with `EgradxOrgScope.runAs(orgId, …)`, or [for every organization](/docs/recipes/run-a-job-for-every-organization) |
+| `egradx-tenancy: no organisation is set for this work` (SQLSTATE `EGT01`) | code touched a protected table with no caller and no `runAs` | run it with the scope's `runAs(orgId, …)` (Python `run_as`), or [for every organization](/docs/recipes/run-a-job-for-every-organization) |
 | `new row violates row-level security policy` (`42501`) | a write for another organization | take `org_id` from `scope.require()`, never from the request body |
-| `runAs(…) inside a transaction that runs as …` | a transaction started before `runAs` | start the transaction inside `runAs` |
-| `the function egradx_org_id is missing` | the SDK's migration didn't run first | keep `egradx.tenancy.schema.migrate` on, or apply `db/egradx-tenancy/postgresql/V1__tenancy.sql` from the jar |
+| `runAs(…) inside a transaction that runs as …` | a transaction started before `runAs` | start the transaction inside `runAs`; in Node, await or return the Prisma promise inside it |
+| `the function egradx_org_id is missing` | the SDK's migration didn't run first | Java: keep `egradx.tenancy.schema.migrate` on, or apply `db/egradx-tenancy/postgresql/V1__tenancy.sql` from the jar; Node and Python: call `tenancy.migrate` before your migrations |

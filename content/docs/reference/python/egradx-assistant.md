@@ -226,6 +226,11 @@ Create it before `auth.start()`: it contributes the assistant's permissions to e
 def __init__(engine: AsyncEngine, auth: Any, options: AssistantOptions, evictions: Any = None, providers: list[EgradxModelProvider] | None = None, audit: Callable[[EgradxAuditEvent], Any] | None = None, clock: Callable[[], datetime] = _now, on_budget_notice: Callable[[BudgetNotice], Any] | None = None) -> None
 ```
 
+`providers`: the application's own model providers, alongside the built-in ones, as Java's EgradxModelProvider
+beans (contracts/assistant/README.md, "Providers"): between two of them a later one takes an id an earlier one had,
+and one with the id "anthropic" wins over the built-in Anthropic provider. The scripted one (testing.scripted)
+comes last.
+
 #### `set_catalog`
 
 ```python

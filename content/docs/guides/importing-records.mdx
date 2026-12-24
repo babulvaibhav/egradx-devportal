@@ -1,6 +1,6 @@
 ---
 title: CSV and Excel imports
-description: Java. egradx-import brings your application's own records in from CSV and XLSX files or JSON rows — a template per kind, column mapping, a preview of what each row will do, a dry run, a commit of the valid rows or of all or nothing, an errors CSV, and large files in the background with progress.
+description: Java and Node. egradx-import brings your application's own records in from CSV and XLSX files or JSON rows — a template per kind, column mapping, a preview of what each row will do, a dry run, a commit of the valid rows or of all or nothing, an errors CSV, and large files in the background with progress.
 ---
 
 <Parity id="blocks.import" />
@@ -19,9 +19,12 @@ Assets, sites, people, price lists: every application is asked to "load this spr
 - **An errors CSV** with the rows to fix and why, ready to correct and upload again.
 - **Large files in the background,** on any replica, with progress as server-sent events; a commit stopped half way resumes, and re-importing the same file finds `same` rows, so nothing is applied twice.
 
-It is a Java module of its own, `egradx-import`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/import/README.md`, with `contracts/test-vectors/import-tabular.json` for Node and Python to follow; they are not built yet. This is for your application's records; people and organizations moving onto egradx-auth go through the [admin import](/docs/guides/importing-users).
+It is a Java module of its own, `egradx-import`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-import`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. Both use the same tables, rules, error codes, audit actions and HTTP API (`contracts/import/README.md`, `contracts/test-vectors/import-tabular.json`), so a commit started on a Java replica is resumed by a Node replica's sweep and the other way round. This is for your application's records; people and organizations moving onto egradx-auth go through the [admin import](/docs/guides/importing-users).
 
 ## Add it
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -43,7 +46,41 @@ egradx:
 
 Its tables (`egradx_import_job`, `egradx_import_row`) are migrated before yours, with the history table `egradx_import_schema_history`. It needs a `DataSource`; egradx-auth for the HTTP API and its permission; [egradx-file-storage](/docs/guides/files) to keep the uploaded file and the errors CSV; egradx-tenancy when your tables use [row-level security](/docs/guides/multi-tenancy#row-level-security-java) (the kind's work then runs inside `EgradxOrgScope.runAs`); egradx-scheduler for the sweep.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-import
+```
+
+```ts title="server.ts"
+import {
+  createImports, migrateImport, importSweepJob, importLicenseCatalog, importAuthorityContributor,
+  fileStorageImportFiles, importFileAccessPolicy, type EgradxImports,
+} from '@babulvaibhav/egradx-import';
+import { importRoutes } from '@babulvaibhav/egradx-import/express';
+
+await migrateImport(pool);                     // into egradx_import_schema_history, as Java
+let imports: EgradxImports;
+// file storage: createFiles({ ..., policies: [importFileAccessPolicy(() => imports)] })
+imports = createImports({
+  prisma, kinds: [assetImport],
+  orgScope: tenancy.scope,                     // optional: egradx-tenancy's scope
+  files: fileStorageImportFiles(files.service),
+});
+api.use(importRoutes(imports));                // /egradx/import/**, after authentication
+// scheduler: jobs: [importSweepJob(imports)]; licensing: importLicenseCatalog(); auth: authorityContributors: [importAuthorityContributor]
+```
+
+The options are Java's keys in camelCase (`maxFileSize`, `maxRows`, `backgroundAbove`, `chunkSize`, `workers`, `previewTtl`, `keepRowsFor`, `staleAfter`, `audit`), with the same defaults; durations are milliseconds or ISO-8601 (`P7D`), sizes bytes or `20MB`. `sweep-every` is `importSweepJob(imports, { every: 'PT1M' })`. XLSX needs nothing more (exceljs comes with the package).
+
+</Tab>
+</Languages>
+
 ## A kind
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="AssetImport.java"
 @Component
@@ -73,11 +110,45 @@ class AssetImport implements EgradxImportKind {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="assetImport.ts"
+import { EgradxImportRowCheck, type EgradxImportKind } from '@babulvaibhav/egradx-import';
+import { currentTransaction } from '@babulvaibhav/egradx-core';
+
+export const assetImport: EgradxImportKind = {
+  name: 'omniserve.assets',                                        // <app>.<records>
+  columns: ['asset_code', 'name', 'site_code', 'serial'],
+  required: ['asset_code', 'name', 'site_code'],                   // the first is the key
+  examples: [['P-12', 'Pump 12', 'BLR-1', 'SN-0042']],
+  authority: 'omniserve.import.run',                               // none: egradx.import.run
+  async check(ctx, row) {
+    const db = currentTransaction()!.tx;                           // the import's transaction
+    const code = row.asset_code;
+    if (!(await sites.exists(db, ctx.organizationId, row.site_code))) {
+      return EgradxImportRowCheck.error(code, 'site_code', 'is not a site of this organization');
+    }
+    const asset = await assets.find(db, ctx.organizationId, code);
+    if (!asset) return EgradxImportRowCheck.create(code, row);
+    return matches(asset, row) ? EgradxImportRowCheck.same(code) : EgradxImportRowCheck.update(code, row);
+  },
+  async apply(ctx, row) {
+    await assets.upsert(currentTransaction()!.tx, ctx.organizationId, row, ctx.userId);
+  },
+};
+```
+
+`check` and `apply` may be async and run in the import's transaction: use `currentTransaction()!.tx`, or `egradxTransaction(prisma, …)`, which joins it. Throw `new EgradxImportRowError(column, message)` for something the person can fix.
+
+</Tab>
+</Languages>
+
 - **`check`** reads the organization's data as it is now and changes nothing. It runs for the preview, and again for each row at the dry run and the commit, since the data may have changed.
-- **`apply`** runs for `new` and `update` rows only, in the commit's transaction. Throw `EgradxImportRowException(column, message)` for something the person can fix in the file; any other exception becomes "The row could not be applied" (logged; no SQL reaches the person).
+- **`apply`** runs for `new` and `update` rows only, in the commit's transaction. Throw `EgradxImportRowException(column, message)` (Node `EgradxImportRowError`) for something the person can fix in the file; any other exception becomes "The row could not be applied" (logged; no SQL reaches the person).
 - **The library checks first:** a blank required column is `is required` and your check is not asked; a key seen on an earlier line is `<key> appears more than once in this import`.
-- **`defaultMode()`** is `VALID_ROWS`; return `ALL_OR_NOTHING` for kinds that must arrive whole.
-- **`completed(ctx, job)`** runs in the commit's last transaction: publish your own event there (the library publishes none).
+- **`defaultMode()`** (Node `defaultMode`) is `VALID_ROWS`; return `ALL_OR_NOTHING` for kinds that must arrive whole.
+- **`completed(ctx, job)`** (optional in Node) runs in the commit's last transaction: publish your own event there (the library publishes none).
 
 ## The flow
 
@@ -103,7 +174,7 @@ file=assets.xlsx
 - **Reading rules:** a leading `'` before `= + - @` is removed, so an [egradx-render](/docs/guides/render) CSV export imports unchanged; written CSV (template, errors report) follows render's rules (BOM, CRLF, formula guard). Non-UTF-8 CSV is refused with a plain message rather than guessed.
 - **The sweep** (`egradx.import.sweep`, every `sweep-every`) takes over work nobody holds, discards imports left in `MAPPING` or `PREVIEWED` after `preview-ttl`, and removes the rows of imports finished `keep-rows-for` ago; the job record and the kept errors file stay.
 
-Every endpoint is on [HTTP: imports](/docs/reference/http/import).
+Every endpoint is on [HTTP: imports](/docs/reference/http/import). In Node the same work is on the service, with a caller `{ userId, organizationId, authorities }`: `imports.upload`, `uploadRows`, `remap`, `dryRun`, `commit`, `discard`, `get`, `list`, `rows`, `errorsCsv`, `template`; `currentImportCaller()` (from `/express`) reads the signed-in caller.
 
 ## Who may do what
 
@@ -160,9 +231,19 @@ All keys are on [configuration](/docs/reference/configuration#imports-egradx-imp
 - **Organizations apart:** every statement names the organization; an import of another organization answers 404.
 - **Idempotent re-runs:** committed rows are skipped by a resumed commit, and unchanged rows are `same`, never applied twice. There is no idempotency-key table.
 - XLSX booleans read as `TRUE` and `FALSE`: compare without case in your check.
-- **Not yet:** ODS files; an SDK event when an import completes (use `completed`); exports (use [egradx-render](/docs/guides/render)); Node and Python.
+- **Not yet:** ODS files; an SDK event when an import completes (use `completed`); exports (use [egradx-render](/docs/guides/render)); Python.
+
+## Differences between languages
+
+- **A service account's import keeps no file in Node:** no upload and no errors CSV file are stored, because Node's egradx-file-storage has no system caller yet. The import works, and the errors CSV is still served from the rows. Java keeps both.
+- **Failed uploads:** Node's file storage has no stage and promote, so the file is uploaded at once; when the import's transaction then fails, the file stays behind, attached to an import id that does not exist.
+- **JSON rows:** JavaScript cannot tell `3` from `3.0`, so a row value `3.0` is read as `"3"` (Java `"3.0"`); a nested object is written as JSON text (Java: `{a=1}`).
+- **XLSX in Node** (exceljs): a formula whose cached result is a boolean or an error reads as `1` or `0`, where POI gives `TRUE`/`FALSE` or `ERROR:…`; date serials before 1900-03-01 are not corrected for Excel's 1900 leap-year bug; a workbook that stores a sheet before `xl/workbook.xml` is read with the 1900 date system.
+- **Progress stream framing:** Node writes `event: progress` (with a space), Java `event:progress`. Both are valid server-sent events; `EventSource` clients see the same events.
+- **Wiring:** Node takes options in `createImports`, kinds as objects, the sweep as a job you give egradx-scheduler, and the file policy among file storage's `policies`; Java configures itself from `egradx.import.*` and beans.
+- **Python** has no port yet.
 
 ## See also
 
-- [Recipe: import assets from a spreadsheet](/docs/recipes/import-assets-from-a-spreadsheet)
+- [Recipe: import assets from a spreadsheet](/docs/recipes/import-assets-from-a-spreadsheet) · [Node API](/docs/reference/node/egradx-import)
 - [Importing users](/docs/guides/importing-users) · [Files](/docs/guides/files) · [HTTP: imports](/docs/reference/http/import) · [Configuration](/docs/reference/configuration#imports-egradx-import)

@@ -1,13 +1,16 @@
 ---
 title: Push live updates to a page
-description: Java. An alarm list that changes the moment an alarm is raised — a topic only the organization's operators may receive, published after commit, one shared stream per tab with useTopic, resumed after a reconnect, on several instances with or without Redis.
+description: Java, Node and Python. An alarm list that changes the moment an alarm is raised — a topic only the organization's operators may receive, published after commit, one shared stream per tab with useTopic, resumed after a reconnect, on several instances with or without Redis.
 ---
 
 <Parity id="blocks.realtime" />
 
-The alarms page should show a new alarm without a reload, to the people allowed to see it. [egradx-realtime](/docs/guides/realtime) sends small events to browsers over server-sent events. It is in the repository (added 2026-12-22) and arrives with the next republish.
+The alarms page should show a new alarm without a reload, to the people allowed to see it. [egradx-realtime](/docs/guides/realtime) sends small events to browsers over server-sent events. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -23,16 +26,62 @@ egradx:
     fanout: database       # several instances, no Redis; leave auto when egradx-redis is set up
 ```
 
-## 2. Declare who may receive the topic
+The topic rule, in step 2, is a class:
 
 ```java title="AlarmTopic.java"
 @EgradxTopic(pattern = "org/{org}/alarms", authority = "facilitq.alarm.read")
 class AlarmTopic {}
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-realtime
+```
+
+```ts title="server.ts"
+import { createRealtime, EgradxTopicRule } from '@babulvaibhav/egradx-realtime';
+import { realtimeRoutes } from '@babulvaibhav/egradx-realtime/express';
+
+const live = createRealtime({
+  rules: [EgradxTopicRule.of('org/{org}/alarms', 'facilitq.alarm.read')],   // step 2: who may receive it
+  fanout: 'database', database: pool,      // several instances, no Redis; or redis: { client: redisClient }
+});
+await live.start();
+app.use(realtimeRoutes(live));              // after requestContext(), authenticate() and the licence gate
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-realtime[fastapi]"
+```
+
+```python title="main.py"
+from egradx.realtime import EgradxTopicRule, create_realtime
+from egradx.realtime.fastapi import realtime_routes
+
+live = create_realtime([EgradxTopicRule.of("org/{org}/alarms", "facilitq.alarm.read")],   # step 2
+                       fanout="database", database=engine)    # several instances, no Redis; or redis=...
+# in the lifespan: await live.start() ... await live.stop()
+app.include_router(realtime_routes(live))   # after install_egradx(...) and the licence gate
+```
+
+</Tab>
+</Languages>
+
+## 2. Declare who may receive the topic
+
+The rule above: the pattern `org/{org}/alarms` with the authority `facilitq.alarm.read`.
+
 `{org}` must be the caller's organization, so one organization can never subscribe to another's alarms. A topic no declared pattern matches is refused.
 
 ## 3. Publish after the change
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Alarms.java"
 @Transactional
@@ -43,6 +92,35 @@ public Alarm raise(NewAlarm input, UUID orgId) {
   return alarm;
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="alarms.ts"
+export async function raise(input: NewAlarm, orgId: string) {
+  return egradxTransaction(prisma, async (tx) => {
+    const alarm = await tx.alarm.create({ data: { ...input, orgId } });
+    await live.realtime.publish(EgradxRealtimeTopic.of('org', orgId, 'alarms'), 'alarm.raised',
+      { id: alarm.id, severity: alarm.severity });
+    return alarm;
+  });
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="alarms.py"
+async def raise_alarm(new_alarm, org_id):
+    async with egradx_transaction(engine):
+        alarm = await alarms.save(new_alarm, org_id)
+        await live.realtime.publish(EgradxRealtimeTopic.of("org", org_id, "alarms"),
+                                    {"id": str(alarm.id), "severity": alarm.severity}, type="alarm.raised")
+        return alarm
+```
+
+</Tab>
+</Languages>
 
 The event goes out when the transaction commits, and not at all if it rolls back. Send the id and what the list shows; the page fetches the rest. Events over 32 KB are refused.
 

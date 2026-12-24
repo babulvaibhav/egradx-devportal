@@ -2239,7 +2239,7 @@ new EgradxOrganizationSelectionRequiredException(organizations): EgradxOrganizat
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 
@@ -4506,7 +4506,7 @@ new EgradxTooManyAttemptsException(retryAfterMs): EgradxTooManyAttemptsException
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 
@@ -4557,7 +4557,7 @@ new EgradxTwoFactorRequiredException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 

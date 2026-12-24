@@ -151,6 +151,12 @@ the three headers are **ignored** (the request stays the user's own, recorded wi
 the request is not refused. Without the assistant module, the headers are always ignored. Pinned by
 `test-vectors/assistant-call-marker.json`; the audit side is in [audit-via.md](audit-via.md).
 
+**Via mcp** (2026-12-23, Java). A call made for an outside agent through the assistant's MCP server (section 14) carries
+`X-Egradx-Via: mcp` and a ref `mcp:<id>`, signed the same way, and is recorded with `via` `mcp`. Because the ref is
+signed and the label follows it, `mcp` is honoured only with an `mcp:` ref and `assistant` never with one, so neither
+can be relabelled as the other. Pinned by the vectors' `mcpCases`, kept apart from `cases` so an SDK that serves no MCP
+is not held to them.
+
 ## 7. Provider, model and key resolution
 
 Pinned by `test-vectors/assistant-resolution.json` (design 7.5). On every turn:
@@ -186,6 +192,14 @@ built-in Anthropic provider (only when the official SDK is installed) are keyed 
   `providers.<p>.endpoint`, overridden for one organization by `providers.<p>.organizations.<orgId>.endpoint`; an
   organization never sets an address. Azure OpenAI takes `providers.azure-openai.api-version`; its model is the
   deployment name. There is still no default model.
+- **ione follow-ups (2026-12-24), Java:** `{orgId}` in any endpoint is replaced by the calling organization's id, so one
+  entry (`<core>/internal/v1/ai/orgs/{orgId}/apps/<app>`) serves every organization with a platform key; without an
+  organization it stays as written and the call fails at the gateway. `providers.ione-ai-gateway.api-style=route`
+  sends each call in the style of the organization's route: the assistant asks `GET <endpoint>/route?model=<model>`
+  with the call's own key (`Authorization: Bearer`), the gateway answers `{"apiStyle":"openai"}` or
+  `{"apiStyle":"anthropic"}`, kept `providers.ione-ai-gateway.route-cache` (5 minutes) per key, endpoint and model;
+  401/403 there is a refused key. With `route` the endpoint is the Anthropic-style base and OpenAI-style calls add
+  `/v1`. Needs both client libraries.
 
 Pinned by each SDK's own tests (Java `EgradxAssistantProvidersTest`, Node `anthropicAvailability.test.ts`, Python
 `test_anthropic_availability.py`).
@@ -321,8 +335,8 @@ Contributed through `EgradxAuthorityContributor`: `egradx.assistant.use`, `egrad
 default; granted to no role).
 
 Knowledge events, published through `egradx-platform-events` ([../events/asyncapi.yaml](../events/asyncapi.yaml)):
-`egradx.files.file.stored.v1` and `egradx.files.file.deleted.v1` (published by egradx-file-storage, a gap to close in
-phase 3a), `egradx.assistant.knowledge.record.changed.v1` and `egradx.assistant.knowledge.record.deleted.v1` (an
+`egradx.files.file.stored.v1` and `egradx.files.file.deleted.v1` (published by Java egradx-file-storage since
+2026-12-23 when egradx-platform-events is present; a file source must still answer for the purpose), `egradx.assistant.knowledge.record.changed.v1` and `egradx.assistant.knowledge.record.deleted.v1` (an
 application's opted-in record types), `egradx.assistant.knowledge.reindex.v1` (help and portal pages at startup or
 deploy, or an administrator's request).
 
@@ -365,6 +379,7 @@ then `mvn -f sdks/java/egradx-assistant/pom.xml clean test`.
 - **A call** runs as for the panel: input checked against the full schema, loopback as the caller with their own
   credentials (so the API's guards, record rules and audit apply), the result trimmed and wrapped as data, returned as
   one text content (`isError` when the API refused). `assistant.tool.invoked` is recorded with `channel: "mcp"`. A
-  person's call carries the signed call marker (`via=assistant`, ref `mcp:<uuid>`); a service account's carries none.
+  person's call carries the signed call marker (`via=mcp`, ref `mcp:<uuid>`; section 6, "Via mcp"), so the audit trail
+  tells it apart from the in-app assistant; a service account's carries none.
 - **Limit:** `egradx.assistant.mcp.calls-per-minute` (60) tool calls per caller per minute in each process, then
   `-32029`.

@@ -1,6 +1,6 @@
 ---
 title: Search
-description: Java. egradx-search is one search API over PostgreSQL full text — documents indexed in your record's transaction or from events, per-document access lists, filters and facets, highlights, cursor pages and a reindex that is safe on many replicas.
+description: Java, Node and Python. egradx-search is one search API over PostgreSQL full text — documents indexed in your record's transaction or from events, per-document access lists, filters and facets, highlights, cursor pages and a reindex that is safe on many replicas.
 ---
 
 <Parity id="blocks.search" />
@@ -16,9 +16,12 @@ Tickets, documents, devices and work orders all need a search box. `egradx-searc
 - **Indexing in the record's transaction,** or after commit from events.
 - **Reindex** a type from your source, one at a time per organization and type across replicas.
 
-It is a Java module of its own, `egradx-search`, added 2026-12-22; it arrives with the next republish. It brings `egradx-api`. OpenSearch is a planned provider behind the same API (`egradx.search.engine`), not built. The rules are `contracts/search/README.md`, with vectors for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-search`, added 2026-12-22; it arrives with the next republish. It brings `egradx-api`. OpenSearch is a planned provider behind the same API (`egradx.search.engine`), not built. The Node port (`@babulvaibhav/egradx-search`) and the Python port (`egradx-search`, imported as `egradx.search`) were added 2026-12-24 and are in the repository; they also arrive with the next republish. All three use the same tables, SQL functions and cursors (a Java cursor works on a Node or Python replica). The rules are `contracts/search/README.md`, with vectors all three pass.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -39,7 +42,71 @@ egradx:
 
 Its tables (`egradx_search_document`, `egradx_search_reindex`) and SQL functions are migrated before yours, with the history table `egradx_search_schema_history`. At each start it tries to install the `unaccent` extension; when the database user may not, the log says what to run, and search works without it.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-search
+```
+
+Calling `createSearch` turns it on; there is no `enabled` flag. It brings `@babulvaibhav/egradx-api` for cursors.
+
+```ts title="server.ts"
+import { createSearch, migrateSearch, searchSource, searchLicenseCatalog, searchAuthorityContributor } from '@babulvaibhav/egradx-search';
+import { searchRoutes } from '@babulvaibhav/egradx-search/express';
+
+await migrateSearch(pool, { unaccent: true });
+const { search, eventHandlers } = await createSearch({
+  prisma, orgScope: tenancy.scope,                          // orgScope is optional (egradx-tenancy)
+  types: [{ name: 'omniserve.ticket', label: 'Tickets', authority: 'omniserve.ticket.read' }],
+  sources: [searchSource('omniserve.ticket', async (orgId, sink) => {
+    for (const t of await ticketsOf(orgId)) await sink(ticketDoc(t));
+  })],
+});
+// egradx-events: handlers: [...eventHandlers]; licensing: catalogs: [searchLicenseCatalog()];
+// egradx-auth: authorityContributors: [searchAuthorityContributor]
+app.use(searchRoutes(search));
+```
+
+The options are Java's keys in camelCase: `language`, `defaultLimit`, `maxResults`, `maxTextLength`, `facetSize`, `types`, `access`, `sources`, `orgScope`, `reindex.batchSize`, `reindex.staleAfter` (`'PT5M'`, `'5m'` or milliseconds), `events.enabled`, `events.sources` (default `EGRADX_EVENTS_SOURCE`), `engine`. No other environment variables are read.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-search[fastapi]"
+```
+
+Calling `create_search` turns it on; there is no `enabled` flag.
+
+```python title="main.py"
+from egradx.search import (SearchTypeSetting, create_search, migrate_search, search_authority_contributor,
+                           search_license_catalog, search_source)
+from egradx.search.fastapi import search_routes
+
+await migrate_search(database_url, unaccent=True)
+
+async def tickets(org_id, sink):
+    for t in await ticket_rows(org_id):
+        await sink(ticket_doc(t))
+
+setup = await create_search(engine, org_scope=tenancy.scope,        # org_scope is optional (egradx-tenancy)
+                            types=[SearchTypeSetting("omniserve.ticket", "Tickets", "omniserve.ticket.read")],
+                            sources=[search_source("omniserve.ticket", tickets)])
+# egradx-events: handlers=[*setup.event_handlers]; licensing: search_license_catalog();
+# egradx-auth: auth.contribute(search_authority_contributor())
+app.include_router(search_routes(setup.search))
+```
+
+The keywords are Java's keys in snake_case: `search_engine`, `language`, `default_limit`, `max_results`, `max_text_length`, `facet_size`, `types` (names, `SearchTypeSetting` or dicts), `access`, `sources`, `org_scope`, `reindex_batch_size`, `reindex_stale_after` (seconds, `"PT5M"` or `"5m"`), `events_enabled`, `events_sources`.
+
+</Tab>
+</Languages>
+
 ## Indexing
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Tickets.java"
 @Transactional
@@ -55,6 +122,42 @@ void save(Ticket t, UUID orgId) {
       .updatedAt(t.getUpdatedAt()));
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="tickets.ts"
+await egradxTransaction(prisma, async (tx) => {
+  await saveTicket(tx, t);
+  await search.index(EgradxSearchDoc.of('omniserve.ticket', t.id, orgId)
+    .title(t.title)
+    .keywords(t.number)
+    .text(t.description)
+    .field('status', t.status)
+    .acl('authority:omniserve.ticket.read', `user:${t.reporterId}`)
+    .updatedAt(t.updatedAt));
+});
+```
+
+Read-backs have their own names (`titleText`, `fieldMap`, `aclList`), since TypeScript can't overload a setter and a getter. `search.delete(orgId, type, id)` removes one; `publishIndexed(events, doc)` and `publishRemoved(...)` index after commit.
+
+</Tab>
+<Tab value="Python">
+
+```python title="tickets.py"
+async with egradx_transaction(engine):
+    await save_ticket(t)
+    await setup.search.index(EgradxSearchDoc.of("omniserve.ticket", t.id, org_id)
+                             .title(t.title).keywords(t.number).text(t.description)
+                             .field("status", t.status)
+                             .acl("authority:omniserve.ticket.read", f"user:{t.reporter_id}")
+                             .updated_at(t.updated_at))
+```
+
+Read-backs are properties with their own names (`title_text`, `field_map`, `acl_list`). `await search.delete(org_id, type_, id_)` removes one; `await publish_indexed(events, doc)` and `publish_removed(...)` index after commit.
+
+</Tab>
+</Languages>
 
 - **In the record's transaction:** `index` joins it, so the record and its document commit together. `delete(orgId, type, id)` removes one.
 - **Title** weighs most, then **keywords** (numbers, codes such as `WO-1234`), then the **body**. The body is kept for snippets and cut at `max-text-length` (1,000,000 characters).
@@ -92,6 +195,8 @@ Content-Type: application/json
 
 From code, the same for a caller: `search.query(caller, EgradxSearchQuery.of(caller.organizationId(), "pump").types("omniserve.ticket").facets("status"))`, with `new EgradxSearchCaller(userId, orgId, authorities)`. `search.query(query)` without a caller is for trusted code: it sees documents without an access list only, unless you add `.principals(...)` or `.ignoringAcl()`.
 
+In Node the caller's search is `await search.queryFor(caller, EgradxSearchQuery.of(caller.organizationId, 'pump').facets('type'))`, in Python `await search.query_for(caller, EgradxSearchQuery.of(caller.organization_id, "pump").facets("type"))`; `query(query)` is the trusted one in both.
+
 ## Who sees what
 
 1. **Types:** a caller searches only the configured `types` whose `authority` they hold (none set: anyone in the organization). Types asked for beyond those are left out silently. `GET /egradx/search/types` lists them for your screens.
@@ -109,6 +214,8 @@ EgradxSearchAccess documentSearchAccess(GroupService groups) {
 }
 ```
 
+In Node and Python an access hook is a plain object passed in `access`: each of `principals`, `canSearch` and `canSee` (Python `principals`, `can_search`, `can_see`) is optional and may be async.
+
 Another organization's documents are never read: every statement names the organization. Callers with no organization are refused (403).
 
 ## Reindexing
@@ -121,7 +228,7 @@ EgradxSearchSource ticketSource(TicketRepository tickets) {
 }
 ```
 
-`POST /egradx/search/reindex` `{"type": "omniserve.ticket"}` (`egradx.search.reindex`) answers 202 and rebuilds the caller's organization's type in the background, in batches of 500; `GET /egradx/search/reindex` shows progress. Documents written live during a reindex survive it, and documents the source no longer has are removed at the end. A second reindex of the same type is `SEARCH_REINDEX_RUNNING`; one abandoned for 5 minutes may be taken over. From code: `search.reindex(orgId, type, requestedBy)`. Reindex after changing `language` or turning `unaccent` on.
+`POST /egradx/search/reindex` `{"type": "omniserve.ticket"}` (`egradx.search.reindex`) answers 202 and rebuilds the caller's organization's type in the background, in batches of 500; `GET /egradx/search/reindex` shows progress. Documents written live during a reindex survive it, and documents the source no longer has are removed at the end. A second reindex of the same type is `SEARCH_REINDEX_RUNNING`; one abandoned for 5 minutes may be taken over. From code: `search.reindex(orgId, type, requestedBy)` (awaited in Node and Python). In Node and Python a source is `searchSource(type, async (orgId, sink) => …)` / `search_source(type, for_each)`, awaiting `sink(doc)`. Reindex after changing `language` or turning `unaccent` on.
 
 ## Errors
 
@@ -151,10 +258,21 @@ A bad query, filter, facet, sort, cursor or limit is 400 `INVALID_REQUEST` with 
 ## Guarantees and limits
 
 - **Same index in every language:** documents and queries go through the SQL functions in the migration, and `contracts/test-vectors/search-query.json` pins order, pages, facets and highlights.
-- **Not yet:** OpenSearch; typo tolerance (trigram) and semantic search (pgvector; the [assistant](/docs/guides/assistant) keeps its own); row-level security on the index table (isolation is the organization bound in every statement); search across applications; Node and Python.
+- **Not yet:** OpenSearch; typo tolerance (trigram) and semantic search (pgvector; the [assistant](/docs/guides/assistant) keeps its own); row-level security on the index table (isolation is the organization bound in every statement); search across applications.
+
+## Differences between languages
+
+- **Turning it on:** Java sets `egradx.search.enabled: true`; Node calls `createSearch(...)`, Python `create_search(engine, ...)`. Migrations are explicit: `migrateSearch(pool, { unaccent })` / `migrate_search(url, unaccent=...)`. Neither reads settings from the environment (only `EGRADX_EVENTS_SOURCE`).
+- **Database:** Node uses your Prisma client, Python your SQLAlchemy `AsyncEngine`; both join the surrounding `egradxTransaction` / `egradx_transaction`, as Java joins Spring's.
+- **Caller search** is `queryFor` / `query_for`; Java overloads `query`. Builder read-backs have distinct names in Node and Python.
+- **Durations:** `reindex.staleAfter` as a number is milliseconds in Node, `reindex_stale_after` seconds in Python; `PT5M` and `5m` mean the same everywhere.
+- **Field values written from numbers:** Node writes `1.0` as `"1"`; Python writes `1e20` as `"1e+20"` (Java `"1.0E20"`). Integers, booleans and text are the same.
+- **Bad document values** throw `EgradxSearchArgumentError` in Node and Python (Java `IllegalArgumentException`).
+- **Access hooks and sources** may be async in Node and Python.
 - With `unaccent`, `cafe` finds `Café`, but the highlight marks only unaccented words.
 
 ## See also
 
 - [Recipe: add search to a list](/docs/recipes/add-search-to-a-list)
+- [Node API](/docs/reference/node/egradx-search) · [Python API](/docs/reference/python/egradx-search)
 - [Public API conventions](/docs/guides/public-api) · [HTTP: search](/docs/reference/http/search) · [Configuration](/docs/reference/configuration#search-egradx-search)

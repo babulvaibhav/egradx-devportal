@@ -1,6 +1,6 @@
 ---
 title: Public API conventions
-description: Java. egradx-api gives your own REST endpoints the same conventions — cursor pages, weak ETags with If-None-Match and If-Match, deprecation headers — and a test that fails on a breaking change to your OpenAPI document.
+description: In Java, Node and Python, egradx-api gives your own REST endpoints the same conventions — cursor pages, weak ETags with If-None-Match and If-Match, deprecation headers — and a test that fails on a breaking change to your OpenAPI document.
 ---
 
 <Parity id="core.api-conventions" />
@@ -14,11 +14,14 @@ Every application on the SDK serves its own endpoints beside the SDK's. `egradx-
 - **Deprecation headers:** `Deprecation`, `Sunset` and `Link` on a route you are retiring.
 - **A breaking-change check** for your OpenAPI document, run in your tests.
 
-It is a Java module of its own, `egradx-api`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/api/README.md`, with vectors for Node and Python to follow. API keys are not part of it: [service accounts](/docs/guides/service-accounts) are the per-organization API keys.
+It is a Java module of its own, `egradx-api`, added 2026-12-22; it arrives with the next republish. The Node (`@babulvaibhav/egradx-api`, on Express) and Python (`egradx-api`, on FastAPI) ports were added 2026-12-24 and are in the repository; they also arrive with the next republish. The rules are `contracts/api/README.md`, with vectors every language passes. API keys are not part of it: [service accounts](/docs/guides/service-accounts) are the per-organization API keys.
 
 **Rule:** every new list endpoint pages with a cursor, and every update of a record that clients edit checks `If-Match`.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -35,7 +38,51 @@ egradx:
 
 With `enabled: true`, a controller method can take an `EgradxPageRequest`, `EgradxVersioned` bodies get their ETag, `@EgradxIfMatchRequired` and `@EgradxDeprecated` take effect, and their errors are answered in the [error envelope](/docs/reference/errors). `EgradxCursor`, `EgradxEtags` and `EgradxOpenApiDiff` work without it.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-api
+```
+
+```ts title="server.ts"
+import { createApi } from '@babulvaibhav/egradx-api/express';
+import { errorHandler, requestContext } from '@babulvaibhav/egradx-express';
+
+const api = createApi();              // { defaultLimit: 50, maxLimit: 200, versionedBodies: true }
+app.use(requestContext());
+app.use(api.middleware());            // ETags of versioned bodies; before the routes
+// … routes …
+app.use(errorHandler());              // answers EgradxApiException in the envelope
+```
+
+`createApi`, `versioned`, `ifMatchRequired`, `deprecated` and `sendWithEtag` come from `@babulvaibhav/egradx-api/express`; `EgradxCursor`, `EgradxPage`, `EgradxPageRequest`, `EgradxEtags` and `EgradxOpenApiDiff` from the package root.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-api[fastapi]"
+```
+
+```python title="main.py"
+from egradx.api.fastapi import EgradxApi
+from egradx.fastapi import install_egradx
+
+api = EgradxApi()                     # default_limit=50, max_limit=200, versioned_bodies=True
+install_egradx(app)                   # answers EgradxApiException in the envelope
+api.install(app)                      # deprecation headers on every answer of a deprecated route
+```
+
+`EgradxApi`, `versioned`, `if_match_required`, `deprecated` and `send_with_etag` come from `egradx.api.fastapi`; `EgradxCursor`, `EgradxPage`, `EgradxPageRequest`, `EgradxEtags` and `EgradxOpenApiDiff` from `egradx.api`.
+
+</Tab>
+</Languages>
+
 ## Cursor pages
+
+<Languages>
+<Tab value="Java">
 
 ```java title="WorkOrderController.java"
 @GetMapping("/work-orders")
@@ -48,18 +95,53 @@ EgradxPage<WorkOrder> list(EgradxPageRequest page) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="work-orders.ts"
+app.get('/work-orders', async (req, res) => {
+  const page = api.page(req);                       // 400 for a bad cursor or limit
+  const rows = page.hasCursor
+    ? await prisma.$queryRawUnsafe('SELECT * FROM work_order WHERE (created_at, id) > ($1::timestamptz, $2::uuid) ORDER BY created_at, id LIMIT $3',
+        page.cursor!.getInstant(0), page.cursor!.getUuid(1), page.fetchSize)
+    : await prisma.$queryRawUnsafe('SELECT * FROM work_order ORDER BY created_at, id LIMIT $1', page.fetchSize);
+  res.json(page.page(rows, (w) => [w.created_at, w.id]));
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="work_orders.py"
+@app.get("/work-orders")
+async def work_orders(page: EgradxPageRequest = Depends(api.page_request)) -> EgradxPage[WorkOrder]:
+    if page.has_cursor:
+        rows = await read("SELECT * FROM work_order WHERE (created_at, id) > (CAST(:at AS timestamptz), CAST(:id AS uuid))"
+                          " ORDER BY created_at, id LIMIT :n",
+                          at=page.cursor.get_instant(0), id=page.cursor.get_uuid(1), n=page.fetch_size)
+    else:
+        rows = await read("SELECT * FROM work_order ORDER BY created_at, id LIMIT :n", n=page.fetch_size)
+    return page.page(rows, lambda w: (w.created_at, w.id))
+```
+
+</Tab>
+</Languages>
+
 - **Order by sort keys whose last one is unique**, such as `created_at, id`. `fetchSize()` is `limit + 1`: the extra row tells the SDK there is a next page, and is dropped.
-- **The cursor** holds the last row's sort-key values, as a JSON array in base64url. Read them with `getInstant`, `getUuid`, `getLong`, `getString`, `getBoolean`, `getLocalDate`, `getEnum`.
+- **The cursor** holds the last row's sort-key values, as a JSON array in base64url. Read them with `getInstant`, `getUuid`, `getLong`, `getString`, `getBoolean`, `getLocalDate`, `getEnum` (Python `get_instant`, `get_uuid`, … and `get_datetime`).
 - **`nextCursor` is always in the answer:** a string while there may be more, `null` on the last page. The client sends it back unchanged as `?cursor=`.
 - **`limit`** defaults to `egradx.api.pagination.default-limit` (50) and may be at most `max-limit` (200). An empty `?cursor=` is the first page.
 - **A bad cursor or limit** (`limit=0`, `limit=201`, `limit=+5`, a cursor that doesn't decode or doesn't fit the query) is `400 INVALID_REQUEST` with `details.parameter`, before your method runs.
 - **The cursor is not signed.** It only says where to start reading: the query still applies the caller's filters and row-level security. Put only sort-key values in a cursor, never a filter, an organization or a role.
 
-Outside a controller (gRPC, a test), `EgradxPageRequest.parse(cursor, limit, defaultLimit, maxLimit)` does the same checks.
+Outside a controller (gRPC, a test), `EgradxPageRequest.parse(cursor, limit, defaultLimit, maxLimit)` does the same checks, in every language.
 
 ## ETags and If-Match
 
 The ETag is weak and made from the row's version number, which every change raises: `W/"7"`.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="WorkOrderController.java"
 public record WorkOrderView(UUID id, String title, long version) implements EgradxVersioned {}
@@ -78,6 +160,45 @@ WorkOrderView update(@PathVariable UUID id, @RequestBody UpdateWorkOrder body) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="work-orders.ts"
+import { EgradxEtags } from '@babulvaibhav/egradx-api';
+import { ifMatchRequired, versioned } from '@babulvaibhav/egradx-api/express';
+
+app.get('/work-orders/:id', async (req, res) => {
+  res.json(versioned(await orders.view(req.params.id)));   // ETag and 304, from its version field
+});
+
+app.put('/work-orders/:id', ifMatchRequired(), jsonBody(), async (req, res) => {   // no If-Match: 428
+  const current = await orders.find(req.params.id);
+  EgradxEtags.checkIfMatch(req, current.version);           // another version: 412
+  res.json(versioned(await orders.update(current, req.body)));
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="work_orders.py"
+from egradx.api import EgradxEtags
+from egradx.api.fastapi import if_match_required, versioned
+
+@app.get("/work-orders/{id}")
+async def get_work_order(id: str):
+    return versioned(await orders.view(id))                 # ETag and 304, from its version
+
+@app.put("/work-orders/{id}", dependencies=[Depends(if_match_required)])   # no If-Match: 428
+async def update_work_order(id: str, body: UpdateWorkOrder, request: Request):
+    current = await orders.find(id)
+    EgradxEtags.check_if_match(request, current.version)    # another version: 412
+    return versioned(await orders.update(current, body))
+```
+
+</Tab>
+</Languages>
+
 | Request | Answer |
 |---|---|
 | `GET` of an `EgradxVersioned` body | `200` with `ETag: W/"<version>"` |
@@ -88,10 +209,13 @@ WorkOrderView update(@PathVariable UUID id, @RequestBody UpdateWorkOrder body) {
 
 - Both headers compare weakly: `W/"7"` and `"7"` are the same version, and `*` matches any.
 - `@EgradxIfMatchRequired` may sit on a whole controller: `GET`, `HEAD` and `OPTIONS` are never refused for it.
-- For a body that isn't `EgradxVersioned`, answer with `EgradxEtags.ok(version, body)`. `EgradxEtags.requireIfMatch(version)` refuses a missing header in code.
+- For a body that isn't `EgradxVersioned`, answer with `EgradxEtags.ok(version, body)` (Node `sendWithEtag(req, res, version, body)`, Python `send_with_etag(request, version, body)`). `EgradxEtags.requireIfMatch(version)` refuses a missing header in code (Node and Python pass the request first).
 - Make the update itself conditional too (`UPDATE … WHERE id = ? AND version = ?`), so two requests that pass the check at once can't both write.
 
 ## Deprecating a route
+
+<Languages>
+<Tab value="Java">
 
 ```java title="LegacyController.java"
 @EgradxDeprecated(since = "2027-01-01", sunset = "2027-12-31", link = "https://docs.example.com/changes/v2")
@@ -99,11 +223,35 @@ WorkOrderView update(@PathVariable UUID id, @RequestBody UpdateWorkOrder body) {
 List<WorkOrder> oldList() { ... }
 ```
 
-Every answer of the route then carries `Deprecation: @<epoch seconds>`, `Sunset: Fri, 31 Dec 2027 00:00:00 GMT` and `Link: <…>; rel="deprecation"` (added beside any other `Link`). The annotation goes on a method or a whole controller; the method's wins. Dates are an ISO date (midnight UTC) or an ISO instant with offset. A date that doesn't parse, a sunset before `since`, or a bad link stops the application at start-up.
+</Tab>
+<Tab value="Node">
+
+```ts title="legacy.ts"
+app.get('/v1/work-orders',
+  deprecated({ since: '2027-01-01', sunset: '2027-12-31', link: 'https://docs.example.com/changes/v2' }),
+  oldList);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="legacy.py"
+@app.get("/v1/work-orders", dependencies=[Depends(deprecated(
+    since="2027-01-01", sunset="2027-12-31", link="https://docs.example.com/changes/v2"))])
+async def old_list(): ...
+```
+
+</Tab>
+</Languages>
+
+Every answer of the route then carries `Deprecation: @<epoch seconds>`, `Sunset: Fri, 31 Dec 2027 00:00:00 GMT` and `Link: <…>; rel="deprecation"` (added beside any other `Link`). The annotation goes on a method or a whole controller; the method's wins. Dates are an ISO date (midnight UTC) or an ISO instant with offset. A date that doesn't parse, a sunset before `since`, or a bad link stops the application at start-up (in Node and Python, where the route is declared).
 
 ## Checking for breaking changes
 
 Keep the OpenAPI document you published in the repository, and compare what the application serves now in a test:
+
+<Languages>
+<Tab value="Java">
 
 ```java title="OpenApiCompatibilityTest.java"
 @Test
@@ -114,7 +262,27 @@ void noBreakingChanges() throws Exception {
 }
 ```
 
-`breakingChanges(old, new)` lists each change as one sentence, such as `GET /work-orders: new required query parameter 'site'.` Breaking: a removed path, operation or 2xx response; a media type a 2xx response returned or a request accepted, removed; a property removed from a 2xx response; a new required parameter, body or request property; a request type that narrows; an enum value a request no longer accepts. Adding anything optional is not breaking, nor is renaming a path parameter. `oneOf`, `anyOf`, response headers and external `$ref`s are not compared.
+</Tab>
+<Tab value="Node">
+
+```ts title="openapi.test.ts"
+test('no breaking changes', () => {
+  EgradxOpenApiDiff.assertNoBreakingChanges(readFileSync('openapi/v1.yaml', 'utf8'), served);   // YAML or JSON
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="test_openapi.py"
+def test_no_breaking_changes():
+    EgradxOpenApiDiff.assert_no_breaking_changes(Path("openapi/v1.yaml").read_text(), json.dumps(app.openapi()))
+```
+
+</Tab>
+</Languages>
+
+`breakingChanges(old, new)` (Python `breaking_changes`) lists each change as one sentence, such as `GET /work-orders: new required query parameter 'site'.` Breaking: a removed path, operation or 2xx response; a media type a 2xx response returned or a request accepted, removed; a property removed from a 2xx response; a new required parameter, body or request property; a request type that narrows; an enum value a request no longer accepts. Adding anything optional is not breaking, nor is renaming a path parameter. `oneOf`, `anyOf`, response headers and external `$ref`s are not compared.
 
 ## Configuration
 
@@ -125,11 +293,23 @@ void noBreakingChanges() throws Exception {
 | `pagination.max-limit` | `200` | the largest `limit`; more is a 400 |
 | `etags.versioned-bodies` | `true` | `EgradxVersioned` bodies of a GET get their ETag and 304 |
 
+Node passes them to `createApi({ defaultLimit, maxLimit, versionedBodies })`, Python to `EgradxApi(default_limit=, max_limit=, versioned_bodies=)`; the same check (`Need 1 <= default-limit <= max-limit`) applies. Neither reads an environment variable.
+
+## Differences between languages
+
+- **How it is wired.** Java's annotations and argument become Express middleware in Node (`api.middleware()`, `ifMatchRequired()`, `deprecated({...})`, `api.page(req)`) and FastAPI dependencies in Python (`Depends(api.page_request)`, `Depends(if_match_required)`, `Depends(deprecated(...))`, plus `api.install(app)`).
+- **Marking a versioned body.** Java looks for `EgradxVersioned`; Node and Python need an explicit `versioned(body)`, so a body that merely has a `version` field never gets an ETag by accident. In Python `versioned` returns a response, so the route's `response_model` filtering is skipped.
+- **Python deprecation headers** on a route that returns its own `Response` need `api.install(app)`; without it they are only added to plain returned bodies.
+- **The page in Python** is a Pydantic model, `EgradxPage[T]`, serialised with `nextCursor`, so FastAPI documents it.
+- **Cursor values.** Node gives a `number` for safe integers and a `bigint` beyond (`getLong` always a `bigint`); Python gives `int`. `getInstant` / `get_instant` give Java's instant text, ready for a `timestamptz` cast; Python's `get_datetime` gives an aware `datetime`.
+- **Python enums** go into a cursor by name, as Java's `Enum.name()`, even when their value differs; a float is refused.
+- **Small gaps:** `getUuid` / `get_uuid` don't accept Java's oddest `UUID.fromString` inputs (signs, overlong groups). In Node, a float enum value written `1.0` in an OpenAPI document prints as `1` in the diff's sentence. Python ignores explicit YAML tags on plain scalars and reads YAML 1.1 forms (`1_000`) as text.
+
 ## Guarantees and limits
 
 - **Same bytes in every language:** the cursor encoding, the ETag comparison and the diff's sentences are pinned by `contracts/test-vectors/api-pagination.json`, `api-http.json` and `api-openapi-diff.json`.
 - **One page limit per application;** per-endpoint limits are not built.
-- **Not yet:** Node and Python; response enum changes are not reported.
+- **Not yet:** response enum changes are not reported.
 
 ## See also
 

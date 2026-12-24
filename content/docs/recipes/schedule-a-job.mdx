@@ -1,13 +1,16 @@
 ---
 title: Schedule a job
-description: Java. A nightly job that runs on one replica of many, with its own time zone, a rule for missed runs, a record of every run, and a button that runs it now.
+description: Java, Node and Python. A nightly job that runs on one replica of many, with its own time zone, a rule for missed runs, a record of every run, and a button that runs it now.
 ---
 
 <Parity id="core.scheduler" />
 
-`@Scheduled` runs on every replica, so three replicas send three nightly reports. [egradx-scheduler](/docs/guides/scheduler) runs each job on one replica at a time. It is in the repository (added 2026-12-22) and arrives with the next republish.
+`@Scheduled` runs on every replica, so three replicas send three nightly reports. [egradx-scheduler](/docs/guides/scheduler) runs each job on one replica at a time. Java's module was added 2026-12-22, the Node and Python packages 2026-12-24; all are in the repository and arrive with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -22,7 +25,49 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-scheduler
+```
+
+```ts title="server.ts"
+import { createScheduler, migrateScheduler, schedulerAuthorityContributor } from '@babulvaibhav/egradx-scheduler';
+import { schedulerRoutes } from '@babulvaibhav/egradx-scheduler/express';
+
+await migrateScheduler(databaseUrl);
+egradx.auth.contribute(schedulerAuthorityContributor);
+const scheduler = createScheduler({ prisma, jobs: [dailySummary] });
+api.use(schedulerRoutes(scheduler.scheduler));
+await scheduler.start();                     // on shutdown: await scheduler.stop()
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-scheduler[fastapi]"
+```
+
+```python title="main.py"
+from egradx.scheduler import create_scheduler, migrate_scheduler, scheduler_authority_contributor
+from egradx.scheduler.fastapi import scheduler_routes
+
+await migrate_scheduler(database_url)
+auth.contribute(scheduler_authority_contributor())
+scheduler = create_scheduler(engine, jobs=[daily_summary])
+app.include_router(scheduler_routes(scheduler.scheduler))
+# in the lifespan: await scheduler.start(), and await scheduler.stop() on shutdown
+```
+
+</Tab>
+</Languages>
+
 ## 2. Write the job
+
+<Languages>
+<Tab value="Java">
 
 ```java title="ReportJobs.java"
 @Component
@@ -45,14 +90,51 @@ class ReportJobs {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="report-jobs.ts"
+export const dailySummary = {
+  name: 'reports.daily-summary', cron: '0 0 7 * * *', zone: 'Asia/Kolkata', missed: 'SKIP', lease: 'PT15M',
+  work: async (ctx: EgradxJobContext) => {
+    for (const report of await reports.due()) {
+      if (ctx.isCancelled()) return;
+      await reports.send(report);
+      await ctx.heartbeat();
+    }
+  },
+} satisfies JobOptions;
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="report_jobs.py"
+async def send_daily_summary(ctx: EgradxJobContext) -> None:
+    for report in await reports.due():
+        if ctx.is_cancelled():
+            return
+        await reports.send(report)
+        await ctx.heartbeat()
+
+daily_summary = define_job("reports.daily-summary", send_daily_summary, cron="0 0 7 * * *",
+                           zone="Asia/Kolkata", missed="SKIP", lease="PT15M")
+```
+
+</Tab>
+</Languages>
+
 - **The cron has six fields, seconds first:** `0 0 7 * * *` is 07:00:00 every day, read in `Asia/Kolkata`.
-- **`missed = SKIP`:** a summary missed while every replica was down isn't sent late. Leave the default `ONCE` for work that must catch up, such as billing.
-- **The lease** must outlast any pause in the work. `heartbeat()` renews it in a long loop; `isCancelled()` turns true when another replica took the job or the application is stopping.
+- **Missed `SKIP`:** a summary missed while every replica was down isn't sent late. Leave the default `ONCE` for work that must catch up, such as billing.
+- **The lease** must outlast any pause in the work. `heartbeat()` renews it in a long loop; `isCancelled()` (Python `is_cancelled()`) turns true when another replica took the job or the application is stopping.
 - **The name** is unique across the deployment and never changes: it is the key of the job's row and its history.
 
-For a fixed delay instead of a cron, write `every = "PT5M"`: five minutes after the previous run ended.
+For a fixed delay instead of a cron, write `every = "PT5M"` (Node `every: 'PT5M'`, Python `every="PT5M"`): five minutes after the previous run ended.
 
 ## 3. Change it without a release
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -62,7 +144,25 @@ egradx:
         cron: "0 30 6 * * MON-FRI"
 ```
 
-The new schedule counts from the next start-up. `enabled: false` keeps the job registered but never runs it on that deployment.
+</Tab>
+<Tab value="Node">
+
+```ts
+createScheduler({ prisma, jobs: [dailySummary], jobSettings: { 'reports.daily-summary': { cron: '0 30 6 * * MON-FRI' } } });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+create_scheduler(engine, jobs=[daily_summary],
+                 job_settings={"reports.daily-summary": JobSettings(cron="0 30 6 * * MON-FRI")})
+```
+
+</Tab>
+</Languages>
+
+The new schedule counts from the next start-up. `enabled: false` (Python `JobSettings(enabled=False)`) keeps the job registered but never runs it on that deployment. In Node and Python, read the value from your own environment variable to change it without a code change.
 
 ## 4. Run it now, pause it, read its runs
 
@@ -75,6 +175,6 @@ A trigger runs the job on the next poll of whichever replica takes it, within 5 
 
 ## Rules
 
-- On an application with more than one replica, never schedule with a bare `@Scheduled`.
+- On an application with more than one replica, never schedule with a bare `@Scheduled`, `setInterval` or asyncio loop.
 - Make the job safe to run twice: a replica that stops mid-run leaves the run `ABANDONED`, and the next run starts again.
-- For one run per organization, add `perOrg = true`: see [run a job for every organization](/docs/recipes/run-a-job-for-every-organization).
+- For one run per organization, add `perOrg = true` (Node `perOrg: true`, Python `per_org=True`): see [run a job for every organization](/docs/recipes/run-a-job-for-every-organization).

@@ -58,12 +58,25 @@ Packages of their own that this project doesn't use yet, each added beside `@bab
 
 | Package | What it does | The developer portal's page |
 |---|---|---|
-| `@babulvaibhav/egradx-assistant` | The in-app assistant. | `/docs/guides/assistant` |
+| `@babulvaibhav/egradx-approvals` | Approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit, on PostgreSQL. | `/docs/guides/approvals` |
+| `@babulvaibhav/egradx-assistant-knowledge` | Knowledge (RAG) for the assistant. | `/docs/guides/assistant-knowledge` |
+| `@babulvaibhav/egradx-assistant-mcp` | An MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials. | `/docs/guides/assistant-mcp` |
+| `@babulvaibhav/egradx-connectors` | The kit for integrations with external systems. | `/docs/guides/connectors` |
 | `@babulvaibhav/egradx-file-storage` | Files an application's users upload. | `/docs/guides/files` |
 | `@babulvaibhav/egradx-grpc` | Serving gRPC as REST is served. | `/docs/guides/grpc` |
+| `@babulvaibhav/egradx-i18n` | Translated messages from JSON bundles with ICU message syntax, a person's language from their profile, organisation and Accept-Language, right-to-left flags, client bundles for i18next and a translation report. | `/docs/guides/i18n` |
+| `@babulvaibhav/egradx-import` | Bulk import of CSV and Excel files. | `/docs/guides/importing-records` |
 | `@babulvaibhav/egradx-licensing` | This deployment's licence. | `/docs/guides/licensing` |
+| `@babulvaibhav/egradx-mqtt` | MQTT for devices. | `/docs/guides/mqtt` |
 | `@babulvaibhav/egradx-probe-service` | The hub side of the probe gateway. | `/docs/guides/probes` |
-| `@babulvaibhav/egradx-redis` | Several instances of an application acting as one, through Redis. | `/docs/recipes/two-instances` |
+| `@babulvaibhav/egradx-ratelimit` | Rate limits and quotas. | `/docs/guides/rate-limits` |
+| `@babulvaibhav/egradx-realtime` | Live events to browsers over server-sent events, with topics, per-topic authorisation, Last-Event-ID resume and fan-out across replicas (in process, Redis or PostgreSQL). | `/docs/guides/realtime` |
+| `@babulvaibhav/egradx-render` | Documents for apps. | `/docs/guides/render` |
+| `@babulvaibhav/egradx-retention` | Data retention. | `/docs/guides/data-retention` |
+| `@babulvaibhav/egradx-scim` | A SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth, groups mapped to roles. | `/docs/guides/scim` |
+| `@babulvaibhav/egradx-search` | One search API over PostgreSQL full text. | `/docs/guides/search` |
+| `@babulvaibhav/egradx-tenancy-test` | The test kit for egradx-tenancy. | `/docs/guides/testing` |
+| `@babulvaibhav/egradx-timeseries` | Time-series storage on PostgreSQL or TimescaleDB. | `/docs/guides/timeseries` |
 
 ## Docker image
 

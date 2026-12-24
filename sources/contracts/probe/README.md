@@ -77,6 +77,20 @@ each SDK must produce the same envelope byte for byte, and must open it.
 A session ends after the cluster's offline window plus a margin without a connection, or when an administrator ends
 it.
 
+### Access tokens
+
+`sign_in_result.access_token` is what the probe sends as `authorization: Bearer` on `Connect` and every later call,
+until it signs in again. The probe treats it as opaque. The hub issues one of two kinds:
+
+- **With egradx-auth in the process** (the usual case): an egradx-auth token for the probe, checked as any caller's.
+- **Without egradx-auth** (a platform service running as its own process, `docs/probe/client-mode.md`; Java since
+  2026-12-24, chosen by the classpath): a hub token `egpt.<payload>.<signature>`, both base64url without padding.
+  The payload is the UTF-8 text `<probe id>.<organization id>.<session id>.<expiry, epoch seconds>`; the signature is
+  the hub's Ed25519 key over `egradx-probe-token/1`, a newline, then the payload. It is good while the signature
+  checks, it has not expired (`egradx.probe.tokens.access-token-lifetime`, 60 minutes) and its session is still the
+  probe's live one, so ending the session or disabling the probe ends it at once. Anything else, on any gRPC call of
+  the hub, is `UNAUTHENTICATED` with `SESSION_EXPIRED`.
+
 ## Stopping and enrolling again
 
 docs/probe/stop-and-reenrol-design.md has the whole design; what every hub and probe must do:
@@ -447,7 +461,9 @@ pinned here:
   operating system, addresses, listening ports and established connections. Secrets masked on the probe.
 - **`netflow-syslog.schema.json`**, `egradx-netflow-syslog/1`: the NetFlow and syslog pack's
   (`egradx.netflow-syslog`) `netflowSyslog.drain()`. Parsed syslog messages, flow summaries per minute, counters for
-  everything received and dropped, and each listener's state.
+  everything received and dropped, and each listener's state (`setBy`: `app` once the probe holds the app's plan of
+  listening ports, whose names are `syslog-udp`, `syslog-tcp`, `syslog-tls`, `netflow` and `ipfix`; `pack-settings`
+  with a hub that sends no plan).
 - **`firewall-rules.schema.json`**, `egradx-firewall-rules/1`: the firewall pack's (`egradx.firewall`)
   `firewall.read()`. One device's rules in the normalised model (objects expanded), a SHA-256 of them, the device's
   change log, and the changes since the previous read.
@@ -489,9 +505,15 @@ pinned here:
   `sentWhileOffline`, `linkDownSince` and one outcome per channel, handed over once. Also the rules firing, the link,
   and counters for everything dropped or suppressed.
 
-Their capabilities, `bacnet`, `modbus`, `lorawan`, `video-edge` and `fallback-alerting`, are not yet in
-`capabilities.json` (names outside it are allowed); adding them, with the packs' entries, is an owner decision
-(docs/probe/packs-p3-decisions.md).
+Their capabilities, `bacnet`, `modbus`, `lorawan`, `video-edge` and `fallback-alerting`, and the five packs are in
+`capabilities.json` (2026-12-23; docs/probe/packs-p3-decisions.md, item 9).
+
+Writing is a capability of its own (2026-12-24): `bacnet.write` and `modbus.write` ("write to ..."), provided by the
+same packs, are what their `write-command` scripts need, beside `bacnet` and `modbus`, which now mean reading. A
+script or an app that declares only `bacnet` or `modbus` is not taken to need, or be allowed, writes. The P2 packs'
+capabilities, `discovery` (`egradx.discovery`), `netflow` and `syslog` (`egradx.netflow-syslog`) and `firewall`
+(`egradx.firewall`), and the three packs are in `capabilities.json` too (docs/sdk-build/decisions-egradx-probe-service.md,
+"ione follow-ups (2026-12-24)").
 
 ## Listener ports and relay mode
 

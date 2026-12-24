@@ -15,7 +15,18 @@
     { "name": "python", "words": "run Python scripts", "packs": ["egradx.python"] },
     { "name": "itsm.inventory", "words": "read this machine's hardware and software", "packs": ["egradx.itsm"] },
     { "name": "itsm.discovery", "words": "discover devices on the network", "packs": ["egradx.itsm"] },
-    { "name": "itsm.checks", "words": "run service checks", "packs": ["egradx.itsm"] }
+    { "name": "itsm.checks", "words": "run service checks", "packs": ["egradx.itsm"] },
+    { "name": "bacnet", "words": "read BACnet building systems", "packs": ["egradx.bacnet"] },
+    { "name": "bacnet.write", "words": "write to BACnet building systems", "packs": ["egradx.bacnet"] },
+    { "name": "modbus", "words": "read Modbus devices", "packs": ["egradx.modbus"] },
+    { "name": "modbus.write", "words": "write to Modbus devices", "packs": ["egradx.modbus"] },
+    { "name": "lorawan", "words": "receive LoRaWAN sensor data", "packs": ["egradx.lorawan"] },
+    { "name": "video-edge", "words": "watch ONVIF cameras and keep their evidence", "packs": ["egradx.video-edge"] },
+    { "name": "fallback-alerting", "words": "send alerts while the app can't be reached", "packs": ["egradx.fallback-alerting"] },
+    { "name": "discovery", "words": "find servers and devices on the network", "packs": ["egradx.discovery"] },
+    { "name": "netflow", "words": "receive NetFlow and IPFIX", "packs": ["egradx.netflow-syslog"] },
+    { "name": "syslog", "words": "receive syslog", "packs": ["egradx.netflow-syslog"] },
+    { "name": "firewall", "words": "read firewall rules", "packs": ["egradx.firewall"] }
   ],
   "packs": [
     { "id": "egradx.ssh", "name": "SSH", "scriptPackages": ["com.egradx.probe.helpers.ssh."] },
@@ -25,7 +36,15 @@
     { "id": "egradx.desktop", "name": "Desktop automation", "scriptPackages": ["com.egradx.probe.helpers.robotics."] },
     { "id": "egradx.extension-servers", "name": "Extension servers", "scriptPackages": ["com.egradx.probe.helpers.ext."] },
     { "id": "egradx.python", "name": "Python scripts", "scriptPackages": [] },
-    { "id": "egradx.itsm", "name": "IT service management", "scriptPackages": [] }
+    { "id": "egradx.itsm", "name": "IT service management", "scriptPackages": [] },
+    { "id": "egradx.bacnet", "name": "BACnet", "scriptPackages": ["com.egradx.probe.helpers.bacnet."] },
+    { "id": "egradx.modbus", "name": "Modbus", "scriptPackages": ["com.egradx.probe.helpers.modbus."] },
+    { "id": "egradx.lorawan", "name": "LoRaWAN", "scriptPackages": ["com.egradx.probe.helpers.lorawan."] },
+    { "id": "egradx.video-edge", "name": "Video edge", "scriptPackages": ["com.egradx.probe.helpers.videoedge."] },
+    { "id": "egradx.fallback-alerting", "name": "Fallback alerting", "scriptPackages": ["com.egradx.probe.helpers.fallbackalerting."] },
+    { "id": "egradx.discovery", "name": "Network discovery", "scriptPackages": ["com.egradx.probe.helpers.discovery."] },
+    { "id": "egradx.netflow-syslog", "name": "NetFlow and syslog", "scriptPackages": ["com.egradx.probe.helpers.netflowsyslog."] },
+    { "id": "egradx.firewall", "name": "Firewall rules", "scriptPackages": ["com.egradx.probe.helpers.firewall."] }
   ],
   "access": [
     { "id": "network.ssh", "words": "Connects to other machines over SSH" },

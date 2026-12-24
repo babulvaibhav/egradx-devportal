@@ -44,6 +44,12 @@ tool. The Anthropic provider uses the official `@anthropic-ai/sdk` (an optional 
 `egradx.assistant.*` in camelCase, with durations in milliseconds. `costUnit` (Java's `cost-unit`) only says what a cost
 unit is worth, for the screens: `GET .../settings` and `GET /models` carry it as `costUnit` (null without a currency).
 
+Knowledge (RAG) and the MCP server for outside agents are separate packages, as in Java:
+`@babulvaibhav/egradx-assistant-knowledge` gives turns a retriever (`turns.useRetriever`, or `retriever` here; citations go
+out as `citation` events, the text goes to the model as a `<knowledge>` data block) and
+`@babulvaibhav/egradx-assistant-mcp` serves `turns.visibleReads` and `turns.callTool`. This package ships migrations V1
+and V4 (`mcp_enabled`), applied out of order with the knowledge package's V2, V3 and V5 into the one history.
+
 `npm test` checks every `contracts/test-vectors/assistant-*.json` case with this package's own code, the providers
 (the Anthropic adapter against a recorded exchange served locally), tools from Express routes, and one flow against a
 real PostgreSQL (`EGRADX_TEST_PG_*`, database `egradx_assistant_node_ap2`).
@@ -482,15 +488,16 @@ new EgradxAssistantSetup(
 
 | Parameter | Type |
 | ------ | ------ |
-| `options` | \{ `app`: \{ `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} |
-| `options.app` | \{ `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} |
+| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} |
+| `options.app` | \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} |
+| `options.app.helpDir` | `string` \| `null` |
 | `options.app.links` | \{ \[`key`: `string`\]: `string`; \} |
 | `options.app.name` | `string` \| `null` |
 | `options.app.purpose` | `string` \| `null` |
 | `options.appKey` | \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \} |
 | `options.appKey.models` | `string`[] |
 | `options.appKey.monthlyBudget` | `number` \| `null` |
-| `options.appKey.organizationBudget` | `number` \| `null` |
+| `options.appKey.organizationBudget?` | `number` \| `null` |
 | `options.appKey.organizations?` | \{ \[`key`: `string`\]: `object`; \} |
 | `options.callMarker?` | \{ `secret`: `string` \| `null`; \} |
 | `options.callMarker.secret?` | `string` \| `null` |
@@ -505,10 +512,11 @@ new EgradxAssistantSetup(
 | `options.keys?` | \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \} |
 | `options.keys.cacheTtl?` | `number` |
 | `options.keys.encryption?` | `string` \| `null` |
-| `options.limits?` | \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \} |
+| `options.limits?` | \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \} |
 | `options.limits.actionExpiry?` | `number` |
 | `options.limits.resultMaxBytes?` | `number` |
 | `options.limits.resultMaxRows?` | `number` |
+| `options.limits.retrievedChunks?` | `number` |
 | `options.limits.turnMaxOutputTokens?` | `number` |
 | `options.limits.turnMaxToolCalls?` | `number` |
 | `options.limits.turnTimeout?` | `number` |
@@ -566,6 +574,7 @@ new EgradxAssistantSetup(
 | ------ | ------ | ------ |
 | <a id="property-options"></a> `options` | `readonly` | `object` |
 | `options.app` | `public` | `object` |
+| `options.app.helpDir` | `public` | `string` \| `null` |
 | `options.app.links` | `public` | `object` |
 | `options.app.name` | `public` | `string` \| `null` |
 | `options.app.purpose` | `public` | `string` \| `null` |
@@ -591,6 +600,7 @@ new EgradxAssistantSetup(
 | `options.limits.actionExpiry` | `public` | `number` |
 | `options.limits.resultMaxBytes` | `public` | `number` |
 | `options.limits.resultMaxRows` | `public` | `number` |
+| `options.limits.retrievedChunks` | `public` | `number` |
 | `options.limits.turnMaxOutputTokens` | `public` | `number` |
 | `options.limits.turnMaxToolCalls` | `public` | `number` |
 | `options.limits.turnTimeout` | `public` | `number` |
@@ -718,6 +728,28 @@ credentials(organizationId, r): Promise<ProviderCredentials>;
 ###### Returns
 
 `Promise`\<[`ProviderCredentials`](#providercredentials)\>
+
+##### credentialsFor()
+
+```ts
+credentialsFor(organizationId, provider): Promise<ProviderCredentials | undefined>;
+```
+
+The key and address for a provider's calls outside a turn (egradx-assistant-knowledge's embeddings): the
+organization's own active key for that provider, else the application's; Ollama needs none, only its endpoint.
+undefined: there is none, so the caller goes without (full text only). `organizationId` null: app-wide text, the
+application's key. As Java's EgradxAssistantSetup.credentialsFor.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `organizationId` | `string` \| `null` |
+| `provider` | `string` |
+
+###### Returns
+
+`Promise`\<[`ProviderCredentials`](#providercredentials) \| `undefined`\>
 
 ##### deleteKey()
 
@@ -1534,87 +1566,91 @@ new EgradxAssistantTurns(
    audit, 
    marker, 
    log, 
-   now
+   now, 
+   retriever?
 ): EgradxAssistantTurns;
 ```
 
 ###### Parameters
 
-| Parameter | Type |
-| ------ | ------ |
-| `options` | \{ `app`: \{ `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} |
-| `options.app` | \{ `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} |
-| `options.app.links` | \{ \[`key`: `string`\]: `string`; \} |
-| `options.app.name` | `string` \| `null` |
-| `options.app.purpose` | `string` \| `null` |
-| `options.appKey` | \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \} |
-| `options.appKey.models` | `string`[] |
-| `options.appKey.monthlyBudget` | `number` \| `null` |
-| `options.appKey.organizationBudget` | `number` \| `null` |
-| `options.appKey.organizations` | \{ \[`key`: `string`\]: `object`; \} |
-| `options.callMarker` | \{ `secret`: `string` \| `null`; \} |
-| `options.callMarker.secret` | `string` \| `null` |
-| `options.costUnit` | \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \} |
-| `options.costUnit.currency` | `string` \| `null` |
-| `options.costUnit.perCurrencyUnit` | `number` |
-| `options.effort` | \{ `chat`: `string`; `light`: `string`; \} |
-| `options.effort.chat` | `string` |
-| `options.effort.light` | `string` |
-| `options.enabled` | `boolean` |
-| `options.keepAlive` | `number` |
-| `options.keys` | \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \} |
-| `options.keys.cacheTtl` | `number` |
-| `options.keys.encryption` | `string` \| `null` |
-| `options.limits` | \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \} |
-| `options.limits.actionExpiry` | `number` |
-| `options.limits.resultMaxBytes` | `number` |
-| `options.limits.resultMaxRows` | `number` |
-| `options.limits.turnMaxOutputTokens` | `number` |
-| `options.limits.turnMaxToolCalls` | `number` |
-| `options.limits.turnTimeout` | `number` |
-| `options.limits.userConcurrentTurns` | `number` |
-| `options.limits.userMessagesPerMinute` | `number` |
-| `options.loopback` | \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \} |
-| `options.loopback.baseUrl` | `string` \| `null` |
-| `options.loopback.timeout` | `number` |
-| `options.model` | \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \} |
-| `options.model.chat` | `string` \| `null` |
-| `options.model.light` | `string` \| `null` |
-| `options.model.provider` | `string` \| `null` |
-| `options.openapi` | `string` \| `null` |
-| `options.prices` | \{ \[`key`: `string`\]: `object`; \} |
-| `options.providerOf` | (`id`) => `object` |
-| `options.providers` | \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \} |
-| `options.providers.anthropic` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.anthropic.apiKey` | `string` \| `null` |
-| `options.providers.anthropic.endpoint` | `string` \| `null` |
-| `options.providers.azure-openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.azure-openai.apiKey` | `string` \| `null` |
-| `options.providers.azure-openai.endpoint` | `string` \| `null` |
-| `options.providers.enabled` | readonly `string`[] |
-| `options.providers.ollama` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.ollama.apiKey` | `string` \| `null` |
-| `options.providers.ollama.endpoint` | `string` \| `null` |
-| `options.providers.openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} |
-| `options.providers.openai.apiKey` | `string` \| `null` |
-| `options.providers.openai.endpoint` | `string` \| `null` |
-| `options.retentionDays` | `number` |
-| `options.testing` | \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \} |
-| `options.testing.scripted` | \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \} |
-| `options.testing.scripted.enabled` | `boolean` |
-| `options.testing.scripted.providers` | `string`[] |
-| `options.testing.scripted.script` | `string` \| `null` |
-| `options.tools` | \{ `deny`: `string`[]; `expose`: `string`; \} |
-| `options.tools.deny` | `string`[] |
-| `options.tools.expose` | `string` |
-| `setup` | [`EgradxAssistantSetup`](#egradxassistantsetup) |
-| `store` | [`EgradxAssistantStore`](#egradxassistantstore) |
-| `catalogSource` | [`EgradxToolCatalogSource`](#egradxtoolcatalogsource) |
-| `loopback` | `Pick`\<[`EgradxLoopback`](#egradxloopback), `"send"` \| `"get"`\> |
-| `audit` | [`AuditSink`](#auditsink) |
-| `marker` | [`EgradxCallMarker`](#egradxcallmarker) |
-| `log` | [`AssistantLog`](#assistantlog) |
-| `now` | () => `Date` |
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `options` | \{ `app`: \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \}; `appKey`: \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \}; `callMarker`: \{ `secret`: `string` \| `null`; \}; `costUnit`: \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \}; `effort`: \{ `chat`: `string`; `light`: `string`; \}; `enabled`: `boolean`; `keepAlive`: `number`; `keys`: \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \}; `limits`: \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \}; `loopback`: \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \}; `model`: \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \}; `openapi`: `string` \| `null`; `prices`: \{ \[`key`: `string`\]: `object`; \}; `providerOf`: (`id`) => `object`; `providers`: \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \}; `retentionDays`: `number`; `testing`: \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \}; `tools`: \{ `deny`: `string`[]; `expose`: `string`; \}; \} | `undefined` |
+| `options.app` | \{ `helpDir`: `string` \| `null`; `links`: \{ \[`key`: `string`\]: `string`; \}; `name`: `string` \| `null`; `purpose`: `string` \| `null`; \} | `...` |
+| `options.app.helpDir` | `string` \| `null` | `...` |
+| `options.app.links` | \{ \[`key`: `string`\]: `string`; \} | `...` |
+| `options.app.name` | `string` \| `null` | `...` |
+| `options.app.purpose` | `string` \| `null` | `...` |
+| `options.appKey` | \{ `models`: `string`[]; `monthlyBudget`: `number` \| `null`; `organizationBudget`: `number` \| `null`; `organizations`: \{ \[`key`: `string`\]: `object`; \}; \} | `...` |
+| `options.appKey.models` | `string`[] | `...` |
+| `options.appKey.monthlyBudget` | `number` \| `null` | `...` |
+| `options.appKey.organizationBudget` | `number` \| `null` | `...` |
+| `options.appKey.organizations` | \{ \[`key`: `string`\]: `object`; \} | `...` |
+| `options.callMarker` | \{ `secret`: `string` \| `null`; \} | `...` |
+| `options.callMarker.secret` | `string` \| `null` | `...` |
+| `options.costUnit` | \{ `currency`: `string` \| `null`; `perCurrencyUnit`: `number`; \} | `...` |
+| `options.costUnit.currency` | `string` \| `null` | `...` |
+| `options.costUnit.perCurrencyUnit` | `number` | `...` |
+| `options.effort` | \{ `chat`: `string`; `light`: `string`; \} | `...` |
+| `options.effort.chat` | `string` | `...` |
+| `options.effort.light` | `string` | `...` |
+| `options.enabled` | `boolean` | `...` |
+| `options.keepAlive` | `number` | `...` |
+| `options.keys` | \{ `cacheTtl`: `number`; `encryption`: `string` \| `null`; \} | `...` |
+| `options.keys.cacheTtl` | `number` | `...` |
+| `options.keys.encryption` | `string` \| `null` | `...` |
+| `options.limits` | \{ `actionExpiry`: `number`; `resultMaxBytes`: `number`; `resultMaxRows`: `number`; `retrievedChunks`: `number`; `turnMaxOutputTokens`: `number`; `turnMaxToolCalls`: `number`; `turnTimeout`: `number`; `userConcurrentTurns`: `number`; `userMessagesPerMinute`: `number`; \} | `...` |
+| `options.limits.actionExpiry` | `number` | `...` |
+| `options.limits.resultMaxBytes` | `number` | `...` |
+| `options.limits.resultMaxRows` | `number` | `...` |
+| `options.limits.retrievedChunks` | `number` | `...` |
+| `options.limits.turnMaxOutputTokens` | `number` | `...` |
+| `options.limits.turnMaxToolCalls` | `number` | `...` |
+| `options.limits.turnTimeout` | `number` | `...` |
+| `options.limits.userConcurrentTurns` | `number` | `...` |
+| `options.limits.userMessagesPerMinute` | `number` | `...` |
+| `options.loopback` | \{ `baseUrl`: `string` \| `null`; `timeout`: `number`; \} | `...` |
+| `options.loopback.baseUrl` | `string` \| `null` | `...` |
+| `options.loopback.timeout` | `number` | `...` |
+| `options.model` | \{ `chat`: `string` \| `null`; `light`: `string` \| `null`; `provider`: `string` \| `null`; \} | `...` |
+| `options.model.chat` | `string` \| `null` | `...` |
+| `options.model.light` | `string` \| `null` | `...` |
+| `options.model.provider` | `string` \| `null` | `...` |
+| `options.openapi` | `string` \| `null` | `...` |
+| `options.prices` | \{ \[`key`: `string`\]: `object`; \} | `...` |
+| `options.providerOf` | (`id`) => `object` | `...` |
+| `options.providers` | \{ `anthropic`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `azure-openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `enabled`: readonly `string`[]; `ollama`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; `openai`: \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \}; \} | `undefined` |
+| `options.providers.anthropic` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
+| `options.providers.anthropic.apiKey` | `string` \| `null` | `...` |
+| `options.providers.anthropic.endpoint` | `string` \| `null` | `...` |
+| `options.providers.azure-openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
+| `options.providers.azure-openai.apiKey` | `string` \| `null` | `...` |
+| `options.providers.azure-openai.endpoint` | `string` \| `null` | `...` |
+| `options.providers.enabled` | readonly `string`[] | `...` |
+| `options.providers.ollama` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
+| `options.providers.ollama.apiKey` | `string` \| `null` | `...` |
+| `options.providers.ollama.endpoint` | `string` \| `null` | `...` |
+| `options.providers.openai` | \{ `apiKey`: `string` \| `null`; `endpoint`: `string` \| `null`; \} | `...` |
+| `options.providers.openai.apiKey` | `string` \| `null` | `...` |
+| `options.providers.openai.endpoint` | `string` \| `null` | `...` |
+| `options.retentionDays` | `number` | `...` |
+| `options.testing` | \{ `scripted`: \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \}; \} | `...` |
+| `options.testing.scripted` | \{ `enabled`: `boolean`; `providers`: `string`[]; `script`: `string` \| `null`; \} | `...` |
+| `options.testing.scripted.enabled` | `boolean` | `...` |
+| `options.testing.scripted.providers` | `string`[] | `...` |
+| `options.testing.scripted.script` | `string` \| `null` | `...` |
+| `options.tools` | \{ `deny`: `string`[]; `expose`: `string`; \} | `...` |
+| `options.tools.deny` | `string`[] | `...` |
+| `options.tools.expose` | `string` | `...` |
+| `setup` | [`EgradxAssistantSetup`](#egradxassistantsetup) | `undefined` |
+| `store` | [`EgradxAssistantStore`](#egradxassistantstore) | `undefined` |
+| `catalogSource` | [`EgradxToolCatalogSource`](#egradxtoolcatalogsource) | `undefined` |
+| `loopback` | `Pick`\<[`EgradxLoopback`](#egradxloopback), `"send"` \| `"get"`\> | `undefined` |
+| `audit` | [`AuditSink`](#auditsink) | `undefined` |
+| `marker` | [`EgradxCallMarker`](#egradxcallmarker) | `undefined` |
+| `log` | [`AssistantLog`](#assistantlog) | `undefined` |
+| `now` | () => `Date` | `undefined` |
+| `retriever` | [`EgradxAssistantRetriever`](#egradxassistantretriever) \| `null` | `null` |
 
 ###### Returns
 
@@ -1635,6 +1671,37 @@ get keepAlive(): number;
 `number`
 
 #### Methods
+
+##### callTool()
+
+```ts
+callTool(
+   caller, 
+   name, 
+   input, 
+   viaRef, 
+   channel
+): Promise<ToolOutcome>;
+```
+
+Runs one read tool for an outside agent, with the rules of a turn: the tool must be one this caller sees now (live
+authorities, the organization's lists), its input is checked against the full schema, it runs by loopback as the
+caller (their own credentials, so the API's guards, record rules and audit apply), its result is trimmed and wrapped
+as data, and `assistant.tool.invoked` is recorded with `channel`. A confirm tool never runs here.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `caller` | [`AssistantCaller`](#assistantcaller) | - |
+| `name` | `string` | - |
+| `input` | `Record`\<`string`, `unknown`\> \| `null` | - |
+| `viaRef` | `string` \| `null` | the ref the call marker carries (X-Egradx-Via-Ref), so a person's call is audited via mcp; null for a service account (audited as itself, without a marker) |
+| `channel` | `string` | what the audit entry names as the way in, such as `mcp` |
+
+###### Returns
+
+`Promise`\<[`ToolOutcome`](#tooloutcome)\>
 
 ##### catalog()
 
@@ -1844,6 +1911,24 @@ Runs a prepared turn, writing its events. Never throws: a failure once started i
 
 `Promise`\<`void`\>
 
+##### useRetriever()
+
+```ts
+useRetriever(retriever): void;
+```
+
+Turns use this retrieval from now on (egradx-assistant-knowledge calls it); null: tools only.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `retriever` | [`EgradxAssistantRetriever`](#egradxassistantretriever) \| `null` |
+
+###### Returns
+
+`void`
+
 ##### visible()
 
 ```ts
@@ -1851,6 +1936,25 @@ visible(caller): Promise<EgradxTool[]>;
 ```
 
 The tools this caller sees now (README section 4), sorted by name.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `caller` | [`AssistantCaller`](#assistantcaller) |
+
+###### Returns
+
+`Promise`\<[`EgradxTool`](#egradxtool)[]\>
+
+##### visibleReads()
+
+```ts
+visibleReads(caller): Promise<EgradxTool[]>;
+```
+
+The tools an outside agent may list for this caller (egradx-assistant-mcp): `visible` without the confirm tools,
+which only the in-app panel offers, because only its server-built card can ask the person to confirm.
 
 ###### Parameters
 
@@ -2153,7 +2257,7 @@ send(
 | ------ | ------ | ------ |
 | `caller` | [`LoopbackCaller`](#loopbackcaller) | - |
 | `request` | `EgradxToolRequest` | - |
-| `conversationId` | `string` \| `null` | the conversation, for X-Egradx-Via-Ref; null for a plain call (no marker) |
+| `conversationId` | `string` \| `null` | the ref for X-Egradx-Via-Ref: a conversation, or an MCP call's `mcp:<id>` (then X-Egradx-Via is `mcp`); null for a plain call (no marker) |
 | `callId` | `string` \| `null` | - |
 | `nowSeconds` | `number` | - |
 
@@ -3330,6 +3434,7 @@ warn(message): void;
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-app"></a> `app?` | `object` | - |
+| `app.helpDir?` | `string` \| `null` | The application's help pages (Markdown files under this folder), indexed by egradx-assistant-knowledge. |
 | `app.links?` | `Record`\<`string`, `string`\> | The application's own route for a record type, `{id}` for its id: `{ order: '/orders/{id}' }`. Never an outside address. |
 | `app.name?` | `string` \| `null` | The application's name, for the model. |
 | `app.purpose?` | `string` \| `null` | One paragraph on what the application is for. |
@@ -3355,6 +3460,7 @@ warn(message): void;
 | `limits.actionExpiry?` | `number` | How long a proposed action may be confirmed, ms (default 600 000). |
 | `limits.resultMaxBytes?` | `number` | A tool result's size given to the model, in bytes of JSON (default 16 KiB). |
 | `limits.resultMaxRows?` | `number` | Rows of a list result given to the model (default 50). |
+| `limits.retrievedChunks?` | `number` | Knowledge chunks given to the model in one turn, with egradx-assistant-knowledge (default 6). |
 | `limits.turnMaxOutputTokens?` | `number` | Output tokens of one model step (default 4096). |
 | `limits.turnMaxToolCalls?` | `number` | Tool calls in one turn (default 8). |
 | `limits.turnTimeout?` | `number` | The most a turn waits for the model between events, and the provider's own request timeout, ms (default 5 minutes). |
@@ -3402,27 +3508,28 @@ warn(message): void;
 
 #### Properties
 
-| Property | Type |
-| ------ | ------ |
-| <a id="property-allowtools"></a> `allowTools` | `string`[] \| `null` |
-| <a id="property-appkeycap"></a> `appKeyCap` | `number` \| `null` |
-| <a id="property-chatmodel-1"></a> `chatModel` | `string` \| `null` |
-| <a id="property-denytools"></a> `denyTools` | `string`[] |
-| <a id="property-enabled-1"></a> `enabled` | `boolean` |
-| <a id="property-lightmodel-1"></a> `lightModel` | `string` \| `null` |
-| <a id="property-organizationid-4"></a> `organizationId` | `string` |
-| <a id="property-provider-3"></a> `provider` | `string` \| `null` |
-| <a id="property-retentiondays-1"></a> `retentionDays` | `number` |
-| <a id="property-retrievalenabled"></a> `retrievalEnabled` | `boolean` |
-| <a id="property-retrievalsources"></a> `retrievalSources` | `string`[] \| `null` |
-| <a id="property-turnmaxoutputtokens"></a> `turnMaxOutputTokens` | `number` \| `null` |
-| <a id="property-turnmaxtoolcalls"></a> `turnMaxToolCalls` | `number` \| `null` |
-| <a id="property-updatedat"></a> `updatedAt` | `string` \| `null` |
-| <a id="property-updatedby"></a> `updatedBy` | `string` \| `null` |
-| <a id="property-userconcurrentturns"></a> `userConcurrentTurns` | `number` \| `null` |
-| <a id="property-usermessagesperminute"></a> `userMessagesPerMinute` | `number` \| `null` |
-| <a id="property-version"></a> `version` | `number` |
-| <a id="property-writesallowed"></a> `writesAllowed` | `boolean` |
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-allowtools"></a> `allowTools` | `string`[] \| `null` | - |
+| <a id="property-appkeycap"></a> `appKeyCap` | `number` \| `null` | - |
+| <a id="property-chatmodel-1"></a> `chatModel` | `string` \| `null` | - |
+| <a id="property-denytools"></a> `denyTools` | `string`[] | - |
+| <a id="property-enabled-1"></a> `enabled` | `boolean` | - |
+| <a id="property-lightmodel-1"></a> `lightModel` | `string` \| `null` | - |
+| <a id="property-mcpenabled"></a> `mcpEnabled` | `boolean` | Outside agents may use the organization's tools through egradx-assistant-mcp (V4; off by default). |
+| <a id="property-organizationid-4"></a> `organizationId` | `string` | - |
+| <a id="property-provider-3"></a> `provider` | `string` \| `null` | - |
+| <a id="property-retentiondays-1"></a> `retentionDays` | `number` | - |
+| <a id="property-retrievalenabled"></a> `retrievalEnabled` | `boolean` | - |
+| <a id="property-retrievalsources"></a> `retrievalSources` | `string`[] \| `null` | - |
+| <a id="property-turnmaxoutputtokens"></a> `turnMaxOutputTokens` | `number` \| `null` | - |
+| <a id="property-turnmaxtoolcalls"></a> `turnMaxToolCalls` | `number` \| `null` | - |
+| <a id="property-updatedat"></a> `updatedAt` | `string` \| `null` | - |
+| <a id="property-updatedby"></a> `updatedBy` | `string` \| `null` | - |
+| <a id="property-userconcurrentturns"></a> `userConcurrentTurns` | `number` \| `null` | - |
+| <a id="property-usermessagesperminute"></a> `userMessagesPerMinute` | `number` \| `null` | - |
+| <a id="property-version"></a> `version` | `number` | - |
+| <a id="property-writesallowed"></a> `writesAllowed` | `boolean` | - |
 
 ***
 
@@ -3544,6 +3651,7 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | Property | Type | Description | Inherited from |
 | ------ | ------ | ------ | ------ |
 | <a id="property-app-1"></a> `app?` | `object` | - | [`AssistantOptions`](#assistantoptions).`app` |
+| `app.helpDir?` | `string` \| `null` | The application's help pages (Markdown files under this folder), indexed by egradx-assistant-knowledge. | - |
 | `app.links?` | `Record`\<`string`, `string`\> | The application's own route for a record type, `{id}` for its id: `{ order: '/orders/{id}' }`. Never an outside address. | - |
 | `app.name?` | `string` \| `null` | The application's name, for the model. | - |
 | `app.purpose?` | `string` \| `null` | One paragraph on what the application is for. | - |
@@ -3574,6 +3682,7 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | `limits.actionExpiry?` | `number` | How long a proposed action may be confirmed, ms (default 600 000). | - |
 | `limits.resultMaxBytes?` | `number` | A tool result's size given to the model, in bytes of JSON (default 16 KiB). | - |
 | `limits.resultMaxRows?` | `number` | Rows of a list result given to the model (default 50). | - |
+| `limits.retrievedChunks?` | `number` | Knowledge chunks given to the model in one turn, with egradx-assistant-knowledge (default 6). | - |
 | `limits.turnMaxOutputTokens?` | `number` | Output tokens of one model step (default 4096). | - |
 | `limits.turnMaxToolCalls?` | `number` | Tool calls in one turn (default 8). | - |
 | `limits.turnTimeout?` | `number` | The most a turn waits for the model between events, and the provider's own request timeout, ms (default 5 minutes). | - |
@@ -3587,7 +3696,7 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | `model.chat?` | `string` \| `null` | The application's chat model, optional. No model is ever chosen by default. | - |
 | `model.light?` | `string` \| `null` | For titles, suggestions and short summaries; the chat model when not set. | - |
 | `model.provider?` | `string` \| `null` | The application's own choice of provider, optional. | - |
-| <a id="property-modelproviders"></a> `modelProviders?` | [`ModelProvider`](#modelprovider)[] | Model providers beyond the built-in ones (Anthropic, and the scripted one when testing.scripted is on). | - |
+| <a id="property-modelproviders"></a> `modelProviders?` | [`ModelProvider`](#modelprovider)[] | The application's own model providers, alongside the built-in ones, as Java's EgradxModelProvider beans (contracts/assistant/README.md, "Providers"): between two of them a later one takes an id an earlier one had, and one with the id "anthropic" wins over the built-in Anthropic provider. The scripted one (testing.scripted) comes last. | - |
 | <a id="property-now"></a> `now?` | () => `Date` | - | - |
 | <a id="property-onbudgetnotice"></a> `onBudgetNotice?` | (`notice`) => `void` | Budget notices (80% and 100%), for the application to pass on to the organization's administrators. | - |
 | <a id="property-openapi-1"></a> `openapi?` | `string` \| `null` | The application's OpenAPI document (a JSON or YAML file) the tools' shapes are read from; not set: each assistantTool's `input`. | [`AssistantOptions`](#assistantoptions).`openapi` |
@@ -3601,6 +3710,7 @@ A budget notice after a turn, for the application to pass on (an in-app notice t
 | `providers.ollama?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
 | `providers.openai?` | [`AssistantProviderOptions`](#assistantprovideroptions) | - | - |
 | <a id="property-retentiondays-2"></a> `retentionDays?` | `number` | Conversations older than this many days (by their last message) are removed; an organization may choose its own (default 90). | [`AssistantOptions`](#assistantoptions).`retentionDays` |
+| <a id="property-retriever"></a> `retriever?` | [`EgradxAssistantRetriever`](#egradxassistantretriever) | Knowledge for turns (egradx-assistant-knowledge's retriever); it may also be given later with `turns.useRetriever`. | - |
 | <a id="property-testing-1"></a> `testing?` | `object` | - | [`AssistantOptions`](#assistantoptions).`testing` |
 | `testing.scripted?` | `object` | The scripted fake provider, for tests only (conformance, browser tests): no network, no key. It stands in for the providers it lists and answers from a script (a JSON file). Never in production. | - |
 | `testing.scripted.enabled?` | `boolean` | - | - |
@@ -3627,6 +3737,7 @@ The in-app assistant, wired: setup (provider, model, keys, budgets), turns and a
 | <a id="property-now-1"></a> `now` | `readonly` | () => `Date` |
 | <a id="property-options-1"></a> `options` | `readonly` | `object` |
 | `options.app` | `public` | `object` |
+| `options.app.helpDir` | `public` | `string` \| `null` |
 | `options.app.links` | `public` | `object` |
 | `options.app.name` | `public` | `string` \| `null` |
 | `options.app.purpose` | `public` | `string` \| `null` |
@@ -3652,6 +3763,7 @@ The in-app assistant, wired: setup (provider, model, keys, budgets), turns and a
 | `options.limits.actionExpiry` | `public` | `number` |
 | `options.limits.resultMaxBytes` | `public` | `number` |
 | `options.limits.resultMaxRows` | `public` | `number` |
+| `options.limits.retrievedChunks` | `public` | `number` |
 | `options.limits.turnMaxOutputTokens` | `public` | `number` |
 | `options.limits.turnMaxToolCalls` | `public` | `number` |
 | `options.limits.turnTimeout` | `public` | `number` |
@@ -3740,6 +3852,44 @@ Starts the housekeeping: pending actions past their expiry every 30 s, old conve
 
 ***
 
+### EgradxAssistantRetriever
+
+Knowledge for a turn (design 8.1 and 8.4): what @babulvaibhav/egradx-assistant-knowledge implements, so the chat
+package itself pulls in nothing more. Called once at the start of a turn when the organization has retrieval on; what
+it returns has already passed the retrieval gate (contracts/assistant/README.md, section 10), so a person never
+receives text from a document or record they could not open themselves. Without one, a turn uses tools and nothing
+else. As Java's EgradxAssistantRetriever.
+
+#### Methods
+
+##### retrieve()
+
+```ts
+retrieve(
+   caller, 
+   settings, 
+   question, 
+   limit
+): Promise<EgradxRetrieved[]>;
+```
+
+The chunks for this question, best first, each checked for this caller.
+
+###### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `caller` | [`AssistantCaller`](#assistantcaller) | - |
+| `settings` | [`AssistantSettings`](#assistantsettings) | the organization's settings: `retrievalSources` (null: every source the application has) |
+| `question` | `string` | - |
+| `limit` | `number` | the most to return |
+
+###### Returns
+
+`Promise`\<[`EgradxRetrieved`](#egradxretrieved)[]\>
+
+***
+
 ### EgradxRefusedOperation
 
 Why an operation could not become a tool.
@@ -3750,6 +3900,23 @@ Why an operation could not become a tool.
 | ------ | ------ |
 | <a id="property-operationid"></a> `operationId` | `string` |
 | <a id="property-reason-1"></a> `reason` | `string` |
+
+***
+
+### EgradxRetrieved
+
+One retrieved chunk, gate passed, as a turn uses it: its text goes to the model marked as data (never an
+instruction), and its `citation` event goes to the browser. As Java's EgradxRetrieved.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-chunkid"></a> `chunkId` | `string` | The chunker's id. |
+| <a id="property-href"></a> `href` | `string` \| `null` | The application's own route for it, or null; never an outside address. |
+| <a id="property-kind-1"></a> `kind` | `string` | The citation's kind: `page` (help, portal), `doc` (a file) or `record`. |
+| <a id="property-label"></a> `label` | `string` | What the citation chip says: the title and heading. |
+| <a id="property-text"></a> `text` | `string` | The chunk's text. |
 
 ***
 
@@ -4008,6 +4175,21 @@ The organization's side: its own provider and models, and its keys' statuses by 
 | <a id="property-keys-2"></a> `keys` | `Readonly`\<`Record`\<`string`, `string`\>\> \| `null` |
 | <a id="property-lightmodel-3"></a> `lightModel` | `string` \| `null` |
 | <a id="property-provider-7"></a> `provider` | `string` \| `null` |
+
+***
+
+### ToolOutcome
+
+What a call from outside the panel came to: the result as the model would see it, wrapped and trimmed. As Java's ToolOutcome.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-content-2"></a> `content` | `string` |
+| <a id="property-errorcode-2"></a> `errorCode` | `string` \| `null` |
+| <a id="property-ok-1"></a> `ok` | `boolean` |
+| <a id="property-status-4"></a> `status` | `number` |
 
 ***
 
@@ -4483,6 +4665,16 @@ const MARKER_MAX_AHEAD_SECONDS: 30 = 30;
 
 ***
 
+### MCP\_REF\_PREFIX
+
+```ts
+const MCP_REF_PREFIX: "mcp:" = 'mcp:';
+```
+
+How an MCP call's ref starts.
+
+***
+
 ### PROVIDER\_NAMES
 
 ```ts
@@ -4515,11 +4707,31 @@ const USER_MESSAGE: "The assistant isn't set up for your organization yet. Ask y
 
 ***
 
+### VIA\_ASSISTANT
+
+```ts
+const VIA_ASSISTANT: "assistant" = 'assistant';
+```
+
+X-Egradx-Via for the in-app assistant.
+
+***
+
 ### VIA\_HEADER
 
 ```ts
 const VIA_HEADER: "X-Egradx-Via" = 'X-Egradx-Via';
 ```
+
+***
+
+### VIA\_MCP
+
+```ts
+const VIA_MCP: "mcp" = 'mcp';
+```
+
+X-Egradx-Via for an outside agent through the assistant's MCP server (egradx-assistant-mcp).
 
 ***
 
@@ -4578,6 +4790,25 @@ The request as the SDK takes it (Messages API params). Exported for tests.
 
 ***
 
+### anthropicSdkAvailable()
+
+```ts
+function anthropicSdkAvailable(): boolean;
+```
+
+Whether the official SDK (@anthropic-ai/sdk) can be loaded from here. As Java's
+
+#### Returns
+
+`boolean`
+
+#### Conditional On Class
+
+on the SDK's client:
+without it, createAssistant() registers no Anthropic provider, and setup warns when providers.enabled lists anthropic.
+
+***
+
 ### assistantLicenseCatalog()
 
 ```ts
@@ -4613,6 +4844,26 @@ guards. It does nothing to the request.
 #### Returns
 
 `Handler`
+
+***
+
+### citations()
+
+```ts
+function citations(knowledge): Record<string, unknown>[];
+```
+
+The `citation` events (contracts/schemas/assistant-events.json): only chunks with a route of the application's.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `knowledge` | readonly [`EgradxRetrieved`](#egradxretrieved)[] |
+
+#### Returns
+
+`Record`\<`string`, `unknown`\>[]
 
 ***
 
@@ -4802,6 +5053,26 @@ function keyStatus(k): Record<string, unknown>;
 
 ***
 
+### knowledgeBlock()
+
+```ts
+function knowledgeBlock(knowledge): string;
+```
+
+Retrieved text for the model, wrapped and marked as data (design 7.1, 8.4), with its source for citing.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `knowledge` | readonly [`EgradxRetrieved`](#egradxretrieved)[] |
+
+#### Returns
+
+`string`
+
+***
+
 ### markerExtension()
 
 ```ts
@@ -4829,7 +5100,9 @@ The x-egradx-assistant value of a marker (contracts/assistant/openapi-extensions
 function migrateAssistant(database, log?): Promise<MigrateResult>;
 ```
 
-Applies egradx-assistant's migrations (contracts/db/postgresql/assistant), into the history table the Java library uses.
+Applies egradx-assistant's migrations (contracts/db/postgresql/assistant V1, V4), into the history table the Java
+library uses. Out of order, as Java's migrator: egradx-assistant-knowledge's V2, V3 and V5 share the history, so either
+package may be added first.
 
 #### Parameters
 
@@ -4924,6 +5197,7 @@ Every setting with its default, as Java's EgradxAssistantProperties.
 | Name | Type |
 | ------ | ------ |
 | `app` | `object` |
+| `app.helpDir` | `string` \| `null` |
 | `app.links` | `object` |
 | `app.name` | `string` \| `null` |
 | `app.purpose` | `string` \| `null` |
@@ -4949,6 +5223,7 @@ Every setting with its default, as Java's EgradxAssistantProperties.
 | `limits.actionExpiry` | `number` |
 | `limits.resultMaxBytes` | `number` |
 | `limits.resultMaxRows` | `number` |
+| `limits.retrievedChunks` | `number` |
 | `limits.turnMaxOutputTokens` | `number` |
 | `limits.turnMaxToolCalls` | `number` |
 | `limits.turnTimeout` | `number` |
@@ -5115,6 +5390,28 @@ function typeFromPath(template): string;
 | Parameter | Type |
 | ------ | ------ |
 | `template` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
+### viaOf()
+
+```ts
+function viaOf(viaRef): string;
+```
+
+The via a ref stands for: `mcp` for an `mcp:` ref, else `assistant`. The ref is signed, so the label is bound to it:
+`mcp` is honoured only with an `mcp:` ref and `assistant` never with one (mcpCases in the vectors). As Java's
+EgradxCallMarker.viaOf.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `viaRef` | `string` \| `null` \| `undefined` |
 
 #### Returns
 

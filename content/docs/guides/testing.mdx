@@ -61,6 +61,14 @@ For a service on its own, give it the SDK's beans or fakes:
 - **Node / Python:** run the code inside `runWithContext(...)` / `request_context(...)` with a caller, or pass the organization explicitly.
 - Let the database be real: the audit trail and the outbox join your transaction, and that is what you want to test.
 
+## Proving organizations stay apart
+
+With row-level security, the tenancy test kit checks that one organization never reads or writes another's rows: Java `egradx-tenancy-test` (`@EgradxRlsTest`, `EgradxRlsTester`), Node `@babulvaibhav/egradx-tenancy-test` (`assertRlsInPlace`, `createRlsTester`) and Python `egradx-tenancy-test` (`assert_rls_in_place`, `create_rls_tester`), the Node and Python ones added 2026-12-24. Run it against PostgreSQL as the application's role, never a superuser. See [prove it in a test](/docs/guides/multi-tenancy#prove-it-in-a-test).
+
+## Testing against probes (Java)
+
+`egradx-probe-test` (test scope, in the repository since 2026-12-24) gives `EgradxTestProbe`, a probe that speaks the probe contract over a real gRPC connection, so an application on `egradx-probe-service` can enrol it (`enrol(token)`), sign it in (`challenge()`, `signIn(...)`), open its stream (`connect(accessToken)`) and run work in its own tests. Construct it with the gRPC port of the application under test.
+
 ## Not yet: a test kit
 
 A test kit — a signed-in client, captured mail and events, audit assertions — is planned for each language. Until then, the generated tests above are the pattern to copy.

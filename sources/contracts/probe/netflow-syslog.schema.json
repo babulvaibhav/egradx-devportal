@@ -62,8 +62,9 @@
           "transport": { "enum": ["udp", "tcp", "tls"] },
           "port": { "type": "integer" },
           "address": { "type": "string" },
-          "state": { "enum": ["listening", "failed", "not started"] },
-          "error": { "type": "string" }
+          "state": { "enum": ["listening", "failed", "not started", "waiting"], "description": "waiting: a port the app sets that it hasn't set for this pack (yet)." },
+          "error": { "type": "string" },
+          "setBy": { "enum": ["app", "pack-settings"], "description": "app: the probe's Network page in the app (the probe holds the app's plan of ports); pack-settings: the pack's own port settings (a hub that sends no plan)." }
         }
       }
     },

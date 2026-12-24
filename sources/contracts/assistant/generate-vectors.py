@@ -456,10 +456,24 @@ mcases = [
  mc("no marker", False, marker=None),
  {**mc("the configured secret instead of the derived key", True, marker=f"v1.{CALL}.{AT}.{sig2}", method="GET", target="/api/customers?q=acme&page=0"), "secretHex": sec.hex()},
 ]
+# MCP calls (section 6, "via mcp"): the same marker, X-Egradx-Via: mcp and a ref "mcp:<id>". The ref is signed, so the
+# label is bound to it: mcp only with an mcp: ref, assistant never with one. Kept apart from 'cases' so SDKs that do
+# not serve MCP yet are not held to it.
+MREF = "mcp:7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5"
+sig3, _ = sign(mkey, U1, O1, MREF, CALL, "GET", "/api/orders/1042", AT)
+mbase = {**base, "via": "mcp", "viaRef": MREF, "marker": f"v1.{CALL}.{AT}.{sig3}", "method": "GET", "target": "/api/orders/1042"}
+def mcpc(name, honoured, **chg): return {"name": name, **{**mbase, **chg}, "honoured": honoured}
+mcp_cases = [
+ mcpc("an MCP call verifies as mcp", True),
+ mcpc("an MCP call's ref is signed: another ref is ignored", False, viaRef="mcp:00000000-0000-4000-8000-000000000000"),
+ mcpc("an mcp: ref cannot be relabelled assistant", False, via="assistant"),
+ mcpc("mcp needs an mcp: ref", False, viaRef=CONV, marker=f"v1.{CALL}.{AT}.{sign(mkey, U1, O1, CONV, CALL, 'GET', '/api/orders/1042', AT)[0]}"),
+ mcpc("an MCP call 121 seconds old is ignored", False, now=AT + 121),
+]
 write("assistant-call-marker.json", {
-    "description": "The assistant call marker (contracts/assistant/README.md, section 6). The key: HMAC-SHA256 with the UTF-8 of 'passphrase' (egradx.security.crypto.passphrase) as key over 'egradx-assistant-call-marker/1' ('derivedKeyHex'); or, when a case has 'secretHex', those bytes (egradx.assistant.call-marker.secret, hex-decoded). 'signingInput' shows the LF-joined lines for the first case; the marker is v1.<callId>.<issuedAt>.<base64url HMAC-SHA256 without padding>. Each case: the headers (via, viaRef, marker; null: absent), the signed-in caller, the request's method and target, the server's 'now' (Unix seconds), and whether via and viaRef are 'honoured'. Not honoured means ignored: the request runs as the user's own and is audited without via.",
+    "description": "The assistant call marker (contracts/assistant/README.md, section 6). The key: HMAC-SHA256 with the UTF-8 of 'passphrase' (egradx.security.crypto.passphrase) as key over 'egradx-assistant-call-marker/1' ('derivedKeyHex'); or, when a case has 'secretHex', those bytes (egradx.assistant.call-marker.secret, hex-decoded). 'signingInput' shows the LF-joined lines for the first case; the marker is v1.<callId>.<issuedAt>.<base64url HMAC-SHA256 without padding>. Each case: the headers (via, viaRef, marker; null: absent), the signed-in caller, the request's method and target, the server's 'now' (Unix seconds), and whether via and viaRef are 'honoured'. Not honoured means ignored: the request runs as the user's own and is audited without via. 'mcpCases' (an SDK serving MCP, egradx-assistant-mcp): X-Egradx-Via 'mcp' with a ref 'mcp:<id>', honoured as via mcp; 'mcp' needs an 'mcp:' ref and 'assistant' never has one, so the signed ref binds the label.",
     "passphrase": PASS, "derivedKeyHex": mkey.hex(), "conversationId": CONV, "callId": CALL, "issuedAt": AT,
-    "signingInput": msg, "cases": mcases})
+    "signingInput": msg, "cases": mcases, "mcpCases": mcp_cases})
 
 # ---------------------------------------------------------------- resolution
 USER_MSG = "The assistant isn't set up for your organization yet. Ask your administrator."

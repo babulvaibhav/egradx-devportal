@@ -1,13 +1,16 @@
 ---
 title: Sync records from a REST API
-description: Java. Bring a customer's devices in from their REST API every hour with the built-in http connector — their URL and token per organization, one sync at a time across replicas, unchanged records skipped, health and runs for your screens.
+description: Java, Node and Python. Bring a customer's devices in from their REST API every hour with the built-in http connector — their URL and token per organization, one sync at a time across replicas, unchanged records skipped, health and runs for your screens.
 ---
 
 <Parity id="blocks.connectors" />
 
-Each customer's asset system lists their devices at a REST endpoint; you want them in your `device` table, refreshed hourly. [egradx-connectors](/docs/guides/connectors) does the scheduling, secrets, retries and change detection, and its reference connector `http` reads a paged JSON list with no code of yours. It is in the repository (added 2026-12-22) and arrives with the next republish.
+Each customer's asset system lists their devices at a REST endpoint; you want them in your `device` table, refreshed hourly. [egradx-connectors](/docs/guides/connectors) does the scheduling, secrets, retries and change detection, and its reference connector `http` reads a paged JSON list with no code of yours. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -26,9 +29,49 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-connectors @babulvaibhav/egradx-secrets @babulvaibhav/egradx-scheduler
+```
+
+```ts title="server.ts"
+await migrateConnectors(databaseUrl);
+const conn = createConnectors({ prisma, credentials: egradxSecrets.credentials, orgScope: tenancy.scope, sinks: [deviceSink] });
+const scheduler = createScheduler({ prisma, jobs: [...conn.jobs] });   // hourly syncs, one replica at a time
+conn.useScheduler(scheduler.scheduler);
+app.use(connectorRoutes(conn.connectors, { orgScope: tenancy.scope }));
+conn.start();
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-connectors[fastapi]" egradx-secrets egradx-scheduler
+```
+
+```python title="main.py"
+await migrate_connectors(database_url)
+library = create_connectors(engine, credentials=secrets.credentials, sinks=[DeviceSink()], org_scope=tenancy.scope)
+scheduler = create_scheduler(engine, jobs=[*library.jobs])   # hourly syncs, one replica at a time
+library.use_scheduler(scheduler.scheduler)
+app.include_router(connector_routes(library.connectors, org_scope=tenancy.scope))
+library.start()
+```
+
+</Tab>
+</Languages>
+
+The `http` connector is on by default in every language.
+
 ## 2. Write the sink
 
 The connector brings records; where they go is yours.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="DeviceSink.java"
 @Component
@@ -56,6 +99,39 @@ class DeviceSink implements EgradxConnectorRecordSink {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="device-sink.ts"
+export const deviceSink: EgradxConnectorRecordSink = {
+  accepts: (connectorType, entity) => entity === 'device',
+  upsert: async (record, internalId) => {
+    const d = record.data as { hostname: string; ip: string };
+    return devices.upsert(record.organizationId, internalId, d.hostname, d.ip);   // your id
+  },
+  delete: async (record, internalId) => devices.retire(record.organizationId, internalId),
+};
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="device_sink.py"
+class DeviceSink:
+    def accepts(self, connector_type: str, entity: str) -> bool:
+        return entity == "device"
+
+    async def upsert(self, record, internal_id: str | None) -> str:
+        d = record.data
+        return await devices.upsert(record.organization_id, internal_id, d["hostname"], d["ip"])   # your id
+
+    async def delete(self, record, internal_id: str | None) -> None:
+        await devices.retire(record.organization_id, internal_id)
+```
+
+</Tab>
+</Languages>
+
 `internalId` is null the first time; return your id and the next sync hands it back. A record whose JSON has not changed since the last sync never reaches the sink. `delete` is called only by connectors that report deletions (`ctx.delete(...)`); the `http` connector reports none.
 
 ## 3. The customer adds a connection
@@ -82,7 +158,7 @@ curl -X POST https://ops.example.com/api/egradx/connectors/connections -H "Autho
 ```
 
 - **The token** goes in `secrets` and is sealed in egradx-secrets for that organization. The API shows that `token` is set, never its value.
-- **The URL** must be public `https`: a private or loopback address is `CONNECTOR_TARGET_NOT_ALLOWED`. An on-premises system on the customer's LAN needs its network in `egradx.connectors.allowed-networks`.
+- **The URL** must be public `https`: a private or loopback address is `CONNECTOR_TARGET_NOT_ALLOWED`. An on-premises system on the customer's LAN needs its network in `egradx.connectors.allowed-networks` (Node `allowedNetworks`, Python `allowed_networks`).
 - **The interval:** 60 seconds to 30 days; `0` syncs only when asked.
 
 ## 4. Test, sync, and watch it
@@ -97,7 +173,7 @@ The test answers `The endpoint answered HTTP 200`, or says to check the credenti
 
 ## When the API needs more
 
-A system with a cursor, its own authentication or records to push back needs a connector of your own: implement `EgradxConnector<Settings>` with `info()`, `test` and `sync`, calling out through `ctx.http()`. See [writing a connector](/docs/guides/connectors#writing-a-connector).
+A system with a cursor, its own authentication or records to push back needs a connector of your own: implement `EgradxConnector<Settings>` with `info()`, `test` and `sync`, calling out through `ctx.http()` (Node and Python: an object or class with the same methods, calling `ctx.http`). See [writing a connector](/docs/guides/connectors#writing-a-connector).
 
 ## Rules
 

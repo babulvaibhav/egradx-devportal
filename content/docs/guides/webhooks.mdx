@@ -1,6 +1,6 @@
 ---
 title: Webhooks
-description: Java. egradx-webhooks lets each organization subscribe its own HTTPS endpoints to your event types — signed the Standard Webhooks way, retried for about 28 hours, guarded against internal addresses — and verifies webhooks your application receives.
+description: Java, Node and Python. egradx-webhooks lets each organization subscribe its own HTTPS endpoints to your event types — signed the Standard Webhooks way, retried for about 28 hours, guarded against internal addresses — and verifies webhooks your application receives.
 ---
 
 <Parity id="blocks.webhooks" />
@@ -17,9 +17,12 @@ Customers want to hear about your events in their own systems. `egradx-webhooks`
 - **A delivery log** per subscription, with redelivery.
 - **Inbound verification:** `@EgradxSignedWebhook` checks webhooks other systems send you.
 
-It is a Java module of its own, `egradx-webhooks`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/webhooks/README.md`, with vectors for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-webhooks`, added 2026-12-22; it arrives with the next republish. The Node (`@babulvaibhav/egradx-webhooks`) and Python (`egradx-webhooks`, imported as `egradx.webhooks`) ports were added 2026-12-24, in the repository, and arrive with the next republish too. All three use the same tables, signatures, retry schedule, address guard, codes and admin API (`contracts/webhooks/README.md`), so Java, Node and Python replicas can share one delivery queue.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -36,6 +39,55 @@ egradx:
     enabled: true          # off by default
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-webhooks @babulvaibhav/egradx-secrets
+```
+
+```ts title="server.ts"
+import { createWebhooks, migrateWebhooks, EgradxWebhookEventType } from '@babulvaibhav/egradx-webhooks';
+import { webhookRoutes } from '@babulvaibhav/egradx-webhooks/express';
+
+const ticketCreated = EgradxWebhookEventType.of('omniserve.ticket.created.v1', 'A ticket was created');
+await migrateWebhooks(databaseUrl);
+const hooks = createWebhooks({ prisma, secrets: egradxSecrets.secrets, eventTypes: [ticketCreated] });
+const events = createEvents({ prisma, handlers: [ticketCreated] });  // egradx-events delivers to subscribers
+app.use(webhookRoutes(hooks.webhooks, { orgScope: tenancy.scope })); // /egradx/webhooks/**
+hooks.start();                                                       // await hooks.stop() on shutdown
+```
+
+`egradxSecrets` is what `createSecrets(...)` of [egradx-secrets](/docs/guides/secrets) returned; without `secrets`,
+`createWebhooks` throws. The routes need Express 5. Add `webhooksLicenseCatalog()` to egradx-licensing's catalogues and
+`webhooksAuthorityContributor` to egradx-auth's `authorityContributors`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-webhooks[fastapi]" egradx-secrets
+```
+
+```python title="main.py"
+from egradx.webhooks import EgradxWebhookEventType, create_webhooks, migrate_webhooks
+from egradx.webhooks.fastapi import webhook_routes
+
+await migrate_webhooks(database_url)
+ticket_created = EgradxWebhookEventType.of("omniserve.ticket.created.v1", "A ticket was created")
+hooks = create_webhooks(engine, secrets=secrets.secrets, event_types=[ticket_created])
+events = EgradxEvents(engine, source="omniserve", handlers=[ticket_created])
+app.include_router(webhook_routes(hooks.webhooks, org_scope=tenancy.scope))   # /egradx/webhooks/**
+hooks.start()          # inside the running loop (the lifespan); await hooks.stop() on shutdown
+```
+
+`secrets` is what `await create_secrets(...)` of [egradx-secrets](/docs/guides/secrets) returned; without it,
+`create_webhooks` raises. Add `webhooks_license_catalog()` to egradx-licensing's catalogues and
+`webhooks_authority_contributor()` to egradx-auth's authority contributors.
+
+</Tab>
+</Languages>
+
 Sending needs [egradx-secrets](/docs/guides/secrets) on: each subscription's secret is sealed with its organization's data key, and start-up fails with a plain message without it. Its tables (`egradx_webhook_subscription`, `egradx_webhook_secret`, `egradx_webhook_delivery`) are migrated before yours, with the history table `egradx_webhooks_schema_history`. The queue is a PostgreSQL table: no broker and no Redis is needed for it.
 
 ## Offering event types
@@ -50,7 +102,8 @@ class WebhookTypes {
 }
 ```
 
-Then publish the event as usual, with the organization set. Each offered type is an event handler (`egradx-webhooks:<type>`): the deliveries are stored in the handler's transaction, so the event is acknowledged only once they are, and none is lost. An event without an organization goes to no one. `GET /egradx/webhooks/event-types` lists the offered types for your screens.
+In Node and Python the same `EgradxWebhookEventType.of(type, description)` objects go to `createWebhooks`
+(`eventTypes`) / `create_webhooks` (`event_types`) **and** to egradx-events as handlers (above). Then publish the event as usual, with the organization set. Each offered type is an event handler (`egradx-webhooks:<type>`): the deliveries are stored in the handler's transaction, so the event is acknowledged only once they are, and none is lost. An event without an organization goes to no one. `GET /egradx/webhooks/event-types` lists the offered types for your screens.
 
 **Offer only what you would publish to a customer.** The event's `data` is sent as it is.
 
@@ -124,6 +177,46 @@ class ErpWebhookController {
 - **The method must take the body** with `@RequestBody`; one without fails start-up. Bodies over 5 MB are refused.
 - Inbound verification works in any servlet application that has the jar, with `egradx.webhooks.enabled` on or off. `EgradxWebhookSignature.verify(...)` does the same check by hand.
 
+<Languages>
+<Tab value="Java">
+
+The annotation above. `EgradxWebhookSignature` (`sign`, `headers`, `verify`) is in every language for checks by hand.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="erp-webhook.ts"
+import { credentialSecretResolver } from '@babulvaibhav/egradx-webhooks';
+import { signedWebhook } from '@babulvaibhav/egradx-webhooks/express';
+
+app.post('/api/omniserve/v1/public/webhooks/erp',
+  signedWebhook({ secretRef: 'erp/sap', resolver: credentialSecretResolver(egradxSecrets.credentials), as: 'json' }),
+  (req, res) => { /* req.body is the verified body */ res.status(204).end(); });
+```
+
+`signedWebhook({ secretRef, resolver, orgParam, toleranceSeconds, as })` is middleware: it reads at most 5 MB, verifies,
+and sets `req.body` to the verified bytes, text or JSON (`as`). A missing `secretRef` or resolver throws when the route
+is built.
+
+</Tab>
+<Tab value="Python">
+
+```python title="erp_webhook.py"
+from egradx.webhooks import credential_secret_resolver
+from egradx.webhooks.fastapi import signed_webhook
+
+@app.post("/api/omniserve/v1/public/webhooks/erp", status_code=204)
+async def erp(order: Any = Depends(signed_webhook("erp/sap", credential_secret_resolver(secrets.credentials), as_="json"))):
+    ...  # order is the verified body
+```
+
+`signed_webhook(secret_ref, resolver, org_param=None, tolerance_seconds=300, as_="bytes" | "text" | "json")` is a
+FastAPI dependency returning the verified body (at most 5 MB). A missing `secret_ref` or resolver raises when the route
+is built.
+
+</Tab>
+</Languages>
+
 ## Errors
 
 | Code | Status | When |
@@ -151,11 +244,34 @@ class ErpWebhookController {
 | `instance-name` | the host name | this replica's name in claims |
 | `schema.migrate` | `true` | apply the tables at start |
 
+In Node the keys are options of `createWebhooks` in camelCase (`maxAttempts`, `retryDelays`, `disableAfter`, `timeout`,
+`allowPrivateTargets`, `allowHttp`, `allowedNetworks`, `concurrency`, `pollInterval`, `deliveryRetention`,
+`maxSubscriptionsPerOrg`, `maxResponseBytes`, `instanceName`); in Python keyword arguments of `create_webhooks` in snake
+case (`max_attempts`, `retry_delays`, …). Durations are ISO-8601 (`PT15S`), Spring's short form (`5s`) or milliseconds.
+`schema.migrate` is a call to `migrateWebhooks` / `migrate_webhooks`. Neither reads environment variables.
+
+## Differences between languages
+
+- **Turning it on:** Java's `egradx.webhooks.enabled` is `createWebhooks(...)` in Node and `create_webhooks(engine, ...)`
+  in Python, plus a migrate call and starting the dispatcher (`start()`, and `stop()` on shutdown). Python starts inside
+  the running loop, as FastAPI's lifespan does.
+- **Offered types** are beans in Java; in Node and Python you pass the same objects to the webhooks library and to
+  egradx-events as handlers.
+- **Inbound verification** is `@EgradxSignedWebhook` in Java, `signedWebhook` middleware in Node, a `signed_webhook`
+  dependency in Python.
+- **Replays:** Node's and Python's egradx-events have no replay, so a replayed event is re-queued as a redelivery only
+  when you pass `isReplay` / `is_replay`.
+- **The delivery log's errors** carry Java's exception names in every language (`ConnectException: …`); the text after
+  the name is Node's or Python's own.
+- **Numbers in Python event data** are written by Python's `json`: very large or small floats read `1e+20` where Java
+  writes `1.0E20`.
+- **Path ids** that are not UUIDs answer 400 `INVALID_REQUEST` in Node.
+
 ## Guarantees and limits
 
 - **No delivery is lost:** deliveries are stored in the event handler's transaction and claimed with a lease (`FOR UPDATE SKIP LOCKED`), so a replica that stops mid-send leaves them for another.
 - **Same signatures, schedule and guard in every language,** pinned by `contracts/test-vectors/webhooks-signature.json`, `webhooks-backoff.json` and `webhooks-ssrf.json`.
-- **Not yet:** an event or email when a subscription is disabled (only a warning in the log); per-organization allowed networks; screens; Node and Python.
+- **Not yet:** an event or email when a subscription is disabled (only a warning in the log); per-organization allowed networks; screens.
 
 ## See also
 

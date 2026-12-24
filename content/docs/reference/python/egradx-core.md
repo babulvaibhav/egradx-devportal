@@ -893,6 +893,20 @@ class EgradxApplicationProperties
 def __init__(software_id: str | None = None, software_name: str | None = None, software_version: int = 0, software_repository_name: str | None = None) -> None
 ```
 
+### `UnsupportedMediaTypeException`
+
+```python
+class UnsupportedMediaTypeException(EgradxError)
+```
+
+415 for a body whose Content-Type Java's JSON reader does not take, with Spring's message.
+
+#### Constructor
+
+```python
+def __init__(message: str) -> None
+```
+
 ### `UserType`
 
 ```python
@@ -1211,6 +1225,59 @@ def get_zipped_content(text: str) -> bytes
 
 `text`, UTF-8, gzipped. As Java's CommonUtils.getZippedContent; either reads what the other wrote.
 
+### `convert_uuid`
+
+```python
+def convert_uuid(text: str) -> str | None | object
+```
+
+A path or query value converted to a UUID as Spring does (StringToUUIDConverter): `BLANK` when it has no text
+(Character.isWhitespace throughout), else parse_uuid of it trimmed as String.trim does (None where that refuses it).
+
+### `parse_uuid`
+
+```python
+def parse_uuid(text: str) -> str | None
+```
+
+A UUID as Java 21's java.util.UUID.fromString reads it, in its canonical form (lower-case 8-4-4-4-12), or None
+where Java refuses it. Java takes more than the canonical form: at most 36 UTF-16 code units, five parts split by '-',
+each one optional '+' and hex digits (any Unicode decimal digit too) whose value fits a long, keeping its low 32, 16,
+16, 16 and 48 bits. "1-1-1-1-1" is 00000001-0001-0001-0001-000000000001.
+
+### `reads_json_body`
+
+```python
+def reads_json_body(method: str, content_type: str | None, has_body: bool) -> bool
+```
+
+Whether a request's body is read as JSON, as Spring MVC decides for a @RequestBody read by Jackson, before reading
+it: True for application/json or application/*+json (any case, any parameters), whose body is then parsed (an empty
+one is no body); False when there is no body to read (no Content-Type and no body; or another Content-Type on a
+method other than POST, PUT or PATCH), so the value is None; otherwise 415 INVALID_REQUEST with Spring's message:
+"Content-Type 'application/octet-stream' is not supported" for a body without a Content-Type,
+"Content-Type 'text/plain;charset=UTF-8' is not supported" for another type (the charset as Spring Boot's request
+encoding adds it to one that names none), Spring's reason for one it can't parse.
+
+### `uuid_path_value`
+
+```python
+def uuid_path_value(name: str, value: str) -> str
+```
+
+A path value bound as Java's @PathVariable UUID: its canonical form; a malformed one is 400 INVALID_REQUEST
+"Invalid value for '<name>': <value>", one without text "... is present but converted to null", in Spring's words.
+
+### `uuid_query_value`
+
+```python
+def uuid_query_value(name: str, value: str | Sequence[str] | None, required: bool = False) -> str | None
+```
+
+A query value bound as Java's @RequestParam UUID (the first, when a list is given): its canonical form, or None when
+absent or without text. `required`: those are 400 INVALID_REQUEST in Spring's words instead. A malformed one is 400
+"Invalid value for '<name>': <value>".
+
 ## Constants
 
 | Name | Value |
@@ -1221,6 +1288,7 @@ def get_zipped_content(text: str) -> bytes
 | `SSE_HEADERS` | `{'Content-Type': 'text/event-stream;charset=UTF-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'` |
 | `APPLICATION_PROPERTY_VARIABLES` | `{'software_id': 'EGRADX_APP_SOFTWAREID', 'software_name': 'EGRADX_APP_SOFTWARENAME', 'software_version': 'EGRADX_APP_SOF` |
 | `RANDOM_STRING_ALPHABET` | `'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'` |
+| `BLANK` | `_BLANK` |
 | `GenericErrorCode` | `Literal['NOT_AUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'CONFLICT', 'INVALID_REQUEST', 'INTERNAL_ERROR']` |
 | `GENERIC_ERROR_CODES` | `('NOT_AUTHENTICATED', 'ACCESS_DENIED', 'NOT_FOUND', 'CONFLICT', 'INVALID_REQUEST', 'INTERNAL_ERROR')` |
 | `AuthErrorCode` | `Literal['AUTH_INVALID_CREDENTIALS', 'AUTH_REFRESH_TOKEN_INVALID', 'AUTH_TOO_MANY_ATTEMPTS', 'SESSION_EXPIRED', 'SESSION_` |
@@ -1228,7 +1296,7 @@ def get_zipped_content(text: str) -> bytes
 | `AuditErrorCode` | `Never` |
 | `AUDIT_ERROR_CODES` | `()` |
 | `NotificationErrorCode` | `Literal['NOTIFICATION_NOT_FOUND', 'TEMPLATE_INVALID', 'CHANNEL_UNAVAILABLE', 'AUDIENCE_TOO_LARGE', 'RECIPIENTS_UNREACHAB` |
-| `NOTIFICATION_ERROR_CODES` | `('NOTIFICATION_NOT_FOUND', 'TEMPLATE_INVALID', 'CHANNEL_UNAVAILABLE', 'AUDIENCE_TOO_LARGE', 'RECIPIENTS_UNREACHABLE')` |
+| `NOTIFICATION_ERROR_CODES` | `('NOTIFICATION_NOT_FOUND', 'TEMPLATE_INVALID', 'CHANNEL_UNAVAILABLE', 'AUDIENCE_TOO_LARGE', 'RECIPIENTS_UNREACHABLE', 'D` |
 | `FilesErrorCode` | `Literal['FILE_TOO_LARGE', 'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_REJECTED', 'FILE_STORAGE_UNAVAILABLE', 'FILE_PART` |
 | `FILES_ERROR_CODES` | `('FILE_TOO_LARGE', 'FILE_TYPE_NOT_ALLOWED', 'FILE_EMPTY', 'FILE_REJECTED', 'FILE_STORAGE_UNAVAILABLE', 'FILE_PART_INVALI` |
 | `ProbeErrorCode` | `Literal['PROBE_MESSAGE_REFUSED', 'PROBE_ENROLMENT_TOKEN_INVALID', 'PROBE_CHALLENGE_INVALID', 'PROBE_SESSION_ACTIVE', 'PR` |

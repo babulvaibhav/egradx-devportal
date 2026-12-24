@@ -16,8 +16,8 @@ One deployment serves many organizations (tenants), in one database. The SDK res
 | Keeps its own tables (users, audit, notifications) apart | Checks that an id the client sends belongs to that organization |
 | Gives each organization its own roles | Answers another organization's id with **404**, never 403 |
 
-<Callout type="warn" title="Not automatic, except with egradx-tenancy in Java">
-  In Node and Python, and in Java without `egradx-tenancy`, nothing filters your queries for you: one forgotten `WHERE organization_id = …` shows one customer's data to another. In Java, [row-level security](#row-level-security-java) makes PostgreSQL refuse it.
+<Callout type="warn" title="Not automatic, except with egradx-tenancy">
+  Without `egradx-tenancy`, nothing filters your queries for you: one forgotten `WHERE organization_id = …` shows one customer's data to another. With it, in Java, Node or Python, [row-level security](#row-level-security-java) makes PostgreSQL refuse it.
 </Callout>
 
 ## The caller's organization
@@ -71,13 +71,18 @@ In Java the repository makes it hard to forget:
 | `@Async`, executors, after-commit listeners on another thread | see nothing | — | — |
 | Timers or consumers started outside a request | see nothing | see nothing | see nothing |
 
-Capture the organization (and user) in the request and pass them along. In Java with [row-level security](#row-level-security-java), run the work with `EgradxOrgScope.runAs` or `forEachOrg`, or wrap it with `scope.wrap(…)` for another thread. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event. A Java job that runs once per organization is an [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) job with `perOrg = true`.
+Capture the organization (and user) in the request and pass them along. With [row-level security](#row-level-security-java), run the work with the organization scope's `runAs` or `forEachOrg` (Python `run_as`, `for_each_org`), or wrap it with `scope.wrap(…)` for later. An [event](/docs/guides/events) carries its `organizationId`; a handler reads it from the event. A job that runs once per organization is an [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) job with `perOrg = true` (Node `perOrg: true`, Python `per_org=True`).
 
-## Row-level security (Java)
+## Row-level security [#row-level-security-java]
 
-`egradx-tenancy` makes PostgreSQL keep each organization to its own rows, so a forgotten filter returns nothing instead of another customer's data. It is in the repository and arrives with the next republish. The contract every language will follow is `contracts/tenancy/README.md`.
+`egradx-tenancy` makes PostgreSQL keep each organization to its own rows, so a forgotten filter returns nothing instead of another customer's data. Java's module is in the repository and arrives with the next republish. The Node package `@babulvaibhav/egradx-tenancy` and the Python package `egradx-tenancy` were added on 2026-12-24, in the repository, and also arrive with the next republish. All three follow `contracts/tenancy/README.md`: the same session setting, policy, `EGT01` error and history table, so services in different languages can share one database.
 
-**How it works.** Each time the pool hands your code a connection, the SDK sets `app.org_id` on it to the organization of the work in hand, or clears it when there is none. Every table you protect gets one policy: rows whose `org_id` equals that setting, for reads and for writes. It works for JPA, JdbcTemplate and anything else that takes connections from the `DataSource`.
+**How it works.** Each time the pool hands your code a connection, the SDK sets `app.org_id` on it to the organization of the work in hand, or clears it when there is none. Every table you protect gets one policy: rows whose `org_id` equals that setting, for reads and for writes. In Java this wraps the `DataSource`, so JPA, JdbcTemplate and anything else that takes connections from it carry the organization. In Node it is a `pg.Pool` that Prisma uses through `@prisma/adapter-pg`. In Python it is a hook on your SQLAlchemy engine's pool, so Core, ORM sessions and `egradx_transaction` all carry it.
+
+### Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -97,7 +102,60 @@ egradx:
     enabled: true          # off by default
 ```
 
-**Protect a table** in a migration. The SDK's own migration runs before yours and creates the function the policy calls, `egradx_org_id()`:
+The SDK's migration runs before yours, and the start-up check runs by itself.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-tenancy
+npm install -D @babulvaibhav/egradx-tenancy-test
+```
+
+There is no auto-configuration: create it, migrate it and check it yourself. Build your Prisma client on the tenancy pool and wrap it with `tenancyPrisma`.
+
+```ts title="db.ts"
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { createTenancy, tenancyPrisma } from '@babulvaibhav/egradx-tenancy';
+
+export const tenancy = createTenancy({ directory: () => knownOrganizations(), transactions: () => prisma });
+await tenancy.migrate(ownerUrl);                    // egradx_org_id(), before your migrations
+export const prisma = tenancyPrisma(new PrismaClient({ adapter: new PrismaPg(tenancy.createPool(appUrl)) }));
+// … your migrations …
+await tenancy.check(prisma);                        // logs what would let organizations see each other's rows
+```
+
+`tenancyPrisma` stops Prisma merging concurrent `findUnique` calls from different organizations into one query. The options are Java's keys in camelCase: `settingName` (`app.org_id`), `requireOrg` (`true`), `column` (`org_id`), `sharedTables`; also `resolvers`, `directory`, `transactions` and `log`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-tenancy
+pip install egradx-tenancy-test        # a test dependency
+```
+
+There is no auto-configuration: create it, migrate it and check it yourself. Attach it to the engine your application uses.
+
+```python title="db.py"
+from egradx.tenancy import create_tenancy
+
+tenancy = create_tenancy(directory=known_organizations, transactions=lambda: engine)
+await tenancy.migrate(owner_url)                 # egradx_org_id(), before your migrations
+engine = tenancy.create_engine(app_url)          # or tenancy.attach(create_async_engine(...))
+# … your migrations …
+await tenancy.check(engine)                      # logs what would let organizations see each other's rows
+```
+
+The arguments of `create_tenancy` are Java's keys in snake case: `setting_name` (`app.org_id`), `require_org` (`True`), `column` (`org_id`), `shared_tables`; also `resolvers`, `directory`, `transactions` and `logger`.
+
+</Tab>
+</Languages>
+
+### Protect a table
+
+Protect a table in a migration. The SDK's own migration runs before yours and creates the function the policy calls, `egradx_org_id()`:
 
 ```sql title="V202701040900__work_order.sql"
 CREATE TABLE work_order (
@@ -112,14 +170,21 @@ CREATE POLICY work_order_egradx_org ON work_order
     WITH CHECK (org_id = (SELECT egradx_org_id('app.org_id')));
 ```
 
-In a Flyway Java migration, `EgradxRls.enable(context.getConnection(), "work_order")` writes the same three statements. `EgradxRls.policyStatements(table, column, setting)` gives them as text.
+The same three statements from code: Java `EgradxRls.enable(context.getConnection(), "work_order")` in a Flyway Java migration, Node `await enableRls(db, 'work_order')`, Python `await enable_rls(db, "work_order")`. As text: `EgradxRls.policyStatements(table, column, setting)`, `policyStatements(table)`, `policy_statements(table)`.
 
-**Connect as the right role.** A superuser or a role with `BYPASSRLS` skips every policy. The application connects as a role that is neither. Work across organizations, such as platform administration or a data migration, uses a separate role with `BYPASSRLS` through its own data source, listed in `egradx.tenancy.exclude-data-sources`. At start-up the log says whether the role skips policies and names every table with `org_id` but no policy. List tables that are shared on purpose in `egradx.tenancy.shared-tables`.
+### Connect as the right role
 
-**Where the organization comes from**, in order:
+A superuser or a role with `BYPASSRLS` skips every policy. The application connects as a role that is neither. Work across organizations, such as platform administration or a data migration, uses a separate role with `BYPASSRLS` through its own connections: in Java a data source listed in `egradx.tenancy.exclude-data-sources`; in Node a plain `pg.Pool` rather than `tenancy.createPool`; in Python an engine you don't attach. The start-up check (Java at start, Node and Python when you call `tenancy.check`) says whether the role skips policies and names every table with `org_id` but no policy. List tables that are shared on purpose in `egradx.tenancy.shared-tables` (Node `sharedTables`, Python `shared_tables`).
 
-1. `EgradxOrgScope.runAs(orgId, work)`, for jobs and consumers that have no caller.
-2. The caller: with egradx-auth in the same app, its `EgradxTenantContextAccessor` (people, service accounts, `EgradxRunAs`); in a service that only verifies tokens, the `organizationId` claim. Add an `EgradxOrgResolver` bean for any other source.
+### Where the organization comes from
+
+In order:
+
+1. An explicit `runAs` (Python `run_as`), for jobs and consumers that have no caller.
+2. The caller. Java: with egradx-auth in the same app, its `EgradxTenantContextAccessor` (people, service accounts, `EgradxRunAs`); in a service that only verifies tokens, the `organizationId` claim; add an `EgradxOrgResolver` bean for any other source. Node and Python: by default the verified token's organization (`tokenOrgResolver`, `token_org_resolver`); with egradx-auth in the same app, add `callerOrgResolver(currentCaller)` (Python `caller_org_resolver(current_caller)`) to `resolvers`.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="SlaSweep.java"
 // One organization: start the transaction inside runAs, not around it.
@@ -129,11 +194,49 @@ scope.runAs(orgId, () -> transactions.executeWithoutResult(status -> sweep()));
 scope.forEachOrg(orgId -> sweep());
 ```
 
-`forEachOrg` takes the organizations from an `EgradxOrgDirectory` bean, which your service supplies. With egradx-auth in the same app, the SDK supplies one that reads egradx-auth's active organizations. `runAs` refuses to switch organizations inside a transaction that already runs as another, because that transaction's connection already carries its organization. On another thread, use `scope.wrap(runnable)`.
+`forEachOrg` takes the organizations from an `EgradxOrgDirectory` bean, which your service supplies. With egradx-auth in the same app, the SDK supplies one that reads egradx-auth's active organizations. On another thread, use `scope.wrap(runnable)`.
 
-**With no organization**, touching a protected table fails with SQLSTATE `EGT01`, "no organisation is set for this work". With `egradx.tenancy.require-org: false` it shows no rows and refuses writes instead. A write for another organization fails with PostgreSQL's `42501`, "new row violates row-level security policy".
+</Tab>
+<Tab value="Node">
 
-**Prove it in a test.** `@EgradxRlsTest` checks the test database before the class runs: every table with `org_id` has its policy, and the role is held to it. `EgradxRlsTester` runs work as two made-up organizations:
+```ts title="sla-sweep.ts"
+// One organization: await or return the Prisma promise inside runAs.
+await tenancy.scope.runAs(orgId, () => prisma.workOrder.findMany());
+
+// Every organization, each in its own transaction (with `transactions`). Failures are thrown together at the end.
+await tenancy.scope.forEachOrg((orgId, tx) => tx?.$executeRawUnsafe("UPDATE work_order SET status = 'LATE' WHERE due_at < now()"));
+```
+
+`forEachOrg` takes the organizations from the `directory` option. With egradx-auth in the same app, `authOrgDirectory(db)` reads its active organizations. `scope.wrap(fn)` keeps the current organization for a callback that runs later.
+
+</Tab>
+<Tab value="Python">
+
+```python title="sla_sweep.py"
+# One organization: start the transaction inside run_as, not around it.
+with tenancy.scope.run_as(org_id):
+    async with egradx_transaction(engine) as connection:
+        rows = (await connection.execute(text("SELECT * FROM work_order"))).all()
+
+# Every organization, each in its own transaction (with transactions=). Failures are raised together at the end.
+await tenancy.scope.for_each_org(lambda org_id, connection: sweep(connection))
+```
+
+`for_each_org` takes the organizations from the `directory` argument. With egradx-auth in the same app, `auth_org_directory(db)` reads its active organizations. `run_as(org_id, fn)` is the callback form; `scope.wrap(fn)` keeps the current organization for a call made later.
+
+</Tab>
+</Languages>
+
+`runAs` refuses to switch organizations inside a transaction that already runs as another, because that transaction's connection already carries its organization. `forEachOrg` refuses to run inside a transaction at all.
+
+**With no organization**, touching a protected table fails with SQLSTATE `EGT01`, "no organisation is set for this work". With `egradx.tenancy.require-org: false` (Node `requireOrg: false`, Python `require_org=False`) it shows no rows and refuses writes instead. A write for another organization fails with PostgreSQL's `42501`, "new row violates row-level security policy".
+
+### Prove it in a test
+
+The test kit is a package of its own in each language (`egradx-tenancy-test`, `@babulvaibhav/egradx-tenancy-test`). It checks the test database first: every table with `org_id` has its policy, and the role is held to it. Then it runs work as two made-up organizations:
+
+<Languages>
+<Tab value="Java">
 
 ```java title="WorkOrderRlsTest.java"
 @SpringBootTest
@@ -151,9 +254,57 @@ class WorkOrderRlsTest {
 }
 ```
 
-The test's database role must not be a superuser, or every check passes for the wrong reason: `@EgradxRlsTest` fails the class when it is.
+</Tab>
+<Tab value="Node">
+
+```ts title="work-order.rls.test.ts"
+import { assertRlsInPlace, createRlsTester } from '@babulvaibhav/egradx-tenancy-test';
+
+beforeAll(() => assertRlsInPlace(prisma));          // as the application's role
+
+it('keeps work orders with their organization', async () => {
+  const rls = createRlsTester(tenancy.scope, { transactions: prisma });
+  const id = await rls.asOrg(rls.orgA, (tx) => orders.create(tx, 'WO-1'));
+  await rls.assertHidden(rls.orgB, (tx) => orders.find(tx, id));
+  await rls.assertWriteRefused(rls.orgB, (tx) => orders.createFor(tx, rls.orgA, 'WO-2'));
+});
+```
+
+`assertRlsInPlace(db, { column, shared })` takes the same column and shared tables as the check. `sqlStateOf(error)` reads a failure's SQLSTATE.
+
+</Tab>
+<Tab value="Python">
+
+```python title="test_work_order_rls.py"
+from egradx.tenancy_test import assert_rls_in_place, create_rls_tester
+
+async def test_work_orders_stay_with_their_organization():
+    await assert_rls_in_place(engine)            # as the application's role
+    rls = create_rls_tester(tenancy.scope, transactions=engine)
+    id = await rls.as_org(rls.org_a, lambda tx: orders.create(tx, "WO-1"))
+    await rls.assert_hidden(rls.org_b, lambda tx: orders.find(tx, id))
+    await rls.assert_write_refused(rls.org_b, lambda tx: orders.create_for(tx, rls.org_a, "WO-2"))
+```
+
+`assert_rls_in_place(db, column, shared)` takes the same column and shared tables as the check. `sql_state_of(error)` reads a failure's SQLSTATE.
+
+</Tab>
+</Languages>
+
+The test's database role must not be a superuser, or every check passes for the wrong reason: the database check fails when it is.
 
 **Limits.** Row-level security protects against mistakes in your queries, not against SQL injection: a session can set `app.org_id` itself, so bound parameters are still required. Keep checking ids the client sends, and answer another organization's id with 404. The SDK's own tables (`egradx_*`) are kept apart by the SDK, not by these policies.
+
+### Differences between languages
+
+- **Wiring.** Java turns on with `egradx.tenancy.enabled` and checks itself at start. Node and Python have no auto-configuration: call `createTenancy` / `create_tenancy`, `migrate` and `check` yourself.
+- **Where the setting is applied.** Java wraps the `DataSource`; Node gives you a `pg.Pool` (`tenancy.createPool`) for Prisma's adapter; Python hooks the SQLAlchemy engine (`tenancy.attach`, `tenancy.create_engine`). Python commits the setting at once, so each connection hand-out costs two round trips (Java with autocommit off pays the same); Node pays one.
+- **No `exclude-data-sources`** in Node or Python: you choose which pool or engine gets tenancy by creating it.
+- **Prisma (Node only).** Inside `runAs`, await or return the Prisma promise; wrap the client with `tenancyPrisma`, or concurrent `findUnique` calls from different organizations can be merged into one query.
+- **`run_as` in Python** is a `with` block (lead with it) or a callback; Node's is a callback only.
+- **Where the organization lives:** a thread-local in Java, `AsyncLocalStorage` in Node, a `ContextVar` in Python.
+- **The test kit.** Java has the `@EgradxRlsTest` annotation and an injected `EgradxRlsTester`; Node and Python call `assertRlsInPlace` / `assert_rls_in_place` themselves (in `beforeAll` or a fixture) and make the tester with `createRlsTester` / `create_rls_tester`, whose work receives the transaction.
+- **No licence feature** and no HTTP routes in any language.
 
 ## Guarantees and limits
 

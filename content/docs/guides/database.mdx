@@ -15,10 +15,10 @@ Each library owns its tables and migrates them itself, recording what it applied
 | Audit | `egradx_audit_event` | `egradx_audit_schema_history` |
 | Notifications | messages, deliveries, attachments, templates, channel settings, bulk sends, in-app notices and read state | `egradx_notification_schema_history` |
 | Events | `egradx_event_outbox`, `egradx_event_inbox`, `egradx_event_received` (replay, Java) | `egradx_events_schema_history` |
-| Scheduled jobs (Java, `egradx-scheduler`) | `egradx_job`, `egradx_job_lease`, `egradx_job_run` | `egradx_scheduler_schema_history` |
+| Scheduled jobs (`egradx-scheduler`, Java, Node and Python) | `egradx_job`, `egradx_job_lease`, `egradx_job_run` | `egradx_scheduler_schema_history` |
 | Secrets (Java, `egradx-secrets`) | `egradx_secret_data_key`, `egradx_secret_credential` | `egradx_secrets_schema_history` |
 
-`egradx-scheduler` and `egradx-secrets` migrate their tables before your migrations, as sign-in does, so a migration of yours may reference them.
+`egradx-scheduler` and `egradx-secrets` migrate their tables before your migrations, as sign-in does, so a migration of yours may reference them. In Node and Python, call `migrateScheduler` / `migrate_scheduler` (and `tenancy.migrate` for row-level security's `egradx_org_id()`) before your own migrations.
 
 The SQL is written once, in the SDK's contracts, and every language ships the same files: Java, Node and Python can migrate — and share — one database. The [database reference](/docs/reference/database) lists every table and column.
 

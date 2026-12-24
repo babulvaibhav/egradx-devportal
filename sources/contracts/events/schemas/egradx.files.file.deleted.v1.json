@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://egradx.com/contracts/events/egradx.files.file.deleted.v1.json",
   "title": "egradx.files.file.deleted.v1 data",
-  "description": "A file was deleted by egradx-file-storage (phase 3a of the assistant). Not published yet. The indexer deletes the file's chunks.",
+  "description": "A file was deleted by egradx-file-storage, by a person or by the system caller (a retention purge). Java publishes it when egradx-platform-events is present; Node and Python not yet. The indexer deletes the file's chunks.",
   "type": "object",
   "required": [
     "organizationId",
@@ -21,6 +21,18 @@
     },
     "purpose": {
       "type": "string"
+    },
+    "attachedType": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attachedId": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "deletedAt": {
       "type": "string",

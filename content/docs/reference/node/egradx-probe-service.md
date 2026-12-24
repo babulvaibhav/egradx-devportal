@@ -179,13 +179,14 @@ Step 7c (docs/probe/capability-packs-design.md, "The hub side"; docs/probe/7c-hu
 | `packs.location` | none | The folder pack source: every `*.egpack` at its top (a path or a `file:` URL). A missing folder holds nothing. |
 | `packs.syncIntervalMs` | 1 hour | The sources are read at start, on this timer, and on `POST /egradx/probe/packs/sync`; 0, never on a timer. |
 | `packs.uploadTtlMs` | 24 hours | A pack a probe uploads to install from a file and never uses (or leaves half-way) is removed with its parts by the sweep after this long. |
+| `packs.restartGraceMs` | 3 minutes | How long a probe that exited to restart (a restart pack, or Restart now) may stay away before its view and live `probe` event say `restartOverdue` (the screens' "didn't come back after restarting"). As Java's `egradx.probe.packs.restart-grace`. |
 | `packs.keysFile` | none | `{"publishers": [<.public.json>...], "blocked": [{"keyId", "reason"}]}`, read at start; missing, no keys from it. |
 | `packs.publishers`, `packs.blockedKeys` | none | The app's publisher keys (`{ name, publicKey, keyId? }`) and blocked key ids (`{ keyId, reason }`). A bad key fails `start()`, naming the setting. |
 | `packs.fileStorage.enabled`, `.prefix` | true, `probe-packs/` | With `createProbeService({ packStore: files.store })` (egradx-file-storage's blob store): the writable source, for uploads and packs installed from a file, with its `index.json`. Without it, uploads are refused with `CONFLICT`. |
 | `packs.maven.repository`, `.username`, `.password`, `.coordinates`, `.cache` | none, …, true | A Maven repository source (`group:artifact:version`); with `cache`, a copy is kept in the file-storage source. |
 | `packs.maxUploadBytes` | 520 MiB | The largest `POST /egradx/probe/packs` reads; past it, 413 `FILE_TOO_LARGE`. |
 
-`packSources` adds the application's own `EgradxProbePackSource`s. Each new file is checked as a probe checks it (purpose `import`), on a worker thread when running from the built package, so a 512 MiB pack never holds up the event loop; the files the app can't use are listed by `GET /egradx/probe/packs/problems`. Assignments (`probes.packs.assign(organizationId, { clusterId } | { probeId }, packId, request)` and `unassign` from code, audited as `application`), plans (sent after Welcome and on each change; the revision raised exactly when the plan changes, or on Retry), the probes' reports, the probe window's requests with the clusters' `localPackRequests` and `localPackFiles`, `FetchPack` with resume, and uploads with `FileStart.purpose` `pack` (4 MiB parts in `egradx_probe_pack_upload_part`) are Java's, word for word. Work is routed by its script's declared `needs` (and `python` for a Python script): refused with 409 `PROBE_CAPABILITY_MISSING` where no probe of the cluster has or is assigned one, and given only to an online probe that isn't draining and has every need active. The permission is `egradx.probe.pack.manage`; the live stream gains `pack` and `pack-catalogue`, and its `probe` event `draining` and `capabilities`.
+`packSources` adds the application's own `EgradxProbePackSource`s. Each new file is checked as a probe checks it (purpose `import`), on a worker thread when running from the built package, so a 512 MiB pack never holds up the event loop; the files the app can't use are listed by `GET /egradx/probe/packs/problems`. Assignments (`probes.packs.assign(organizationId, { clusterId } | { probeId }, packId, request)` and `unassign` from code, audited as `application`), plans (sent after Welcome and on each change; the revision raised exactly when the plan changes, or on Retry), the probes' reports, the probe window's requests with the clusters' `localPackRequests` and `localPackFiles`, `FetchPack` with resume, and uploads with `FileStart.purpose` `pack` (4 MiB parts in `egradx_probe_pack_upload_part`) are Java's, word for word. Work is routed by its script's declared `needs` (and `python` for a Python script): refused with 409 `PROBE_CAPABILITY_MISSING` where no probe of the cluster has or is assigned one, and given only to an online probe that isn't draining and has every need active. The permission is `egradx.probe.pack.manage`; the live stream gains `pack` and `pack-catalogue`, and its `probe` event `draining`, `capabilities` and `restartOverdue` (sent again just after `packs.restartGraceMs` when a probe that exited to restart hasn't come back; contracts/test-vectors/probe-restart-overdue.json).
 
 ## The admin API
 
@@ -860,6 +861,24 @@ disabled) and `connected` when given; at most `limit` (up to 2000).
 ###### Returns
 
 `Promise`\<[`EgradxProbeRow`](#egradxproberow)[]\>
+
+##### restartOverdue()
+
+```ts
+restartOverdue(probe): boolean;
+```
+
+Whether the probe exited to restart and hasn't come back within `packs.restartGraceMs` (probeRestartOverdue).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | [`EgradxProbeRow`](#egradxproberow) |
+
+###### Returns
+
+`boolean`
 
 ##### revokeToken()
 
@@ -1994,7 +2013,8 @@ throw, for a key that is not 32 bytes or a signature that is not 64.
 Live events about an organization's probes (docs/probe/phase-6-design.md, "The hub"): `probe` on connect, disconnect,
 each heartbeat, enable, disable and session end; `run` as a run starts and finishes; `work` as work is delivered,
 accepted, finished, cancelled or expires; `log` and `log-dropped` from the probe's LiveLog messages, which are neither
-acknowledged nor stored.
+acknowledged nor stored. A probe that disconnects is looked at again once the restart grace period has passed, and a
+`probe` event goes out then if it exited to restart and hasn't come back (`restartOverdue`).
 
 Each publish point only queues: the event's data is read and written, handed to this instance's viewers (the
 listener) and to the other instances (the broadcaster) later, one lane per probe so its events keep their order.
@@ -2148,6 +2168,25 @@ The probe's state changed: connected, disconnected, a heartbeat, enabled, disabl
 
 `void`
 
+##### probeDisconnected()
+
+```ts
+probeDisconnected(probe): void;
+```
+
+The probe's stream on this instance ended: `probe` now, and again just after the restart grace period when it exited
+to restart and still hasn't come back, so the screens show `restartOverdue` without being reloaded.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | `Pick`\<[`EgradxProbeRow`](#egradxproberow), `"id"` \| `"organizationId"` \| `"clusterId"`\> |
+
+###### Returns
+
+`void`
+
 ##### runFinished()
 
 ```ts
@@ -2224,6 +2263,24 @@ This instance's viewers.
 | Parameter | Type |
 | ------ | ------ |
 | `listener` | [`EgradxProbeLiveListener`](#egradxprobelivelistener) \| `null` \| `undefined` |
+
+###### Returns
+
+`void`
+
+##### setRestartGrace()
+
+```ts
+setRestartGrace(ms): void;
+```
+
+How long a probe that exited to restart may stay away before its `restartOverdue` is true (`packs.restartGraceMs`).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `ms` | `number` \| `null` \| `undefined` |
 
 ###### Returns
 
@@ -9744,6 +9801,7 @@ The capability packs' settings, as Java's `egradx.probe.packs.*`.
 | `maven.username?` | `string` \| `null` | - |
 | <a id="property-maxuploadbytes"></a> `maxUploadBytes?` | `number` | The largest upload POST /egradx/probe/packs reads, in bytes; past it, 413 FILE_TOO_LARGE. Default 520 MiB (a pack is at most 512 MiB). As the Spring multipart limit the Java OIM backend sets. |
 | <a id="property-publishers"></a> `publishers?` | [`EgradxProbePackPublisherSetting`](#egradxprobepackpublishersetting)[] | The application's publisher keys. |
+| <a id="property-restartgracems"></a> `restartGraceMs?` | `number` | How long a probe that exited to restart (to install a restart pack, or after Restart now: it reported it was draining, then went away) may stay away before the screens warn that it didn't come back: the probe's `restartOverdue`. Default 3 minutes (RESTART_GRACE_MS): a restart normally takes under a minute, and 3 minutes covers a slow start plus the probe's longest wait between reconnect attempts (1 minute). As Java's `egradx.probe.packs.restart-grace`. |
 | <a id="property-syncintervalms"></a> `syncIntervalMs?` | `number` | How often the pack sources are read again (they are also read at start and on POST /packs/sync). Default 1 hour; 0 never. |
 | <a id="property-uploadttlms"></a> `uploadTtlMs?` | `number` | How long a pack a probe uploads (to install from a file) is kept unused: past it, the sweep removes the upload and its parts, finished or not. Default 24 hours. As Java's `egradx.probe.packs.upload-ttl`. |
 
@@ -12148,6 +12206,7 @@ The capability packs' settings in force.
 | <a id="property-mavenusername"></a> `mavenUsername` | `string` \| `null` |
 | <a id="property-maxuploadbytes-1"></a> `maxUploadBytes` | `number` |
 | <a id="property-publishers-1"></a> `publishers` | [`EgradxProbePackPublisherSetting`](#egradxprobepackpublishersetting)[] |
+| <a id="property-restartgracems-1"></a> `restartGraceMs` | `number` |
 | <a id="property-syncintervalms-1"></a> `syncIntervalMs` | `number` |
 | <a id="property-uploadttlms-1"></a> `uploadTtlMs` | `number` |
 
@@ -13931,6 +13990,16 @@ Frames waiting to be written to one stream before it is closed as too slow.
 
 ***
 
+### RESTART\_GRACE\_MS
+
+```ts
+const RESTART_GRACE_MS: number;
+```
+
+`packs.restartGraceMs`'s default: 3 minutes (contracts/test-vectors/probe-restart-overdue.json, defaultGraceSeconds).
+
+***
+
 ### RestartRequest
 
 ```ts
@@ -14522,6 +14591,35 @@ function probeLicenseCatalog(sql): EgradxLicenseCatalog;
 
 ***
 
+### probeRestartOverdue()
+
+```ts
+function probeRestartOverdue(
+   probe, 
+   now, 
+   graceMs
+): boolean;
+```
+
+Whether the probe exited to restart and hasn't come back in time (contracts/probe/README.md, "A probe that didn't come
+back after restarting"): it reported it was draining (a restart pack, or Restart now), it is active and not stopped, it
+isn't connected at `now`, and it was last seen `graceMs` ago or longer. Its next hello clears `draining`, so this ends
+when it reconnects. As Java's Probe.restartOverdue.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `probe` | `Pick`\<[`EgradxProbeRow`](#egradxproberow), \| `"status"` \| `"enrolledAt"` \| `"clusterActive"` \| `"lastSessionEndReason"` \| `"draining"` \| `"streamOpen"` \| `"lastSeenAt"` \| `"heartbeatSeconds"`\> |
+| `now` | `Date` |
+| `graceMs` | `number` |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### readFiles()
 
 ```ts
@@ -14578,6 +14676,41 @@ Probe.reenrolRequired.
 | Parameter | Type |
 | ------ | ------ |
 | `probe` | `Pick`\<[`EgradxProbeRow`](#egradxproberow), `"status"` \| `"enrolledAt"`\> |
+
+#### Returns
+
+`boolean`
+
+***
+
+### restartOverdue()
+
+```ts
+function restartOverdue(
+   status, 
+   stopped, 
+   draining, 
+   connected, 
+   lastSeenAt, 
+   now, 
+   graceMs
+): boolean;
+```
+
+probeRestartOverdue from its inputs (contracts/test-vectors/probe-restart-overdue.json); `lastSeenAt` and `now` in
+microseconds.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `status` | `string` |
+| `stopped` | `string` \| `null` |
+| `draining` | `boolean` |
+| `connected` | `boolean` |
+| `lastSeenAt` | `bigint` \| `null` |
+| `now` | `bigint` |
+| `graceMs` | `number` |
 
 #### Returns
 

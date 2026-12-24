@@ -1,6 +1,6 @@
 ---
 title: MQTT devices
-description: Java. egradx-mqtt puts devices on EMQX — device credentials per organization, the HTTP hooks EMQX asks whether a device may sign in and which topics it may use, a fixed topic grammar, a bridge of device messages to Kafka or to your handlers, and commands that devices acknowledge.
+description: Java and Node. egradx-mqtt puts devices on EMQX — device credentials per organization, the HTTP hooks EMQX asks whether a device may sign in and which topics it may use, a fixed topic grammar, a bridge of device messages to Kafka or to your handlers, and commands that devices acknowledge.
 ---
 
 <Parity id="blocks.mqtt" />
@@ -16,9 +16,12 @@ Gateways, controllers and sensors that speak MQTT connect to a broker, not to yo
 - **A bridge** of device messages to Kafka (`telemetry.raw`), keyed per device so each device's messages stay in order; without Kafka, to your `EgradxDeviceMessageHandler` beans.
 - **Commands** to a device, stored, published and settled by the device's acknowledgement, on whichever replica it lands.
 
-It is a Java module of its own, `egradx-mqtt`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/mqtt/README.md`, with vectors for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-mqtt`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-mqtt`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. Both use the same tables, topic grammar, hook answers, bridge records and command payloads (`contracts/mqtt/README.md`), so Java and Node replicas can share devices and commands.
 
 ## Add it
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -43,12 +46,57 @@ egradx:
 
 Its tables (`egradx_mqtt_device`, `egradx_mqtt_command`) are migrated before yours, with the history table `egradx_mqtt_schema_history`. The bridge to Kafka needs `kafka-clients` and uses egradx-platform-events' connection (`egradx.events.kafka.*`).
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-mqtt
+npm install @confluentinc/kafka-javascript   # only for the bridge to Kafka
+```
+
+```ts title="server.ts"
+import { createMqtt, migrateMqtt, mqttHealth, mqttLicenseCatalog } from '@babulvaibhav/egradx-mqtt';
+import { mqttHookRoutes } from '@babulvaibhav/egradx-mqtt/express';
+
+await migrateMqtt(pool);                          // into egradx_mqtt_schema_history, as Java
+const mqtt = await createMqtt({
+  prisma,
+  brokerUrl: 'ssl://emqx:8883',                   // none: hooks only, no client
+  username: 'facilitq-telemetry', password: process.env.MQTT_PASSWORD,
+  hookToken: process.env.EGRADX_MQTT_HOOK_TOKEN,  // none: the hooks are not served
+  tls: { trustStore: '/etc/egradx/broker-ca.pem' },   // PEM in Node
+  bridge: { enabled: true, kafka: { brokers: ['kafka:9092'] } },
+});
+await mqtt.start();                               // connects in the background
+app.use(mqttHookRoutes(mqtt.hooks, { token: mqtt.hookToken!, path: mqtt.authHookPath }));
+app.get('/health/mqtt', (_req, res) => res.json(mqttHealth(mqtt.mqtt)));
+```
+
+The options are Java's keys in camelCase (`brokerUrl`, `clientId`, `topicPrefix`, `authHookPath`, `hookToken`, `cleanSession`, `keepAlive`, `connectTimeout`, `maxInflight`, `reconnect.*`, `tls.*`, `credentials.rotationGrace`, `bridge.*`, `commands.*`), with the same defaults; durations take milliseconds, `30s`/`24h`/`30d` or ISO `PT30S`. The Kafka connection is `bridge.kafka` (`brokers`, `clientId`, librdkafka `properties` for TLS and SASL). Give licensing `mqttLicenseCatalog(mqtt.authHookPath)`; call `mqtt.stop()` at shutdown.
+
+</Tab>
+</Languages>
+
 ## Devices and their credentials
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="Devices.java"
 String secret = devices.issue(orgId, "ahu-3");   // show it once; the device signs in as "<orgId>:ahu-3"
 devices.revoke(orgId, "ahu-3");                  // refused at its next sign-in
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="devices.ts"
+const secret = await mqtt.devices.issue(orgId, 'ahu-3');   // show it once; the device signs in as "<orgId>:ahu-3"
+await mqtt.devices.revoke(orgId, 'ahu-3');                // refused at its next sign-in
+```
+
+</Tab>
+</Languages>
 
 - **The secret** is 32 random bytes in base64url; the table keeps only its SHA-256. Issuing again **rotates** it: the old secret keeps working for `credentials.rotation-grace` (24 hours), so you can update the device without it dropping off; `endGrace(orgId, deviceId)` ends that early.
 - **The client id** must be the username, or the username followed by `-` and more (a gateway holding several sessions), so no device can take over another's session.
@@ -80,6 +128,9 @@ With `bridge.enabled`, each replica takes its share of device messages through s
 - **To Kafka** `bridge.kafka-topic` (`telemetry.raw`), key `<orgId>:<deviceId>`, value a small envelope with the organization, device, channel, the rest of the topic, the time received and the payload as sent (JSON as is, anything else as `payloadBase64`). The message is acknowledged to the broker only once Kafka has it; Kafka sends are retried for ever.
 - **Without Kafka** (`bridge.kafka-topic` set empty): to your handler beans. One that throws is tried five times, then the message is dropped with an error logged.
 
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
+
 ```java title="ReadingsFromDevices.java"
 @Bean
 EgradxDeviceMessageHandler readings(EgradxTimeseries ts, ObjectMapper json) {
@@ -93,23 +144,63 @@ EgradxDeviceMessageHandler readings(EgradxTimeseries ts, ObjectMapper json) {
 }
 ```
 
-Messages arrive at least once: make handlers safe to run twice ([egradx-timeseries](/docs/guides/timeseries) ignores duplicate readings). For your own topics, `mqtt.publish(topic, payload, qos, retained)` and `mqtt.subscribe(filter, qos, handler)` on `EgradxMqtt`; publishing while disconnected fails at once with `MQTT_NOT_CONNECTED`, nothing is buffered.
+</Tab>
+<Tab value="Node">
+
+Without Kafka, pass `bridge: { enabled: true, kafkaTopic: '' }` and your handlers to `createMqtt`:
+
+```ts title="server.ts"
+import { EgradxSeries, pointOf } from '@babulvaibhav/egradx-timeseries';
+
+const mqtt = await createMqtt({
+  prisma, brokerUrl, username, password,
+  bridge: { enabled: true, kafkaTopic: '' },
+  handlers: [async (message) => {
+    if (message.channel !== 'telemetry') return;
+    const body = JSON.parse(message.payload.toString('utf8'));
+    await ts.write(message.orgId, [pointOf(
+      EgradxSeries.id(message.orgId, `${message.deviceId}/${message.path}`),
+      new Date(message.receivedAt), body.value)]);            // receivedAt is epoch milliseconds
+  }],
+});
+```
+
+</Tab>
+</Languages>
+
+Messages arrive at least once: make handlers safe to run twice ([egradx-timeseries](/docs/guides/timeseries) ignores duplicate readings). For your own topics, `mqtt.publish(topic, payload, qos, retained)` and `mqtt.subscribe(filter, qos, handler)` on `EgradxMqtt` (Node: `mqtt.mqtt.publish` and `mqtt.mqtt.subscribe`, both returning promises; a handler may return a promise, and its QoS 1 acknowledgement waits for it); publishing while disconnected fails at once with `MQTT_NOT_CONNECTED`, nothing is buffered.
 
 ## Commands
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="Setpoints.java"
 EgradxMqttCommands.Sent sent = commands.send(orgId, "ahu-3", "setpoint", Map.of("value", 21.0), Duration.ofSeconds(30));
 EgradxMqttCommand done = sent.result().get();   // DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="setpoints.ts"
+const sent = await mqtt.commands!.send(orgId, 'ahu-3', 'setpoint', { value: 21.0 }, 30_000);   // timeout in ms
+const done = await sent.result;   // DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
+```
+
+`mqtt.commands` is there when a broker URL is set and commands are on.
+
+</Tab>
+</Languages>
+
 1. The device must have credentials (else `MQTT_DEVICE_UNKNOWN`); the name is 1 to 64 of `A-Z a-z 0-9 . _ -`, the arguments a JSON object.
 2. The command is stored `PENDING`, published at QoS 1 on `t/<orgId>/d/<deviceId>/cmd/<id>` as `{"id","name","expiresAt","args"}`, and becomes `SENT` (or `UNDELIVERED` when the broker can't be reached).
 3. The device answers on `…/ack/<id>` with `{"status": "done" | "failed" | "rejected", "result": …, "message": "…"}`. Only that device, in that organization, before expiry, settles it; whichever replica receives it updates the table, and the sender's future completes within a second.
-4. Open commands past `expiresAt` become `EXPIRED`. `commands.get(orgId, id)` and `commands.recent(orgId, deviceId, limit)` read them back; settled ones are deleted after `commands.history` (30 days).
+4. Open commands past `expiresAt` become `EXPIRED`. `commands.get(orgId, id)` and `commands.recent(orgId, deviceId, limit)` read them back (both async in Node); settled ones are deleted after `commands.history` (30 days).
 
 ## Health
 
-The `mqtt` health indicator is UP while connected (or when no broker is configured) and DOWN while reconnecting, with the failed tries and the last error. The client connects in the background, so the application starts with the broker down, and reconnects waiting 1 second doubling to 60, re-subscribing each time.
+The `mqtt` health indicator (Node: `mqttHealth(mqtt.mqtt)`, with the same details) is UP while connected (or when no broker is configured) and DOWN while reconnecting, with the failed tries and the last error. The client connects in the background, so the application starts with the broker down, and reconnects waiting 1 second doubling to 60, re-subscribing each time.
 
 ## Errors
 
@@ -119,7 +210,7 @@ The `mqtt` health indicator is UP while connected (or when no broker is configur
 | `MQTT_NOT_CONNECTED` | 503 | raised to your code: a publish or command while the client is not connected |
 | `MQTT_DEVICE_UNKNOWN` | 404 | raised to your code: a command to a device with no credentials in the organization (`details.deviceId`) |
 
-Malformed input (topic, QoS, command name, arguments) is 400 `INVALID_REQUEST` with `details.parameter`.
+Malformed input (topic, QoS, command name, arguments) is 400 `INVALID_REQUEST` with `details.parameter`. In Node these are `EgradxMqttException`.
 
 ## Configuration
 
@@ -145,9 +236,19 @@ Malformed input (topic, QoS, command name, arguments) is 400 `INVALID_REQUEST` w
 
 - **Same bytes in every language:** `contracts/test-vectors/mqtt-topics.json` pins usernames, topics and the ACL, `mqtt-hooks.json` the hook decisions and secret hashes, `mqtt-bridge.json` the Kafka key and value and the command payload, byte for byte.
 - **At least once:** messages are acknowledged after your handlers or Kafka, so a crash means a redelivery.
-- **Not yet:** disconnecting a revoked device through EMQX's API, MQTT 5 features on the application's own connection (3.1.1; EMQX translates for v5 devices), bridging straight into egradx-timeseries (map messages in a handler), Node and Python.
+- **Not yet:** disconnecting a revoked device through EMQX's API, MQTT 5 features on the application's own connection (3.1.1; EMQX translates for v5 devices), bridging straight into egradx-timeseries (map messages in a handler), Python.
+
+## Differences between languages
+
+- **TLS trust store:** Node reads a PEM file of CAs only (Node's `tls` has no PKCS12 or JKS trust store reader); a PKCS12 trust store is refused with the `openssl` command to convert it. A PKCS12 key store works in both.
+- **JSON in commands:** Node writes args and ack results with `JSON.stringify`, so `1.0` becomes `1` and very large integers lose precision; Jackson keeps them. Integers, strings and booleans are the same.
+- **Times:** Node's `receivedAt` is epoch milliseconds, and command rows carry Java `Instant` text, not `Instant` objects.
+- **Errors:** an invalid subscription filter is a 400 `EgradxMqttException` in Node (Java: Paho's `IllegalArgumentException`). An ack's command id must be a canonical UUID in Node.
+- **Payloads** in UTF-16 or UTF-32, which Jackson would detect, are not JSON in Node and go as `payloadBase64`; devices send UTF-8.
+- **Wiring:** Node takes options in `createMqtt`, handlers as functions, the Kafka connection in `bridge.kafka`, and you call `start()` and `stop()`; Java reads `egradx.mqtt.*`, uses handler beans and egradx-platform-events' connection.
+- **Python** has no port yet.
 
 ## See also
 
-- [Recipe: connect devices over MQTT and send them a command](/docs/recipes/connect-devices-over-mqtt)
+- [Recipe: connect devices over MQTT and send them a command](/docs/recipes/connect-devices-over-mqtt) · [Node API](/docs/reference/node/egradx-mqtt)
 - [Time series](/docs/guides/timeseries) · [HTTP: MQTT hooks](/docs/reference/http/mqtt) · [Configuration](/docs/reference/configuration#mqtt-devices-egradx-mqtt)

@@ -1,13 +1,16 @@
 ---
 title: Expose your app's tools over MCP
-description: Java. Let an outside agent (Claude Desktop, an IDE, an operations bot) read from your application with the assistant's read tools over MCP — as a person or a service account, with your permissions and audit.
+description: Java and Node. Let an outside agent (Claude Desktop, an IDE, an operations bot) read from your application with the assistant's read tools over MCP — as a person or a service account, with your permissions and audit.
 ---
 
 <Parity id="assistant.mcp" />
 
-An operations team wants its agent to look up orders and stock levels in your application. The [assistant MCP server](/docs/guides/assistant-mcp) serves the same read tools the in-app panel has, to an MCP client, as the caller. It is in the repository (added 2026-12-23) and arrives with the next republish (2026-12-23).
+An operations team wants its agent to look up orders and stock levels in your application. The [assistant MCP server](/docs/guides/assistant-mcp) serves the same read tools the in-app panel has, to an MCP client, as the caller. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-assistant-mcp` added 2026-12-24) and arrives with the next republish; Python follows later.
 
 ## 1. Add it and turn it on
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -22,6 +25,21 @@ egradx:
     mcp:
       enabled: true
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+import { assistantCallMarker } from '@babulvaibhav/egradx-assistant/express';
+import { mcpRoutes } from '@babulvaibhav/egradx-assistant-mcp/express';
+
+api.use(authenticateWith(auth));
+api.use(assistantCallMarker(assistant));
+api.use(mcpRoutes(assistant));        // POST /egradx/assistant/mcp
+```
+
+</Tab>
+</Languages>
 
 Your operations are already tools if they are marked for the [assistant](/docs/guides/assistant#mark-your-operations); MCP offers the reads among them, never a tool that needs a confirmation.
 

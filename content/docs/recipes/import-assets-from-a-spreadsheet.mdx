@@ -1,13 +1,16 @@
 ---
 title: Import assets from a spreadsheet
-description: Java. An asset register in Excel becomes your assets — a template to fill, a mapping screen for files named their own way, a preview of what each row will do, a dry run, a commit of the valid rows with progress, and an errors file to fix and send again.
+description: Java and Node. An asset register in Excel becomes your assets — a template to fill, a mapping screen for files named their own way, a preview of what each row will do, a dry run, a commit of the valid rows with progress, and an errors file to fix and send again.
 ---
 
 <Parity id="blocks.import" />
 
-A customer sends a 20,000-row asset register in Excel. [egradx-import](/docs/guides/importing-records) reads it, shows what each row will do and applies the good rows, without a parser or job table of your own. It is in the repository (added 2026-12-23) and arrives with the next republish.
+A customer sends a 20,000-row asset register in Excel. [egradx-import](/docs/guides/importing-records) reads it, shows what each row will do and applies the good rows, without a parser or job table of your own. It is in the repository (Java added 2026-12-23, Node 2026-12-24) and arrives with the next republish; Python follows later.
 
 ## 1. Add it and turn it on
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -26,7 +29,30 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-import
+```
+
+```ts title="imports.ts"
+import { createImports, migrateImport, importSweepJob, fileStorageImportFiles } from '@babulvaibhav/egradx-import';
+import { importRoutes } from '@babulvaibhav/egradx-import/express';
+
+await migrateImport(pool);
+export const imports = createImports({ prisma, kinds: [assetImport], orgScope: tenancy.scope, files: fileStorageImportFiles(files.service) });
+api.use(importRoutes(imports));
+// and importSweepJob(imports) among egradx-scheduler's jobs
+```
+
+</Tab>
+</Languages>
+
 ## 2. Declare the kind
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="AssetImport.java"
 @Component
@@ -62,6 +88,45 @@ class AssetImport implements EgradxImportKind {
   }
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="assetImport.ts"
+import { EgradxImportRowCheck, EgradxImportRowError, type EgradxImportKind } from '@babulvaibhav/egradx-import';
+import { currentTransaction } from '@babulvaibhav/egradx-core';
+
+export const assetImport: EgradxImportKind = {
+  name: 'omniserve.assets',
+  columns: ['asset_code', 'name', 'site_code', 'serial'],
+  required: ['asset_code', 'name', 'site_code'],
+  examples: [['P-12', 'Pump 12', 'BLR-1', 'SN-0042']],
+  authority: 'omniserve.import.run',
+  async check(ctx, row) {
+    const db = currentTransaction()!.tx;
+    const code = row.asset_code;
+    if (!(await sites.exists(db, ctx.organizationId, row.site_code))) {
+      return EgradxImportRowCheck.error(code, 'site_code', 'is not a site of this organization');
+    }
+    const asset = await assets.find(db, ctx.organizationId, code);
+    if (!asset) return EgradxImportRowCheck.create(code, row);
+    return matches(asset, row) ? EgradxImportRowCheck.same(code) : EgradxImportRowCheck.update(code, row);
+  },
+  async apply(ctx, row) {
+    const db = currentTransaction()!.tx;
+    if (row.serial && (await assets.serialTaken(db, ctx.organizationId, row.serial))) {
+      throw new EgradxImportRowError('serial', 'belongs to another asset');
+    }
+    await assets.upsert(db, ctx.organizationId, row, ctx.userId);
+  },
+  async completed(ctx, job) {
+    // in the commit's last transaction: publish your own event here (omniserve.assets.imported.v1)
+  },
+};
+```
+
+</Tab>
+</Languages>
 
 ## 3. The page
 
@@ -99,7 +164,7 @@ export function watch(id: string, onProgress: (job: { processed: number; rowCoun
 
 ## 4. A migration script
 
-The same kind takes JSON rows from a service account, with no file kept:
+The same kind takes JSON rows from a service account, with no file kept (in Java and Node alike):
 
 ```bash
 curl -X POST https://ops.example.com/api/egradx/import/kinds/omniserve.assets/jobs \
@@ -110,6 +175,6 @@ curl -X POST https://ops.example.com/api/egradx/import/kinds/omniserve.assets/jo
 
 ## Rules
 
-- Declare an `EgradxImportKind` per record type: never a CSV parser, an import table or an upload endpoint of your own.
-- Keep `check` free of changes; put them in `apply`, and throw `EgradxImportRowException` for what the person can fix.
+- Declare an `EgradxImportKind` per record type (a bean in Java, an object in Node's `kinds`): never a CSV parser, an import table or an upload endpoint of your own.
+- Keep `check` free of changes; put them in `apply`, and throw `EgradxImportRowException` (Node `EgradxImportRowError`) for what the person can fix.
 - Publish your own event from `completed`, not after the commit call.

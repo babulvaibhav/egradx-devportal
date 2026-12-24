@@ -1,13 +1,16 @@
 ---
 title: Send signed webhooks
-description: Java. Let each customer subscribe an HTTPS endpoint to your ticket events; the SDK signs, retries, guards addresses and logs every delivery, and the receiver verifies with any Standard Webhooks library.
+description: Java, Node and Python. Let each customer subscribe an HTTPS endpoint to your ticket events; the SDK signs, retries, guards addresses and logs every delivery, and the receiver verifies with any Standard Webhooks library.
 ---
 
 <Parity id="blocks.webhooks" />
 
-A customer wants `omniserve.ticket.created.v1` in their own system. [egradx-webhooks](/docs/guides/webhooks) delivers your events to the endpoints each organization subscribes. It is in the repository (added 2026-12-22) and arrives with the next republish.
+A customer wants `omniserve.ticket.created.v1` in their own system. [egradx-webhooks](/docs/guides/webhooks) delivers your events to the endpoints each organization subscribes. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
-## 1. Add it and turn it on
+## 1. Add it, turn it on and offer the event type
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -24,8 +27,6 @@ egradx:
     enabled: true
 ```
 
-## 2. Offer the event type
-
 ```java title="WebhookTypes.java"
 @Bean
 EgradxWebhookEventType ticketCreated() {
@@ -33,11 +34,74 @@ EgradxWebhookEventType ticketCreated() {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-webhooks @babulvaibhav/egradx-secrets
+```
+
+```ts title="server.ts"
+import { createWebhooks, migrateWebhooks, EgradxWebhookEventType } from '@babulvaibhav/egradx-webhooks';
+import { webhookRoutes } from '@babulvaibhav/egradx-webhooks/express';
+
+const ticketCreated = EgradxWebhookEventType.of('omniserve.ticket.created.v1', 'A ticket was created');
+await migrateWebhooks(databaseUrl);
+const hooks = createWebhooks({ prisma, secrets: egradxSecrets.secrets, eventTypes: [ticketCreated] });
+const events = createEvents({ prisma, handlers: [ticketCreated] });
+app.use(webhookRoutes(hooks.webhooks));
+hooks.start();
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-webhooks[fastapi]" egradx-secrets
+```
+
+```python title="main.py"
+from egradx.webhooks import EgradxWebhookEventType, create_webhooks, migrate_webhooks
+from egradx.webhooks.fastapi import webhook_routes
+
+await migrate_webhooks(database_url)
+ticket_created = EgradxWebhookEventType.of("omniserve.ticket.created.v1", "A ticket was created")
+hooks = create_webhooks(engine, secrets=secrets.secrets, event_types=[ticket_created])
+events = EgradxEvents(engine, source="omniserve", handlers=[ticket_created])
+app.include_router(webhook_routes(hooks.webhooks))
+hooks.start()          # in the lifespan
+```
+
+</Tab>
+</Languages>
+
+## 2. Publish the event
+
 Keep publishing the event as you do, with the ticket's organization:
+
+<Languages>
+<Tab value="Java">
 
 ```java
 events.publish("omniserve.ticket.created.v1", ticket.getId().toString(), orgId, Map.of("ticketId", ticket.getId(), "title", ticket.getTitle()));
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await events.publish('omniserve.ticket.created.v1', { ticketId: ticket.id, title: ticket.title }, { subject: ticket.id, organizationId: orgId });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+await events.publish("omniserve.ticket.created.v1", {"ticketId": ticket.id, "title": ticket.title}, subject=ticket.id, organization_id=org_id)
+```
+
+</Tab>
+</Languages>
 
 Every enabled subscription of that organization that chose the type gets a delivery, stored in the event handler's transaction.
 
@@ -86,4 +150,4 @@ During the grace period every message carries a signature for the old and the ne
 
 - Offer only event types whose `data` you would show the customer: it is sent as it is.
 - Never write your own webhook sender, retry loop or signature; never call a customer's URL with your own HTTP client.
-- `allow-private-targets` and `allow-http` are for development. A Compact install reaching LAN endpoints lists their networks in `allowed-networks`.
+- `allow-private-targets` and `allow-http` (Node `allowPrivateTargets`, `allowHttp`; Python `allow_private_targets`, `allow_http`) are for development. A Compact install reaching LAN endpoints lists their networks in `allowed-networks`.

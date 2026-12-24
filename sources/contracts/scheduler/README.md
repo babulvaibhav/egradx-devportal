@@ -45,4 +45,4 @@ A per-organisation job runs once for each organisation, each in its own transact
 
 ## 4. The admin API
 
-`/egradx/scheduler/**` ([openapi/scheduler.yaml](../openapi/scheduler.yaml)). Reading needs `egradx.scheduler.read`; trigger, pause and resume need `egradx.scheduler.manage`. Both are platform-only: jobs belong to the deployment, not to one organisation.
+`/egradx/scheduler/**` ([openapi/scheduler.yaml](../openapi/scheduler.yaml)). Reading needs `egradx.scheduler.read`; trigger, pause and resume need `egradx.scheduler.manage`. Both are platform-only: jobs belong to the deployment, not to one organisation. A manual trigger records who asked in the run's `triggered_by`: the caller's username, else its system label, else its user id, at most 200 characters (Java fixed 2026-12-24; Node already did). The routes belong to licence feature `egradx.scheduler`.

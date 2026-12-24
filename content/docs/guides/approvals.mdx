@@ -1,6 +1,6 @@
 ---
 title: Approvals
-description: Java. egradx-approvals puts an approval flow on any record of yours — ordered steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation — with an inbox API, events and audit.
+description: In Java, Node and Python, egradx-approvals puts an approval flow on any record of yours — ordered steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation — with an inbox API, events and audit.
 ---
 
 <Parity id="blocks.approvals" />
@@ -17,11 +17,14 @@ Purchase requests, firewall changes, remote sessions, documents and commands all
 - **Delegation, reassignment, due times, one level of escalation and overdue reminders.**
 - **Events** for every change and **audit** records against your record.
 
-It is a Java module of its own, `egradx-approvals`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/approvals/README.md`, with vectors (`contracts/test-vectors/approvals-rules.json`) for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-approvals`, added 2026-12-22; it arrives with the next republish. The Node (`@babulvaibhav/egradx-approvals`) and Python (`egradx-approvals`) ports were added 2026-12-24 and are in the repository; they also arrive with the next republish. The rules are `contracts/approvals/README.md`, with vectors (`contracts/test-vectors/approvals-rules.json`) that every language passes. The tables, error codes, events, audit actions and HTTP API are the same, so Java, Node and Python replicas can decide the same requests.
 
 **Rule:** requests start in your code, never over HTTP. Only your code knows the record, its amount and which policy applies; an HTTP start would let a client choose its own approvers.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -36,9 +39,65 @@ egradx:
     enabled: true          # off by default
 ```
 
-It needs a `DataSource`. With egradx-auth (in `egradx-sdk`) it serves `/egradx/approvals/**` and resolves role approvers; with `egradx-platform-events` it publishes its events; with `egradx-scheduler` it runs its sweep (expiry, escalation, reminders) every 5 minutes. Its tables (`egradx_approval`, `egradx_approval_step`, `egradx_approval_task`) are migrated before yours, with the history table `egradx_approvals_schema_history`.
+It needs a `DataSource`. With egradx-auth (in `egradx-sdk`) it serves `/egradx/approvals/**` and resolves role approvers; with `egradx-platform-events` it publishes its events; with `egradx-scheduler` it runs its sweep (expiry, escalation, reminders) every 5 minutes.
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-approvals
+```
+
+```ts title="server.ts"
+import { approvalsAuthorityContributor, approvalsSweepJob, authApproverDirectory, createApprovals, migrateApprovals } from '@babulvaibhav/egradx-approvals';
+import { approvalRoutes } from '@babulvaibhav/egradx-approvals/express';
+
+await migrateApprovals(databaseUrl);
+const approvals = createApprovals({
+  prisma,
+  directory: authApproverDirectory(egradx.auth, prisma),   // role approvers from egradx-auth
+  eventPublisher: events,                                  // @babulvaibhav/egradx-events, optional
+  handlers: [purchaseApprovalHandler],
+});
+app.use(approvalRoutes(approvals));                        // after requestContext() and authentication
+const scheduler = createScheduler({ prisma, jobs: [approvalsSweepJob(approvals)] });   // every PT5M
+```
+
+Pass `approvalsAuthorityContributor` among egradx-auth's `authorityContributors`, and `approvalsLicenseCatalog()` to licensing when the app is licensed. The HTTP API needs Express 5; the sweep, `@babulvaibhav/egradx-scheduler`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-approvals[fastapi]"
+```
+
+```python title="main.py"
+from egradx.approvals import approvals_sweep_job, auth_approver_directory, create_approvals, migrate_approvals
+from egradx.approvals.fastapi import approval_routes
+
+await migrate_approvals(database_url)
+approvals = create_approvals(
+    engine,
+    directory=auth_approver_directory(sdk.auth),           # role approvers from egradx-auth
+    event_publisher=events,                                # egradx-events, optional
+    handlers=[PurchaseApprovalHandler()],
+)
+app.include_router(approval_routes(approvals))             # after install_egradx and egradx-auth
+scheduler = create_scheduler(engine, jobs=[approvals_sweep_job(approvals)])   # every PT5M
+```
+
+Add `approvals_authority_contributor()` to `AuthOptions(authority_contributors=[...])`, and `approvals_license_catalog()` to licensing when the app is licensed. The sweep needs `egradx-scheduler`.
+
+</Tab>
+</Languages>
+
+Its tables (`egradx_approval`, `egradx_approval_step`, `egradx_approval_task`) are migrated before yours, with the history table `egradx_approvals_schema_history` (Java at start; Node and Python with `migrateApprovals` / `migrate_approvals`).
 
 ## Starting a request
+
+<Languages>
+<Tab value="Java">
 
 ```java title="PurchaseRequests.java"
 @Service
@@ -64,15 +123,61 @@ class PurchaseRequests {
 }
 ```
 
-- **Start it in the transaction that saves the record.** `start` joins it, so the record and its request commit together.
+</Tab>
+<Tab value="Node">
+
+```ts title="purchase-requests.ts"
+import { EgradxApprovalRequest, EgradxApprovalStep, EgradxApprover, EgradxMoney } from '@babulvaibhav/egradx-approvals';
+
+export async function submit(pr: PurchaseRequest, orgId: string, userId: string) {
+  await egradxTransaction(prisma, async () => {
+    // ... save the purchase request ...
+    await approvals.start(EgradxApprovalRequest.of('omniserve.purchase', pr.id, orgId)
+      .requestedBy(userId)
+      .title(pr.number)
+      .amount(EgradxMoney.of(pr.total, 'INR'))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role('site-manager')))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role('finance'))
+        .whenAmountAbove(EgradxMoney.of('50000 INR'))
+        .dueIn('P2D')));
+  });
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="purchase_requests.py"
+from egradx.approvals import EgradxApprovalRequest, EgradxApprovalStep, EgradxApprover, EgradxMoney
+
+async def submit(pr: PurchaseRequest, org_id: str, user_id: str) -> None:
+    async with egradx_transaction(engine):
+        # ... save the purchase request ...
+        await approvals.start(EgradxApprovalRequest.of("omniserve.purchase", pr.id, org_id)
+            .requested_by(user_id)
+            .title(pr.number)
+            .amount(EgradxMoney.of(pr.total, "INR"))
+            .step(EgradxApprovalStep.any_of(EgradxApprover.role("site-manager")))
+            .step(EgradxApprovalStep.any_of(EgradxApprover.role("finance"))
+                .when_amount_above(EgradxMoney.of("50000 INR"))
+                .due_in("P2D")))
+```
+
+</Tab>
+</Languages>
+
+- **Start it in the transaction that saves the record.** `start` joins it (Node `egradxTransaction`, Python `egradx_transaction`), so the record and its request commit together.
 - **The type** is `<app>.<record>`, lower case. The id is your record's id, as text.
 - **Bands:** `whenAmountAbove` is exclusive and `whenAmountAtMost` inclusive, matching "up to 50,000" and "above that". A step with a band needs an amount in the same currency, or `start` refuses: silently skipping a finance step is the dangerous failure. Converting currencies is yours.
 - **No step applies:** the request is `APPROVED` at once, with `isAutoApproved()` true, audited and evented. Add an unconditional step if you want a refusal instead.
 - **A second request for the same record** while one is pending is `APPROVAL_ALREADY_PENDING` (409).
 
-Other options on the request: `allowSelfApproval()` turns four-eyes off, `allowSameApproverForSeveralSteps()` lets one person approve two steps, `excludeApprovers(userIds)` keeps named people out (the purchase request's approver may not approve its invoice), `expiresIn(duration)` ends a request nobody decided. On a step: `allOf(...)`, `named("Finance")`, `dueIn(duration)` and `escalateTo(approvers...)`.
+Other options on the request: `allowSelfApproval()` turns four-eyes off, `allowSameApproverForSeveralSteps()` lets one person approve two steps, `excludeApprovers(userIds)` keeps named people out (the purchase request's approver may not approve its invoice), `expiresIn(duration)` ends a request nobody decided. On a step: `allOf(...)`, `named("Finance")`, `dueIn(duration)` and `escalateTo(approvers...)`. Node uses the same names; Python the same in snake case (`allow_self_approval()`, `exclude_approvers(...)`, `expires_in(...)`, `all_of`, `due_in`, `escalate_to`). Durations in Node and Python are ISO-8601 text (`P2D`) or milliseconds, and in Python also a `timedelta`.
 
 ## Reacting to decisions
+
+<Languages>
+<Tab value="Java">
 
 ```java title="PurchaseApprovalHandler.java"
 @Component
@@ -93,7 +198,33 @@ class PurchaseApprovalHandler implements EgradxApprovalHandler {
 }
 ```
 
-A handler per type runs **in the decision's transaction**: the approval and your record's new state commit together, or neither does. `onStepApproved(approval, step)` runs when a step completes and more remain (an "owner approved" state).
+</Tab>
+<Tab value="Node">
+
+```ts title="purchase-approval-handler.ts"
+import type { EgradxApprovalHandler } from '@babulvaibhav/egradx-approvals';
+
+export const purchaseApprovalHandler: EgradxApprovalHandler = {
+  type: 'omniserve.purchase',
+  onCompleted: (approval) => requests.setStatus(approval.entityId, approval.status),   // APPROVED, REJECTED, WITHDRAWN, EXPIRED
+};
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="purchase_approval_handler.py"
+class PurchaseApprovalHandler:
+    type = "omniserve.purchase"
+
+    async def on_completed(self, approval) -> None:       # APPROVED, REJECTED, WITHDRAWN, EXPIRED
+        await requests.set_status(approval.entity_id, approval.status)
+```
+
+</Tab>
+</Languages>
+
+A handler per type runs **in the decision's transaction**: the approval and your record's new state commit together, or neither does. `onStepApproved(approval, step)` (Python `on_step_approved`) runs when a step completes and more remain (an "owner approved" state). In Node and Python a handler is any object with `type` and these methods; they may be sync or async.
 
 ## Deciding
 
@@ -113,7 +244,7 @@ People decide on the request's id; the SDK picks their task (a task naming them 
 - **Deciding needs no permission:** being the approver is the permission. Service accounts are refused: approvals are for people.
 - **Who sees a request:** the requester, anyone who decided or is an approver of any step, and holders of `egradx.approvals.read` or `.manage` (both in every organization's Admin role). Anyone else gets 404, as for another organization's request.
 - **Concurrency:** each change locks the request's row, so two approvers of one `ANY` step never both win.
-- **Your own route** (`/purchase-requests/{id}/approve`) calls `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)`, with `reject`, `delegate` and `withdraw` alike.
+- **Your own route** (`/purchase-requests/{id}/approve`) calls `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)`, with `reject`, `delegate` and `withdraw` alike. Node: `await approvals.approve(currentApprovalCaller(), approvalId, comment)` (`currentApprovalCaller` from `@babulvaibhav/egradx-approvals/express`). Python: `await approvals.approve(current_approval_caller(), approval_id, comment)` (from `egradx.approvals.fastapi`).
 
 Full shapes: [HTTP: approvals](/docs/reference/http/approvals). The routes belong to the licence feature `egradx.approvals`.
 
@@ -129,7 +260,7 @@ With `egradx-platform-events`, each change publishes in its own transaction, wit
 | `egradx.approval.completed.v1` | the request ended: approved, rejected, withdrawn or expired |
 | `egradx.approval.task.overdue.v1` | a task passed its due time, again every `reminder-every` (24 h) |
 
-The SDK sends no email itself: the wording and channels of a reminder are yours, through [notifications](/docs/guides/notifications). The sweep (job `egradx.approvals.sweep`) expires requests past their time and escalates overdue steps that have `escalateTo`; without `egradx-scheduler`, call `approvals.sweep()` from a job of your own. Audit actions are `approval.request.*` and `approval.task.*`, recorded against your record; refusals are recorded as denied.
+The SDK sends no email itself: the wording and channels of a reminder are yours, through [notifications](/docs/guides/notifications). The sweep (job `egradx.approvals.sweep`) expires requests past their time and escalates overdue steps that have `escalateTo`; without `egradx-scheduler`, call `approvals.sweep()` from a job of your own. In Node and Python the sweep is the job definition `approvalsSweepJob(approvals)` / `approvals_sweep_job(approvals)` given to the scheduler, and events need `eventPublisher` / `event_publisher` (egradx-events). Audit actions are `approval.request.*` and `approval.task.*`, recorded against your record; refusals are recorded as denied.
 
 ## Errors
 
@@ -143,7 +274,7 @@ The SDK sends no email itself: the wording and channels of a reminder are yours,
 | `APPROVAL_ALREADY_DECIDED` | 409 | they already decided a task of this step |
 | `APPROVAL_COMMENT_REQUIRED` | 400 | a rejection without a comment |
 
-They reach your code as an `EgradxApprovalException`. An unknown request is 404 `NOT_FOUND`.
+They reach your code as an `EgradxApprovalException` in every language. An unknown request is 404 `NOT_FOUND`. A request that is not well formed (no steps, a band without an amount) is a programming error: Java's `IllegalArgumentException`, `EgradxApprovalArgumentError` in Node and Python.
 
 ## Configuration
 
@@ -157,11 +288,32 @@ They reach your code as an `EgradxApprovalException`. An unknown request is 404 
 | `sweep-every`, `sweep-batch` | `5m`, `200` | the sweep's rhythm and size |
 | `schema.migrate` | `true` | apply the tables at start |
 
+Node and Python take them in code, with no environment variables:
+
+| Java key | Node (`createApprovals`) | Python (`create_approvals`) |
+|---|---|---|
+| `max-steps` | `settings.maxSteps` (10) | `settings=ApprovalsSettings(max_steps=10)` |
+| `max-approvers-per-step` | `settings.maxApproversPerStep` (20) | `max_approvers_per_step=20` |
+| `reject-comment-required` | `settings.rejectCommentRequired` (true) | `reject_comment_required=True` |
+| `reminder-every` | `settings.reminderEvery` (`'PT24H'`) | `reminder_every="PT24H"` |
+| `sweep-batch` | `settings.sweepBatch` (200) | `sweep_batch=200` |
+| `sweep-every` | `approvalsSweepJob(approvals, { every: 'PT5M' })` | `approvals_sweep_job(approvals, every="PT5M")` |
+| `schema.migrate` | call `migrateApprovals(url)` | call `await migrate_approvals(url)` |
+
+## Differences between languages
+
+- **Wiring.** Java turns it on with `egradx.approvals.enabled` and finds handlers, events, egradx-auth and the scheduler by itself. Node and Python build it with `createApprovals` / `create_approvals`, pass handlers, the approver directory (`authApproverDirectory(auth, prisma)` / `auth_approver_directory(auth)`) and the events publisher, mount the routes, and give the sweep job to the scheduler. Without a directory, role approvers match no one.
+- **App roles (`app:role`) are Java only.** The Node and Python egradx-auth have no app-role grants yet, so their directories resolve organization roles by name only.
+- **Amounts** are exact everywhere: `BigDecimal` in Java, decimal text in Node, `Decimal` in Python. On the wire they are JSON numbers with the exact digits.
+- **Reading a request in Node** uses other names than the builder (`requester`, `titleText`, `money`, `values`, `expiresAtTime`), because a JavaScript method and getter can't share a name. Python keeps Java's names: `request.title()` reads, `request.title("x")` sets.
+- **Durations** are `Duration` in Java; ISO-8601 text or milliseconds in Node; the same or a `timedelta` in Python.
+- **Python data** read back with floats prints them as Python does (`1e+20` where Java writes `1.0E20`). `to_json()` keeps the amount a `Decimal`: serialising it with plain `json.dumps` needs a `default=`.
+
 ## Guarantees and limits
 
 - **Same rules in every language:** step outcomes, who may decide and who may see are pure functions pinned by `contracts/test-vectors/approvals-rules.json`.
 - **One decision wins:** changes lock the request; your handler runs in the same transaction.
-- **Not yet:** standing out-of-office delegation (only per task, and reassignment); more than one level of escalation; Node and Python.
+- **Not yet:** standing out-of-office delegation (only per task, and reassignment); more than one level of escalation.
 
 ## See also
 

@@ -20,6 +20,7 @@ contracts/
 │   ├── connectors.yaml   egradx-connectors' admin API, /egradx/connectors
 │   ├── realtime.yaml     egradx-realtime's stream, /egradx/realtime/stream
 │   ├── search.yaml       egradx-search's API, /egradx/search
+│   ├── scim.yaml         egradx-scim's API, /scim/v2 (bodies follow RFC 7643/7644)
 │   ├── mqtt.yaml         egradx-mqtt's EMQX hook API
 │   ├── import.yaml       egradx-import's API, /egradx/import
 │   ├── retention.yaml    egradx-retention's API, /egradx/retention
@@ -30,8 +31,8 @@ contracts/
 │   └── schemas/          cloudevent.json (the envelope) and <type>.json (each type's data)
 ├── db/postgresql/        the tables each capability owns, as versioned migrations
 │   ├── auth/             V1–V15 (V14: admin import references; V15: per-organization SSO)
-│   ├── files/            V1: files; V2: resumable uploads; V3: staging, encryption and record locks
-│   ├── audit/            V1: the audit trail; V2: actor via; V3: hash chain, anchors and the export outbox
+│   ├── files/            V1: files; V2: resumable uploads; V3: staging, encryption and record locks; V4: system uploads in staging
+│   ├── audit/            V1: the audit trail; V2: actor via; V3: hash chain, anchors and the export outbox; V4: via mcp
 │   ├── notification/     V1–V9
 │   ├── events/           V1: the event outbox and inbox; V2: ordering keys and the kept-for-replay table
 │   ├── tenancy/          V1: the function egradx_org_id() (no tables)
@@ -95,7 +96,7 @@ contracts/
 │   ├── refresh-token.json     how a refresh token is stored: its SHA-256
 │   ├── probe-envelope.json    probe envelopes to seal byte for byte, open, and refuse once altered
 │   ├── assistant-*.json       the assistant's guards, tool schema, filter, confirmation, call marker, resolution,
-│   │                          budgets, SSE, chunker and retrieval gate (assistant/README.md, section 13)
+│   │                          budgets, SSE, chunker and retrieval gate (assistant/README.md, section 13); call-marker mcpCases are Java-only until MCP is ported
 │   ├── licensing.json         licences, states, routes, commands, check-ins and answers, each with its outcome
 │   ├── licensing-organisations.json  organisation licence states and the deployment-and-organisation rule
 │   ├── tenancy.json, scheduler-*.json, api-*.json, secrets.json, events-ordering.json, auth-*.json

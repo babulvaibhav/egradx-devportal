@@ -1,0 +1,544 @@
+openapi: 3.1.0
+info:
+  title: EGRADX SCIM API
+  version: 1.0.0
+tags:
+- description: "Which role each SCIM group gives, set by the organisation's administrators"
+  name: SCIM group mapping
+- description: "RFC 7643/7644 provisioning for the caller's organisation, as application/scim+json:\
+    \ the bodies are the RFC's User, Group, PatchOp, ListResponse and Error resources\
+    \ (see the RFCs for their schemas). The caller is the identity provider's service\
+    \ account holding egradx.scim.provision."
+  name: SCIM 2.0
+paths:
+  /egradx/scim/admin/groups:
+    get:
+      description: "Every group the identity provider sent, with the role it gives\
+        \ (if any) and its priority; egradx.scim.manage."
+      operationId: list
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Mapping"
+          description: OK
+      summary: SCIM groups and their roles
+      tags:
+      - SCIM group mapping
+  /egradx/scim/admin/groups/{groupId}:
+    put:
+      description: "The role a group gives its members (an organisation role or an\
+        \ app role; null for none) and its priority (0 to 1000000, highest wins);\
+        \ egradx.scim.manage."
+      operationId: map
+      parameters:
+      - in: path
+        name: groupId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Mapping"
+          description: OK
+      summary: Map a group to a role
+      tags:
+      - SCIM group mapping
+  /egradx/scim/v2/Groups:
+    get:
+      description: "RFC 7644 section 3.4.2, as for users; members unless excluded."
+      operationId: listGroups
+      parameters:
+      - in: query
+        name: filter
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: startIndex
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: count
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: attributes
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: excludedAttributes
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: List groups
+      tags:
+      - SCIM 2.0
+    post:
+      description: "RFC 7644 section 3.3: an RFC 7643 Group; 201 with Location and\
+        \ ETag."
+      operationId: createGroup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Create a group
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/Groups/{id}:
+    delete:
+      description: "RFC 7644 section 3.6: its members' roles are worked out again\
+        \ without it; 204."
+      operationId: deleteGroup
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      summary: Delete a group
+      tags:
+      - SCIM 2.0
+    get:
+      description: "RFC 7644 section 3.4.1, with its ETag."
+      operationId: getGroup
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: attributes
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: excludedAttributes
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Get a group
+      tags:
+      - SCIM 2.0
+    patch:
+      description: "RFC 7644 section 3.5.2: member adds and removes; answered without\
+        \ members unless attributes asks for them."
+      operationId: patchGroup
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: attributes
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Patch a group
+      tags:
+      - SCIM 2.0
+    put:
+      description: RFC 7644 section 3.5.1; its members' roles follow the group's mapping.
+      operationId: replaceGroup
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Replace a group
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/ResourceTypes:
+    get:
+      description: "RFC 7644 section 4: User and Group, as a ListResponse."
+      operationId: resourceTypes
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Resource types
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/ResourceTypes/{name}:
+    get:
+      description: RFC 7644 section 4; 404 for an unknown name.
+      operationId: resourceType
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: One resource type
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/Schemas:
+    get:
+      description: "RFC 7644 section 4: the core User and Group schemas and the enterprise\
+        \ user extension."
+      operationId: schemas
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Schemas
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/Schemas/{id}:
+    get:
+      description: "RFC 7644 section 4, by its URN; 404 for an unknown one."
+      operationId: schema
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: One schema
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/ServiceProviderConfig:
+    get:
+      description: "RFC 7644 section 4: what this server supports (PATCH, filter,\
+        \ ETags; no bulk, sort or password change)."
+      operationId: serviceProviderConfig
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Service provider configuration
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/Users:
+    get:
+      description: "RFC 7644 section 3.4.2: filter (eq, ne, co, sw, ew, pr, gt, ge,\
+        \ lt, le, and, or, not), startIndex, count (at most egradx.scim.max-results),\
+        \ attributes and excludedAttributes. A ListResponse."
+      operationId: listUsers
+      parameters:
+      - in: query
+        name: filter
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: startIndex
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: count
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: attributes
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: excludedAttributes
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: List users
+      tags:
+      - SCIM 2.0
+    post:
+      description: "RFC 7644 section 3.3: an RFC 7643 User; 201 with Location and\
+        \ ETag, 409 uniqueness when the userName is taken."
+      operationId: createUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Create a user
+      tags:
+      - SCIM 2.0
+  /egradx/scim/v2/Users/{id}:
+    delete:
+      description: "RFC 7644 section 3.6: deprovisions; the account is deactivated\
+        \ when this is its only organisation, otherwise it only leaves this one; nothing\
+        \ is erased; 204."
+      operationId: deleteUser
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      summary: Delete a user
+      tags:
+      - SCIM 2.0
+    get:
+      description: "RFC 7644 section 3.4.1, with its ETag; 404 outside the caller's\
+        \ organisation."
+      operationId: getUser
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: attributes
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: excludedAttributes
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Get a user
+      tags:
+      - SCIM 2.0
+    patch:
+      description: "RFC 7644 section 3.5.2: PatchOp add, replace and remove; active=false\
+        \ deactivates. If-Match checked when sent."
+      operationId: patchUser
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Patch a user
+      tags:
+      - SCIM 2.0
+    put:
+      description: RFC 7644 section 3.5.1; If-Match checked when sent (412 on a mismatch).
+      operationId: replaceUser
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      summary: Replace a user
+      tags:
+      - SCIM 2.0
+components:
+  schemas:
+    Mapping:
+      type: object
+      properties:
+        app:
+          type:
+          - string
+          - "null"
+        displayName:
+          type:
+          - string
+          - "null"
+        groupId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        members:
+          type:
+          - integer
+          - "null"
+          format: int32
+        priority:
+          type:
+          - integer
+          - "null"
+          format: int32
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid
+        roleName:
+          type:
+          - string
+          - "null"
+    MappingRequest:
+      type: object
+      properties:
+        priority:
+          type:
+          - integer
+          - "null"
+          format: int32
+        roleId:
+          type:
+          - string
+          - "null"
+          format: uuid

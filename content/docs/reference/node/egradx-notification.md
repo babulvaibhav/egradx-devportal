@@ -166,7 +166,7 @@ new EgradxAudienceTooLargeException(audienceSize, cap): EgradxAudienceTooLargeEx
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 
@@ -579,7 +579,7 @@ new EgradxChannelUnavailableException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 
@@ -3115,7 +3115,7 @@ new EgradxTemplateException(message): EgradxTemplateException;
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 
@@ -3563,7 +3563,7 @@ new EgradxUnreachableRecipientsException(
 
 ###### Overrides
 
-[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-92)
+[`ValidationException`](/docs/reference/node/egradx-sdk#validationexception).[`constructor`](/docs/reference/node/egradx-sdk#constructor-93)
 
 #### Properties
 

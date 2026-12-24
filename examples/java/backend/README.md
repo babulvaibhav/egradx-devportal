@@ -73,12 +73,13 @@ Packages of their own that this project doesn't use yet, each added beside `egra
 | `com.egradx:egradx-webservice` |  | `/docs/guides/java-only` |
 | `com.egradx:egradx-redis` | Makes several instances of an application on egradx-sdk act as one, through Redis. | `/docs/operate/multiple-instances` |
 | `com.egradx:egradx-file-storage` | File storage for applications on egradx-sdk. | `/docs/guides/files` |
+| `com.egradx:egradx-probe-test` | EGRADX probe test kit. | `/docs/guides/testing` |
 | `com.egradx:egradx-probe-service` | The application side of EGRADX probes. | `/docs/guides/probes` |
 | `com.egradx:egradx-licensing` | EGRADX licensing for a deployment. | `/docs/guides/licensing` |
 | `com.egradx:egradx-assistant-knowledge` | Knowledge for the in-app assistant. | `/docs/guides/assistant-knowledge` |
 | `com.egradx:egradx-assistant-mcp` | The in-app assistant's tools for outside agents over the Model Context Protocol. | `/docs/guides/assistant-mcp` |
 | `com.egradx:egradx-tenancy` | EGRADX tenancy. | `/docs/guides/multi-tenancy` |
-| `com.egradx:egradx-tenancy-test` | EGRADX tenancy test kit. | `/docs/guides/multi-tenancy` |
+| `com.egradx:egradx-tenancy-test` | EGRADX tenancy test kit. | `/docs/guides/testing` |
 | `com.egradx:egradx-scheduler` | EGRADX scheduler. | `/docs/guides/scheduler` |
 | `com.egradx:egradx-api` | EGRADX public API conventions. | `/docs/guides/public-api` |
 | `com.egradx:egradx-secrets` | EGRADX secrets. | `/docs/guides/secrets` |

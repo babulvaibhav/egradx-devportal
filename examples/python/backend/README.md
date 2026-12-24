@@ -62,12 +62,25 @@ Packages of their own that this project doesn't use yet, each added beside `egra
 
 | Package | What it does | The developer portal's page |
 |---|---|---|
-| `egradx-assistant` | The in-app assistant, sharing egradx-assistant's contract, tables, rules and wire format with the Java and Node SDKs. | `/docs/guides/assistant` |
+| `egradx-approvals` | Approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit. | `/docs/guides/approvals` |
+| `egradx-assistant-knowledge` | Knowledge for the in-app assistant (RAG). | `/docs/guides/assistant-knowledge` |
+| `egradx-assistant-mcp` | An MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials. | `/docs/guides/assistant-mcp` |
+| `egradx-connectors` | Connections to outside systems with sealed credentials, scheduled and on-demand syncs claimed across replicas, an HTTP connector, rate limits, record hashing and an admin API. | `/docs/guides/connectors` |
 | `egradx-file-storage` | Files an application's users upload. | `/docs/guides/files` |
 | `egradx-grpc` | Serving gRPC beside REST. | `/docs/guides/grpc` |
+| `egradx-i18n` | Message bundles in ICU MessageFormat, a person's language from profile, organisation and Accept-Language, right-to-left and native names, and the bundle API. | `/docs/guides/i18n` |
 | `egradx-licensing` | This deployment's licence. | `/docs/guides/licensing` |
+| `egradx-mqtt` | MQTT devices through EMQX. | `/docs/guides/mqtt` |
 | `egradx-probe-service` | The application side of EGRADX probes. | `/docs/guides/probes` |
+| `egradx-ratelimit` | Rate limits and quotas. | `/docs/guides/rate-limits` |
+| `egradx-realtime` | Live updates to browsers over server-sent events. | `/docs/guides/realtime` |
 | `egradx-redis` | Several instances of an application acting as one, through Redis. | `/docs/operate/multiple-instances` |
+| `egradx-render` | Documents from templates. | `/docs/guides/render` |
+| `egradx-scheduler` | Durable jobs that run once across all replicas, on Spring's cron or a fixed delay, per organisation if asked, with leases, run history, leader work and an admin API. | `/docs/guides/scheduler` |
+| `egradx-scim` | A SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth. | `/docs/guides/scim` |
+| `egradx-search` | Search across an application's records with PostgreSQL full-text search. | `/docs/guides/search` |
+| `egradx-tenancy-test` | The test kit for egradx-tenancy. | `/docs/guides/testing` |
+| `egradx-timeseries` | Time series on TimescaleDB, or plain PostgreSQL with the same results. | `/docs/guides/timeseries` |
 
 ## Docker image
 

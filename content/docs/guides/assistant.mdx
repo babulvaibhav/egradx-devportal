@@ -11,7 +11,9 @@ panel, and all three OIM backends use it: the same endpoints, server-sent events
 contract vectors, conformance and parity. Added in Java on 2026-12-23 (P3, in the repository; it arrives with the next republish, 2026-12-23):
 built-in OpenAI, Azure OpenAI, local (Ollama) and gateway providers ([below](#providers)), knowledge from your help
 pages, records and files ([assistant knowledge](/docs/guides/assistant-knowledge)), and the read tools for outside
-agents over MCP ([assistant MCP server](/docs/guides/assistant-mcp)). Node and Python follow later.
+agents over MCP ([assistant MCP server](/docs/guides/assistant-mcp)). Knowledge and MCP came to Node on 2026-12-24
+(`@babulvaibhav/egradx-assistant-knowledge`, `@babulvaibhav/egradx-assistant-mcp`, in the repository); the P3 providers
+and Python follow later.
 </Callout>
 
 ## What it does
@@ -298,5 +300,5 @@ three backends (`apps/egradx-oim/backend/src/main/resources/assistant/scripted-p
 | Tables | `contracts/db/postgresql/assistant/` |
 | Error codes | [the assistant's codes](/docs/reference/errors) |
 | Test vectors, checked by each language's own library code | `contracts/test-vectors/assistant-*.json` |
-| Knowledge: chunker, retrieval gate, per-organization indexes (Java) | section 10; [assistant knowledge](/docs/guides/assistant-knowledge) |
-| MCP for outside agents (Java) | section 14; [assistant MCP server](/docs/guides/assistant-mcp) |
+| Knowledge: chunker, retrieval gate, per-organization indexes (Java, Node) | section 10; [assistant knowledge](/docs/guides/assistant-knowledge) |
+| MCP for outside agents (Java, Node) | section 14; [assistant MCP server](/docs/guides/assistant-mcp) |

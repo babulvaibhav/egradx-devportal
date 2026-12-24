@@ -176,7 +176,12 @@
     "pushListener": {
       "type": "object",
       "required": ["state"],
-      "properties": { "state": { "enum": ["off", "listening", "failed"] }, "port": { "type": "integer" }, "error": { "type": "string" } }
+      "properties": {
+        "state": { "enum": ["off", "listening", "failed", "waiting"], "description": "waiting: the app sets the push port (video-edge-events) and hasn't set it for this pack (yet)." },
+        "port": { "type": "integer" },
+        "error": { "type": "string" },
+        "setBy": { "enum": ["app", "pack-settings"], "description": "app: the probe's Network page in the app (the probe holds the app's plan of ports); pack-settings: the Event port setting (a hub that sends no plan)." }
+      }
     },
     "counters": {
       "type": "object",

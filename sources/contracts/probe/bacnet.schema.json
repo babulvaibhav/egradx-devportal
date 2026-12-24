@@ -120,7 +120,17 @@
         "state": { "enum": ["open", "failed", "closed"] },
         "address": { "type": "string" },
         "port": { "type": "integer" },
-        "error": { "type": "string" }
+        "error": { "type": "string" },
+        "listener": {
+          "type": "object",
+          "description": "Once the probe holds the app's plan of listening ports: the BACnet port the app sets (named bacnet), where I-Am broadcasts and COV notifications arrive; the shared socket then sends from a free port.",
+          "properties": {
+            "name": { "const": "bacnet" },
+            "state": { "enum": ["open", "waiting", "failed", "off_here", "closed", "off"] },
+            "port": { "type": "integer" },
+            "message": { "type": "string" }
+          }
+        }
       }
     },
     "holds": { "type": "array", "items": { "type": "object", "required": ["commandId", "point", "priority"] } },

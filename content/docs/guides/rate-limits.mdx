@@ -1,6 +1,6 @@
 ---
 title: Rate limits and quotas
-description: Java. egradx-ratelimit limits requests per IP, user, organization, API key or route — token bucket, fixed or sliding window, the standard RateLimit headers and 429 — in process by default, shared through Redis when you have it, never broken by Redis being down; plus quotas per hour, day or month, and plan tiers from the licence.
+description: Java and Node. egradx-ratelimit limits requests per IP, user, organization, API key or route — token bucket, fixed or sliding window, the standard RateLimit headers and 429 — in process by default, shared through Redis when you have it, never broken by Redis being down; plus quotas per hour, day or month, and plan tiers from the licence.
 ---
 
 <Parity id="blocks.ratelimit" />
@@ -18,9 +18,12 @@ A sign-in endpoint hammered from one address, a customer's script calling a repo
 - **Quotas:** units per calendar hour, day, week, month or year, counted exactly in PostgreSQL; 429 `QUOTA_EXCEEDED`.
 - **Plan tiers** from the organization's licence: a rule takes its limit from a licence limit.
 
-It is a Java module of its own, `egradx-ratelimit`, added 2026-12-23; it arrives with the next republish. It serves no endpoint of its own. The rules are `contracts/ratelimit/README.md`, with `contracts/test-vectors/ratelimit-algorithms.json` for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-ratelimit`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-ratelimit`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. It serves no endpoint of its own. The rules are `contracts/ratelimit/README.md`, with `contracts/test-vectors/ratelimit-algorithms.json`; Java and Node use the same Redis keys and script and the same quota table, so replicas in both languages share limits and quotas.
 
 ## Add it
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -47,7 +50,44 @@ egradx:
 
 The quota table `egradx_ratelimit_quota` is migrated with the history table `egradx_ratelimit_schema_history` when there is a `DataSource` (`quota.store: auto`); without one, quotas count in memory.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-ratelimit
+```
+
+```ts title="server.ts"
+import { createRateLimits, migrateRateLimit } from '@babulvaibhav/egradx-ratelimit';
+import { rateLimit, rateLimitErrors, rateLimitRules } from '@babulvaibhav/egradx-ratelimit/express';
+
+await migrateRateLimit(databaseUrl);                 // the quota table, history egradx_ratelimit_schema_history
+const rateLimits = createRateLimits({
+  database: prisma,                                  // quotas in PostgreSQL (else in memory)
+  trustedProxies: ['10.0.0.0/8'],
+  rules: {
+    anonymous: { paths: ['/api/**'], key: 'ip', limit: 20 },
+    'signed-in': { paths: ['/api/**'], key: 'user', limit: 600 },
+  },
+  // store: 'redis', redis: { client, keyPrefix: 'egradx:' }, license, metrics
+});
+
+app.use(authenticateWith(auth));
+app.use(rateLimitRules(rateLimits));                 // path rules, after authentication
+// … your routes …
+app.use(rateLimitErrors());                          // Retry-After on 429s thrown by routes
+app.use(errorHandler());
+```
+
+Creating it turns it on; there is no `enabled` flag. The options are Java's keys in camelCase: `store` (`'local'`), `replicas`, `maxKeys`, `trustedProxies`, `rules.<name>.paths|methods|key|limit|period|algorithm|licenseLimit|enabled` (`period` as ISO-8601 or milliseconds), `quota.store`, `quota.zone`, `redis.keyPrefix`. Where `rateLimitRules` is mounted takes the place of `filter-order`. Redis (any client with `isReady` and `sendCommand`, such as egradx-redis's), licensing and observability are optional.
+
+</Tab>
+</Languages>
+
 ## Rules
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="ReportController.java"
 @EgradxRateLimit(key = "user", limit = 600, per = "PT1M")
@@ -58,6 +98,21 @@ List<Report> reports() { … }
 @PostMapping("/api/exports")
 Export export(…) { … }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="routes.ts"
+app.get('/api/reports', rateLimit(rateLimits, { name: 'reports', key: 'user', limit: 600, per: 'PT1M' }), reports);
+app.post('/api/exports',
+  rateLimit(rateLimits, { name: 'exports', key: 'org', limit: 10, per: 'PT1H', licenseLimit: 'exports.per-hour' }),
+  exportHandler);
+```
+
+A route rule needs a `name` in Node; pass an array for several limits on one route.
+
+</Tab>
+</Languages>
 
 | Rule key (`rules.<name>.*`) | Default | What it does |
 |---|---|---|
@@ -92,6 +147,9 @@ The decision's `reset` and `retryAfter` follow `contracts/ratelimit/README.md` e
 
 ## Limits from code, and quotas
 
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
+
 ```java title="Exports.java"
 // gRPC, jobs, anything that isn't an HTTP route: throws RATE_LIMITED when spent
 limiter.require(List.of(EgradxRateLimiter.Limit.perMinute("sync|org:" + orgId, 30)));
@@ -100,6 +158,25 @@ limiter.require(List.of(EgradxRateLimiter.Limit.perMinute("sync|org:" + orgId, 3
 quotas.require("exports:" + orgId, EgradxQuotaPeriod.MONTH, 100, 1);
 EgradxQuotas.Usage usage = quotas.usage("exports:" + orgId, EgradxQuotaPeriod.MONTH, 100);   // used, remaining, resetsAt
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="exports.ts"
+import { EgradxRateLimit, requireRateLimit } from '@babulvaibhav/egradx-ratelimit';
+
+// jobs, gRPC, anything that isn't a route: throws RATE_LIMITED when spent
+await requireRateLimit(rateLimits.limiter, EgradxRateLimit.perMinute(`sync|org:${orgId}`, 30));
+
+// 100 exports a month per organization: throws QUOTA_EXCEEDED when used up
+await rateLimits.quotas.require(`exports:${orgId}`, 'month', 100, 1);
+const usage = await rateLimits.quotas.usage(`exports:${orgId}`, 'month', 100);
+```
+
+Periods are `'hour'`, `'day'`, `'week'`, `'month'` and `'year'`.
+
+</Tab>
+</Languages>
 
 - **Quotas** count per calendar period (`HOUR`, `DAY`, `WEEK` from Monday, `MONTH`, `YEAR`) in `quota.zone`. A refused consumption changes nothing; with a database the count is exact across replicas and survives restarts.
 - **Old periods** are removed only when you call `quotas.purge(before)`, from a [scheduled job](/docs/guides/scheduler) of yours.
@@ -135,9 +212,19 @@ All keys are on [configuration](/docs/reference/configuration#rate-limits-and-qu
 - **Client clock:** times are the instance's clock, with Redis too; keep replicas on NTP.
 - **While Redis is down** a client spread over n replicas gets about the limit with `replicas: n`, or up to n times it with `replicas: 1`.
 - Service accounts are limited only by rules that count them (`api-key`, or `user` by their id); exempting them is a rule choice.
-- **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge; Node and Python.
+- **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge; Python.
+
+## Differences between languages
+
+- **Turning it on:** Java with `egradx.ratelimit.enabled`; Node by calling `createRateLimits` (and `migrateRateLimit` for the quota table).
+- **Route rules** are `@EgradxRateLimit` in Java, named `<Controller>.<method>` by default; in Node `rateLimit(rateLimits, spec)`, and `name` is required, since Express handlers have no name.
+- **Plan tiers per organization:** Node's egradx-licensing has only the deployment licence, so a rule's `licenseLimit` is read from it even for a request with an organization; Java reads the organization's licence first.
+- **The 429 answer** is written by egradx-express's `errorHandler()` in Node; add `rateLimitErrors()` before it so 429s thrown by routes (quotas, `requireRateLimit`) carry `Retry-After`.
+- **The client address** is Express's `request.ip`, with `X-Forwarded-For` read only from `trustedProxies`, as Java; if the app sets Express's `trust proxy`, `request.ip` is already the client.
+- **Calls are async in Node:** `limiter.acquire` and the quota calls return promises.
+- **Python** has no port yet; it follows later, on the same keys, script and table.
 
 ## See also
 
-- [Recipe: limit an API by plan](/docs/recipes/limit-an-api-by-plan)
+- [Recipe: limit an API by plan](/docs/recipes/limit-an-api-by-plan) · [Node API](/docs/reference/node/egradx-ratelimit)
 - [Licensing](/docs/guides/licensing) · [Several instances](/docs/recipes/two-instances) · [Configuration](/docs/reference/configuration#rate-limits-and-quotas-egradx-ratelimit)

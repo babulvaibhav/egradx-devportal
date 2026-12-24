@@ -433,6 +433,15 @@ def connected(probe: Probe) -> bool
 
 Whether the probe is connected now: its stream open and seen within three of its cluster's heartbeats.
 
+#### `restart_overdue`
+
+```python
+def restart_overdue(probe: Probe) -> bool
+```
+
+Whether the probe exited to restart and hasn't come back within `options.packs.restart_grace_seconds`
+(Probe.restart_overdue).
+
 #### `probe`
 
 ```python
@@ -956,6 +965,15 @@ def set_listener(listener: ProbeLiveListener | None) -> None
 
 This instance's viewers.
 
+#### `set_restart_grace`
+
+```python
+def set_restart_grace(seconds: float | None) -> None
+```
+
+How long a probe that exited to restart may stay away before its `restartOverdue` is true
+(`options.packs.restart_grace_seconds`).
+
 #### `viewer`
 
 ```python
@@ -978,6 +996,15 @@ The probe's state changed: connected, disconnected, a heartbeat, enabled, disabl
 ```python
 def probe_changed_ids(organization_id: str, cluster_id: str, probe_id: str) -> None
 ```
+
+#### `probe_disconnected`
+
+```python
+def probe_disconnected(probe: Probe) -> None
+```
+
+The probe's stream on this instance ended: `probe` now, and again just after the restart grace period when it
+exited to restart and still hasn't come back, so the screens show `restartOverdue` without being reloaded.
 
 #### `work_changed`
 
@@ -4081,6 +4108,17 @@ def connected(now: datetime) -> bool
 Whether it is connected at `now`: its stream is open on an instance (egradx_probe_connection) and it was seen
 within three of its cluster's heartbeats, as the work picker counts it.
 
+#### `restart_overdue`
+
+```python
+def restart_overdue(now: datetime, grace_seconds: float) -> bool
+```
+
+Whether it exited to restart and hasn't come back in time (contracts/probe/README.md, "A probe that didn't come
+back after restarting"): it reported it was draining (a restart pack, or Restart now), it is active and not stopped,
+it isn't connected at `now`, and it was last seen `grace_seconds` ago or longer. Its next hello clears
+`draining`, so this ends when it reconnects. As Java's Probe.restartOverdue.
+
 #### Constructor
 
 ```python
@@ -4461,6 +4499,7 @@ Java's egradx.probe.packs.*. A bad key here stops the service at start, naming t
 | `location` | `str | None` | `field(default_factory=lambda: os.environ.get('EGRADX_PROBE_PACKS_LOCATION') or None)` |
 | `sync_interval_seconds` | `float` | `3600` |
 | `upload_ttl_seconds` | `float` | `86400` |
+| `restart_grace_seconds` | `float` | `180` |
 | `keys_file` | `str | None` | `field(default_factory=lambda: os.environ.get('EGRADX_PROBE_PACKS_KEYS_FILE') or None)` |
 | `publishers` | `list[PackPublisherSetting]` | `field(default_factory=list)` |
 | `blocked_keys` | `list[BlockedKeySetting]` | `field(default_factory=list)` |
@@ -4474,7 +4513,7 @@ Java's egradx.probe.packs.*. A bad key here stops the service at start, naming t
 #### Constructor
 
 ```python
-def __init__(enabled: bool = True, location: str | None = (lambda: os.environ.get('EGRADX_PROBE_PACKS_LOCATION') or None)(), sync_interval_seconds: float = 3600, upload_ttl_seconds: float = 86400, keys_file: str | None = (lambda: os.environ.get('EGRADX_PROBE_PACKS_KEYS_FILE') or None)(), publishers: list[PackPublisherSetting] = list(), blocked_keys: list[BlockedKeySetting] = list(), file_storage_enabled: bool = True, file_storage_prefix: str = 'probe-packs/', maven: ProbePackMavenSettings = ProbePackMavenSettings(), sources: list[Any] = list(), max_upload_bytes: int = 520 * 1024 * 1024, work_dir: str | None = None) -> None
+def __init__(enabled: bool = True, location: str | None = (lambda: os.environ.get('EGRADX_PROBE_PACKS_LOCATION') or None)(), sync_interval_seconds: float = 3600, upload_ttl_seconds: float = 86400, restart_grace_seconds: float = 180, keys_file: str | None = (lambda: os.environ.get('EGRADX_PROBE_PACKS_KEYS_FILE') or None)(), publishers: list[PackPublisherSetting] = list(), blocked_keys: list[BlockedKeySetting] = list(), file_storage_enabled: bool = True, file_storage_prefix: str = 'probe-packs/', maven: ProbePackMavenSettings = ProbePackMavenSettings(), sources: list[Any] = list(), max_upload_bytes: int = 520 * 1024 * 1024, work_dir: str | None = None) -> None
 ```
 
 ### `ProbeResultsSettings`
@@ -5312,6 +5351,22 @@ def reattach_message(probe_id: str, new_key_fingerprint: str) -> bytes
 What a machine enrolling again signs with its old key to prove it was `probe_id`: the UTF-8 bytes of
 `egradx-probe-reattach/1` LF `probe_id` LF `new_key_fingerprint` (gateway.proto, PreviousIdentity).
 
+### `restart_grace`
+
+```python
+def restart_grace(options: ProbeOptions) -> float
+```
+
+`options.packs.restart_grace_seconds`, or the default (3 minutes) when it is zero or less.
+
+### `restart_overdue`
+
+```python
+def restart_overdue(status: str, stopped_reason: str | None, draining: bool, connected: bool, last_seen_at: datetime | None, now: datetime, grace_seconds: float) -> bool
+```
+
+Probe.restart_overdue from its inputs (contracts/test-vectors/probe-restart-overdue.json).
+
 ### `script_languages`
 
 ```python
@@ -5410,6 +5465,7 @@ Checks the envelope's signature with the sender's raw Ed25519 public key; raises
 | `PROBE_ERROR_CODES` | `(EgradxProbeException.MESSAGE_REFUSED, EgradxProbeException.ENROLMENT_TOKEN_INVALID, EgradxProbeException.CHALLENGE_INVA` |
 | `QUEUED_PER_STREAM` | `2000` |
 | `REATTACH_DOMAIN` | `'egradx-probe-reattach/1'` |
+| `RESTART_GRACE_SECONDS` | `180.0` |
 | `RUN` | `'run'` |
 | `RefusalReason` | `Literal['version', 'receiver', 'signature', 'agreement', 'nonce', 'decrypt']` |
 | `SCRIPT_LANGUAGES` | `16` |

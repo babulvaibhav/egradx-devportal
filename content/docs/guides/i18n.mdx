@@ -1,6 +1,6 @@
 ---
 title: Translations
-description: Java. egradx-i18n keeps one set of JSON bundles for the server's text and the web client's, with ICU messages, the person's language from their profile, organization or browser, right-to-left languages and a translation report.
+description: Java, Node and Python. egradx-i18n keeps one set of JSON bundles for the server's text and the web client's, with ICU messages, the person's language from their profile, organization or browser, right-to-left languages and a translation report.
 ---
 
 <Parity id="blocks.i18n" />
@@ -15,9 +15,12 @@ An email, a PDF and a screen should say the same thing in the same language. `eg
 - **A lookup chain** (`fr-CA`, then `fr`, then `en`), so a missing translation falls back and never shows a raw key to a person.
 - **Right to left** flagged per language for the client, and a **translation report** of what each language lacks.
 
-It is a Java module of its own, `egradx-i18n`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/i18n/README.md`, with vectors for Node and Python to follow; they are not built yet. It uses ICU4J (CLDR data) on the server.
+It is a Java module of its own, `egradx-i18n`, added 2026-12-22; it arrives with the next republish. The Node (`@babulvaibhav/egradx-i18n`) and Python (`egradx-i18n`, imported as `egradx.i18n`) ports were added 2026-12-24, in the repository, and arrive with the next republish too. All three read the same bundle files and pass the same vectors (`contracts/i18n/README.md`). Java formats with ICU4J, Node with its built-in Intl, Python with Babel; all three use CLDR data.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -34,7 +37,58 @@ egradx:
     fallback: en
 ```
 
-It has no tables: bundles ship with your code.
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-i18n
+```
+
+```ts title="server.ts"
+import { createI18n, profileLocaleSource } from '@babulvaibhav/egradx-i18n';
+import { i18nLocale, i18nRoutes } from '@babulvaibhav/egradx-i18n/express';
+
+const i18n = createI18n({ directories: ['i18n'], userLocales: profileLocaleSource(auth) });
+app.use(requestContext());
+app.use(authenticateWith(auth));
+app.use(i18nLocale(i18n));        // the request's language, resolved once
+app.use(i18nRoutes(i18n));        // /egradx/i18n/**
+```
+
+The options are Java's settings in camelCase: `directories` (`./i18n`), `locales`, `fallback`, `resolutionOrder`,
+`failOnMissingFallbackKeys`; `userLocales` and `organizationLocales` are functions (see below). `i18nRoutes(i18n, { bundleMaxAge })`
+takes seconds or an ISO-8601 duration (300). Add `i18nLicenseCatalog()` to egradx-licensing's catalogues and
+`i18nAuthorityContributor` to egradx-auth's `authorityContributors`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-i18n[fastapi]"
+```
+
+```python title="main.py"
+from fastapi import Depends, FastAPI
+from egradx.i18n import create_i18n, profile_locale_source
+from egradx.i18n.fastapi import i18n_locale, i18n_routes
+
+i18n = create_i18n(directories=["i18n"], user_locales=profile_locale_source(auth))
+app = FastAPI(dependencies=[Depends(i18n_locale(i18n))])   # the request's language
+install_egradx(app, ...)                                   # puts the caller in the request context
+app.include_router(i18n_routes(i18n))                      # /egradx/i18n/**
+```
+
+The options are Java's settings in snake case: `directories`, `locales`, `fallback`, `resolution_order`,
+`fail_on_missing_fallback_keys`, `user_locales`, `organization_locales`; `i18n_routes(i18n, bundle_max_age=300)` takes
+seconds or `PT5M`. `I18nLocaleMiddleware` does what the dependency does for the whole app (add it before
+`install_egradx`). Add `i18n_license_catalog()` to egradx-licensing's catalogues and `i18n_authority_contributor()` to
+egradx-auth's authority contributors.
+
+</Tab>
+</Languages>
+
+It has no tables: bundles ship with your code. In Node and Python the bundles are folders holding
+`<namespace>/<locale>.json` (the same files as Java's); a library passes its own folder beside the application's.
 
 ## Bundles
 
@@ -51,6 +105,9 @@ It has no tables: bundles ship with your code.
 - **Apostrophes** follow ICU: `It's` is literal, `''` is one apostrophe, `'{'` quotes a brace.
 
 ## On the server
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Mailer.java"
 @Service
@@ -75,6 +132,41 @@ class Mailer {
 - **A missing key** returns the key itself and is logged once, so a missing translation never breaks a page or an email.
 - **Dates, numbers and currency:** `EgradxFormats.date`, `dateTime`, `number`, `currency` and `percent`, from ICU. Their exact text follows the CLDR version, so it is not promised to match Node's or Python's to the character.
 
+</Tab>
+<Tab value="Node">
+
+```ts title="mailer.ts"
+// in a request: the language i18nLocale resolved
+res.send(i18n.messages.get('omniserve.pr.submitted', { count: 3 }));
+
+// outside a request (a job's email)
+const subject = i18n.messages.get('omniserve.pr.submitted', { count: 3 }, await i18n.locales.forUser(userId, orgId));
+```
+
+`locales.forUser` and `locales.resolve` return a Promise (the profile is a database call). `withLocale(tag, fn)` sets
+the language of the work in hand, `currentLocale()` reads it. `messages.positional(codes, args, locale, default)` takes
+numbered `{0}` arguments, as Spring's `messageSource` does. A key found nowhere comes back as the key and is logged
+once. `EgradxFormats` uses Node's Intl.
+
+</Tab>
+<Tab value="Python">
+
+```python title="mailer.py"
+# in a request: the language i18n_locale resolved
+i18n.messages.get("omniserve.pr.submitted", {"count": 3})
+
+# outside a request (a job's email)
+subject = i18n.messages.get("omniserve.pr.submitted", {"count": 3}, await i18n.locales.for_user(user_id, org_id))
+```
+
+`with_locale(tag)` sets the language of the work in hand (a context variable), `current_locale()` reads it.
+`messages.positional(codes, args, locale, default_message)` takes numbered arguments. A key found nowhere comes back
+as the key and is logged once. `EgradxFormats` uses Babel; it
+takes an IANA zone, which on Windows needs the `tzdata` package (installed with egradx-i18n there).
+
+</Tab>
+</Languages>
+
 ## A person's language
 
 | Source | From |
@@ -85,12 +177,38 @@ class Mailer {
 
 They are tried in `resolution-order` (`USER, ORGANIZATION, HEADER`). An organization's chosen language is deliberate; a browser's header is incidental, so it comes last. A wish matches the same tag, else its base language (`fr` for `fr-CA`), else the first supported tag of that language (`pt-BR` for `pt`). People change their language in their profile; there is no `?lang=` switch, so links stay language-neutral.
 
+<Languages>
+<Tab value="Java">
+
 ```java title="OrganizationLanguage.java"
 @Bean
 EgradxOrganizationLocaleSource organizationLanguage(OrganizationSettings settings) {
   return orgId -> settings.language(orgId).map(Locale::forLanguageTag);
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const i18n = createI18n({
+  userLocales: profileLocaleSource(auth),                       // USER: the profile's locale
+  organizationLocales: async (orgId) => settings.language(orgId), // a BCP 47 tag, or null
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+async def organization_language(org_id: str) -> str | None:
+    return await settings.language(org_id)                      # a BCP 47 tag, or None
+
+i18n = create_i18n(user_locales=profile_locale_source(auth), organization_locales=organization_language)
+```
+
+</Tab>
+</Languages>
 
 ## In the browser
 
@@ -121,6 +239,9 @@ The languages and bundles are open, so the sign-in page is translated too. Behin
 
 `EgradxI18nReport.of(bundles, locales)` (or `GET /egradx/i18n/report`) lists, per language, the keys it lacks against the fallback, and `missingInFallback()` the keys some translation has and the fallback lacks. Fail the build on the base language and warn on the rest:
 
+<Languages>
+<Tab value="Java">
+
 ```java title="TranslationsTest.java"
 @Test
 void theBaseLanguageHasEveryKey(@Autowired EgradxMessages messages) {
@@ -129,7 +250,25 @@ void theBaseLanguageHasEveryKey(@Autowired EgradxMessages messages) {
 }
 ```
 
-`fail-on-missing-fallback-keys: true` refuses to start instead.
+</Tab>
+<Tab value="Node">
+
+```ts title="translations.test.ts"
+expect(createI18n({ directories: ['i18n'] }).report().missingInFallback()).toEqual([]);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="test_translations.py"
+def test_the_base_language_has_every_key():
+    assert create_i18n(directories=["i18n"]).report().missing_in_fallback() == []
+```
+
+</Tab>
+</Languages>
+
+`fail-on-missing-fallback-keys: true` (Node `failOnMissingFallbackKeys`, Python `fail_on_missing_fallback_keys`) refuses to start instead.
 
 ## Errors
 
@@ -148,10 +287,28 @@ No codes of its own: an unsupported locale or unknown namespace is 404 `NOT_FOUN
 | `bundle-max-age` | `5m` | how long browsers may keep a bundle |
 | `fail-on-missing-fallback-keys` | `false` | refuse to start when the fallback lacks a key |
 
+Node and Python take the same settings as options in code (above); they read no environment variables.
+
+## Differences between languages
+
+- **Wiring.** Java is Spring's `localeResolver` and `messageSource`; Node mounts the `i18nLocale` middleware, Python the
+  `i18n_locale` dependency or `I18nLocaleMiddleware`. Node and Python have no `message-source` or `locale-resolver`
+  switch: mount the middleware or don't.
+- **Bundles** come from the classpath in Java (`bundles`), from folders in Node and Python (`directories`, default `./i18n`).
+- **Resolving a language is async** in Node and Python (`await locales.forUser(...)` / `for_user(...)`).
+- **Dates, numbers and money** follow each language's CLDR: ICU4J in Java, Node's Intl, Babel in Python. The text may
+  differ by a character; the contract does not pin it.
+- **Number styles in messages.** Node reads ICU number patterns (`#,##0.0`) as plain numbers and writes
+  `number, currency` without a skeleton as a plain number; skeletons such as `::currency/EUR`, `integer` and `percent`
+  work. Python supports patterns, skeletons and the language's likely currency, closer to Java.
+- **Stricter parsers.** Node and Python need an `other` clause in `select`; Python refuses Java's `choice` argument. A
+  bundle Java accepts but they refuse fails at start, naming the file and key.
+- **Naive dates** are read as UTC in Python, in the JVM's zone in Java and the process's zone in Node.
+
 ## Guarantees and limits
 
 - **Same lookups in every language:** matching, the chain and message formatting are pinned by `contracts/test-vectors/i18n-messages.json` and `i18n-locales.json`.
-- **Not yet:** per-organization message overrides; error envelopes carrying message keys; notification templates read from these bundles (notifications keep their per-language templates); a pseudo-locale; Node and Python.
+- **Not yet:** per-organization message overrides; error envelopes carrying message keys; notification templates read from these bundles (notifications keep their per-language templates); a pseudo-locale.
 
 ## See also
 

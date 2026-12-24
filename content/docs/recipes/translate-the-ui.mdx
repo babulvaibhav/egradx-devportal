@@ -1,13 +1,16 @@
 ---
 title: Translate the UI
-description: Java. One set of JSON bundles for the screens and the server's emails, loaded by i18next in the person's language, right to left for Arabic, with a test that fails when the base language lacks a key.
+description: Java, Node and Python. One set of JSON bundles for the screens and the server's emails, loaded by i18next in the person's language, right to left for Arabic, with a test that fails when the base language lacks a key.
 ---
 
 <Parity id="blocks.i18n" />
 
-The same words on the screen, in the email and in the PDF, in the person's language. [egradx-i18n](/docs/guides/i18n) serves the bundles to the browser and reads them on the server. It is in the repository (added 2026-12-22) and arrives with the next republish.
+The same words on the screen, in the email and in the PDF, in the person's language. [egradx-i18n](/docs/guides/i18n) serves the bundles to the browser and reads them on the server. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -23,6 +26,42 @@ egradx:
     locales: [en, hi, ar]
     fallback: en
 ```
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-i18n
+```
+
+```ts title="server.ts"
+import { createI18n, profileLocaleSource } from '@babulvaibhav/egradx-i18n';
+import { i18nLocale, i18nRoutes } from '@babulvaibhav/egradx-i18n/express';
+
+const i18n = createI18n({ directories: ['i18n'], locales: ['en', 'hi', 'ar'], fallback: 'en', userLocales: profileLocaleSource(auth) });
+app.use(i18nLocale(i18n));   // after requestContext() and authentication
+app.use(i18nRoutes(i18n));
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-i18n[fastapi]"
+```
+
+```python title="main.py"
+from egradx.i18n import create_i18n, profile_locale_source
+from egradx.i18n.fastapi import i18n_locale, i18n_routes
+
+i18n = create_i18n(directories=["i18n"], locales=("en", "hi", "ar"), fallback="en", user_locales=profile_locale_source(auth))
+app = FastAPI(dependencies=[Depends(i18n_locale(i18n))])
+install_egradx(app, ...)
+app.include_router(i18n_routes(i18n))
+```
+
+</Tab>
+</Languages>
 
 ## 2. Write the bundles
 
@@ -44,7 +83,7 @@ egradx:
 }
 ```
 
-The keys are `omniserve.tickets.title` and `omniserve.tickets.open`. A language that lacks a key falls back to `en`, so a missing translation shows English, never a raw key.
+In Node and Python the same files go in the `i18n` folder (`i18n/omniserve/en.json`). The keys are `omniserve.tickets.title` and `omniserve.tickets.open`. A language that lacks a key falls back to `en`, so a missing translation shows English, never a raw key.
 
 ## 3. Load them in the browser
 
@@ -72,20 +111,43 @@ export async function startI18n() {
 // i18next.t('tickets.open', { count: 3 })  →  "3 open tickets"
 ```
 
-- **`current`** is the person's language: their profile, then their organization's (your `EgradxOrganizationLocaleSource` bean), then the browser's header. Both endpoints are open, so the sign-in page is translated too.
+- **`current`** is the person's language: their profile, then their organization's (your `EgradxOrganizationLocaleSource` bean; Node `organizationLocales`, Python `organization_locales`), then the browser's header. Both endpoints are open, so the sign-in page is translated too.
 - **The bundle** comes merged along the chain (`hi` over `en`), with an `ETag`, so reloads cost a 304.
 - **Right to left:** `current.rtl` is true for Arabic, Hebrew, Persian and Urdu; set `dir` and let CSS logical properties (`margin-inline-start`) follow.
 - People change their language in their profile, not with a URL parameter.
 
 ## 4. Use the same keys on the server
 
+<Languages>
+<Tab value="Java">
+
 ```java title="TicketDigest.java"
 String line = messages.get("omniserve.tickets.open", locales.forUser(userId, orgId), Map.of("count", open));
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="ticket-digest.ts"
+const line = i18n.messages.get('omniserve.tickets.open', { count: open }, await i18n.locales.forUser(userId, orgId));
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="ticket_digest.py"
+line = i18n.messages.get("omniserve.tickets.open", {"count": open_count}, await i18n.locales.for_user(user_id, org_id))
+```
+
+</Tab>
+</Languages>
+
 In a request, `messages.get(key, args)` uses the request's language by itself.
 
 ## 5. Fail the build on a missing base key
+
+<Languages>
+<Tab value="Java">
 
 ```java title="TranslationsTest.java"
 @SpringBootTest
@@ -97,10 +159,30 @@ class TranslationsTest {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="translations.test.ts"
+test('English has every key', () => {
+  expect(createI18n({ directories: ['i18n'] }).report().missingInFallback()).toEqual([]);
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="test_translations.py"
+def test_english_has_every_key():
+    assert create_i18n(directories=["i18n"]).report().missing_in_fallback() == []
+```
+
+</Tab>
+</Languages>
+
 The other languages' gaps are a report, not a failure: `GET /egradx/i18n/report` (`egradx.i18n.read`) lists them for translators.
 
 ## Rules
 
 - Keep one namespace per application; never put another application's keys in it.
 - An app service in client mode lists `/egradx/i18n/locales` and `/egradx/i18n/bundles/**` in its public paths.
-- Format dates and money with ICU on both sides (`EgradxFormats` on the server, i18next-icu in the browser); don't expect the exact same characters across languages' CLDR versions.
+- Format dates and money with ICU on both sides (`EgradxFormats` on the server in every language, i18next-icu in the browser); don't expect the exact same characters across languages' CLDR versions.

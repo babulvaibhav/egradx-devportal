@@ -1,6 +1,6 @@
 ---
 title: Connectors
-description: Java. egradx-connectors is the kit for your integrations with outside systems — write a connector once, and each organization adds its own connections with sealed secrets; the kit tests them, syncs them on a schedule, limits and retries calls, guards addresses, skips unchanged records and shows health.
+description: Java, Node and Python. egradx-connectors is the kit for your integrations with outside systems — write a connector once, and each organization adds its own connections with sealed secrets; the kit tests them, syncs them on a schedule, limits and retries calls, guards addresses, skips unchanged records and shows health.
 ---
 
 <Parity id="blocks.connectors" />
@@ -16,9 +16,12 @@ An ITSM, PSA, ERP or monitoring integration is the same work every time: setting
 - **Records** you emit are hashed: unchanged ones never reach your code; new and changed ones go to your sink, which keeps your id beside the outside one.
 - **Health** (`UNKNOWN`, `HEALTHY`, `FAILING`) and a run history per connection.
 
-It is a Java module of its own, `egradx-connectors`, added 2026-12-22; it arrives with the next republish. It ships one reference connector, `http`; vendor connectors (ServiceNow, Jira, HaloPSA, SAP) are your application's. The rules are `contracts/connectors/README.md`, with vectors for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-connectors`, added 2026-12-22; it arrives with the next republish. It ships one reference connector, `http`; vendor connectors (ServiceNow, Jira, HaloPSA, SAP) are your application's. The Node (`@babulvaibhav/egradx-connectors`) and Python (`egradx-connectors`, imported as `egradx.connectors`) ports were added 2026-12-24, in the repository, and arrive with the next republish too. All three use the same tables, claim statements, scheduler jobs, secrets layout, codes and admin API (`contracts/connectors/README.md`), so a connection syncs on one replica at a time whether it runs Java, Node or Python.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -37,9 +40,66 @@ egradx:
     enabled: true          # off by default
 ```
 
-It needs egradx-secrets on, or start-up fails with a plain message. Without egradx-scheduler, connections sync only on request (a warning says so at start). Its tables (`egradx_connector_connection`, `egradx_connector_run`, `egradx_connector_mapping`) are migrated before yours, with the history table `egradx_connectors_schema_history`.
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-connectors @babulvaibhav/egradx-secrets @babulvaibhav/egradx-scheduler
+```
+
+```ts title="server.ts"
+import { createConnectors, migrateConnectors } from '@babulvaibhav/egradx-connectors';
+import { connectorRoutes } from '@babulvaibhav/egradx-connectors/express';
+
+await migrateConnectors(databaseUrl);
+const conn = createConnectors({
+  prisma, credentials: egradxSecrets.credentials, orgScope: tenancy.scope,
+  connectors: [haloConnector], sinks: [ticketSink],
+});
+const scheduler = createScheduler({ prisma, jobs: [...conn.jobs] });  // egradx.connectors.dispatch and .history-purge
+conn.useScheduler(scheduler.scheduler);
+app.use(connectorRoutes(conn.connectors, { orgScope: tenancy.scope }));   // /egradx/connectors/**
+conn.start();                                                             // await conn.stop() on shutdown
+```
+
+`credentials` is egradx-secrets' `EgradxCredentials` (from `createSecrets(...)`); without it `createConnectors` throws.
+`orgScope` is egradx-tenancy's `tenancy.scope` (anything with `runAs(org, work)`). The routes need Express 5. Add
+`connectorsLicenseCatalog()` to egradx-licensing's catalogues and `connectorsAuthorityContributor` to egradx-auth's
+`authorityContributors`.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-connectors[fastapi]" egradx-secrets egradx-scheduler
+```
+
+```python title="main.py"
+from egradx.connectors import create_connectors, migrate_connectors
+from egradx.connectors.fastapi import connector_routes
+
+await migrate_connectors(database_url)
+library = create_connectors(engine, credentials=secrets.credentials, connectors=[HaloConnector()],
+                            sinks=[TicketSink()], org_scope=tenancy.scope)
+scheduler = create_scheduler(engine, jobs=[*library.jobs])
+library.use_scheduler(scheduler.scheduler)
+app.include_router(connector_routes(library.connectors, org_scope=tenancy.scope))   # /egradx/connectors/**
+library.start()        # in the lifespan; await library.stop() on shutdown
+```
+
+Without `credentials` `create_connectors` raises `ValueError`. `org_scope` is egradx-tenancy's scope (anything with
+`run_as(org, work)`). Add `connectors_license_catalog()` to egradx-licensing's catalogues and
+`connectors_authority_contributor()` to egradx-auth's authority contributors.
+
+</Tab>
+</Languages>
+
+It needs egradx-secrets, or start-up fails with a plain message. Without egradx-scheduler (in Node and Python: without giving `jobs` to the scheduler), connections sync only on request (a warning says so at start in Java). Its tables (`egradx_connector_connection`, `egradx_connector_run`, `egradx_connector_mapping`) are migrated before yours, with the history table `egradx_connectors_schema_history`.
 
 ## Writing a connector
+
+<Languages>
+<Tab value="Java">
 
 ```java title="HaloConnector.java"
 @Component
@@ -73,13 +133,87 @@ class HaloConnector implements EgradxConnector<HaloConnector.Settings> {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="halo-connector.ts"
+import { EgradxConnectorInfo, EgradxConnectorTestResult, EgradxSyncResult, type EgradxConnector } from '@babulvaibhav/egradx-connectors';
+
+type Settings = { baseUrl: string };
+const auth = async (ctx) => ({ Authorization: `Bearer ${await ctx.secret('token')}` });
+
+export const haloConnector: EgradxConnector<Settings> = {
+  info: () => EgradxConnectorInfo.of('halopsa', 'HaloPSA', (json: any) => ({ baseUrl: String(json.baseUrl ?? '') }))
+    .withSecretKeys('token'),
+  validate: async (s, checks) => { await checks.url('baseUrl', s.baseUrl); },
+  test: async (s, ctx) => ((await ctx.http.get(`${s.baseUrl}/api/status`, await auth(ctx))).status === 200
+    ? EgradxConnectorTestResult.ok('Connected') : EgradxConnectorTestResult.failed('Check the token')),
+  sync: async (s, ctx) => {
+    const page: any = await ctx.http.getJson(`${s.baseUrl}/api/tickets`, await auth(ctx));
+    for (const t of page?.tickets ?? []) {
+      if (ctx.isCancelled()) break;
+      await ctx.emit('ticket', String(t.id), t);
+    }
+    return EgradxSyncResult.done();
+  },
+};
+```
+
+The settings reader (third argument of `EgradxConnectorInfo.of`) turns the stored JSON into the settings; what it
+throws becomes `CONNECTOR_CONFIG_INVALID`. The builder methods are `withSecretKeys`, `withDefaultInterval`,
+`withRequestsPerMinute` and `withDescription`. Everything may be async: `secret`, `emit`, the HTTP calls, `checks.url`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="halo_connector.py"
+from pydantic import BaseModel
+from egradx.connectors import EgradxConnectorInfo, EgradxConnectorTestResult, EgradxSyncResult
+
+class Settings(BaseModel):
+    base_url: str
+
+class HaloConnector:
+    def info(self) -> EgradxConnectorInfo:
+        return EgradxConnectorInfo.of("halopsa", "HaloPSA", Settings.model_validate).with_secret_keys("token")
+
+    async def validate(self, s: Settings, checks) -> None:
+        await checks.url("base_url", s.base_url)
+
+    async def test(self, s: Settings, ctx) -> EgradxConnectorTestResult:
+        answer = await ctx.http.get(f"{s.base_url}/api/status", await auth(ctx))
+        return EgradxConnectorTestResult.ok("Connected") if answer.status == 200 else EgradxConnectorTestResult.failed("Check the token")
+
+    async def sync(self, s: Settings, ctx) -> EgradxSyncResult:
+        page = await ctx.http.get_json(f"{s.base_url}/api/tickets", await auth(ctx))
+        for t in (page or {}).get("tickets", []):
+            if ctx.is_cancelled():
+                break
+            await ctx.emit("ticket", str(t["id"]), t)
+        return EgradxSyncResult.done()
+
+async def auth(ctx) -> dict[str, str]:
+    return {"Authorization": f"Bearer {await ctx.secret('token')}"}
+```
+
+The settings reader is any callable (a pydantic model's `model_validate` works); what it raises becomes
+`CONNECTOR_CONFIG_INVALID`. The builder methods are `with_secret_keys`, `with_default_interval`,
+`with_requests_per_minute` and `with_description`. Connectors and sinks may be plain or `async`; the context is async
+(`await ctx.secret(k)`, `await ctx.http.get_json(...)`, `await ctx.emit(...)`).
+
+</Tab>
+</Languages>
+
 - **`info()`** names the type (lower case, stored on connections), the settings class read from the connection's JSON, and the secret keys a connection may hold. `defaultInterval(...)` (1 hour unless set) and `requestsPerMinute(...)` (600) are its defaults.
 - **Secrets come from the context** (`ctx.secret("token")`), never from settings: settings are shown to administrators, secrets never leave the server.
-- **Calls go through `ctx.http()`:** `get`, `getJson`, `sendJson`, `send`. Another HTTP client skips the guard, the rate limit and the retries.
-- **`sync` returns a cursor** (`EgradxSyncResult.cursor(...)`) to read only what changed next time; `ctx.cursor()` gives the last one back. `done()` keeps the old cursor.
+- **Calls go through `ctx.http()`** (Node `ctx.http`, Python `ctx.http`): `get`, `getJson`, `sendJson`, `send` (Python `get_json`, `send_json`). Another HTTP client skips the guard, the rate limit and the retries.
+- **`sync` returns a cursor** (`EgradxSyncResult.cursor(...)`) to read only what changed next time; `ctx.cursor()` (Node and Python: the property `ctx.cursor`) gives the last one back. `done()` keeps the old cursor.
 - **Check `ctx.isCancelled()`** in long loops: it turns true when the replica lost its claim, and the run ends `ABANDONED`.
 
 ## Writing records
+
+<Languages>
+<Tab value="Java">
 
 ```java title="TicketSink.java"
 @Component
@@ -100,16 +234,65 @@ class TicketSink implements EgradxConnectorRecordSink {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="ticket-sink.ts"
+export const ticketSink: EgradxConnectorRecordSink = {
+  accepts: (connectorType, entity) => entity === 'ticket',
+  upsert: async (record, internalId) => tickets.save(record.organizationId, record.data, internalId),   // your id
+};
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="ticket_sink.py"
+class TicketSink:
+    def accepts(self, connector_type: str, entity: str) -> bool:
+        return entity == "ticket"
+
+    async def upsert(self, record, internal_id: str | None) -> str:
+        return await tickets.save(record.organization_id, record.data, internal_id)   # your id
+```
+
+</Tab>
+</Languages>
+
 `emit(entity, externalId, data)` hashes the record (SHA-256 of its JSON). The same hash as last time is `UNCHANGED` and your sink is not called, so a sync that reads everything again stays cheap. Otherwise your sink writes it, gets your id back (`internalId` is null the first time), and the mapping remembers it. `ctx.delete(entity, externalId)` tells the sink's `delete`; `ctx.failed(...)` counts a record skipped. No sink for an entity fails the sync. Syncs run as the connection's organization (with [egradx-tenancy](/docs/guides/multi-tenancy#row-level-security-java), row-level security applies to your writes).
 
 ## Calling out from your code
 
 Opening a ticket in the customer's system is a call, not a sync:
 
+<Languages>
+<Tab value="Java">
+
 ```java
 connectors.call(orgId, connectionId, HaloConnector.Settings.class,
     (s, ctx) -> ctx.http().sendJson("POST", s.baseUrl() + "/api/tickets", Map.of("Authorization", "Bearer " + ctx.secret("token")), body));
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await conn.connectors.call(orgId, connectionId, async (s: Settings, ctx) =>
+  ctx.http.sendJson('POST', `${s.baseUrl}/api/tickets`, { Authorization: `Bearer ${await ctx.secret('token')}` }, body));
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+async def open_ticket(s: Settings, ctx):
+    return await ctx.http.send_json("POST", f"{s.base_url}/api/tickets", {"Authorization": f"Bearer {await ctx.secret('token')}"}, body)
+
+await library.connectors.call(org_id, connection_id, open_ticket)
+```
+
+</Tab>
+</Languages>
 
 The same client, secrets, rate limit and guard apply. A disabled connection is `CONNECTOR_DISABLED`.
 
@@ -169,12 +352,33 @@ Reads a JSON list from a REST endpoint, page by page, and emits each item: `base
 | `http.enabled` | `true` | offer the `http` connector |
 | `schema.migrate` | `true` | apply the tables at start |
 
+In Node the keys are options of `createConnectors` in camelCase (`pollInterval`, `concurrency`, `syncLease`,
+`maxRetries`, `timeout`, `maxResponseBytes`, `maxFailureBackoff`, `historyDays`, `allowPrivateTargets`, `allowHttp`,
+`allowedNetworks`, `instanceName`, and `httpConnector` for `http.enabled`); in Python keyword arguments of
+`create_connectors` in snake case (`poll_interval`, …, `http_connector`). Durations are ISO-8601 (`PT30S`) or
+milliseconds. `schema.migrate` is a call to `migrateConnectors` / `migrate_connectors`. Neither reads environment
+variables.
+
+## Differences between languages
+
+- **Turning it on:** Java's `egradx.connectors.enabled` is `createConnectors(...)` in Node and `create_connectors(engine, ...)`
+  in Python, plus a migrate call, giving `jobs` to egradx-scheduler with `useScheduler` / `use_scheduler`, and `start()`.
+- **Settings** are a Java class; in Node a reader function, in Python any callable such as a pydantic model's
+  `model_validate`. Their error text after "The settings do not fit the … connector:" is each language's own.
+- **Builder names:** Java's `secretKeys(...)`, `defaultInterval(...)`, `requestsPerMinute(...)`, `description(...)` are
+  `withSecretKeys` … in Node and `with_secret_keys` … in Python.
+- **`call`** takes no settings class in Node and Python: `call(org, id, work)`.
+- **Async:** in Node and Python the context's `secret`, `emit`, `delete` and HTTP calls, and `checks.url`, are awaited.
+- **Record hashes:** Node writes `1.0` as `1` and loses digits past 2^53; Python writes `1e+20` where Java writes
+  `1.0E20`. A record holding such numbers counts as `UPDATED` once when its connection moves to another language; your
+  sink is called once more and nothing is lost.
+
 ## Guarantees and limits
 
 - **One sync per connection at a time,** whatever replica or language runs it: the claim statements are in the contract.
 - **Same schedule and `http` connector in every language,** pinned by `contracts/test-vectors/connectors-schedule.json` and `connectors-http.json`.
 - **The rate limit is per replica:** with several replicas calling one connection at once, the outside system may see that many times the rate.
-- **Not yet:** vendor connectors; an event or notification when a connection turns `FAILING` (read health from the API); Node and Python.
+- **Not yet:** vendor connectors; an event or notification when a connection turns `FAILING` (read health from the API).
 
 ## See also
 

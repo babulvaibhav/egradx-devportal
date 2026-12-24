@@ -85,7 +85,8 @@
       "description": "Serving gRPC from an EGRADX application, the same way REST is served (contracts/grpc/README.md): callers checked as egradx-auth checks them (person, service account, API key; @PreAuthorize works), errors answered with the matching status and the EGRADX error code and envelope in the trailers, and safe server defaults (reflection off, 4 MiB messages, keep-alive for long-lived streams). TLS is optional: it normally ends at the proxy in front.",
       "dependsOn": [
         "egradx-grpc-context-manager",
-        "egradx-auth"
+        "egradx-auth",
+        "egradx-core"
       ],
       "optionalDependsOn": [],
       "version": "1.0.0",
@@ -134,7 +135,7 @@
         "egradx-observability"
       ],
       "optionalDependsOn": [
-        "egradx-auth"
+        "egradx-auth-api"
       ],
       "version": "1.0.0",
       "role": "add-on",
@@ -204,6 +205,18 @@
     },
     {
       "language": "java",
+      "name": "egradx-auth-api",
+      "dir": "sdks/java/egradx-auth-api",
+      "coordinate": "com.egradx:egradx-auth-api",
+      "packaging": "jar",
+      "description": "The few plain types other libraries and services share with egradx-auth, without bringing egradx-auth in: EgradxAuthorityContributor and EgradxAuthorities (declare authorities for the identity service's catalogue), EgradxAuthenticatedPrincipal and EgradxProbeCallers. No dependencies; egradx-auth depends on it, so the classes keep their names and packages.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "included"
+    },
+    {
+      "language": "java",
       "name": "egradx-auth",
       "dir": "sdks/java/egradx-auth",
       "coordinate": "com.egradx:egradx-auth",
@@ -211,6 +224,7 @@
       "description": "Embeddable login/user-management library: register, login, and validate users directly from an app via egradx-sdk, without running a separate auth microservice.",
       "dependsOn": [
         "egradx-core",
+        "egradx-auth-api",
         "egradx-web-security",
         "egradx-tls-provider",
         "egradx-observability"
@@ -220,7 +234,7 @@
       ],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-for-every-organization"
+      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
     },
     {
       "language": "java",
@@ -299,10 +313,14 @@
       "description": "File storage for applications on egradx-sdk: uploads, downloads and deletes, organization-scoped with permissions and an access check per application record, on local disk or any S3-compatible store, and profile photos; staging then promote, streaming hashes, per-organization encryption with egradx-secrets and object lock for records.",
       "dependsOn": [
         "egradx-auth",
+        "egradx-auth-api",
+        "egradx-core",
         "egradx-observability"
       ],
       "optionalDependsOn": [
+        "egradx-web-security",
         "egradx-secrets",
+        "egradx-platform-events",
         "egradx-scheduler"
       ],
       "version": "1.0.0",
@@ -324,6 +342,21 @@
     },
     {
       "language": "java",
+      "name": "egradx-probe-test",
+      "dir": "sdks/java/egradx-probe-test",
+      "coordinate": "com.egradx:egradx-probe-test",
+      "packaging": "jar",
+      "description": "EGRADX probe test kit: EgradxTestProbe, a probe that speaks the probe contract (contracts/probe) over a real gRPC connection, so an application on egradx-probe-service can enrol, sign in, stream and run work in its own tests.",
+      "dependsOn": [
+        "egradx-probe-protocol"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "add-on",
+      "docs": "/docs/guides/testing"
+    },
+    {
+      "language": "java",
       "name": "egradx-probe-service",
       "dir": "sdks/java/egradx-probe-service",
       "coordinate": "com.egradx:egradx-probe-service",
@@ -332,9 +365,11 @@
       "dependsOn": [
         "egradx-probe-protocol",
         "egradx-grpc-service",
-        "egradx-auth"
+        "egradx-auth",
+        "egradx-auth-api"
       ],
       "optionalDependsOn": [
+        "egradx-web-security",
         "egradx-file-storage",
         "egradx-platform-events"
       ],
@@ -437,7 +472,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "add-on",
-      "docs": "/docs/guides/multi-tenancy"
+      "docs": "/docs/guides/testing"
     },
     {
       "language": "java",
@@ -576,7 +611,8 @@
       ],
       "optionalDependsOn": [
         "egradx-redis",
-        "egradx-auth"
+        "egradx-auth-api",
+        "egradx-web-security"
       ],
       "version": "1.0.0",
       "role": "add-on",
@@ -750,6 +786,43 @@
     },
     {
       "language": "node",
+      "name": "@babulvaibhav/egradx-api",
+      "dir": "sdks/node/packages/api",
+      "coordinate": "@babulvaibhav/egradx-api",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: the API conventions on Express. Cursor pagination, weak ETags with 304/412/428, deprecation headers, and an OpenAPI breaking-change check for tests. The counterpart of the Java egradx-api.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "supporting",
+      "docs": "/docs/guides/public-api"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-approvals",
+      "dir": "sdks/node/packages/approvals",
+      "coordinate": "@babulvaibhav/egradx-approvals",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit, on PostgreSQL. The counterpart of the Java egradx-approvals.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/approvals"
+    },
+    {
+      "language": "node",
       "name": "@babulvaibhav/egradx-assistant",
       "dir": "sdks/node/packages/assistant",
       "coordinate": "@babulvaibhav/egradx-assistant",
@@ -767,8 +840,48 @@
         "@anthropic-ai/sdk",
         "express"
       ],
+      "role": "supporting",
+      "docs": "/docs/guides/assistant-mcp"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-assistant-knowledge",
+      "dir": "sdks/node/packages/assistant-knowledge",
+      "coordinate": "@babulvaibhav/egradx-assistant-knowledge",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: knowledge (RAG) for the assistant. Chunks help articles, records and files, embeds them into pgvector (or full text only), retrieves with rank fusion behind a live access gate, re-indexes on events. The counterpart of the Java egradx-assistant-knowledge.",
+      "nodeEngine": ">=24.7",
+      "dependsOn": [
+        "@babulvaibhav/egradx-assistant",
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
       "role": "add-on",
-      "docs": "/docs/guides/assistant"
+      "docs": "/docs/guides/assistant-knowledge"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-assistant-mcp",
+      "dir": "sdks/node/packages/assistant-mcp",
+      "coordinate": "@babulvaibhav/egradx-assistant-mcp",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: an MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials. The counterpart of the Java egradx-assistant-mcp.",
+      "nodeEngine": ">=24.7",
+      "dependsOn": [
+        "@babulvaibhav/egradx-assistant",
+        "@babulvaibhav/egradx-auth",
+        "@babulvaibhav/egradx-core"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/assistant-mcp"
     },
     {
       "language": "node",
@@ -828,7 +941,29 @@
         "@babulvaibhav/egradx-express"
       ],
       "role": "included",
-      "docs": "/docs/guides/grpc"
+      "docs": "/docs/guides/scim"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-connectors",
+      "dir": "sdks/node/packages/connectors",
+      "coordinate": "@babulvaibhav/egradx-connectors",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: the kit for integrations with external systems: connectors, per-organisation connections with sealed secrets, tests, scheduled syncs claimed on PostgreSQL (shared with Java and Python replicas), guarded and rate-limited calls, record mapping, health, and the reference http connector. The counterpart of the Java egradx-connectors.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations",
+        "@babulvaibhav/egradx-scheduler",
+        "@babulvaibhav/egradx-secrets",
+        "@babulvaibhav/egradx-webhooks"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/connectors"
     },
     {
       "language": "node",
@@ -880,7 +1015,8 @@
         "@babulvaibhav/egradx-security"
       ],
       "optionalDependsOn": [],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/public-api"
     },
     {
       "language": "node",
@@ -925,6 +1061,43 @@
     },
     {
       "language": "node",
+      "name": "@babulvaibhav/egradx-i18n",
+      "dir": "sdks/node/packages/i18n",
+      "coordinate": "@babulvaibhav/egradx-i18n",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: translated messages from JSON bundles with ICU message syntax, a person's language from their profile, organisation and Accept-Language, right-to-left flags, client bundles for i18next and a translation report. The counterpart of the Java egradx-i18n.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/i18n"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-import",
+      "dir": "sdks/node/packages/import",
+      "coordinate": "@babulvaibhav/egradx-import",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: bulk import of CSV and Excel files. Upload, map columns, validate every row, preview problems, then commit in batches, with jobs, audit and /egradx/imports. The counterpart of the Java egradx-import, on the same tables.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/importing-records"
+    },
+    {
+      "language": "node",
       "name": "@babulvaibhav/egradx-licensing",
       "dir": "sdks/node/packages/licensing",
       "coordinate": "@babulvaibhav/egradx-licensing",
@@ -956,6 +1129,26 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "role": "included"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-mqtt",
+      "dir": "sdks/node/packages/mqtt",
+      "coordinate": "@babulvaibhav/egradx-mqtt",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: MQTT for devices. Connect to a broker, subscribe and publish, map device topics, send commands with acknowledgements, bridge messages to Kafka or events, and serve broker auth hooks. The counterpart of the Java egradx-mqtt, on the same tables.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "@confluentinc/kafka-javascript",
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/mqtt"
     },
     {
       "language": "node",
@@ -1034,6 +1227,47 @@
     },
     {
       "language": "node",
+      "name": "@babulvaibhav/egradx-ratelimit",
+      "dir": "sdks/node/packages/ratelimit",
+      "coordinate": "@babulvaibhav/egradx-ratelimit",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: rate limits and quotas. Token bucket, fixed and sliding window by IP, user, organisation or API key, in process or shared through Redis (never required), standard RateLimit headers, plan tiers from the licence, calendar quotas in PostgreSQL. The counterpart of the Java egradx-ratelimit.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations",
+        "@babulvaibhav/egradx-redis"
+      ],
+      "optionalDependsOn": [
+        "express",
+        "@babulvaibhav/egradx-redis"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/rate-limits"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-realtime",
+      "dir": "sdks/node/packages/realtime",
+      "coordinate": "@babulvaibhav/egradx-realtime",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: live events to browsers over server-sent events, with topics, per-topic authorisation, Last-Event-ID resume and fan-out across replicas (in process, Redis or PostgreSQL). The counterpart of the Java egradx-realtime, on the same wire, Redis channel and table.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations",
+        "@babulvaibhav/egradx-observability"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/realtime"
+    },
+    {
+      "language": "node",
       "name": "@babulvaibhav/egradx-redis",
       "dir": "sdks/node/packages/redis",
       "coordinate": "@babulvaibhav/egradx-redis",
@@ -1048,8 +1282,88 @@
         "@babulvaibhav/egradx-observability"
       ],
       "optionalDependsOn": [],
-      "role": "add-on",
+      "role": "supporting",
       "docs": "/docs/recipes/two-instances"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-render",
+      "dir": "sdks/node/packages/render",
+      "coordinate": "@babulvaibhav/egradx-render",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: documents for apps. Mustache templates with per-organisation branding, HTML to PDF in process or through Gotenberg, DOCX templates, Office to PDF, CSV and XLSX exports, PDF stamping and signed export manifests. The counterpart of the Java egradx-render.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-file-storage"
+      ],
+      "optionalDependsOn": [
+        "@babulvaibhav/egradx-file-storage",
+        "docxtemplater",
+        "exceljs",
+        "pizzip"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/render"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-retention",
+      "dir": "sdks/node/packages/retention",
+      "coordinate": "@babulvaibhav/egradx-retention",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: data retention. Per-organisation policies per record type, legal holds, scheduled purge or archive runs with history, audit and /egradx/retention. The counterpart of the Java egradx-retention, on the same tables.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/data-retention"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-scheduler",
+      "dir": "sdks/node/packages/scheduler",
+      "coordinate": "@babulvaibhav/egradx-scheduler",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: durable scheduled jobs and leader election on PostgreSQL. Jobs run on one replica at a time, whatever language the replicas are written in, with run history and an admin API. The counterpart of the Java egradx-scheduler.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "supporting",
+      "docs": "/docs/guides/scheduler"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-scim",
+      "dir": "sdks/node/packages/scim",
+      "coordinate": "@babulvaibhav/egradx-scim",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: a SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth, groups mapped to roles. The counterpart of the Java egradx-scim, on the same tables.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-auth",
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/scim"
     },
     {
       "language": "node",
@@ -1084,6 +1398,43 @@
     },
     {
       "language": "node",
+      "name": "@babulvaibhav/egradx-search",
+      "dir": "sdks/node/packages/search",
+      "coordinate": "@babulvaibhav/egradx-search",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: one search API over PostgreSQL full text. Index the application's records, search them with ranking, highlights, filters, facets and access rules, reindex a type from its source, index from events, and serve /egradx/search. The counterpart of the Java egradx-search, on the same tables and SQL functions.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-api",
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/search"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-secrets",
+      "dir": "sdks/node/packages/secrets",
+      "coordinate": "@babulvaibhav/egradx-secrets",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: per-organisation envelope encryption and a sealed credential store on PostgreSQL, with a local master-key file or HashiCorp Vault Transit. Tokens open in every SDK. The counterpart of the Java egradx-secrets.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/secrets"
+    },
+    {
+      "language": "node",
       "name": "@babulvaibhav/egradx-security",
       "dir": "sdks/node/packages/security",
       "coordinate": "@babulvaibhav/egradx-security",
@@ -1100,6 +1451,59 @@
     },
     {
       "language": "node",
+      "name": "@babulvaibhav/egradx-tenancy",
+      "dir": "sdks/node/packages/tenancy",
+      "coordinate": "@babulvaibhav/egradx-tenancy",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: row-level security per organisation on PostgreSQL. A pg Pool that sets the organisation on every connection it hands out, runAs/forEachOrg, the policy helpers and the start-up check. The counterpart of the Java egradx-tenancy.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/multi-tenancy"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-tenancy-test",
+      "dir": "sdks/node/packages/tenancy-test",
+      "coordinate": "@babulvaibhav/egradx-tenancy-test",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: the test kit for egradx-tenancy. Checks that every table with the organisation column has its row-level security policy, and proves that what one organisation wrote stays out of another's reach. Works with any test runner. The counterpart of the Java egradx-tenancy-test.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-tenancy"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/testing"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-timeseries",
+      "dir": "sdks/node/packages/timeseries",
+      "coordinate": "@babulvaibhav/egradx-timeseries",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: time-series storage on PostgreSQL or TimescaleDB. Write points, query raw values and time buckets, roll up, keep data for a set time, and ingest from Kafka. The counterpart of the Java egradx-timeseries, on the same tables and SQL.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations"
+      ],
+      "optionalDependsOn": [
+        "@confluentinc/kafka-javascript"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/timeseries"
+    },
+    {
+      "language": "node",
       "name": "@babulvaibhav/egradx-tls-provider",
       "dir": "sdks/node/packages/tls-provider",
       "coordinate": "@babulvaibhav/egradx-tls-provider",
@@ -1110,6 +1514,69 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "role": "included"
+    },
+    {
+      "language": "node",
+      "name": "@babulvaibhav/egradx-webhooks",
+      "dir": "sdks/node/packages/webhooks",
+      "coordinate": "@babulvaibhav/egradx-webhooks",
+      "version": "1.0.0",
+      "private": false,
+      "description": "EGRADX server SDK for Node: outbound webhooks for an application's organisations (Standard Webhooks signatures, a PostgreSQL delivery queue shared with Java and Python replicas, retries, auto-disable, redelivery, an SSRF guard with DNS pinning) and verification of inbound webhooks. The counterpart of the Java egradx-webhooks.",
+      "nodeEngine": ">=22",
+      "dependsOn": [
+        "@babulvaibhav/egradx-core",
+        "@babulvaibhav/egradx-migrations",
+        "@babulvaibhav/egradx-secrets"
+      ],
+      "optionalDependsOn": [
+        "express"
+      ],
+      "role": "supporting",
+      "docs": "/docs/guides/webhooks"
+    },
+    {
+      "language": "python",
+      "name": "egradx-api",
+      "dir": "sdks/python/packages/egradx-api",
+      "coordinate": "egradx-api",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: the API conventions. Cursor pagination, weak ETags with If-Match and If-None-Match, deprecation headers and the OpenAPI breaking-change check, as Java's egradx-api, with the same cursors, errors and sentences.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.api"
+      ],
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/public-api"
+    },
+    {
+      "language": "python",
+      "name": "egradx-approvals",
+      "dir": "sdks/python/packages/egradx-approvals",
+      "coordinate": "egradx-approvals",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: approval requests on an application's records, with ordered ANY/ALL steps, approvers by person, role or permission, amount bands, four-eyes, delegation, escalation, expiry, events and audit. As Java's egradx-approvals, sharing its tables, rules and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.approvals"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/approvals"
     },
     {
       "language": "python",
@@ -1133,8 +1600,53 @@
         "egradx-auth"
       ],
       "optionalDependsOn": [],
-      "role": "add-on",
+      "role": "supporting",
       "docs": "/docs/guides/assistant"
+    },
+    {
+      "language": "python",
+      "name": "egradx-assistant-knowledge",
+      "dir": "sdks/python/packages/egradx-assistant-knowledge",
+      "coordinate": "egradx-assistant-knowledge",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: knowledge for the in-app assistant (RAG). Help pages, portal pages, files and records chunked, indexed per organisation with PostgreSQL full text and optional pgvector embeddings, retrieved through the retrieval gate and cited. As Java's egradx-assistant-knowledge, sharing its tables, chunker, gate and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.assistant_knowledge"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-assistant"
+      ],
+      "optionalDependsOn": [
+        "egradx-assistant"
+      ],
+      "role": "add-on",
+      "docs": "/docs/guides/assistant-knowledge"
+    },
+    {
+      "language": "python",
+      "name": "egradx-assistant-mcp",
+      "dir": "sdks/python/packages/egradx-assistant-mcp",
+      "coordinate": "egradx-assistant-mcp",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: an MCP server (streamable HTTP, stateless) that offers outside agents the assistant's read-only tools, per caller, with the caller's own egradx credentials. As Java's egradx-assistant-mcp.",
+      "requiresPython": ">=3.12",
+      "extras": [],
+      "modules": [
+        "egradx.assistant_mcp"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-assistant"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/assistant-mcp"
     },
     {
       "language": "python",
@@ -1204,7 +1716,31 @@
         "egradx-fastapi"
       ],
       "role": "included",
-      "docs": "/docs/recipes/run-a-job-for-every-organization"
+      "docs": "/docs/recipes/run-a-job-as-a-system-caller"
+    },
+    {
+      "language": "python",
+      "name": "egradx-connectors",
+      "dir": "sdks/python/packages/egradx-connectors",
+      "coordinate": "egradx-connectors",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: connections to outside systems with sealed credentials, scheduled and on-demand syncs claimed across replicas, an HTTP connector, rate limits, record hashing and an admin API. As Java's egradx-connectors, sharing its tables, claims and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.connectors"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-secrets",
+        "egradx-webhooks"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/connectors"
     },
     {
       "language": "python",
@@ -1313,6 +1849,27 @@
     },
     {
       "language": "python",
+      "name": "egradx-i18n",
+      "dir": "sdks/python/packages/egradx-i18n",
+      "coordinate": "egradx-i18n",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: message bundles in ICU MessageFormat, a person's language from profile, organisation and Accept-Language, right-to-left and native names, and the bundle API. As Java's egradx-i18n.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.i18n"
+      ],
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/i18n"
+    },
+    {
+      "language": "python",
       "name": "egradx-licensing",
       "dir": "sdks/python/packages/egradx-licensing",
       "coordinate": "egradx-licensing",
@@ -1352,6 +1909,29 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "role": "included"
+    },
+    {
+      "language": "python",
+      "name": "egradx-mqtt",
+      "dir": "sdks/python/packages/egradx-mqtt",
+      "coordinate": "egradx-mqtt",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: MQTT devices through EMQX. Device credentials with rotation, EMQX's HTTP authentication and ACL hooks, the application's own client with reconnect and acknowledgement after handling, the bridge from shared subscriptions to Kafka or handlers, commands that devices acknowledge. As Java's egradx-mqtt, sharing its tables, topics, hook answers and record bytes.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi",
+        "kafka"
+      ],
+      "modules": [
+        "egradx.mqtt"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/mqtt"
     },
     {
       "language": "python",
@@ -1444,6 +2024,53 @@
     },
     {
       "language": "python",
+      "name": "egradx-ratelimit",
+      "dir": "sdks/python/packages/egradx-ratelimit",
+      "coordinate": "egradx-ratelimit",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: rate limits and quotas. Token bucket, fixed and sliding window by IP, user, organisation, API key or route; in process by default, shared through Redis when configured and never broken by Redis being down; standard RateLimit headers and 429; plan tiers from the licence; calendar quotas in PostgreSQL. As Java's egradx-ratelimit, sharing its Redis keys and script, quota table and error codes.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi",
+        "redis"
+      ],
+      "modules": [
+        "egradx.ratelimit"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/rate-limits"
+    },
+    {
+      "language": "python",
+      "name": "egradx-realtime",
+      "dir": "sdks/python/packages/egradx-realtime",
+      "coordinate": "egradx-realtime",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: live updates to browsers over server-sent events. Topics with patterns and authorities, events sent after commit, replay on reconnect, fan-out between instances through Redis or PostgreSQL. As Java's egradx-realtime, sharing its frames, Redis messages, table and endpoint.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi",
+        "redis"
+      ],
+      "modules": [
+        "egradx.realtime"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-observability"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/realtime"
+    },
+    {
+      "language": "python",
       "name": "egradx-redis",
       "dir": "sdks/python/packages/egradx-redis",
       "coordinate": "egradx-redis",
@@ -1463,6 +2090,74 @@
       "optionalDependsOn": [],
       "role": "add-on",
       "docs": "/docs/operate/multiple-instances"
+    },
+    {
+      "language": "python",
+      "name": "egradx-render",
+      "dir": "sdks/python/packages/egradx-render",
+      "coordinate": "egradx-render",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: documents from templates. Mustache (a small engine of its own, escaping exactly as the contract says) HTML to PDF (Gotenberg's Chromium, or WeasyPrint in process), DOCX templates, CSV and XLSX exports, PDF watermarks, signed export manifests, organisation branding. As Java's egradx-render, with the same templates, escaping, CSV bytes and manifests.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "docx",
+        "weasyprint",
+        "xlsx"
+      ],
+      "modules": [
+        "egradx.render"
+      ],
+      "dependsOn": [
+        "egradx-core"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/render"
+    },
+    {
+      "language": "python",
+      "name": "egradx-scheduler",
+      "dir": "sdks/python/packages/egradx-scheduler",
+      "coordinate": "egradx-scheduler",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: durable jobs that run once across all replicas, on Spring's cron or a fixed delay, per organisation if asked, with leases, run history, leader work and an admin API. As Java's egradx-scheduler, sharing its tables and schedule.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.scheduler"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/scheduler"
+    },
+    {
+      "language": "python",
+      "name": "egradx-scim",
+      "dir": "sdks/python/packages/egradx-scim",
+      "coordinate": "egradx-scim",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: a SCIM 2.0 server (RFC 7643/7644) so an organisation's identity provider (Entra ID, Okta, Google) provisions its users and groups into egradx-auth. Users, groups mapped to roles, deprovisioning, filters, PATCH dialects, ETags. As Java's egradx-scim, sharing its tables, endpoints and wire format.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.scim"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-auth"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/scim"
     },
     {
       "language": "python",
@@ -1501,6 +2196,49 @@
     },
     {
       "language": "python",
+      "name": "egradx-search",
+      "dir": "sdks/python/packages/egradx-search",
+      "coordinate": "egradx-search",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: search across an application's records with PostgreSQL full-text search. Documents per organisation, access by authority and principal, facets, cursor pages, reindex from sources, index updates from events. As Java's egradx-search, sharing its table, SQL functions, cursors and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.search"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-api"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/search"
+    },
+    {
+      "language": "python",
+      "name": "egradx-secrets",
+      "dir": "sdks/python/packages/egradx-secrets",
+      "coordinate": "egradx-secrets",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: per-organisation envelope encryption (egxs1 tokens) with lazily rotated data keys, a local master-key file or HashiCorp Vault Transit, and the sealed credential store. As Java's egradx-secrets, sharing its tables, tokens and master-key file.",
+      "requiresPython": ">=3.12",
+      "extras": [],
+      "modules": [
+        "egradx.secrets"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/secrets"
+    },
+    {
+      "language": "python",
       "name": "egradx-security",
       "dir": "sdks/python/packages/egradx-security",
       "coordinate": "egradx-security",
@@ -1519,6 +2257,68 @@
     },
     {
       "language": "python",
+      "name": "egradx-tenancy",
+      "dir": "sdks/python/packages/egradx-tenancy",
+      "coordinate": "egradx-tenancy",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: row-level security per organisation on PostgreSQL. A SQLAlchemy engine hook that sets the organisation on every connection it hands out, run_as/for_each_org, the policy helpers and the start-up check. As Java's egradx-tenancy, sharing its setting, policy, EGT01 error and history table.",
+      "requiresPython": ">=3.12",
+      "extras": [],
+      "modules": [
+        "egradx.tenancy"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/multi-tenancy"
+    },
+    {
+      "language": "python",
+      "name": "egradx-tenancy-test",
+      "dir": "sdks/python/packages/egradx-tenancy-test",
+      "coordinate": "egradx-tenancy-test",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: the test kit for egradx-tenancy. Checks that every table with the organisation column has its policy, and that one organisation's rows stay out of another's reach. As Java's egradx-tenancy-test. A test dependency only.",
+      "requiresPython": ">=3.12",
+      "extras": [],
+      "modules": [
+        "egradx.tenancy_test"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-tenancy"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/testing"
+    },
+    {
+      "language": "python",
+      "name": "egradx-timeseries",
+      "dir": "sdks/python/packages/egradx-timeseries",
+      "coordinate": "egradx-timeseries",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: time series on TimescaleDB, or plain PostgreSQL with the same results. Readings written in batches, read back as readings, buckets or last values; series keys and tags; rollups, retention per organisation or tag, Kafka ingestion. As Java's egradx-timeseries, sharing its tables, set-up scripts and SQL.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "kafka"
+      ],
+      "modules": [
+        "egradx.timeseries"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations"
+      ],
+      "optionalDependsOn": [],
+      "role": "add-on",
+      "docs": "/docs/guides/timeseries"
+    },
+    {
+      "language": "python",
       "name": "egradx-tls-provider",
       "dir": "sdks/python/packages/egradx-tls-provider",
       "coordinate": "egradx-tls-provider",
@@ -1532,6 +2332,29 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "role": "included"
+    },
+    {
+      "language": "python",
+      "name": "egradx-webhooks",
+      "dir": "sdks/python/packages/egradx-webhooks",
+      "coordinate": "egradx-webhooks",
+      "version": "1.0.0",
+      "description": "EGRADX server SDK for Python: outbound webhooks from platform events with HMAC signatures, retries, an SSRF guard with pinned DNS and a delivery log, and verification of signed inbound webhooks. As Java's egradx-webhooks, sharing its tables, signatures and HTTP API.",
+      "requiresPython": ">=3.12",
+      "extras": [
+        "fastapi"
+      ],
+      "modules": [
+        "egradx.webhooks"
+      ],
+      "dependsOn": [
+        "egradx-core",
+        "egradx-migrations",
+        "egradx-secrets"
+      ],
+      "optionalDependsOn": [],
+      "role": "supporting",
+      "docs": "/docs/guides/webhooks"
     },
     {
       "language": "web",
@@ -2003,9 +2826,11 @@
     "EGRADX_ASSISTANT_SCRIPTED_PROVIDERS",
     "EGRADX_AUDIT_ANCHOR_KEY",
     "EGRADX_AUDIT_DB_PASSWORD",
+    "EGRADX_AUTH",
     "EGRADX_AUTH_PLATFORM_ADMIN_PASSWORD",
     "EGRADX_BLOCKED",
     "EGRADX_CORRELATION",
+    "EGRADX_CRYPTO_PASSPHRASE",
     "EGRADX_DB_PASSWORD",
     "EGRADX_DEB_IMAGE",
     "EGRADX_EVENTS",
@@ -2050,6 +2875,7 @@
     "EGRADX_PACK_KEY_PASSPHRASE",
     "EGRADX_PACK_KEY_PASSPHRASE_FILE",
     "EGRADX_PACK_NAMES",
+    "EGRADX_PRINCIPAL",
     "EGRADX_PROBE_AS_ROOT",
     "EGRADX_PROBE_CLIENT",
     "EGRADX_PROBE_CLIENT_ACTIVATION_KEY",
@@ -2094,9 +2920,40 @@
     "EGRADX_PROBE_TRAY_PROBE",
     "EGRADX_PROBE_TRAY_SERVICE",
     "EGRADX_PUBLISHERS",
+    "EGRADX_REALTIME",
+    "EGRADX_REALTIME_DATABASE_GAPWAIT",
+    "EGRADX_REALTIME_DATABASE_POLLINTERVAL",
+    "EGRADX_REALTIME_FANOUT",
+    "EGRADX_REALTIME_HEARTBEAT",
+    "EGRADX_REALTIME_MAXCONNECTIONS",
+    "EGRADX_REALTIME_MAXCONNECTIONSPERUSER",
+    "EGRADX_REALTIME_MAXEVENTSIZE",
+    "EGRADX_REALTIME_MAXTOPICSPERCONNECTION",
+    "EGRADX_REALTIME_QUEUEPERCONNECTION",
+    "EGRADX_REALTIME_RECHECKEVERY",
+    "EGRADX_REALTIME_REPLAY_MAXAGE",
+    "EGRADX_REALTIME_REPLAY_MAXEVENTS",
+    "EGRADX_REALTIME_SCHEMA_MIGRATE",
+    "EGRADX_REALTIME_STREAMTIMEOUT",
     "EGRADX_REDIS_ENABLED",
     "EGRADX_REDIS_KEYPREFIX",
     "EGRADX_REFRESH_TOKEN_TTL_DAYS",
+    "EGRADX_RENDER",
+    "EGRADX_RENDER_BRANDING",
+    "EGRADX_RENDER_BRANDING_NAME",
+    "EGRADX_RENDER_BRANDING_PRIMARYCOLOUR",
+    "EGRADX_RENDER_CSV_BOM",
+    "EGRADX_RENDER_ENGINEURL",
+    "EGRADX_RENDER_FONTS",
+    "EGRADX_RENDER_FONTS_NOTOSANS",
+    "EGRADX_RENDER_GOTENBERGURL",
+    "EGRADX_RENDER_MANIFEST_KEYID",
+    "EGRADX_RENDER_MANIFEST_PRIVATEKEY",
+    "EGRADX_RENDER_MAXCONCURRENT",
+    "EGRADX_RENDER_MAXPAGES",
+    "EGRADX_RENDER_TEMPLATES_CACHE",
+    "EGRADX_RENDER_TEMPLATES_LOCATIONS",
+    "EGRADX_RENDER_TIMEOUT",
     "EGRADX_ROLE_CACHE_TTL_SECONDS",
     "EGRADX_ROLE_PREFIX",
     "EGRADX_RPM_IMAGE",
@@ -2128,6 +2985,7 @@
     "EGRADX_TEST_WINRM_INSECURE",
     "EGRADX_TEST_WINRM_PASSWORD",
     "EGRADX_TEST_WINRM_USER",
-    "EGRADX_TOKEN"
+    "EGRADX_TOKEN",
+    "EGRADX_VERSIONED"
   ]
 }

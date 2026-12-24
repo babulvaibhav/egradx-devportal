@@ -174,6 +174,50 @@ Static files the backend serves, and an app's own health or landing routes, are 
 (method and pattern), declared in its catalogue and shown in the portal's product view. The app's own calls to the
 portal are outbound and not gated.
 
+### Features and limits the SDK modules declare
+
+What each EGRADX module declares in its catalogue (Java `EgradxLicenseCatalog`; the portal imports an app's catalogue
+from `egradx-license catalog`, so these are the names an edition or plan can tick). A module declares only while it is
+on (e.g. `egradx.scim.enabled`); an application adds its own features. Node and Python declare the same names for the
+modules they have. Kept in step with the code by hand (2026-12-23).
+
+| Module | Feature | Label | Routes |
+|---|---|---|---|
+| egradx-auth | `egradx.auth.admin` | Users, roles and organizations | `/egradx/auth/**` (beyond the essentials) |
+| egradx-auth | `egradx.auth.oidc` | Sign-in with Google, Zoho and other OpenID Connect providers | none (checked in code) |
+| egradx-auth (P3) | `egradx.auth.sso` | Single sign-on with each organization's own identity provider | `/egradx/auth/sso/**`, `/egradx/auth/my/sso/**`, `/egradx/auth/organizations/{organizationId}/sso/**` |
+| egradx-audit | `egradx.audit` | Audit trail | `/egradx/audit/**` |
+| egradx-audit | `egradx.audit.export` | Audit export | `/egradx/audit/events/export`, `/egradx/audit/platform/events/export` |
+| egradx-file-storage | `egradx.files` | File storage | `/egradx/files/**` |
+| egradx-notification | `egradx.notification` | Notifications | `/egradx/notifications/**` |
+| egradx-probe-service | `egradx.probe` | Probes | `/egradx/probe/**` |
+| egradx-licensing | `egradx.actuator` | Actuator endpoints beyond health, info and prometheus | `<actuator base>/**` |
+| egradx-assistant (P1, P3) | `egradx.assistant` | In-app assistant | `/egradx/assistant/**` (also knowledge and MCP) |
+| egradx-approvals (P2) | `egradx.approvals` | Approvals | `/egradx/approvals/**` |
+| egradx-connectors (P2) | `egradx.connectors` | Connectors | `/egradx/connectors/**` |
+| egradx-i18n (P2) | `egradx.i18n` | Translation status | `/egradx/i18n/report` (locales and bundles are essentials) |
+| egradx-import (P2) | `egradx.import` | Imports | `/egradx/import/**` |
+| egradx-mqtt (P2) | `egradx.mqtt` | MQTT devices | `/egradx/mqtt/hooks/**` (`egradx.mqtt.auth-hook-path`) |
+| egradx-realtime (P2) | `egradx.realtime` | Live updates | `/egradx/realtime/**` |
+| egradx-retention (P3) | `egradx.retention` | Data retention | `/egradx/retention/**` |
+| egradx-scim (P3) | `egradx.scim` | SCIM provisioning | `/egradx/scim/**` |
+| egradx-search (P2) | `egradx.search` | Search | `/egradx/search/**` |
+| egradx-webhooks (P2) | `egradx.webhooks` | Webhooks | `/egradx/webhooks/**` |
+| egradx-scheduler (2026-12-24) | `egradx.scheduler` | Scheduled jobs | `/egradx/scheduler/**` |
+| egradx-platform-events (2026-12-24) | `egradx.events.replay` | Event replay | `/egradx/events/replay/**` |
+
+| Module | Limit | Counts |
+|---|---|---|
+| egradx-auth | `egradx.users` | active users outside the platform organization |
+| egradx-auth | `egradx.organizations` | organizations other than the platform one |
+| egradx-file-storage | `egradx.files.gb` | GB of files stored, rounded up |
+| egradx-probe-service | `egradx.probes` | probes |
+| egradx-audit | `egradx.audit.days` | days of audit history (no counter) |
+
+Routes no module declares are refused as unmapped (rule 4). Since 2026-12-24 every SDK admin route has a feature:
+`egradx-scheduler` and `egradx-platform-events` (replay) declared theirs, so a licence that should allow them must list
+`egradx.scheduler` and `egradx.events.replay` (Java first; Node and Python follow).
+
 ## Commands
 
 `command.schema.json`. A deployment keeps `lastCommandSeq` (0 at first). For each command received (check-in answer,

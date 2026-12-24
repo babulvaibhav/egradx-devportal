@@ -180,7 +180,7 @@ new BadRequestException(
 
 ###### Inherited from
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -580,7 +580,7 @@ new EgradxAudienceTooLargeException(audienceSize, cap): EgradxAudienceTooLargeEx
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -1846,7 +1846,7 @@ new EgradxChannelUnavailableException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -2543,10 +2543,24 @@ handler writes the response.
 - [`ServerException`](#serverexception)
 - [`ServerUnavailableException`](#serverunavailableexception)
 - [`ValidationException`](#validationexception)
+- [`UnsupportedMediaTypeException`](#unsupportedmediatypeexception)
 - [`EgradxFileException`](/docs/reference/node/egradx-file-storage#egradxfileexception)
 - [`EgradxProbeError`](/docs/reference/node/egradx-probe-service#egradxprobeerror)
+- [`EgradxApiException`](/docs/reference/node/egradx-api#egradxapiexception)
+- [`EgradxApprovalException`](/docs/reference/node/egradx-approvals#egradxapprovalexception)
 - [`EgradxAssistantException`](/docs/reference/node/egradx-assistant#egradxassistantexception)
+- [`EgradxConnectorException`](/docs/reference/node/egradx-connectors#egradxconnectorexception)
+- [`EgradxImportException`](/docs/reference/node/egradx-import#egradximportexception)
 - [`EgradxLicenseException`](/docs/reference/node/egradx-licensing#egradxlicenseexception)
+- [`EgradxMqttException`](/docs/reference/node/egradx-mqtt#egradxmqttexception)
+- [`EgradxRateLimitException`](/docs/reference/node/egradx-ratelimit#egradxratelimitexception)
+- [`EgradxRealtimeException`](/docs/reference/node/egradx-realtime#egradxrealtimeexception)
+- [`EgradxRenderException`](/docs/reference/node/egradx-render#egradxrenderexception)
+- [`EgradxRetentionException`](/docs/reference/node/egradx-retention#egradxretentionexception)
+- [`EgradxSearchException`](/docs/reference/node/egradx-search#egradxsearchexception)
+- [`EgradxSecretsException`](/docs/reference/node/egradx-secrets#egradxsecretsexception)
+- [`EgradxTimeseriesException`](/docs/reference/node/egradx-timeseries#egradxtimeseriesexception)
+- [`EgradxWebhookException`](/docs/reference/node/egradx-webhooks#egradxwebhookexception)
 
 #### Constructors
 
@@ -5880,7 +5894,7 @@ new EgradxOrganizationSelectionRequiredException(organizations): EgradxOrganizat
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -8814,7 +8828,7 @@ new EgradxTemplateException(message): EgradxTemplateException;
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -9065,7 +9079,7 @@ new EgradxTooManyAttemptsException(retryAfterMs): EgradxTooManyAttemptsException
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -9638,7 +9652,7 @@ new EgradxTwoFactorRequiredException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -10112,7 +10126,7 @@ new EgradxUnreachableRecipientsException(
 
 ###### Overrides
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-92)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-93)
 
 #### Properties
 
@@ -11244,6 +11258,46 @@ new ServerUnavailableException(
 
 ***
 
+### UnsupportedMediaTypeException
+
+415 for a body whose Content-Type Java's JSON reader does not take, with Spring's message.
+
+#### Extends
+
+- [`EgradxError`](#egradxerror)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new UnsupportedMediaTypeException(message): UnsupportedMediaTypeException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`UnsupportedMediaTypeException`](#unsupportedmediatypeexception)
+
+###### Overrides
+
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-23)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-20"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-21"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-20"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+
+***
+
 ### ValidationException
 
 400 INVALID_REQUEST: the request itself is wrong. `details` can carry field errors.
@@ -11302,9 +11356,9 @@ new ValidationException(
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-20"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-21"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-20"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-21"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-22"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-21"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ## Interfaces
 
@@ -11776,7 +11830,7 @@ Which records to read. Filters combine (Java: EgradxAuditQuery).
 | <a id="property-category-1"></a> `category` | `string` | - |
 | <a id="property-changedfields"></a> `changedFields` | `string`[] \| `null` | - |
 | <a id="property-clientaddress"></a> `clientAddress` | `string` \| `null` | - |
-| <a id="property-details-22"></a> `details` | `unknown` | - |
+| <a id="property-details-23"></a> `details` | `unknown` | - |
 | <a id="property-entity"></a> `entity` | `object` | - |
 | `entity.id` | `string` \| `null` | - |
 | `entity.label` | `string` \| `null` | - |
@@ -12034,6 +12088,19 @@ the cleanup.
 | <a id="property-signup-1"></a> `signup?` | `Partial`\<[`SignupSettings`](#signupsettings)\> | Who may make an account of their own (docs/auth/sign-in-methods.md): `mode` `invitation` (the default) or `organization` (anyone may sign up, with a new organization they administer), `allowedEmailDomains` (empty allows any), and `legacyRegister` to keep the deprecated POST /egradx/auth/register (default false: SIGNUP_DISABLED). |
 | <a id="property-twofactor-1"></a> `twoFactor?` | `Partial`\<[`TwoFactorSettings`](#twofactorsettings)\> | Two-factor sign-in (docs/auth/two-factor.md): `enabled` (default true), `methods` (totp, email, sms, whatsapp), `issuer` (EGRADX, what an authenticator app shows), `challengeTtlMs` (10 minutes), `codeTtlMs` (10 minutes), `resendIntervalMs` (60 s), `maxAttempts` (5), `rememberDeviceMs` (30 days; 0 turns remembering off). Java: egradx.auth.two-factor.*. |
 | <a id="property-twofactorcodes"></a> `twoFactorCodes?` | [`EgradxTwoFactorCodeSender`](#egradxtwofactorcodesender) | Sends two-factor codes by email, SMS or WhatsApp; the notification bridge provides one. Without one, only authenticator apps. |
+
+***
+
+### BodyRequest
+
+The parts of an incoming request (Node's IncomingMessage, Express's Request) readsJsonRequest needs.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-headers"></a> `headers` | `Record`\<`string`, `string` \| `string`[] \| `undefined`\> |
+| <a id="property-method"></a> `method?` | `string` |
 
 ***
 
@@ -12689,7 +12756,7 @@ A bulk send's progress. As Java's EgradxBulkSendView.
 | <a id="property-optedout"></a> `optedOut` | `number` | - |
 | <a id="property-organizationid-10"></a> `organizationId` | `string` \| `null` | - |
 | <a id="property-recipientsexpanded"></a> `recipientsExpanded` | `number` | - |
-| <a id="property-status-21"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
+| <a id="property-status-22"></a> `status` | [`EgradxBulkSendStatus`](#egradxbulksendstatus) | - |
 | <a id="property-unreachable"></a> `unreachable` | `number` | - |
 | <a id="property-updatedat"></a> `updatedAt` | `string` | - |
 
@@ -13041,7 +13108,7 @@ One row of the delivery log. As Java's EgradxDeliveryView.
 | <a id="property-providermessageid"></a> `providerMessageId` | `string` \| `null` | - |
 | <a id="property-requestid-1"></a> `requestId` | `string` \| `null` | That request's X-Request-ID. |
 | <a id="property-sentat"></a> `sentAt` | `string` \| `null` | - |
-| <a id="property-status-22"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
+| <a id="property-status-23"></a> `status` | [`EgradxDeliveryStatus`](#egradxdeliverystatus) | - |
 | <a id="property-traceid-1"></a> `traceId` | `string` \| `null` | The trace of the request that sent it, when the application traces. |
 | <a id="property-updatedat-3"></a> `updatedAt` | `string` | - |
 
@@ -13270,7 +13337,7 @@ One notification as its viewer sees it, in a page or pushed live.
 | <a id="property-resendavailableat-1"></a> `resendAvailableAt` | `string` |
 | <a id="property-roleid-4"></a> `roleId` | `string` |
 | <a id="property-rolename-1"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-23"></a> `status` | `string` |
+| <a id="property-status-24"></a> `status` | `string` |
 
 ***
 
@@ -13298,7 +13365,7 @@ A route open in every state.
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-method"></a> `method` | `readonly` | `string` |
+| <a id="property-method-1"></a> `method` | `readonly` | `string` |
 | <a id="property-pattern"></a> `pattern` | `readonly` | `string` |
 
 ***
@@ -13422,7 +13489,7 @@ A route that must stay within a limit before it runs: `requireWithin(limit, add)
 | ------ | ------ | ------ |
 | <a id="property-add"></a> `add` | `readonly` | `number` |
 | <a id="property-limit"></a> `limit` | `readonly` | `string` |
-| <a id="property-method-1"></a> `method` | `readonly` | `string` |
+| <a id="property-method-2"></a> `method` | `readonly` | `string` |
 | <a id="property-pattern-1"></a> `pattern` | `readonly` | `string` |
 
 ***
@@ -13691,7 +13758,7 @@ An organization the person belongs to, for a picker.
 | <a id="property-platformorganization-1"></a> `platformOrganization` | `boolean` |
 | <a id="property-roleid-5"></a> `roleId` | `string` |
 | <a id="property-rolename-3"></a> `roleName` | `string` \| `null` |
-| <a id="property-status-24"></a> `status` | `string` |
+| <a id="property-status-25"></a> `status` | `string` |
 
 ***
 
@@ -13949,7 +14016,7 @@ Told when an organization is created, inside its transaction: add the applicatio
 | <a id="property-createdat-6"></a> `createdAt` | `string` |
 | <a id="property-id-10"></a> `id` | `string` |
 | <a id="property-name-13"></a> `name` | `string` |
-| <a id="property-status-25"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
+| <a id="property-status-26"></a> `status` | [`EgradxOrganizationStatus`](#egradxorganizationstatus) |
 | <a id="property-updatedat-4"></a> `updatedAt` | `string` |
 
 ***
@@ -14370,7 +14437,7 @@ The provider's callback. As Java's EgradxSignInProvider.Callback.
 
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-21"></a> `code` | `readonly` | `string` | The authorization code. |
+| <a id="property-code-22"></a> `code` | `readonly` | `string` | The authorization code. |
 | <a id="property-codeverifier"></a> `codeVerifier` | `readonly` | `string` | The PKCE verifier matching EgradxSignInAuthorization.codeChallenge. |
 | <a id="property-nonce-1"></a> `nonce` | `readonly` | `string` | The nonce sent in EgradxSignInAuthorization.nonce. |
 | <a id="property-parameters"></a> `parameters` | `readonly` | `Readonly`\<`Record`\<`string`, `string`\>\> | Every query parameter of the callback, for a provider that sends more (Zoho's `accounts-server`). |
@@ -14851,7 +14918,7 @@ A two-factor code to deliver. `code` is in clear: this is the one place it exist
 | ------ | ------ | ------ |
 | <a id="property-address-5"></a> `address` | `string` | - |
 | <a id="property-channel-20"></a> `channel` | `string` | email, sms or whatsapp |
-| <a id="property-code-22"></a> `code` | `string` | - |
+| <a id="property-code-23"></a> `code` | `string` | - |
 | <a id="property-expiresat-9"></a> `expiresAt` | `Date` | - |
 | <a id="property-organizationid-34"></a> `organizationId` | `string` \| `null` | The organization whose channel configuration sends it; null for none. |
 | <a id="property-purpose"></a> `purpose` | `string` | 'sign-in' or 'set-up' |
@@ -15170,6 +15237,7 @@ Signing in, and confirming a sign-up, with a code emailed to the address. As Jav
 | <a id="property-database"></a> `database` | `string` \| `Pool` \| `Client` | A pg Pool or Client, or a connection string. A connection is borrowed for the run and returned. |
 | <a id="property-location"></a> `location` | `string` | The folder of `V<version>__<description>.sql` files, e.g. a capability package's copy of contracts/db/postgresql/<capability>/. |
 | <a id="property-log-4"></a> `log?` | (`message`) => `void` | Default console.info. |
+| <a id="property-outoforder"></a> `outOfOrder?` | `boolean` | Flyway's outOfOrder: a migration below the version already applied is applied too, instead of failing. For a capability whose migrations come from several packages into one history (egradx-assistant V1, V4 and egradx-assistant-knowledge V2, V3, V5), so they can be added in either order. Default false. |
 | <a id="property-table"></a> `table` | `string` | The history table, e.g. `egradx_audit_schema_history`: the same name the Java library uses, so a database either SDK migrated is recognised by the other. |
 
 ***
@@ -17147,6 +17215,16 @@ const isUuid: (value) => value is string;
 
 ***
 
+### JSON\_MEDIA\_TYPES
+
+```ts
+const JSON_MEDIA_TYPES: readonly string[];
+```
+
+The media types readsJsonBody reads, for an express.json `type` option.
+
+***
+
 ### LIBRARY\_TEMPLATES
 
 ```ts
@@ -17825,6 +17903,27 @@ differ. For cache keys that must change whenever content does. As Java's EgradxC
 
 ***
 
+### convertUuid()
+
+```ts
+function convertUuid(text): string | null | undefined;
+```
+
+A path or query value converted to a UUID as Spring does (StringToUUIDConverter): null when it has no text
+(Character.isWhitespace throughout), else parseUuid of it trimmed as String.trim does; undefined where that refuses it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`string` \| `null` \| `undefined`
+
+***
+
 ### correlationFields()
 
 ```ts
@@ -18325,6 +18424,26 @@ function guardMetadata(
 
 ***
 
+### hasRequestBody()
+
+```ts
+function hasRequestBody(request): boolean;
+```
+
+Whether a request carries a body: a Transfer-Encoding, or a Content-Length other than 0 (as type-is decides).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`BodyRequest`](#bodyrequest) |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### inMemoryPage()
 
 ```ts
@@ -18744,6 +18863,29 @@ function parseEmailSettings(settings, hasSecret): EgradxEmailSettings;
 
 ***
 
+### parseUuid()
+
+```ts
+function parseUuid(text): string | undefined;
+```
+
+A UUID as Java 21's java.util.UUID.fromString reads it, in its canonical form (lower-case 8-4-4-4-12), or undefined
+where Java refuses it. Java takes more than the canonical form: at most 36 characters, five parts split by '-', each
+one optional '+' and hex digits (any Unicode decimal digit too) whose value fits a long, keeping its low 32, 16, 16,
+16 and 48 bits. "1-1-1-1-1" is 00000001-0001-0001-0001-000000000001.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`string` \| `undefined`
+
+***
+
 ### prepareModel()
 
 ```ts
@@ -18850,6 +18992,62 @@ Reads and sorts the `V<version>__<description>.sql` files in a folder; other fil
 #### Returns
 
 [`Migration`](#migration)[]
+
+***
+
+### readsJsonBody()
+
+```ts
+function readsJsonBody(
+   method, 
+   contentType, 
+   hasBody
+): boolean;
+```
+
+Whether a request's body is read as JSON, as Spring MVC decides for a
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `method` | `string` |
+| `contentType` | `string` \| `null` \| `undefined` |
+| `hasBody` | `boolean` |
+
+#### Returns
+
+`boolean`
+
+#### Request Body
+
+read by Jackson, before reading
+it: true for application/json or application/*+json (any case, any parameters), whose body is then parsed (an empty
+one is no body); false when there is no body to read (no Content-Type and no body; or another Content-Type on a
+method other than POST, PUT or PATCH), so the value is null; otherwise 415 INVALID_REQUEST with Spring's message:
+"Content-Type 'application/octet-stream' is not supported" for a body without a Content-Type,
+"Content-Type 'text/plain;charset=UTF-8' is not supported" for another type (the charset as Spring Boot's request
+encoding adds it to one that names none), Spring's reason for one it can't parse.
+
+***
+
+### readsJsonRequest()
+
+```ts
+function readsJsonRequest(request): boolean;
+```
+
+readsJsonBody for an incoming request, from its method, Content-Type and whether it has a body.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`BodyRequest`](#bodyrequest) |
+
+#### Returns
+
+`boolean`
 
 ***
 
@@ -19102,6 +19300,65 @@ domain of an email, the country code and last four digits of a phone number.
 #### Returns
 
 `string`
+
+***
+
+### uuidPathValue()
+
+```ts
+function uuidPathValue(name, value): string;
+```
+
+A path value bound as Java's
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `value` | `string` |
+
+#### Returns
+
+`string`
+
+#### Path Variable
+
+UUID: its canonical form; a malformed one is 400 INVALID_REQUEST
+"Invalid value for '<name>': <value>", one without text "... is present but converted to null", in Spring's words.
+
+***
+
+### uuidQueryValue()
+
+```ts
+function uuidQueryValue(
+   name, 
+   value, 
+   options?
+): string | undefined;
+```
+
+A query value bound as Java's
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `value` | `unknown` |
+| `options?` | \{ `required?`: `boolean`; \} |
+| `options.required?` | `boolean` |
+
+#### Returns
+
+`string` \| `undefined`
+
+#### Request Param
+
+UUID (the first, when repeated): its canonical form, or undefined when
+absent or without text. `required`: those are 400 INVALID_REQUEST in Spring's words instead. A malformed one is 400
+"Invalid value for '<name>': <value>".
 
 ***
 

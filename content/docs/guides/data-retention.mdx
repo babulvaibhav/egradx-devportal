@@ -1,6 +1,6 @@
 ---
 title: Data retention
-description: Java. egradx-retention keeps each kind of record only as long as it should be — retention policies per data type that each organization may tighten or loosen within a minimum, a nightly purge that deletes or anonymises, legal holds that stop it, dry-run reports and an audit record for every purge.
+description: Java and Node. egradx-retention keeps each kind of record only as long as it should be — retention policies per data type that each organization may tighten or loosen within a minimum, a nightly purge that deletes or anonymises, legal holds that stop it, dry-run reports and an audit record for every purge.
 ---
 
 <Parity id="blocks.retention" />
@@ -16,9 +16,12 @@ Logs for 180 days, flows for 7, visitors' names for a year and then anonymised, 
 - **Legal holds** on everything, on a type, or on one record, with a reason and a reference; never deleted. Your own holds (documents and folders in a DMS) veto a purge through an `EgradxRetentionHoldCheck` bean.
 - **Reports:** every purge and every dry run is a run with counts and a sample of ids, and an audit record.
 
-It is a Java module of its own, `egradx-retention`, added 2026-12-23; it arrives with the next republish. The rules are `contracts/retention/README.md`, with `contracts/test-vectors/retention-rules.json` for Node and Python to follow; they are not built yet.
+It is a Java module of its own, `egradx-retention`, added 2026-12-23, and a Node package, `@babulvaibhav/egradx-retention`, added 2026-12-24; both are in the repository and arrive with the next republish. Python follows later. Both use the same tables, rules, error codes, audit actions and HTTP API (`contracts/retention/README.md`, `contracts/test-vectors/retention-rules.json`), so Java and Node replicas run the same policies, holds and purges.
 
 ## Add it
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -39,7 +42,41 @@ egradx:
 
 Its tables (`egradx_retention_policy`, `egradx_retention_hold`, `egradx_retention_run`) are migrated before yours, with the history table `egradx_retention_schema_history`. It needs a `DataSource`; egradx-scheduler for the nightly job `egradx.retention.purge` (one replica at a time); egradx-auth for the HTTP API; egradx-file-storage for files types; egradx-tenancy for [row-level security](/docs/guides/multi-tenancy#row-level-security-java) tables and the list of organizations.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-retention
+```
+
+```ts title="server.ts"
+import {
+  createRetention, migrateRetention, retentionPurgeJob, retentionLicenseCatalog, retentionAuthorityContributor,
+  fileStorageRetentionFiles,
+} from '@babulvaibhav/egradx-retention';
+import { retentionRoutes } from '@babulvaibhav/egradx-retention/express';
+
+await migrateRetention(pool);                    // into egradx_retention_schema_history, as Java
+const retention = createRetention({
+  prisma,
+  orgScope: tenancy.scope, organizations: directory,       // optional: egradx-tenancy
+  tables: [flowRecords, visitors], fileTypes: [visitorPhotos],
+  fileStore: fileStorageRetentionFiles(prisma, files.service),
+});
+const scheduler = createScheduler({ prisma, jobs: [retentionPurgeJob(retention, { schedule: '0 30 2 * * *', zone: 'Asia/Kolkata' })] });
+api.use(retentionRoutes(retention));             // /egradx/retention/**, after authentication
+// licensing: retentionLicenseCatalog(); auth: authorityContributors: [retentionAuthorityContributor]
+```
+
+Creating the service turns it on; there is no `enabled` switch. The options are Java's keys in camelCase: `types` (per type `keep`, `keepForever`, `action`), `batchSize`, `maxPerRun`, `staleAfter`; `schedule` and `zone` go to `retentionPurgeJob`. Durations are ISO-8601 (`P180D`), Spring's short form (`180d`) or milliseconds, then the whole-days rule. Configuration Java refuses at start throws at `createRetention`, with Java's words.
+
+</Tab>
+</Languages>
+
 ## Declaring types
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="RetentionTypes.java"
 @Bean
@@ -66,13 +103,39 @@ EgradxRetentionFiles visitorPhotos() {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="retentionTypes.ts"
+import { EgradxRetentionFiles, EgradxRetentionTable } from '@babulvaibhav/egradx-retention';
+
+export const flowRecords = EgradxRetentionTable.of('netops.flows', 'flow_record')
+  .label('Flow records')
+  .timeColumn('received_at')                    // default created_at; id and organization_id likewise
+  .keep('P7D').minimum('P1D')
+  .build();
+
+export const visitors = EgradxRetentionTable.of('facilitq.visitors', 'visitor')
+  .keep('P365D')
+  .anonymise({ name: "'removed'", phone: 'NULL' }, 'anonymised_at')
+  .anonymiseOnly()
+  .build();
+
+export const visitorPhotos = EgradxRetentionFiles.purpose('facilitq.visitor-photos', 'visitor-photo').keep('P90D').build();
+```
+
+Pass them to `createRetention` as `tables` and `fileTypes`; your own `EgradxRetentionType` objects (`candidates`, `purge`) go in `customTypes`.
+
+</Tab>
+</Languages>
+
 - **Names** are `<app>.<records>`. Table and column names are checked identifiers, so declaring is safe.
 - **Retentions are whole days.** A non-day duration fails start-up, and so does configuration an organization could not set either.
 - **Due** means the record's time is before now minus `keepDays` × 86,400 seconds: no time zone, the same everywhere.
 - **Without `keep`** a type is kept for ever until a policy says otherwise.
 - **Files** are due when created before the cutoff, not under file storage's legal hold and with no retention date in the future; each is deleted through file storage, which refuses one locked since.
 
-Configuration changes a type's default without a release: `egradx.retention.types.<name>.keep`, `.keep-forever`, `.action`.
+Configuration changes a type's default without a release: `egradx.retention.types.<name>.keep`, `.keep-forever`, `.action` (Node: `types: { 'netops.flows': { keep: 'P14D' } }`).
 
 ## Policies
 
@@ -97,10 +160,10 @@ Content-Type: application/json
 - **Reach:** no `type` holds everything of the organization; a `type` without `recordId` holds the whole type; both hold one record. Held records are left and counted as `held`; a held type gives a `HELD` run.
 - **Release** with `POST /holds/{id}/release` `{"reason": "…"}`; a hold is never deleted, so the evidence stays. Releasing twice is `RETENTION_HOLD_RELEASED`.
 - **Files:** a record hold on a file also turns on file storage's [legal hold](/docs/guides/files#locking-records-java) (`storageHold` true) when the person may lock files, so even a direct delete is refused. Releasing hands it to another active hold on the file, or lifts it; a legal hold someone set in file storage directly is never lifted here.
-- **Your own holds:** an `EgradxRetentionHoldCheck` bean answers which of the due ids must stay, before every batch: `(org, type, ids) -> "dms.documents".equals(type) ? dms.heldAmong(org, ids) : Set.of()`.
-- **In your own delete path,** ask first: `retention.held(orgId, "omniserve.tickets", id)`.
+- **Your own holds:** an `EgradxRetentionHoldCheck` bean answers which of the due ids must stay, before every batch: `(org, type, ids) -> "dms.documents".equals(type) ? dms.heldAmong(org, ids) : Set.of()`. In Node, a function (possibly async) in `holdChecks`: `(org, type, ids) => (type === 'dms.documents' ? dms.heldAmong(org, ids) : [])`.
+- **In your own delete path,** ask first: `retention.held(orgId, "omniserve.tickets", id)` (Node: `await retention.held(…)`).
 
-Every endpoint is on [HTTP: retention](/docs/reference/http/retention).
+Every endpoint is on [HTTP: retention](/docs/reference/http/retention). In Node the service offers the same calls, with a caller `{ userId, organizationId, authorities }`: `retention.types`, `policy`, `setPolicy`, `resetPolicy`, `holds`, `placeHold`, `releaseHold`, `held`, `dryRun`, `runNow`, `runs`, `run`; refusals are `EgradxRetentionException`.
 
 ## Who may do what
 
@@ -156,9 +219,18 @@ All keys are on [configuration](/docs/reference/configuration#retention-egradx-r
 - Without egradx-tenancy, the organizations to purge are found with `SELECT DISTINCT` on each table's organization column; use egradx-tenancy for large tables.
 - Audit keeps the first 100 ids of a purge, the run report 20; all ids of a large purge are kept nowhere, by design.
 - A hold on a whole files type stops purges but does not set file storage's legal hold on every file.
-- **Not here:** time-series readings ([egradx-timeseries](/docs/guides/timeseries) drops its own old chunks); the audit trail's own retention ([audit](/docs/guides/audit)); Node and Python.
+- **Not here:** time-series readings ([egradx-timeseries](/docs/guides/timeseries) drops its own old chunks); the audit trail's own retention ([audit](/docs/guides/audit)); Python.
+
+## Differences between languages
+
+- **Files in Node:** Node's egradx-file-storage has no legal hold and no system delete yet. A record hold on a file does not set file storage's legal hold (`storageHold` is false; the retention hold still stops purges), and files are deleted as a system caller holding read and delete. The adapter switches to the Java behaviour once Node's file storage has those calls. The database needs the files migrations up to V3.
+- **A failed purge's `error`** is `<constructor name>: <message>` of the JavaScript error in Node; Java writes the exception's simple class name.
+- **Declaration mistakes** throw `EgradxRetentionArgumentError` in Node (Java: `IllegalArgumentException` or `IllegalStateException`), with Java's words.
+- **Clock precision:** Node's clock has milliseconds, so `startedAt` and `cutoff` end in `000` microseconds.
+- **Wiring:** Node takes types and options in `createRetention`, hold checks as functions, and the nightly job as `retentionPurgeJob` given to egradx-scheduler; Java reads `egradx.retention.*` and beans.
+- **Python** has no port yet.
 
 ## See also
 
-- [Recipe: keep records only as long as needed](/docs/recipes/keep-records-only-as-long-as-needed)
+- [Recipe: keep records only as long as needed](/docs/recipes/keep-records-only-as-long-as-needed) · [Node API](/docs/reference/node/egradx-retention)
 - [Files: locking records](/docs/guides/files#locking-records-java) · [Audit](/docs/guides/audit) · [HTTP: retention](/docs/reference/http/retention) · [Configuration](/docs/reference/configuration#retention-egradx-retention)

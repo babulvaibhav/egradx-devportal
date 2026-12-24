@@ -152,7 +152,7 @@ new BadRequestException(
 
 ###### Inherited from
 
-[`ValidationException`](#validationexception).[`constructor`](#constructor-18)
+[`ValidationException`](#validationexception).[`constructor`](#constructor-19)
 
 #### Properties
 
@@ -774,6 +774,7 @@ handler writes the response.
 - [`ServerException`](#serverexception)
 - [`ServerUnavailableException`](#serverunavailableexception)
 - [`ValidationException`](#validationexception)
+- [`UnsupportedMediaTypeException`](#unsupportedmediatypeexception)
 
 #### Constructors
 
@@ -1433,6 +1434,46 @@ new ServerUnavailableException(
 
 ***
 
+### UnsupportedMediaTypeException
+
+415 for a body whose Content-Type Java's JSON reader does not take, with Spring's message.
+
+#### Extends
+
+- [`EgradxError`](#egradxerror)
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new UnsupportedMediaTypeException(message): UnsupportedMediaTypeException;
+```
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `message` | `string` |
+
+###### Returns
+
+[`UnsupportedMediaTypeException`](#unsupportedmediatypeexception)
+
+###### Overrides
+
+[`EgradxError`](#egradxerror).[`constructor`](#constructor-7)
+
+#### Properties
+
+| Property | Modifier | Type | Inherited from |
+| ------ | ------ | ------ | ------ |
+| <a id="property-code-12"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-13"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-12"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+
+***
+
 ### ValidationException
 
 400 INVALID_REQUEST: the request itself is wrong. `details` can carry field errors.
@@ -1477,11 +1518,24 @@ new ValidationException(
 
 | Property | Modifier | Type | Inherited from |
 | ------ | ------ | ------ | ------ |
-| <a id="property-code-12"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
-| <a id="property-details-13"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
-| <a id="property-status-12"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
+| <a id="property-code-13"></a> `code` | `readonly` | `Code` | [`EgradxError`](#egradxerror).`code` |
+| <a id="property-details-14"></a> `details` | `readonly` | `unknown` | [`EgradxError`](#egradxerror).`details` |
+| <a id="property-status-13"></a> `status` | `readonly` | `number` | [`EgradxError`](#egradxerror).`status` |
 
 ## Interfaces
+
+### BodyRequest
+
+The parts of an incoming request (Node's IncomingMessage, Express's Request) readsJsonRequest needs.
+
+#### Properties
+
+| Property | Type |
+| ------ | ------ |
+| <a id="property-headers"></a> `headers` | `Record`\<`string`, `string` \| `string`[] \| `undefined`\> |
+| <a id="property-method"></a> `method?` | `string` |
+
+***
 
 ### Control
 
@@ -1632,7 +1686,7 @@ A route open in every state.
 
 | Property | Modifier | Type |
 | ------ | ------ | ------ |
-| <a id="property-method"></a> `method` | `readonly` | `string` |
+| <a id="property-method-1"></a> `method` | `readonly` | `string` |
 | <a id="property-pattern"></a> `pattern` | `readonly` | `string` |
 
 ***
@@ -1756,7 +1810,7 @@ A route that must stay within a limit before it runs: `requireWithin(limit, add)
 | ------ | ------ | ------ |
 | <a id="property-add"></a> `add` | `readonly` | `number` |
 | <a id="property-limit"></a> `limit` | `readonly` | `string` |
-| <a id="property-method-1"></a> `method` | `readonly` | `string` |
+| <a id="property-method-2"></a> `method` | `readonly` | `string` |
 | <a id="property-pattern-1"></a> `pattern` | `readonly` | `string` |
 
 ***
@@ -2216,7 +2270,7 @@ const AUDIT_ERROR_CODES: readonly [];
 ### AUTH\_ERROR\_CODES
 
 ```ts
-const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD"];
+const AUTH_ERROR_CODES: readonly ["AUTH_INVALID_CREDENTIALS", "AUTH_REFRESH_TOKEN_INVALID", "AUTH_TOO_MANY_ATTEMPTS", "SESSION_EXPIRED", "SESSION_REVOKED", "ORG_SUSPENDED", "ORG_ACCESS_DENIED", "ORG_SELECTION_REQUIRED", "PROFILE_INVALID", "CONTACT_LIMIT_REACHED", "CONTACT_DUPLICATE", "CONTACT_ALREADY_VERIFIED", "CONTACT_VERIFICATION_UNAVAILABLE", "CONTACT_VERIFICATION_RATE_LIMITED", "CONTACT_VERIFICATION_NOT_STARTED", "CONTACT_VERIFICATION_INVALID_CODE", "CONTACT_VERIFICATION_EXPIRED", "CONTACT_VERIFICATION_TOO_MANY_ATTEMPTS", "PASSWORD_INVALID", "PASSWORD_INCORRECT", "PASSWORD_RESET_INVALID", "PASSWORD_RESET_EXPIRED", "INVITATION_INVALID", "INVITATION_EXPIRED", "INVITATION_ALREADY_ACCEPTED", "INVITATION_SIGN_IN_REQUIRED", "INVITATION_EMAIL_MISMATCH", "INVITATION_ALREADY_MEMBER", "INVITATION_DELIVERY_UNAVAILABLE", "INVITATION_RATE_LIMITED", "EMAIL_IN_USE", "EMAIL_UNCHANGED", "EMAIL_CHANGE_UNAVAILABLE", "EMAIL_CHANGE_RATE_LIMITED", "EMAIL_CHANGE_NOT_STARTED", "EMAIL_CHANGE_INVALID_CODE", "EMAIL_CHANGE_EXPIRED", "EMAIL_CHANGE_TOO_MANY_ATTEMPTS", "SIGNUP_DISABLED", "SIGNUP_EMAIL_DOMAIN_NOT_ALLOWED", "ORGANIZATION_NAME_IN_USE", "SIGNUP_REQUIRED", "AUTH_NO_ACCOUNT", "EMAIL_CODE_UNAVAILABLE", "EMAIL_CODE_RATE_LIMITED", "EMAIL_CODE_INVALID", "EMAIL_CODE_EXPIRED", "EMAIL_CODE_TOO_MANY_ATTEMPTS", "OIDC_PROVIDER_UNKNOWN", "OIDC_CANCELLED", "OIDC_STATE_INVALID", "OIDC_FAILED", "OIDC_CODE_INVALID", "OIDC_EMAIL_NOT_VERIFIED", "IDENTITY_LINK_REQUIRED", "IDENTITY_IN_USE", "SIGN_IN_METHOD_REQUIRED", "SERVICE_ACCOUNT_NAME_IN_USE", "SERVICE_ACCOUNT_APP_INVALID", "ROLE_NOT_FOUND", "TWO_FACTOR_REQUIRED", "TWO_FACTOR_CHALLENGE_INVALID", "TWO_FACTOR_CODE_INVALID", "TWO_FACTOR_TOO_MANY_ATTEMPTS", "TWO_FACTOR_METHOD_UNAVAILABLE", "TWO_FACTOR_RATE_LIMITED", "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", "TWO_FACTOR_METHOD_EXISTS", "PERMISSION_NOT_HELD", "IMPORT_DELIVERY_UNAVAILABLE", "SSO_CONNECTION_NOT_FOUND", "SSO_REQUIRED", "SSO_DOMAIN_NOT_VERIFIED", "SSO_DOMAIN_IN_USE", "SSO_DOMAIN_BLOCKED", "SSO_DOMAIN_VERIFICATION_FAILED", "SSO_SAML_UNAVAILABLE"];
 ```
 
 ***
@@ -2240,7 +2294,7 @@ const EgradxOutboxEventStatus: readonly ["NEW", "PUBLISHING", "PUBLISHED", "FAIL
 ### FILES\_ERROR\_CODES
 
 ```ts
-const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED"];
+const FILES_ERROR_CODES: readonly ["FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_EMPTY", "FILE_REJECTED", "FILE_STORAGE_UNAVAILABLE", "FILE_PART_INVALID", "FILE_PART_CHECKSUM_MISMATCH", "FILE_UPLOAD_INCOMPLETE", "FILE_UPLOAD_EXPIRED", "FILE_CHECKSUM_MISMATCH", "FILE_STAGING_NOT_FOUND", "FILE_LOCKED", "FILE_LOCK_UNSUPPORTED"];
 ```
 
 ***
@@ -2253,10 +2307,20 @@ const GENERIC_ERROR_CODES: readonly ["NOT_AUTHENTICATED", "ACCESS_DENIED", "NOT_
 
 ***
 
+### JSON\_MEDIA\_TYPES
+
+```ts
+const JSON_MEDIA_TYPES: readonly string[];
+```
+
+The media types readsJsonBody reads, for an express.json `type` option.
+
+***
+
 ### LICENSING\_ERROR\_CODES
 
 ```ts
-const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED"];
+const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "LICENSE_SUSPENDED", "LICENSE_REVOKED", "LICENSE_NOT_YET_VALID", "LICENSE_CHECK_IN_OVERDUE", "LICENSE_FEATURE_NOT_INCLUDED", "LICENSE_LIMIT_REACHED", "LICENSE_INVALID", "LICENSE_ACTIVATION_FAILED", "LICENSE_ORG_UNAVAILABLE", "LICENSE_ORG_READ_ONLY", "LICENSE_ORG_BLOCKED", "LICENSE_ORG_APP_UNAVAILABLE"];
 ```
 
 ***
@@ -2264,7 +2328,7 @@ const LICENSING_ERROR_CODES: readonly ["LICENSE_NOT_FOUND", "LICENSE_EXPIRED", "
 ### NOTIFICATION\_ERROR\_CODES
 
 ```ts
-const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE"];
+const NOTIFICATION_ERROR_CODES: readonly ["NOTIFICATION_NOT_FOUND", "TEMPLATE_INVALID", "CHANNEL_UNAVAILABLE", "AUDIENCE_TOO_LARGE", "RECIPIENTS_UNREACHABLE", "DLT_TEMPLATE_UNREGISTERED", "ESCALATION_CLOSED"];
 ```
 
 ***
@@ -2280,7 +2344,7 @@ const OtpMedium: readonly ["EMAIL", "SMS"];
 ### PROBE\_ERROR\_CODES
 
 ```ts
-const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED"];
+const PROBE_ERROR_CODES: readonly ["PROBE_MESSAGE_REFUSED", "PROBE_ENROLMENT_TOKEN_INVALID", "PROBE_CHALLENGE_INVALID", "PROBE_SESSION_ACTIVE", "PROBE_SESSION_INVALID", "PROBE_SESSION_ENDED", "PROBE_DISABLED", "PROBE_DEVICE_CHANGED", "PROBE_ACTIVATION_KEY_INVALID", "PROBE_NOT_ONLINE", "PROBE_FILE_REFUSED", "PROBE_CAPABILITY_MISSING", "PROBE_PACK_INVALID", "PROBE_PACK_UNTRUSTED", "PROBE_PACK_NOT_ALLOWED", "PROBE_RELAY_REFUSED", "PROBE_RELAY_SOURCE_REFUSED", "PROBE_RELAY_FULL", "PROBE_RELAY_OFFLINE"];
 ```
 
 ***
@@ -2400,6 +2464,27 @@ not a whole number, fails here, as Spring Boot fails to start on it.
 #### Returns
 
 [`EgradxApplicationProperties`](#egradxapplicationproperties)
+
+***
+
+### convertUuid()
+
+```ts
+function convertUuid(text): string | null | undefined;
+```
+
+A path or query value converted to a UUID as Spring does (StringToUUIDConverter): null when it has no text
+(Character.isWhitespace throughout), else parseUuid of it trimmed as String.trim does; undefined where that refuses it.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`string` \| `null` \| `undefined`
 
 ***
 
@@ -2628,6 +2713,26 @@ function getZippedContent(text): Buffer;
 
 ***
 
+### hasRequestBody()
+
+```ts
+function hasRequestBody(request): boolean;
+```
+
+Whether a request carries a body: a Transfer-Encoding, or a Content-Length other than 0 (as type-is decides).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`BodyRequest`](#bodyrequest) |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### isUuid()
 
 ```ts
@@ -2767,6 +2872,29 @@ Error if `sealed` is not in the text form, and as [openSecret](#opensecret) if t
 
 ***
 
+### parseUuid()
+
+```ts
+function parseUuid(text): string | undefined;
+```
+
+A UUID as Java 21's java.util.UUID.fromString reads it, in its canonical form (lower-case 8-4-4-4-12), or undefined
+where Java refuses it. Java takes more than the canonical form: at most 36 characters, five parts split by '-', each
+one optional '+' and hex digits (any Unicode decimal digit too) whose value fits a long, keeping its low 32, 16, 16,
+16 and 48 bits. "1-1-1-1-1" is 00000001-0001-0001-0001-000000000001.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`string` \| `undefined`
+
+***
+
 ### publishAuditEvent()
 
 ```ts
@@ -2787,6 +2915,62 @@ made in, so a success commits with it.
 #### Returns
 
 `Promise`\<`void`\>
+
+***
+
+### readsJsonBody()
+
+```ts
+function readsJsonBody(
+   method, 
+   contentType, 
+   hasBody
+): boolean;
+```
+
+Whether a request's body is read as JSON, as Spring MVC decides for a
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `method` | `string` |
+| `contentType` | `string` \| `null` \| `undefined` |
+| `hasBody` | `boolean` |
+
+#### Returns
+
+`boolean`
+
+#### Request Body
+
+read by Jackson, before reading
+it: true for application/json or application/*+json (any case, any parameters), whose body is then parsed (an empty
+one is no body); false when there is no body to read (no Content-Type and no body; or another Content-Type on a
+method other than POST, PUT or PATCH), so the value is null; otherwise 415 INVALID_REQUEST with Spring's message:
+"Content-Type 'application/octet-stream' is not supported" for a body without a Content-Type,
+"Content-Type 'text/plain;charset=UTF-8' is not supported" for another type (the charset as Spring Boot's request
+encoding adds it to one that names none), Spring's reason for one it can't parse.
+
+***
+
+### readsJsonRequest()
+
+```ts
+function readsJsonRequest(request): boolean;
+```
+
+readsJsonBody for an incoming request, from its method, Content-Type and whether it has a body.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `request` | [`BodyRequest`](#bodyrequest) |
+
+#### Returns
+
+`boolean`
 
 ***
 
@@ -2919,6 +3103,65 @@ One event's text: `event: name` LF `data: json` LF LF. The data is one line of J
 #### Returns
 
 `string`
+
+***
+
+### uuidPathValue()
+
+```ts
+function uuidPathValue(name, value): string;
+```
+
+A path value bound as Java's
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `value` | `string` |
+
+#### Returns
+
+`string`
+
+#### Path Variable
+
+UUID: its canonical form; a malformed one is 400 INVALID_REQUEST
+"Invalid value for '<name>': <value>", one without text "... is present but converted to null", in Spring's words.
+
+***
+
+### uuidQueryValue()
+
+```ts
+function uuidQueryValue(
+   name, 
+   value, 
+   options?
+): string | undefined;
+```
+
+A query value bound as Java's
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `value` | `unknown` |
+| `options` | \{ `required?`: `boolean`; \} |
+| `options.required?` | `boolean` |
+
+#### Returns
+
+`string` \| `undefined`
+
+#### Request Param
+
+UUID (the first, when repeated): its canonical form, or undefined when
+absent or without text. `required`: those are 400 INVALID_REQUEST in Spring's words instead. A malformed one is 400
+"Invalid value for '<name>': <value>".
 
 ***
 

@@ -1,13 +1,16 @@
 ---
 title: Require two approvals over an amount
-description: Java. A purchase request that a site manager approves, and finance too above 50,000 — never the requester, never the same person twice, with the inbox and the decision in your own screens.
+description: Java, Node and Python. A purchase request that a site manager approves, and finance too above 50,000 — never the requester, never the same person twice, with the inbox and the decision in your own screens.
 ---
 
 <Parity id="blocks.approvals" />
 
-A purchase request up to 50,000 INR needs a site manager; above that, finance as well. [egradx-approvals](/docs/guides/approvals) keeps the flow as data beside the record. It is in the repository (added 2026-12-22) and arrives with the next republish.
+A purchase request up to 50,000 INR needs a site manager; above that, finance as well. [egradx-approvals](/docs/guides/approvals) keeps the flow as data beside the record. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -22,7 +25,43 @@ egradx:
     enabled: true
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-approvals
+```
+
+```ts title="server.ts"
+await migrateApprovals(databaseUrl);
+const approvals = createApprovals({ prisma, directory: authApproverDirectory(egradx.auth, prisma),
+  eventPublisher: events, handlers: [purchaseApprovalHandler] });
+app.use(approvalRoutes(approvals));
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-approvals[fastapi]"
+```
+
+```python title="main.py"
+await migrate_approvals(database_url)
+approvals = create_approvals(engine, directory=auth_approver_directory(sdk.auth),
+                             event_publisher=events, handlers=[PurchaseApprovalHandler()])
+app.include_router(approval_routes(approvals))
+```
+
+</Tab>
+</Languages>
+
+The full wiring, with the sweep job, is in the guide's [add it](/docs/guides/approvals#add-it).
+
 ## 2. Start the request with the record
+
+<Languages>
+<Tab value="Java">
 
 ```java title="PurchaseRequests.java"
 @Transactional
@@ -40,11 +79,55 @@ public PurchaseRequest submit(NewPurchaseRequest input, UUID orgId, UUID userId)
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="purchase-requests.ts"
+export function submit(input: NewPurchaseRequest, orgId: string, userId: string) {
+  return egradxTransaction(prisma, async () => {
+    const pr = await purchaseRequests.save(input, orgId, userId);
+    await approvals.start(EgradxApprovalRequest.of('omniserve.purchase', pr.id, orgId)
+      .requestedBy(userId)
+      .title(pr.number)
+      .amount(EgradxMoney.of(pr.total, 'INR'))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role('site-manager')).named('Site manager'))
+      .step(EgradxApprovalStep.anyOf(EgradxApprover.role('finance')).named('Finance')
+        .whenAmountAbove(EgradxMoney.of('50000 INR'))
+        .dueIn('P2D')));
+    return pr;
+  });
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="purchase_requests.py"
+async def submit(data: NewPurchaseRequest, org_id: str, user_id: str) -> PurchaseRequest:
+    async with egradx_transaction(engine):
+        pr = await purchase_requests.save(data, org_id, user_id)
+        await approvals.start(EgradxApprovalRequest.of("omniserve.purchase", pr.id, org_id)
+            .requested_by(user_id)
+            .title(pr.number)
+            .amount(EgradxMoney.of(pr.total, "INR"))
+            .step(EgradxApprovalStep.any_of(EgradxApprover.role("site-manager")).named("Site manager"))
+            .step(EgradxApprovalStep.any_of(EgradxApprover.role("finance")).named("Finance")
+                .when_amount_above(EgradxMoney.of("50000 INR"))
+                .due_in("P2D")))
+    return pr
+```
+
+</Tab>
+</Languages>
+
 - **Two steps, in order.** The finance step applies only above 50,000 (exclusive); at 50,000 or less it is skipped and the site manager's approval completes the request.
 - **Four-eyes is on by default:** the requester can't approve, and the site manager who approved step one can't approve step two.
 - **One request per record:** submitting again while one is pending is `APPROVAL_ALREADY_PENDING`.
 
 ## 3. Act on the outcome
+
+<Languages>
+<Tab value="Java">
 
 ```java title="PurchaseApprovalHandler.java"
 @Component
@@ -65,6 +148,30 @@ class PurchaseApprovalHandler implements EgradxApprovalHandler {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="purchase-approval-handler.ts"
+export const purchaseApprovalHandler: EgradxApprovalHandler = {
+  type: 'omniserve.purchase',
+  onCompleted: (approval) => purchaseRequests.setStatus(approval.entityId, approval.status),
+};
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="purchase_approval_handler.py"
+class PurchaseApprovalHandler:
+    type = "omniserve.purchase"
+
+    async def on_completed(self, approval) -> None:
+        await purchase_requests.set_status(approval.entity_id, approval.status)
+```
+
+</Tab>
+</Languages>
+
 It runs in the decision's transaction: the purchase request's status and the approval commit together.
 
 ## 4. Show the inbox and decide
@@ -75,7 +182,7 @@ curl -X POST https://ops.example.com/api/egradx/approvals/$APPROVAL_ID/approve -
   -H "Content-Type: application/json" -d '{"comment": "Within budget"}'
 ```
 
-A rejection needs a comment (`APPROVAL_COMMENT_REQUIRED` without one) and ends the whole request. To keep your own route, call `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)` from it.
+A rejection needs a comment (`APPROVAL_COMMENT_REQUIRED` without one) and ends the whole request. To keep your own route, call `approvals.approve(EgradxApprovalCallers.current(), approvalId, comment)` from it (Node `currentApprovalCaller()`, Python `current_approval_caller()`, awaited). The endpoints are the same in every language.
 
 ## 5. Tell the approvers
 
@@ -90,10 +197,10 @@ class ApprovalNotifications implements EgradxEventHandler {
 }
 ```
 
-Overdue tasks raise `egradx.approval.task.overdue.v1`, again every 24 hours, for reminders.
+Overdue tasks raise `egradx.approval.task.overdue.v1`, again every 24 hours, for reminders. In Node and Python handle the same event types with egradx-events' handlers ([events](/docs/guides/events)); they are published only when `createApprovals` / `create_approvals` was given the events publisher.
 
 ## Rules
 
 - Start requests in your code, never from a client: only your code knows the amount and the policy.
 - Give every banded step a request amount in the same currency; convert currencies yourself.
-- For "the PR's approver may not approve its invoice", start the invoice's request with `excludeApprovers(prApproval.approvedBy())`.
+- For "the PR's approver may not approve its invoice", start the invoice's request with `excludeApprovers(prApproval.approvedBy())` (Node the same; Python `exclude_approvers(pr_approval.approved_by())`).

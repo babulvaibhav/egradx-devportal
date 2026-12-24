@@ -5,6 +5,36 @@ description: What changed in the SDK and the portal, by date — while every pac
 
 Every package is published as **1.0.0** until the SDK is complete, so changes are listed here by date. To pick up a republished package, see [upgrading](/docs/operate/upgrading).
 
+## 2026-12-24
+
+**Twelve Java libraries now in Node and Python** (in the repository; they arrive with the next republish). Each port is a package of its own, `@babulvaibhav/egradx-<name>` for Node and `egradx-<name>` for Python (imported as `egradx.<name>`), built from the same contract and test vectors as Java, on the same tables, so replicas in different languages can share one database. Each guide now has Node and Python tabs and a "Differences between languages" section.
+
+- **Row-level security:** `@babulvaibhav/egradx-tenancy` (a pg pool for Prisma's adapter, `tenancyPrisma`, `scope.runAs`, `forEachOrg`) and `egradx-tenancy` (a SQLAlchemy engine hook, `scope.run_as`, `for_each_org`), with the same setting, policy, `EGT01` and history table as Java, created, migrated and checked in code. The test kits `@babulvaibhav/egradx-tenancy-test` and `egradx-tenancy-test` check the policies and the role, and that one organization's rows stay hidden from another. See [row-level security](/docs/guides/multi-tenancy#row-level-security-java).
+- **Scheduled jobs:** `@babulvaibhav/egradx-scheduler` (`createScheduler`, `schedulerRoutes`) and `egradx-scheduler` (`create_scheduler`, `define_job`, `scheduler_routes`), with the same leases, missed-run rules, per-organization runs, leader election, run history and `/egradx/scheduler` API, so all three languages share one schedule. See [scheduled jobs](/docs/guides/scheduler).
+- **Secrets:** `@babulvaibhav/egradx-secrets` (`createSecrets`) and `egradx-secrets` (`create_secrets`, `SecretsOptions`) seal per-organization values and credentials with the same tokens and master-key file as Java, local or Vault. See [secrets](/docs/guides/secrets).
+- **API conventions:** cursor pages, ETags with If-Match, deprecation headers and the OpenAPI breaking-change check, as Express middleware (`@babulvaibhav/egradx-api`, `createApi`) and FastAPI dependencies (`egradx-api[fastapi]`, `EgradxApi`). See [public API conventions](/docs/guides/public-api).
+- **Approvals:** `@babulvaibhav/egradx-approvals` (`createApprovals`, `approvalRoutes`) and `egradx-approvals[fastapi]` (`create_approvals`, `approval_routes`), with the sweep as a scheduler job; approvers by app role stay Java only. See [approvals](/docs/guides/approvals).
+- **Translations:** `@babulvaibhav/egradx-i18n` (`createI18n`, `i18nLocale`, `i18nRoutes`) and `egradx-i18n[fastapi]` (`create_i18n`, `i18n_locale`, `i18n_routes`) read the same bundles; Node formats with Intl, Python with Babel. See [translations](/docs/guides/i18n).
+- **Webhooks:** `@babulvaibhav/egradx-webhooks` and `egradx-webhooks[fastapi]` send on the same tables, signatures, retry schedule and address guard as Java; incoming webhooks are checked with `signedWebhook` or `signed_webhook`. See [webhooks](/docs/guides/webhooks).
+- **Connectors:** `@babulvaibhav/egradx-connectors` (`createConnectors`) and `egradx-connectors[fastapi]` (`create_connectors`), with the built-in `http` connector and the same scheduler jobs and admin API. See [connectors](/docs/guides/connectors).
+- **Live updates:** `@babulvaibhav/egradx-realtime` (`createRealtime`, `realtimeRoutes`) and `egradx-realtime` (`create_realtime`, `realtime_routes`), on the same topics, frames, Redis channel and table; rules are declared in code. See [live updates](/docs/guides/realtime).
+- **Documents and exports:** `@babulvaibhav/egradx-render` (`createRenderer`) and `egradx-render` (`create_renderer`). Node's built-in PDF engine handles a subset of CSS and Python's WeasyPrint is optional; Gotenberg gives the same layout as Java in both. See [documents and exports](/docs/guides/render).
+- **Search:** `@babulvaibhav/egradx-search` (`createSearch`, `searchRoutes`) and `egradx-search` (`create_search`, `search_routes`), on the same index table, SQL functions and cursors. See [search](/docs/guides/search).
+- **Parity and references:** the [parity table](/docs/reference/parity) and [Java-only modules](/docs/guides/java-only) are updated; each port has its page in the [Node](/docs/reference/node) and [Python](/docs/reference/python) API references.
+- **AI pack:** the calls to use in Node and Python for each of the twelve; Node and Python no longer write their own row-level security, job locking, key tables, pagination envelopes, approval tables, translation loaders, webhook signing, sync pollers, SSE endpoints, PDF code or search tables.
+
+**Eight more Java libraries in Node** (in the repository; they arrive with the next republish; Python follows later). Each is `@babulvaibhav/egradx-<name>`, on the same tables, codes and endpoints as Java; each guide has a Node tab and a "Differences between languages" section.
+
+- **Time series:** `@babulvaibhav/egradx-timeseries` (`createTimeseries`, `pointOf`, `EgradxSeriesQuery`) on the same tables, SQL and series ids, TimescaleDB or plain PostgreSQL, with optional Kafka ingestion. See [time series](/docs/guides/timeseries).
+- **MQTT devices:** `@babulvaibhav/egradx-mqtt` (`createMqtt`, `mqttHookRoutes`) with the same topics, hook answers, bridge and acknowledged commands. See [MQTT devices](/docs/guides/mqtt).
+- **CSV and Excel imports:** `@babulvaibhav/egradx-import` (`createImports`, `importRoutes`, `importSweepJob`); a commit started on one language's replica is resumed by the other's sweep. See [CSV and Excel imports](/docs/guides/importing-records).
+- **Data retention:** `@babulvaibhav/egradx-retention` (`createRetention`, `retentionRoutes`, `retentionPurgeJob`); a hold on a file does not set file storage's legal hold in Node. See [data retention](/docs/guides/data-retention).
+- **SCIM provisioning:** `@babulvaibhav/egradx-scim` (`createScim`, `scimRoutes`) serves the same `/egradx/scim/v2`; groups give organization roles only. The SCIM API now has its [HTTP reference](/docs/reference/http/scim). See [SCIM provisioning](/docs/guides/scim).
+- **Rate limits and quotas:** `@babulvaibhav/egradx-ratelimit` (`createRateLimits`, `rateLimitRules`, `rateLimit`, `rateLimitErrors`) shares limits and quotas with Java replicas; plan tiers from the deployment licence. See [rate limits and quotas](/docs/guides/rate-limits).
+- **Assistant knowledge:** `@babulvaibhav/egradx-assistant-knowledge` (`createKnowledge`, `knowledgeRoutes`, `recordChanged`) with the same chunker, retrieval gate and chunk table. See [assistant knowledge](/docs/guides/assistant-knowledge).
+- **Assistant MCP server:** `@babulvaibhav/egradx-assistant-mcp` (`mcpRoutes`) serves the assistant's read tools to outside agents, as the caller. See [assistant MCP server](/docs/guides/assistant-mcp).
+- **AI pack:** the Node calls for each of the eight.
+
 ## 2026-12-23
 
 **Time series, MQTT devices, CSV and Excel imports, data retention, SCIM provisioning and rate limits, in Java** (six new modules, in the repository; they arrive with the next republish). Each is off until `egradx.<name>.enabled: true`; Node and Python follow the same contracts later.

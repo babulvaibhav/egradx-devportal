@@ -1,13 +1,16 @@
 ---
 title: Run a job for every organization
-description: Java. A scheduled job with no caller runs once per organization, each in its own transaction, under row-level security.
+description: Java, Node and Python. A scheduled job with no caller runs once per organization, each in its own transaction, under row-level security.
 ---
 
-A scheduled job has no caller, so with [row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) it sees nothing until it says which organization it works for. `EgradxOrgScope.forEachOrg` runs it once for each organization. It is in `egradx-tenancy`, in the repository, and arrives with the next republish.
+A scheduled job has no caller, so with [row-level security](/docs/recipes/keep-organizations-apart-with-row-level-security) it sees nothing until it says which organization it works for. The organization scope's `forEachOrg` (Python `for_each_org`) runs it once for each organization. It is in `egradx-tenancy` (Java, in the repository, arriving with the next republish) and in `@babulvaibhav/egradx-tenancy` and `egradx-tenancy` (Node and Python, added 2026-12-24, also arriving with the next republish).
 
 ## 1. Say which organizations there are
 
-`forEachOrg` asks an `EgradxOrgDirectory` bean. With egradx-auth in the same app, the SDK supplies one that reads its active organizations. A service with its own database supplies its own, for example from the organizations it learns through events:
+`forEachOrg` asks a directory of organizations, which your service supplies. With egradx-auth in the same app, the SDK has one that reads its active organizations (Java supplies it by itself; Node `authOrgDirectory(db)`, Python `auth_org_directory(db)`). A service with its own database supplies its own, for example from the organizations it learns through events:
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Organizations.java"
 @Bean
@@ -16,9 +19,38 @@ EgradxOrgDirectory organizations(JdbcTemplate jdbc) {
 }
 ```
 
-Keep `known_organization` free of the policy and list it in `egradx.tenancy.shared-tables`: it is about organizations, not owned by one.
+</Tab>
+<Tab value="Node">
+
+```ts title="db.ts"
+const tenancy = createTenancy({
+  directory: async () => (await adminPool.query('SELECT id::text AS id FROM known_organization WHERE active')).rows.map((r) => r.id),
+  transactions: () => prisma,                // one transaction per organization
+  sharedTables: ['known_organization'],
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="db.py"
+async def known_organizations() -> list[str]:
+    async with admin_engine.connect() as connection:
+        return [str(r.id) for r in await connection.execute(text("SELECT id FROM known_organization WHERE active"))]
+
+tenancy = create_tenancy(directory=known_organizations, transactions=lambda: engine,   # one transaction per organization
+                         shared_tables=["known_organization"])
+```
+
+</Tab>
+</Languages>
+
+Keep `known_organization` free of the policy and list it in the shared tables (`egradx.tenancy.shared-tables`, Node `sharedTables`, Python `shared_tables`): it is about organizations, not owned by one.
 
 ## 2. Run the job
+
+<Languages>
+<Tab value="Java">
 
 ```java title="SlaSweep.java"
 @Scheduled(fixedDelay = 60_000)
@@ -30,18 +62,68 @@ void sweep() {
 }
 ```
 
-- Each organization gets its own transaction, which commits or rolls back on its own.
-- One organization failing doesn't stop the others. When the run ends, `EgradxOrgBatchException` lists each organization that failed, with its error.
-- Call `forEachOrg` outside a transaction: it refuses to run inside one.
+</Tab>
+<Tab value="Node">
 
-**With more than one replica,** `@Scheduled` runs the job on each of them. Use [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) instead: `@EgradxJob(name = "omniserve.sla-sweep", every = "PT60S", perOrg = true)` runs it on one replica at a time, once per organization, and records which organizations failed.
+```ts title="sla-sweep.ts"
+await tenancy.scope.forEachOrg(async (orgId, tx) => {
+  // Runs as orgId, in its own transaction: only orgId's rows are visible.
+  await tx!.$executeRawUnsafe("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()");
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="sla_sweep.py"
+async def sweep(org_id: str, connection) -> None:
+    # Runs as org_id, in its own transaction: only org_id's rows are visible.
+    await connection.execute(text("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()"))
+
+await tenancy.scope.for_each_org(sweep)
+```
+
+</Tab>
+</Languages>
+
+- Each organization gets its own transaction, which commits or rolls back on its own.
+- One organization failing doesn't stop the others. When the run ends, `EgradxOrgBatchException` lists each organization that failed, with its error (`failures`).
+- Call it outside a transaction: it refuses to run inside one.
+
+**With more than one replica,** a timer runs the job on each of them. Use [egradx-scheduler](/docs/guides/scheduler#a-run-per-organization) instead: a per-organization job (Java `@EgradxJob(name = "omniserve.sla-sweep", every = "PT60S", perOrg = true)`, Node `{ name, every: 'PT60S', perOrg: true, work }` with `orgScope: tenancy.scope`, Python `define_job(name, work, every="PT60S", per_org=True)` with `org_scope=tenancy.scope`) runs it on one replica at a time, once per organization, and records which organizations failed.
 
 ## One organization
 
 When the organization comes from somewhere else, such as an event's `organizationId`, run the work as that organization, and start the transaction inside:
+
+<Languages>
+<Tab value="Java">
 
 ```java title="WorkOrderEvents.java"
 scope.runAs(event.organizationId(), () -> transactions.executeWithoutResult(status -> apply(event)));
 ```
 
 To hand the work to another thread, wrap it where the organization is known: `executor.submit(scope.wrap(task))`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="work-order-events.ts"
+await tenancy.scope.runAs(event.organizationId, () => egradxTransaction(prisma, (tx) => apply(tx, event)));
+```
+
+Await or return the promise inside `runAs`. For a callback that runs later, wrap it where the organization is known: `scope.wrap(fn)`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="work_order_events.py"
+with tenancy.scope.run_as(event.organization_id):
+    async with egradx_transaction(engine) as connection:
+        await apply(connection, event)
+```
+
+For a call made later, wrap it where the organization is known: `scope.wrap(fn)`.
+
+</Tab>
+</Languages>

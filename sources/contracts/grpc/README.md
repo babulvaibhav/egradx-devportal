@@ -40,6 +40,13 @@ The probe's own contract is in [../probe/README.md](../probe/README.md).
 A token that is sent but refused (bad, expired, or its session ended) fails the call at once with `UNAUTHENTICATED`
 and `SESSION_EXPIRED`, as REST answers 401 for it.
 
+### Without egradx-auth
+
+A platform service that runs as its own process may serve gRPC without egradx-auth in the process (Java since
+2026-12-24): egradx-grpc-service then installs no caller check of its own, and the service decides who calls. The
+probe hub does so with its own probe tokens (contracts/probe/README.md, "Access tokens"), refused as above. Person
+and service-account tokens are checked over REST through egradx-web-security's client mode, not over gRPC.
+
 ## Metadata out
 
 | Key | Where | Meaning |

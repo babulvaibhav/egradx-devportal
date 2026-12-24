@@ -66,6 +66,7 @@
     "IDENTITY_IN_USE": [409, "Another account already signs in with that provider identity. After linking from the profile, given as ?error=."],
     "SIGN_IN_METHOD_REQUIRED": [400, "Removing this provider would leave the person no way to sign in: set a password first."],
     "SERVICE_ACCOUNT_NAME_IN_USE": [409, "Another service account of the organization already has that name."],
+    "SERVICE_ACCOUNT_APP_INVALID": [400, "The service account's app is not an app key: lowercase letters, digits and hyphens, starting with a letter, at most 64 characters. Send empty text to unbind it."],
     "ROLE_NOT_FOUND": [400, "No such role in the caller's organization: a service account can only hold a role of its own organization."],
     "TWO_FACTOR_REQUIRED": [403, "Sign-in needs a second factor. details carry the challenge, its expiry, enrollment, and the methods to choose from; finish with /egradx/auth/two-factor/verify. Also when switching into an organization that requires two-factor."],
     "TWO_FACTOR_CHALLENGE_INVALID": [400, "The two-factor challenge is unknown, expired (10 minutes) or used up: sign in again."],

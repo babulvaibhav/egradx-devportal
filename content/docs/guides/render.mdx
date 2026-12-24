@@ -1,6 +1,6 @@
 ---
 title: Documents and exports
-description: Java. egradx-render turns Mustache HTML templates into PDFs in process, fills DOCX templates, converts Office files through Gotenberg, writes CSV and XLSX exports, stamps PDFs and signs export manifests — with each organization's branding.
+description: Java, Node and Python. egradx-render turns Mustache HTML templates into PDFs in process, fills DOCX templates, converts Office files through Gotenberg, writes CSV and XLSX exports, stamps PDFs and signs export manifests — with each organization's branding.
 ---
 
 <Parity id="blocks.render" />
@@ -16,9 +16,12 @@ Invoices, reports, certificates and "export to Excel" are in every application. 
 - **PDF stamping:** text, an image or a watermark.
 - **Signed export manifests:** a SHA-256 list of the files, signed with Ed25519, packed in a ZIP.
 
-It is a Java library of its own, `egradx-render`, added 2026-12-22; it arrives with the next republish. **It serves no HTTP route:** your code calls it and decides who may download what. The rules are `contracts/render/README.md`, with vectors (templates, CSV byte for byte, manifests) for Node and Python to follow; they are not built yet.
+It is a Java library of its own, `egradx-render`, added 2026-12-22; it arrives with the next republish. **It serves no HTTP route:** your code calls it and decides who may download what. The Node port (`@babulvaibhav/egradx-render`) and the Python port (`egradx-render`, imported as `egradx.render`) were added 2026-12-24 and are in the repository; they also arrive with the next republish. The rules are `contracts/render/README.md`, with vectors (templates, CSV byte for byte, manifests) that all three pass.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -44,6 +47,51 @@ Optional, only when you use them:
 
 Without one, its call answers `RENDER_ENGINE_UNAVAILABLE`.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-render
+npm install docxtemplater pizzip        # only for DOCX templates
+npm install exceljs                     # only for XLSX exports
+```
+
+Building the renderer turns it on; there is no `enabled` flag. `renderOptionsFromEnv()` reads the `EGRADX_RENDER_*` names Spring binds, so one environment configures every language.
+
+```ts title="render.ts"
+import { createRenderer, renderOptionsFromEnv, EgradxRenderBranding } from '@babulvaibhav/egradx-render';
+
+const renderer = createRenderer({
+  ...renderOptionsFromEnv(),
+  brandingProvider: async (orgId) => new EgradxRenderBranding(await orgs.brandingOf(orgId)),
+});
+```
+
+The options are Java's keys in camelCase: `engineUrl`, `gotenbergUrl`, `maxPages`, `timeout` (`'90s'`, `'PT1M'` or milliseconds), `maxConcurrent`, `templates`, `fonts`, `branding`, `brandingProvider`, `csv`, `manifest`, plus `resourceRoot`: `classpath:egradx/render/templates/` means `egradx/render/templates/` under it (default the working directory). Add `@babulvaibhav/egradx-file-storage` to store results.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install egradx-render                       # Gotenberg engine, CSV, stamps, manifests
+pip install "egradx-render[weasyprint]"         # in-process PDF (needs Pango on the system)
+pip install "egradx-render[docx,xlsx]"          # DOCX templates, XLSX exports
+```
+
+Building the renderer turns it on; there is no `enabled` flag.
+
+```python title="render.py"
+from egradx.render import EgradxRenderBranding, create_renderer, render_options_from_env
+
+renderer = create_renderer(**render_options_from_env(),
+                           branding_provider=lambda org_id: EgradxRenderBranding(**brandings.get(org_id, {})))
+```
+
+The arguments are Java's keys in snake_case: `engine_url`, `gotenberg_url`, `max_pages`, `timeout` (seconds, or `"90s"`, `"PT1M"`), `max_concurrent`, `template_locations`, `templates_cache`, `fonts`, `branding`, `branding_provider` (`def` or `async def`), `csv_bom`, `manifest_private_key`, `manifest_key_id`, `manifest_signer`, `resource_root`. Without WeasyPrint (or Pango), a PDF without `engine_url` answers `RENDER_ENGINE_UNAVAILABLE`: Gotenberg's Chromium is the recommended engine in Python.
+
+</Tab>
+</Languages>
+
 ## HTML templates to PDF
 
 ```html title="src/main/resources/egradx/render/templates/invoices/standard.html"
@@ -56,6 +104,9 @@ Without one, its call answers `RENDER_ENGINE_UNAVAILABLE`.
 </body>
 </html>
 ```
+
+<Languages>
+<Tab value="Java">
 
 ```java title="InvoicePdf.java"
 @Service
@@ -72,12 +123,33 @@ class InvoicePdf {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="invoices.ts"
+const invoice = await renderer.pdf('invoices/standard', view, orgId, `invoice-${view.number}.pdf`);
+res.type(invoice.contentType).send(Buffer.from(invoice.bytes));
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="invoices.py"
+invoice = await renderer.pdf("invoices/standard", view, org_id, f"invoice-{view['number']}.pdf")
+return Response(invoice.bytes, media_type=invoice.content_type)
+```
+
+</Tab>
+</Languages>
+
 - **Mustache,** because the same template renders alike in Node and Python. Values are HTML-escaped (exactly `& < > " '`); `{{{x}}}` is not. A missing value renders as nothing; `false`, null, `[]`, `""` and `0` are false in sections.
 - **The context** is your data, then `brand` and `generatedAt`. Your keys of the same name win.
 - **Template names** are lower-case words with folders (`invoices/standard`), found under `templates.locations` (`classpath:egradx/render/templates/`). Names with `..` or capitals are refused, so a name from a request cannot walk out. `{{> header}}` includes `header.html`.
 - **Resources:** only `data:` URIs and `classpath:` files under the template locations are loaded. A value in a template can never make the server fetch a URL or read a file.
 - **Fonts:** the PDF base fonts cover Latin only. For Hindi or Arabic, add `fonts.<family>` pointing at a `classpath:` TrueType file (Noto). Right-to-left shaping needs `openhtmltopdf-rtl-support`, or `engine-url`.
 - **Templates you keep elsewhere** (in your database, versioned): `pdfFromTemplateText(text, data, orgId, fileName)`. `pdfFromHtml` renders finished HTML; `html(...)` gives the HTML alone.
+
+Node and Python have the same calls: `pdfFromTemplateText` / `pdf_from_template_text`, `pdfFromHtml` / `pdf_from_html`, `html`.
 
 **Chromium instead:** set `engine-url` to a Gotenberg service and HTML is rendered by its Chromium (flex, grid, JavaScript charts). Assets must then be inline (`data:`).
 
@@ -103,9 +175,14 @@ EgradxRenderedDocument letter = renderer.docx("letters/welcome", Map.of("name", 
 EgradxRenderedDocument pdf = renderer.officeToPdf("welcome.docx", letter.bytes(), "welcome.pdf");
 ```
 
+In Node `await renderer.docx(name, values, orgId, fileName)` and `await renderer.officeToPdf(...)`; in Python `await renderer.docx(...)` and `await renderer.office_to_pdf(...)`.
+
 `${name}` placeholders in the body, headers and footers are filled (Word's split runs are joined first); a placeholder without a value renders empty. `officeToPdf` sends the file to Gotenberg's LibreOffice at `gotenberg-url`; without it, `RENDER_ENGINE_UNAVAILABLE`.
 
 ## CSV and XLSX
+
+<Languages>
+<Tab value="Java">
 
 ```java title="AlarmExport.java"
 @GetMapping(value = "/alarms/export.xlsx")
@@ -116,6 +193,33 @@ void export(HttpServletResponse response) throws IOException {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="alarm-export.ts"
+app.get('/alarms/export.xlsx', async (req, res) => {
+  res.type(RenderContentTypes.XLSX).attachment('alarms.xlsx');
+  await renderer.xlsx(EgradxTable.of('Alarms', 'Site', 'Raised', 'Count').rows(alarmRows()), res);  // streamed
+});
+```
+
+Rows may be any iterable or async iterable. JavaScript has no date without a time, so use `EgradxTable.date(...)`, `EgradxTable.dateTime(...)` and `EgradxTable.instant(...)`; a `Date` is an instant, a `bigint` an exact integer.
+
+</Tab>
+<Tab value="Python">
+
+```python title="alarm_export.py"
+table = EgradxTable.of("Alarms", "Site", "Raised", "Count").rows(alarm_rows())   # an iterable or async generator
+sheet = await renderer.xlsx(table, "alarms.xlsx")
+return Response(sheet.bytes, media_type=sheet.content_type,
+                headers={"Content-Disposition": "attachment; filename=alarms.xlsx"})
+```
+
+`date`, naive `datetime` and aware `datetime` map to Java's dates; `Decimal` and `int` are exact.
+
+</Tab>
+</Languages>
+
 - **CSV** is RFC 4180 with CRLF and a UTF-8 byte-order mark (`csv.bom`), so Excel reads non-Latin text. Text starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`, so a cell can never run as a formula.
 - **XLSX** streams (100 rows in memory), with typed numbers, dates and booleans, a bold frozen header and a filter; at most 1,048,575 rows (export CSV beyond that).
 - `csv(table, fileName)` and `xlsx(table, fileName)` give an `EgradxRenderedDocument` instead.
@@ -125,6 +229,7 @@ void export(HttpServletResponse response) throws IOException {
 - **Stamping** (`EgradxPdfStamp.text`, `image`, `watermark`) rewrites a PDF: stamp before signing it.
 - **Manifests:** `EgradxExportManifest.zip(files, Instant.now(), signer)` writes the files, `manifest.json` (name, size and SHA-256 of each) and, with a signer, `manifest.sig` (Ed25519). Set `manifest.private-key` (`openssl genpkey -algorithm ed25519`) and the SDK makes the `EgradxExportManifest.Signer` bean; without a key manifests are unsigned. `EgradxExportManifest.verify(manifest, signature, publicKey)` checks one.
 - **Storing:** with `egradx-file-storage`, `EgradxRenderStorage.store(caller, document, "invoice", "invoice", invoiceId)` keeps the result as a file of the organization, attached to your record, with the file service's size, scan and permission checks. Never put the bytes in your own tables.
+- **In Node and Python** the same classes exist: `EgradxPdfStamp`, `EgradxExportManifest`, `new EgradxRenderStorage(files.service).store(caller, document, purpose, attachedType, attachedId)` (Python `EgradxRenderStorage(files).store(...)`, awaited), and `renderer.exportZip(files)` / `renderer.export_zip(files)` for a signed ZIP with the configured key.
 - **Long reports** belong in a [scheduled job](/docs/guides/scheduler) that renders and stores the result.
 
 ## Errors
@@ -159,9 +264,21 @@ They reach your code as an `EgradxRenderException`; a bad name, file name, PDF, 
 
 - **Same templates, CSV and manifests in every language,** pinned by `contracts/test-vectors/render-templates.json`, `render-csv.json` and `render-manifest.json`.
 - **A timeout answers at once but cannot stop a layout already running;** `max-pages` bounds how long it can take.
-- **Not yet:** PDF/A output, merging PDFs, a template store with versions, asynchronous render jobs, Node and Python.
+- **Not yet:** PDF/A output, merging PDFs, a template store with versions, asynchronous render jobs.
+
+## Differences between languages
+
+- **Turning it on:** Java sets `egradx.render.enabled: true`; Node calls `createRenderer(...)`, Python `create_renderer(...)`. `renderOptionsFromEnv()` / `render_options_from_env()` read the same `EGRADX_RENDER_*` variables as Java.
+- **The built-in PDF engine differs,** so PDF bytes and layout differ. Java uses OpenHTMLtoPDF. Node uses pdfmake, a CSS subset: no floats, absolute positioning, flex or grid, running headers or `counter(page)`, and A4 with 40 pt margins when there is no `@page`. Python's optional engine is WeasyPrint (needs Pango); Gotenberg (`engine_url`) is its recommended engine. Set `@page` in every template, or use Gotenberg everywhere, when PDFs must look the same.
+- **Complex scripts:** Node does no Arabic or Devanagari shaping in process; use `engineUrl`.
+- **Timeout:** Java and Python answer `RENDER_TIMEOUT` at the deadline while the work finishes on its own thread; Node's in-process layout can't be cut short, so the caller gets `RENDER_TIMEOUT` when layout ends. Node's page limit is checked after layout. Timeouts are milliseconds in Node and seconds in Python when given as a number.
+- **Async:** rendering calls return promises in Node and are coroutines in Python; Node's stamp, CSV, XLSX and manifest functions are async too, Python's stamps, manifests and `export_zip` are plain functions.
+- **DOCX:** Node's docxtemplater treats `${#x}`, `${/x}` (sections) and `${@x}` (raw XML) specially and also fills footnotes; plain `${name}` behaves the same everywhere.
+- **Mustache numbers:** Node prints `1.0` as `1`; Python prints floats as Python does (`1e+20`, where Java prints `1.0E20`). Integers, decimals and text print the same.
+- **Optional parts:** Node's DOCX and XLSX are optional packages (`docxtemplater pizzip`, `exceljs`); Python's are extras (`[docx]`, `[xlsx]`, `[weasyprint]`).
 
 ## See also
 
 - [Recipe: render an invoice PDF](/docs/recipes/render-an-invoice-pdf)
+- [Node API](/docs/reference/node/egradx-render) · [Python API](/docs/reference/python/egradx-render)
 - [File storage](/docs/guides/files) · [Configuration](/docs/reference/configuration#documents-and-exports-egradx-render)

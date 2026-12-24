@@ -30,6 +30,10 @@ At every start, under advisory lock `0x7473736574757001`, after V1, `timescale.s
 
 Reads from the hourly source take buckets before the watermark from `egradx_ts_hourly` and later ones from the readings, so they are as fresh as TimescaleDB's real-time aggregate.
 
+## 4a. Retention rules (both engines)
+
+Shorter retention for one organisation, for series with some tags, or both: `retention.rules` (`organization-id`, `tags`, `raw`, `hourly`) plus rules the application supplies (Java `EgradxRetentionRules`, asked at each run: an organisation's plan). None by default; with none nothing runs. A rule names an organisation, tags or both (all tags must match the series' registered tags); `raw`/`hourly` null or 0 leave that table alone. A rule only shortens: `retention.raw` and `retention.hourly` still drop everything older, so set them to the longest any organisation keeps; where rules overlap, the shortest applies. Every hour (first run 90 s after start), under transaction-level advisory lock `0x747372756c657301`, each rule deletes readings with `ts` older than now − `raw`, 10,000 rows per statement by key, and on the plain engine hourly rows with `bucket` older than now − `hourly`. TimescaleDB's hourly aggregate takes no deletes, so there a rule's `hourly` is not applied (logged once) and `retention.hourly` holds.
+
 ## 5. Queries
 
 - **Readings** of up to `query.max-series` (100) series over [from, to): by series in the order asked, then by time. More than `query.max-points` (10,000) readings: `TIMESERIES_TOO_MANY_POINTS`.
@@ -40,7 +44,7 @@ Reads from the hourly source take buckets before the watermark from `egradx_ts_h
 
 ## 6. Writes
 
-A point is refused (skipped and counted, never the whole batch) when it has no series or time, a value that is not finite, a quality outside 0 to 3, or a time later than now + `ingest.max-future` (5 minutes). Problems are reported as `point <index>: <reason>` with the reasons in timeseries-rules.json, at most ten. Valid points are inserted `ingest.batch-size` (2,000) per statement with `INSERT ... SELECT ... FROM unnest(...) ON CONFLICT (org_id, series_id, ts) DO NOTHING`: the first reading at a time wins and a redelivered batch is harmless. The result counts received, inserted, duplicates, rejected.
+A point is refused (skipped and counted, never the whole batch) when it has no series or time, a value that is not finite, a quality outside 0 to 3, or a time later than now + `ingest.max-future` (5 minutes). Problems are reported as `point <index>: <reason>` with the reasons in timeseries-rules.json, at most ten. Valid points are inserted `ingest.batch-size` (2,000) per statement with `INSERT ... SELECT ... FROM unnest(...) ON CONFLICT (org_id, series_id, ts) DO NOTHING`: the first reading at a time wins and a redelivered batch is harmless. The result counts received, inserted, duplicates, rejected. A reporting write (Java `writeReporting`) also lists the points stored, as stored (`INSERT ... RETURNING`), by series then time: not the refused ones nor those a series already had, so a caller passes on only what is new; a plain write does not list them (null).
 
 ## 7. Errors
 
@@ -59,4 +63,4 @@ A message that is not JSON, not an object, has no valid `orgId` or no `points` a
 
 ## 9. Settings
 
-`egradx.timeseries.`: `enabled` (false), `engine` (auto), `create-extension` (false), `chunk-interval` (1d), `compress-after` (7d, 0 = off), `retention.raw` (90d, 0 = keep), `retention.hourly` (1825d), `rollup.start-offset` (7d: a probe's outbox holds 7 days), `rollup.refresh-every` (30m), `ingest.batch-size` (2000), `ingest.max-future` (5m), `query.max-series` (100), `query.max-points` (10000), `kafka.enabled` (false), `kafka.topic` (telemetry.points), `kafka.group-id`, `kafka.concurrency` (1). The tables and the engine set-up are always applied at start (the engine must be known).
+`egradx.timeseries.`: `enabled` (false), `engine` (auto), `create-extension` (false), `chunk-interval` (1d), `compress-after` (7d, 0 = off), `retention.raw` (90d, 0 = keep), `retention.hourly` (1825d), `retention.rules` (none), `rollup.start-offset` (7d: a probe's outbox holds 7 days), `rollup.refresh-every` (30m), `ingest.batch-size` (2000), `ingest.max-future` (5m), `query.max-series` (100), `query.max-points` (10000), `kafka.enabled` (false), `kafka.topic` (telemetry.points), `kafka.group-id`, `kafka.concurrency` (1). The tables and the engine set-up are always applied at start (the engine must be known).

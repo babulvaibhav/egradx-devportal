@@ -225,7 +225,8 @@ paths:
         \ app are added; `NOT_FOUND` (404) for an app that is not registered. `roleIds`\
         \ are the roles the answer comes from, and `maxAgeSeconds` how long it may\
         \ be kept: a service caches it for that long at most, and drops it at once\
-        \ when one of those roles changes."
+        \ when one of those roles changes. `callerApp` is the app a service account\
+        \ calls as, when it is bound to one."
       operationId: authorities
       parameters:
       - in: query
@@ -4228,6 +4229,10 @@ components:
           - "null"
           items:
             type: string
+        callerApp:
+          type:
+          - string
+          - "null"
         maxAgeSeconds:
           type:
           - integer
@@ -4548,6 +4553,12 @@ components:
             type: string
           maxItems: 50
           minItems: 0
+        app:
+          type:
+          - string
+          - "null"
+          maxLength: 64
+          minLength: 0
         description:
           type:
           - string
@@ -5182,6 +5193,10 @@ components:
           - "null"
           items:
             type: string
+        app:
+          type:
+          - string
+          - "null"
         createdAt:
           type:
           - string
@@ -6051,6 +6066,12 @@ components:
             type: string
           maxItems: 50
           minItems: 0
+        app:
+          type:
+          - string
+          - "null"
+          maxLength: 64
+          minLength: 0
         description:
           type:
           - string

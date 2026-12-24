@@ -1,6 +1,6 @@
 ---
 title: Live updates
-description: Java. egradx-realtime pushes small JSON events to browsers over server-sent events — topics with declared rules, one stream per tab, fan-out to every instance through Redis or PostgreSQL, and resume after a reconnect with Last-Event-ID.
+description: Java, Node and Python. egradx-realtime pushes small JSON events to browsers over server-sent events — topics with declared rules, one stream per tab, fan-out to every instance through Redis or PostgreSQL, and resume after a reconnect with Last-Event-ID.
 ---
 
 <Parity id="blocks.realtime" />
@@ -16,9 +16,12 @@ An alarm list, a work order someone else is editing, a sync that finished: scree
 - **Resume:** after a dropped connection the browser gets what it missed, or a `reset` that tells it to reload.
 - **After commit:** an event published inside a transaction goes out when it commits, and never if it rolls back.
 
-It is a Java module of its own, `egradx-realtime`, added 2026-12-22; it arrives with the next republish. The rules are `contracts/realtime/README.md`, with vectors that pin each frame byte for byte for Node and Python to follow; they are not built yet. In the browser, `useTopic` and `subscribeTopic` in the web packages speak it for you ([below](#in-the-browser)). The [notification bell](/docs/guides/notifications) keeps its own stream; this one is for your application's data.
+It is a Java module of its own, `egradx-realtime`, added 2026-12-22; it arrives with the next republish. The Node port (`@babulvaibhav/egradx-realtime`) and the Python port (`egradx-realtime`, imported as `egradx.realtime`) were added 2026-12-24 and are in the repository; they also arrive with the next republish. The rules are `contracts/realtime/README.md`, with vectors that pin each frame byte for byte, so Java, Node and Python replicas serve one deployment's streams (same topics, frames, Redis channel and table). In the browser, `useTopic` and `subscribeTopic` in the web packages speak it for you ([below](#in-the-browser)). The [notification bell](/docs/guides/notifications) keeps its own stream; this one is for your application's data.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -34,7 +37,64 @@ egradx:
     fanout: auto           # Redis when egradx-redis is set up, else this instance only
 ```
 
-It reads the caller from egradx-auth. With `fanout: database` its table `egradx_realtime_event` is migrated before yours (history table `egradx_realtime_schema_history`).
+It reads the caller from egradx-auth (or, in client mode, the identity service's caller). With `fanout: database` its table `egradx_realtime_event` is migrated before yours (history table `egradx_realtime_schema_history`).
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-realtime
+```
+
+Calling `createRealtime` turns it on; there is no `enabled` flag. Rules are declared in code, and `realtimeRoutes` serves the stream.
+
+```ts title="server.ts"
+import { createRealtime, EgradxTopicRule, realtimeLicenseCatalog, realtimeOptionsFromEnv } from '@babulvaibhav/egradx-realtime';
+import { realtimeRoutes } from '@babulvaibhav/egradx-realtime/express';
+
+const live = createRealtime({
+  ...realtimeOptionsFromEnv(),                   // the EGRADX_REALTIME_* names Spring binds
+  rules: [EgradxTopicRule.of('org/{org}/alarms', 'facilitq.alarm.read')],
+  fanout: 'database', database: pool,            // or: redis: { client: redisClient }
+});
+await live.start();                              // migrates the table for fanout 'database' with a pg Pool
+app.use(realtimeRoutes(live));                   // after requestContext(), authenticate() and the licence gate
+// licensing catalogs: [..., realtimeLicenseCatalog()]
+```
+
+The options are Java's keys in camelCase with Java's defaults and Spring's value forms (`'25s'`, `'PT25S'`, milliseconds; `'32KB'`): `fanout`, `heartbeat`, `streamTimeout`, `maxConnectionsPerUser`, `maxConnections`, `maxTopicsPerConnection`, `maxEventSize`, `recheckEvery`, `queuePerConnection`, `replay.maxEvents`, `replay.maxAge`, `databasePollInterval`, `databaseGapWait`, `schemaMigrate`. `database` is a pg Pool or Client, or your PrismaClient (then call `migrateRealtime(pool)` yourself: Prisma can't run the migration). `redis.client` is your node-redis client. The caller is egradx-auth's, from the request context; `realtimeRoutes(live, { caller })` takes a resolver of your own.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-realtime[fastapi]"        # add the redis extra for the Redis fan-out
+```
+
+Calling `create_realtime` turns it on; there is no `enabled` flag.
+
+```python title="main.py"
+from contextlib import asynccontextmanager
+from egradx.realtime import EgradxTopicRule, create_realtime, realtime_license_catalog, realtime_options_from_env
+from egradx.realtime.fastapi import realtime_routes
+
+live = create_realtime([EgradxTopicRule.of("org/{org}/alarms", "facilitq.alarm.read")],
+                       fanout="database", database=engine, **realtime_options_from_env())  # or redis=Redis.from_url(...)
+
+@asynccontextmanager
+async def lifespan(app):
+    await live.start()
+    yield
+    await live.stop()
+
+app.include_router(realtime_routes(live))        # after install_egradx(...) and the licence gate
+# licensing catalogs: [..., realtime_license_catalog()]
+```
+
+The arguments are Java's keys in snake_case with Java's defaults (`heartbeat`, `stream_timeout`, `max_connections_per_user`, `max_connections`, `max_topics_per_connection`, `max_event_size`, `recheck_every`, `queue_per_connection`, `replay_max_events`, `replay_max_age`, `database_poll_interval`, `database_gap_wait`, `schema_migrate`), plus `redis` (a `redis.asyncio.Redis`), `redis_key_prefix`, `redis_failures`, `database` (your `AsyncEngine`), `json`, `logger` and `metrics`. Durations take Spring's forms, a `timedelta`, or a bare number of milliseconds. The caller is read from `current_context().user`.
+
+</Tab>
+</Languages>
 
 ## Declaring who may subscribe
 
@@ -62,11 +122,40 @@ class WorkOrderTopic implements EgradxTopicAuthorizer {
 }
 ```
 
-Classes with `@EgradxTopic` are found in your application's packages; `EgradxTopicRule.of(pattern, authority, authorizer)` beans declare the same in code. When two patterns match a topic, the one with more literal segments decides; two that could overlap with the same number fail start-up, because order-dependent security is a bug.
+Classes with `@EgradxTopic` are found in your application's packages; `EgradxTopicRule.of(pattern, authority, authorizer)` beans declare the same in code.
+
+In Node and Python there is no annotation scan: pass `EgradxTopicRule.of(pattern, authority, authorizer)` in `rules`. The authorizer is a function of the caller, the topic and the pattern's variables, and may be async (a database lookup):
+
+<Languages items={['Node', 'Python']}>
+<Tab value="Node">
+
+```ts title="topics.ts"
+const rules = [
+  EgradxTopicRule.of('org/{org}/wo/{wo}', 'omniserve.wo.read',
+    async (caller, topic, vars) => orders.visibleTo(caller.userId, vars.wo)),
+];
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="topics.py"
+async def can_see_order(caller, topic, variables):
+    return await orders.visible_to(caller.user_id, variables["wo"])
+
+rules = [EgradxTopicRule.of("org/{org}/wo/{wo}", "omniserve.wo.read", can_see_order)]
+```
+
+</Tab>
+</Languages>
+ When two patterns match a topic, the one with more literal segments decides; two that could overlap with the same number fail start-up, because order-dependent security is a bug.
 
 Rules are checked for every topic when the stream opens (one refusal refuses the stream, `REALTIME_TOPIC_DENIED` with `details.topic`), and again on an event when `recheck-every` (1 minute) has passed: a refusal then sends `revoked` for that topic. Streams last `stream-timeout` (5 minutes) and the reconnect signs in afresh, so an ended session or a removed role stops the stream within that time.
 
 ## Publishing
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Alarms.java"
 @Service
@@ -84,6 +173,32 @@ class Alarms {
   }
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="alarms.ts"
+await egradxTransaction(prisma, async (tx) => {
+  // ... save the alarm ...
+  await live.realtime.publish(EgradxRealtimeTopic.of('org', orgId, 'alarms'), 'alarm.raised', { id: alarm.id });
+});
+```
+
+`publish(topic, data)` or `publish(topic, type, data)`, the topic as an `EgradxRealtimeTopic` or text. It returns a promise: await it. Inside `egradxTransaction` the event goes out after commit.
+
+</Tab>
+<Tab value="Python">
+
+```python title="alarms.py"
+async with egradx_transaction(engine):
+    ...  # save the alarm
+    await live.realtime.publish(EgradxRealtimeTopic.of("org", org_id, "alarms"), {"id": str(alarm_id)}, type="alarm.raised")
+```
+
+`await publish(topic, data, *, type=None)`. Inside `egradx_transaction` the event goes out after commit.
+
+</Tab>
+</Languages>
 
 - **Small events:** at most `max-event-size` (32 KB) of JSON, else `REALTIME_EVENT_TOO_LARGE` to your code. Send an id and let the client fetch the rest.
 - **Best effort:** events are kept only for the replay window and never sent twice to one stream. Anything that must not be missed belongs in your tables, with live updates as the nudge to reload.
@@ -175,10 +290,22 @@ Metrics: `egradx.realtime.connections`, `egradx.realtime.delivery.lag` and `egra
 
 - **Same topics, rules and frames in every language,** pinned by `contracts/test-vectors/realtime-topics.json`, `realtime-frames.json` and `realtime-resume.json`.
 - **No wildcard subscriptions:** a stream names exact topics, so each is one decision.
-- **Not yet:** a per-organization connection quota; WebFlux (servlet only); platform sessions on `{org}` topics (declare a pattern of their own); more than 32 topics in one tab; Node and Python.
+- **Not yet:** a per-organization connection quota; WebFlux (servlet only); platform sessions on `{org}` topics (declare a pattern of their own); more than 32 topics in one tab.
+
+## Differences between languages
+
+- **Turning it on:** Java sets `egradx.realtime.enabled: true`; Node calls `createRealtime(...)`, Python `create_realtime(...)`. Settings are options (Node camelCase, Python snake_case); `realtimeOptionsFromEnv()` / `realtime_options_from_env()` read the same `EGRADX_REALTIME_*` variables as Java.
+- **Rules:** Java finds `@EgradxTopic` classes; Node and Python declare `EgradxTopicRule.of(...)` in code only. Their authorizers may be async.
+- **`publish` is async** in Node and Python (await it); Java's returns nothing. Python takes the type as a keyword: `publish(topic, data, type=...)`.
+- **Redis:** Java uses egradx-redis's connection; Node takes your node-redis client (`redis: { client }`) and Python your `redis.asyncio.Redis` (`redis=`), each opening its own subscription. Without a client, `auto` means `local`.
+- **Database fan-out:** Node takes a pg Pool or Client, or a PrismaClient (call `migrateRealtime` yourself with Prisma); Python your SQLAlchemy `AsyncEngine`.
+- **Event data JSON:** Node writes `1.0` as `1` and dates with three fraction digits; Java and Python keep `1.0`. Frames and the Redis message are byte-identical in all three.
+- **Client mode:** Java's default caller also reads the identity service's caller; Node and Python read the request context's user.
+- **Metrics:** the same names; Python's lag timer is in seconds.
 
 ## See also
 
+- [Node API](/docs/reference/node/egradx-realtime) · [Python API](/docs/reference/python/egradx-realtime)
 - [Recipe: push live updates to a page](/docs/recipes/push-live-updates-to-a-page) · [a shell with micro-frontends](/docs/recipes/a-shell-with-micro-frontends)
 - [Web: live updates](/docs/guides/web#live-updates)
 - [Several instances](/docs/operate/multiple-instances) · [HTTP: live updates](/docs/reference/http/realtime) · [Configuration](/docs/reference/configuration#live-updates-egradx-realtime)

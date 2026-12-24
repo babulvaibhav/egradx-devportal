@@ -71,6 +71,16 @@ Java SDK's EgradxUserTokenContext.
 
 ***
 
+### JsonBodyOptions
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-limit"></a> `limit?` | `string` \| `number` | The largest body read, as express.json's limit. Default 1mb. |
+
+***
+
 ### RequestContextOptions
 
 #### Properties
@@ -126,7 +136,8 @@ function errorHandler(options?): ErrorRequestHandler;
 ```
 
 Register last. Turns every failure into the error envelope (contracts/schemas/error.json):
-EgradxErrors with their status and code; malformed JSON as 400 INVALID_REQUEST; other HTTP errors
+EgradxErrors with their status and code; malformed JSON as 400 INVALID_REQUEST ("The request body could not be read",
+as Java's egradx-sdk answers it); other HTTP errors
 from Express or its body parsers with their status and the generic code for it; anything else as
 500 INTERNAL_ERROR, logged, with a message that reveals nothing.
 
@@ -162,6 +173,32 @@ same whichever SDK served the request: an IPv4 client on a dual-stack socket as 
 #### Returns
 
 `string`
+
+***
+
+### jsonBody()
+
+```ts
+function jsonBody(options?): RequestHandler;
+```
+
+express.json for a route that takes a JSON body, as Spring MVC reads Java's @RequestBody: application/json and
+application/*+json (any case, any parameters) are parsed; no body at all leaves request.body undefined. A body sent
+without a Content-Type, or as anything else, on POST, PUT or PATCH is 415 INVALID_REQUEST with Spring's message
+("Content-Type 'text/plain;charset=UTF-8' is not supported"), and JSON that does not parse is 400 INVALID_REQUEST
+"The request body could not be read"; both are thrown when the route reads request.body, so a malformed path id read
+first is answered first, as Java answers it. Mount it on the routes that take a JSON body (or the whole app, when
+every body it takes is JSON); errorHandler() writes the refusal.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`JsonBodyOptions`](#jsonbodyoptions) |
+
+#### Returns
+
+`RequestHandler`
 
 ***
 

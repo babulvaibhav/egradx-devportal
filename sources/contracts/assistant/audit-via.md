@@ -12,8 +12,8 @@ The audit actor gains two optional fields:
 
 | Field | JSON | Column | Values |
 |---|---|---|---|
-| `via` | `actor.via` | `actor_via VARCHAR(32)` | `null` (a direct action), `assistant` (the in-app assistant on the user's behalf), `assistant-job` (a background agent, phase 4) |
-| `viaRef` | `actor.viaRef` | `actor_via_ref VARCHAR(128)` | the conversation id for `assistant`, the job id for `assistant-job`; `null` without `via` |
+| `via` | `actor.via` | `actor_via VARCHAR(32)` | `null` (a direct action), `assistant` (the in-app assistant on the user's behalf), `assistant-job` (a background agent, phase 4), `mcp` (an outside agent through the assistant's MCP server, on the user's behalf; added 2026-12-23) |
+| `viaRef` | `actor.viaRef` | `actor_via_ref VARCHAR(128)` | the conversation id for `assistant`, the job id for `assistant-job`, `mcp:<call id>` for `mcp`; `null` without `via` |
 
 `via` is set **only** from a verified assistant call marker (README section 6): the assistant module verifies
 `X-Egradx-Via-Marker` in its own request filter and puts the verified `via` and `viaRef` on the request's tenant
@@ -41,6 +41,22 @@ CREATE INDEX ix_egradx_audit_org_via ON egradx_audit_event (organization_id, act
 
 `ALTER TABLE ... ADD COLUMN` with no default does not rewrite rows and does not fire the row triggers, so the
 append-only rule is untouched.
+
+## Via mcp (2026-12-23: contracts/db/postgresql/audit/V4__audit_via_mcp.sql)
+
+`mcp` is the third value, so what an outside agent did through egradx-assistant-mcp is told apart from the in-app
+assistant (until then such calls were recorded `via=assistant` with ref `mcp:<uuid>`). It is set, like the others, only
+from a verified call marker (README section 6, "Via mcp"). V4 replaces the CHECK constraint:
+
+```sql
+ALTER TABLE egradx_audit_event DROP CONSTRAINT ck_egradx_audit_actor_via;
+ALTER TABLE egradx_audit_event ADD CONSTRAINT ck_egradx_audit_actor_via
+    CHECK (actor_via IS NULL OR actor_via IN ('assistant', 'assistant-job', 'mcp'));
+```
+
+Java: core's `EgradxAuditVia.MCP` (and `VALUES`), egradx-audit's `via` filter accepts `mcp`, egradx-assistant's marker
+and loopback, egradx-assistant-mcp's ref. Node and Python apply V4 harmlessly; their `via` lists, filters and the web
+`AuditVia` type and audit-log screen (a "via MCP" label and filter choice) should add `mcp` when they serve MCP.
 
 ## What each existing consumer must add
 

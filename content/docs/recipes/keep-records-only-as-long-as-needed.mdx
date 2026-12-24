@@ -1,13 +1,16 @@
 ---
 title: Keep records only as long as needed
-description: Java. Flow records deleted after 7 days, visitors anonymised after a year, photos removed after 90 days — each organization able to change its own policy within a minimum, checked with a dry run, and a legal hold that stops it all for a dispute.
+description: Java and Node. Flow records deleted after 7 days, visitors anonymised after a year, photos removed after 90 days — each organization able to change its own policy within a minimum, checked with a dry run, and a legal hold that stops it all for a dispute.
 ---
 
 <Parity id="blocks.retention" />
 
-Visitor logs must go after a year, flows after a week, and nothing may be deleted while a dispute is open. [egradx-retention](/docs/guides/data-retention) runs the policy every night and records what it did. It is in the repository (added 2026-12-23) and arrives with the next republish.
+Visitor logs must go after a year, flows after a week, and nothing may be deleted while a dispute is open. [egradx-retention](/docs/guides/data-retention) runs the policy every night and records what it did. It is in the repository (Java added 2026-12-23, Node 2026-12-24) and arrives with the next republish; Python follows later.
 
 ## 1. Add it, with the scheduler
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -30,7 +33,34 @@ egradx:
     zone: Asia/Kolkata
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-retention @babulvaibhav/egradx-scheduler
+```
+
+```ts title="retention.ts"
+import { createRetention, fileStorageRetentionFiles, migrateRetention, retentionPurgeJob } from '@babulvaibhav/egradx-retention';
+import { retentionRoutes } from '@babulvaibhav/egradx-retention/express';
+import { createScheduler, migrateScheduler } from '@babulvaibhav/egradx-scheduler';
+
+await migrateRetention(pool);
+await migrateScheduler(databaseUrl);
+export const retention = createRetention({ prisma, tables: [flowRecords, visitors], fileTypes: [visitorPhotos],
+  fileStore: fileStorageRetentionFiles(prisma, files.service) });       // step 2
+const scheduler = createScheduler({ prisma, jobs: [retentionPurgeJob(retention, { schedule: '0 30 2 * * *', zone: 'Asia/Kolkata' })] });
+api.use(retentionRoutes(retention));
+await scheduler.start();
+```
+
+</Tab>
+</Languages>
+
 ## 2. Declare what is kept, and for how long
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="RetentionTypes.java"
 @Bean
@@ -53,6 +83,27 @@ EgradxRetentionFiles visitorPhotos() {
       .keep(Duration.ofDays(90)).build();
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="retentionTypes.ts"
+import { EgradxRetentionFiles, EgradxRetentionTable } from '@babulvaibhav/egradx-retention';
+
+export const flowRecords = EgradxRetentionTable.of('netops.flows', 'flow_record').label('Flow records')
+  .timeColumn('received_at').keep('P7D').minimum('P1D').build();
+
+export const visitors = EgradxRetentionTable.of('facilitq.visitors', 'visitor').label('Visitors')
+  .keep('P365D')
+  .anonymise({ name: "'removed'", phone: 'NULL' }, 'anonymised_at').anonymiseOnly()
+  .build();
+
+export const visitorPhotos = EgradxRetentionFiles.purpose('facilitq.visitor-photos', 'visitor-photo').label('Visitor photos')
+  .keep('P90D').build();
+```
+
+</Tab>
+</Languages>
 
 ## 3. Let each organization choose, and check first
 
@@ -83,11 +134,28 @@ Leave out `recordId` to hold the whole type, and `type` to hold everything. It n
 
 In your own delete path, ask before deleting:
 
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
+
 ```java title="Visitors.java"
 if (retention.held(orgId, "facilitq.visitors", visitorId.toString())) {
   throw new DuplicateResourceException("This visitor is under a legal hold");   // 409 CONFLICT
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="visitors.ts"
+import { DuplicateResourceException } from '@babulvaibhav/egradx-core';
+
+if (await retention.held(orgId, 'facilitq.visitors', visitorId)) {
+  throw new DuplicateResourceException('This visitor is under a legal hold');   // 409 CONFLICT
+}
+```
+
+</Tab>
+</Languages>
 
 ## 5. Read what happened
 
@@ -97,4 +165,4 @@ if (retention.held(orgId, "facilitq.visitors", visitorId.toString())) {
 
 - Declare retention types: never a cleanup job or `DELETE … WHERE created_at <` of your own.
 - Give legal minimums as `minimum`, so no organization can go below them.
-- Ask `held` in any delete path of your own, and keep your own document holds in an `EgradxRetentionHoldCheck`.
+- Ask `held` in any delete path of your own, and keep your own document holds in an `EgradxRetentionHoldCheck` (Node: a function in `holdChecks`).

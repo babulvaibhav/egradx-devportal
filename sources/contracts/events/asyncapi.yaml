@@ -65,13 +65,13 @@ channels:
         $ref: '#/components/messages/ProbeRunFinished'
   filesStored:
     address: egradx.files.file.stored.v1
-    description: "A file was stored. Not published yet: egradx-file-storage publishes it from the assistant's phase 3a (contracts/assistant/README.md, section 12)."
+    description: "A file was stored (uploaded, finished in parts, or promoted from staging). Java egradx-file-storage publishes it when egradx-platform-events is present and egradx.files.events.enabled (default true), in the file's own transaction; subject and ordering key the file id. Consumed by the assistant's knowledge indexer (contracts/assistant/README.md, section 12)."
     messages:
       fileStored:
         $ref: '#/components/messages/FileStored'
   filesDeleted:
     address: egradx.files.file.deleted.v1
-    description: "A file was deleted. Not published yet (the assistant's phase 3a)."
+    description: "A file was deleted (by a person or the system caller, e.g. a retention purge). Published as egradx.files.file.stored.v1 is."
     messages:
       fileDeleted:
         $ref: '#/components/messages/FileDeleted'

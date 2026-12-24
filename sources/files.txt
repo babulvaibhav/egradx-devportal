@@ -65,12 +65,14 @@ contracts/db/postgresql/assistant/V5__assistant_chunk_organization_index.sql
 contracts/db/postgresql/audit/V1__audit_event.sql
 contracts/db/postgresql/audit/V2__audit_actor_via.sql
 contracts/db/postgresql/audit/V3__audit_chain_and_siem.sql
+contracts/db/postgresql/audit/V4__audit_via_mcp.sql
 contracts/db/postgresql/auth/V10__auth_two_factor.sql
 contracts/db/postgresql/auth/V11__auth_app_roles.sql
 contracts/db/postgresql/auth/V12__auth_recovery_codes.sql
 contracts/db/postgresql/auth/V13__auth_service_account_networks.sql
 contracts/db/postgresql/auth/V14__auth_import_refs.sql
 contracts/db/postgresql/auth/V15__auth_sso.sql
+contracts/db/postgresql/auth/V16__auth_service_account_app.sql
 contracts/db/postgresql/auth/V1__auth_schema.sql
 contracts/db/postgresql/auth/V2__auth_platform_organization.sql
 contracts/db/postgresql/auth/V3__auth_profiles.sql
@@ -86,6 +88,7 @@ contracts/db/postgresql/events/V2__ordering_keys_and_replay.sql
 contracts/db/postgresql/files/V1__files.sql
 contracts/db/postgresql/files/V2__files_uploads.sql
 contracts/db/postgresql/files/V3__files_staging_encryption_lock.sql
+contracts/db/postgresql/files/V4__files_staging_system_uploader.sql
 contracts/db/postgresql/import/V1__import.sql
 contracts/db/postgresql/licensing/V1__licensing.sql
 contracts/db/postgresql/licensing/V2__licensing_organisations.sql
@@ -230,6 +233,7 @@ contracts/openapi/probe.yaml
 contracts/openapi/realtime.yaml
 contracts/openapi/retention.yaml
 contracts/openapi/scheduler.yaml
+contracts/openapi/scim.yaml
 contracts/openapi/search.yaml
 contracts/openapi/webhooks.yaml
 contracts/probe/README.md

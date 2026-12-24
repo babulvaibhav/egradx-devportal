@@ -1,13 +1,16 @@
 ---
 title: Limit an API by plan
-description: Java. 20 requests a minute for anonymous callers, 600 for signed-in users, a public API's limit taken from each organization's licence, a monthly export quota — with the standard headers and 429, shared across replicas through Redis when you have it.
+description: Java and Node. 20 requests a minute for anonymous callers, 600 for signed-in users, a public API's limit taken from each organization's licence, a monthly export quota — with the standard headers and 429, shared across replicas through Redis when you have it.
 ---
 
 <Parity id="blocks.ratelimit" />
 
-The public API must allow 60, 600 or 3,000 requests a minute depending on the customer's plan, anonymous callers far fewer, and the free plan 100 exports a month. [egradx-ratelimit](/docs/guides/rate-limits) does all of it with configuration and one annotation. It is in the repository (added 2026-12-23) and arrives with the next republish.
+The public API must allow 60, 600 or 3,000 requests a minute depending on the customer's plan, anonymous callers far fewer, and the free plan 100 exports a month. [egradx-ratelimit](/docs/guides/rate-limits) does all of it with configuration and one annotation. It is in the repository (Java added 2026-12-23, Node `@babulvaibhav/egradx-ratelimit` added 2026-12-24) and arrives with the next republish; Python follows later.
 
 ## 1. Add it and set the base limits
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -32,7 +35,31 @@ egradx:
         limit: 600
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="server.ts"
+await migrateRateLimit(databaseUrl);
+const rateLimits = createRateLimits({
+  database: prisma,
+  license,                                     // egradx-licensing, for plan tiers
+  trustedProxies: ['10.0.0.0/8'],              // nginx in front: believe its X-Forwarded-For
+  rules: {
+    anonymous: { paths: ['/api/**'], key: 'ip', limit: 20 },
+    'signed-in': { paths: ['/api/**'], key: 'user', limit: 600 },
+  },
+});
+app.use(authenticateWith(auth));
+app.use(rateLimitRules(rateLimits));
+```
+
+</Tab>
+</Languages>
+
 ## 2. The public API by plan
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="PublicApiController.java"
 @EgradxRateLimit(name = "public-api", key = "api-key", limit = 60, per = "PT1M", licenseLimit = "api.requests-per-minute")
@@ -40,9 +67,26 @@ egradx:
 Page<AssetView> assets(EgradxPageRequest page) { … }
 ```
 
-Each organization's licence states `api.requests-per-minute` (60, 600 or 3,000); a licence without it keeps 60, and an unlimited one skips the rule. Change a limit without a release with `egradx.ratelimit.rules.public-api.limit`.
+</Tab>
+<Tab value="Node">
+
+```ts title="publicApi.ts"
+api.get('/api/public/v1/assets',
+  rateLimit(rateLimits, { name: 'public-api', key: 'api-key', limit: 60, per: 'PT1M', licenseLimit: 'api.requests-per-minute' }),
+  listAssets);
+```
+
+Node's licensing has only the deployment licence, so the tier comes from it, not from each organization's.
+
+</Tab>
+</Languages>
+
+Each organization's licence states `api.requests-per-minute` (60, 600 or 3,000); a licence without it keeps 60, and an unlimited one skips the rule. Change a limit without a release with `egradx.ratelimit.rules.public-api.limit` (Node: `rules['public-api'].limit`).
 
 ## 3. A monthly quota
+
+<Languages items={['Java', 'Node']}>
+<Tab value="Java">
 
 ```java title="Exports.java"
 public Export start(UUID orgId, ExportRequest request) {
@@ -50,6 +94,21 @@ public Export start(UUID orgId, ExportRequest request) {
   return exports.start(orgId, request);
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="exports.ts"
+export async function start(orgId: string, request: ExportRequest) {
+  await rateLimits.quotas.require(`exports:${orgId}`, 'month', await plan.exportsPerMonth(orgId), 1);   // 429 QUOTA_EXCEEDED
+  return exports.start(orgId, request);
+}
+```
+
+Mount `rateLimitErrors()` before `errorHandler()` so the 429 carries `Retry-After`.
+
+</Tab>
+</Languages>
 
 The count is exact across replicas (PostgreSQL) and starts again on the first of the month in `egradx.ratelimit.quota.zone`. Remove old months from a job of yours with `quotas.purge(before)`.
 
@@ -61,6 +120,8 @@ egradx:
     store: redis       # one count for every replica
     replicas: 3        # used only while Redis is down: each replica then allows a third
 ```
+
+In Node: `createRateLimits({ store: 'redis', redis: { client }, replicas: 3, … })` with any client that has `isReady` and `sendCommand` (egradx-redis's client works).
 
 If Redis stops answering, each replica decides alone with its share and logs it once a minute; requests are never refused because Redis is down.
 
@@ -80,6 +141,6 @@ Clients wait `Retry-After` seconds; well-behaved ones watch `RateLimit-Remaining
 
 ## Rules
 
-- Limit with `egradx-ratelimit` rules or `@EgradxRateLimit`: never a counter table, a Bucket4j filter or a Redis `INCR` of your own.
+- Limit with `egradx-ratelimit` rules, `@EgradxRateLimit` or Node's `rateLimit(...)`: never a counter table, a Bucket4j filter or a Redis `INCR` of your own.
 - Set `trusted-proxies` behind a proxy, or every caller shares the proxy's limit.
 - Read plan limits from the licence (`license-limit`), not from your own plan table.

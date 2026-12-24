@@ -1,13 +1,16 @@
 ---
 title: Add search to a list
-description: Java. A search box over tickets — indexed in the ticket's transaction, only for people who may read them, with a status facet, highlights and cursor pages — and a reindex for the tickets already there.
+description: Java, Node and Python. A search box over tickets — indexed in the ticket's transaction, only for people who may read them, with a status facet, highlights and cursor pages — and a reindex for the tickets already there.
 ---
 
 <Parity id="blocks.search" />
 
-The tickets list needs a search box that finds `pump` in titles, numbers and descriptions, for the people allowed to see each ticket. [egradx-search](/docs/guides/search) keeps one index in PostgreSQL and answers in pages. It is in the repository (added 2026-12-22) and arrives with the next republish.
+The tickets list needs a search box that finds `pump` in titles, numbers and descriptions, for the people allowed to see each ticket. [egradx-search](/docs/guides/search) keeps one index in PostgreSQL and answers in pages. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it, turn it on, expose the type
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -26,7 +29,57 @@ egradx:
         authority: omniserve.ticket.read     # who may search this type at all
 ```
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-search
+```
+
+```ts title="search.ts"
+import { createSearch, migrateSearch, searchSource } from '@babulvaibhav/egradx-search';
+import { searchRoutes } from '@babulvaibhav/egradx-search/express';
+
+await migrateSearch(pool);
+export const { search, eventHandlers } = await createSearch({
+  prisma,
+  types: [{ name: 'omniserve.ticket', label: 'Tickets', authority: 'omniserve.ticket.read' }],
+  sources: [searchSource('omniserve.ticket', async (orgId, sink) => {        // step 4
+    for (const t of await ticketsOf(orgId)) await sink(ticketDoc(t));
+  })],
+});
+app.use(searchRoutes(search));
+```
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-search[fastapi]"
+```
+
+```python title="search.py"
+from egradx.search import SearchTypeSetting, create_search, migrate_search, search_source
+from egradx.search.fastapi import search_routes
+
+async def ticket_source(org_id, sink):                                       # step 4
+    for t in await tickets_of(org_id):
+        await sink(ticket_doc(t))
+
+await migrate_search(database_url)
+setup = await create_search(engine,
+                            types=[SearchTypeSetting("omniserve.ticket", "Tickets", "omniserve.ticket.read")],
+                            sources=[search_source("omniserve.ticket", ticket_source)])
+app.include_router(search_routes(setup.search))
+```
+
+</Tab>
+</Languages>
+
 ## 2. Index in the ticket's transaction
+
+<Languages>
+<Tab value="Java">
 
 ```java title="TicketSearch.java"
 static EgradxSearchDoc doc(Ticket t) {
@@ -55,6 +108,47 @@ public void delete(Ticket ticket) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="tickets.ts"
+export const ticketDoc = (t: Ticket) =>
+  EgradxSearchDoc.of('omniserve.ticket', t.id, t.organizationId)
+    .title(t.title).keywords(t.number).text(t.description)
+    .field('status', t.status)
+    .acl('authority:omniserve.ticket.read.any', `user:${t.reporterId}`)
+    .updatedAt(t.updatedAt);
+
+export const saveTicket = (ticket: Ticket) => egradxTransaction(prisma, async (tx) => {
+  const saved = await tx.ticket.upsert({ where: { id: ticket.id }, create: ticket, update: ticket });
+  await search.index(ticketDoc(saved));
+  return saved;
+});
+// deleting: await search.delete(ticket.organizationId, 'omniserve.ticket', ticket.id) in the same transaction
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="tickets.py"
+def ticket_doc(t):
+    return (EgradxSearchDoc.of("omniserve.ticket", str(t.id), str(t.organization_id))
+            .title(t.title).keywords(t.number).text(t.description)
+            .field("status", t.status)
+            .acl("authority:omniserve.ticket.read.any", f"user:{t.reporter_id}")
+            .updated_at(t.updated_at))
+
+async def save_ticket(ticket):
+    async with egradx_transaction(engine):
+        saved = await tickets.save(ticket)
+        await setup.search.index(ticket_doc(saved))
+        return saved
+# deleting: await setup.search.delete(org_id, "omniserve.ticket", ticket_id) in the same transaction
+```
+
+</Tab>
+</Languages>
+
 The access list says: people with `omniserve.ticket.read.any`, and the reporter. Leave `acl` out and everyone in the organization who may search the type sees the ticket.
 
 ## 3. Search from the page
@@ -79,6 +173,8 @@ export async function searchTickets(q: string, status: string[], cursor?: string
 
 ## 4. Fill the index for tickets already there
 
+In Node and Python the source is the `searchSource` / `search_source` from step 1. In Java:
+
 ```java title="SearchSources.java"
 @Bean
 EgradxSearchSource ticketSource(TicketRepository tickets) {
@@ -96,6 +192,6 @@ It needs `egradx.search.reindex` and rebuilds the caller's organization's ticket
 
 ## Rules
 
-- Index in the record's transaction, or publish `egradx.search.document.indexed.v1` with `EgradxSearchEvents.publishIndexed`: never a search table or `tsvector` column of your own.
+- Index in the record's transaction, or publish `egradx.search.document.indexed.v1` with `EgradxSearchEvents.publishIndexed` (Node `publishIndexed`, Python `publish_indexed`): never a search table or `tsvector` column of your own.
 - Always index the access list for records not everyone in the organization may read.
 - Never offset-page search results; follow `nextCursor`.

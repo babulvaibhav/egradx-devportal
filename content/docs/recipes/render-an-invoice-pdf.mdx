@@ -1,13 +1,16 @@
 ---
 title: Render an invoice PDF
-description: Java. An invoice from a Mustache HTML template, in the organization's colours and logo, as a PDF download and stored as a file of the invoice — no browser to install.
+description: Java, Node and Python. An invoice from a Mustache HTML template, in the organization's colours and logo, as a PDF download and stored as a file of the invoice — no browser to install.
 ---
 
 <Parity id="blocks.render" />
 
-An invoice should look the same every time, carry the customer organization's branding, and be kept beside the invoice. [egradx-render](/docs/guides/render) lays out HTML templates as PDFs in process. It is in the repository (added 2026-12-22) and arrives with the next republish.
+An invoice should look the same every time, carry the customer organization's branding, and be kept beside the invoice. [egradx-render](/docs/guides/render) lays out HTML templates as PDFs in process. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish.
 
 ## 1. Add it and turn it on
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -24,6 +27,43 @@ egradx:
       name: Acme Facilities
       primary-colour: "#0F766E"
 ```
+
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-render
+```
+
+```ts title="render.ts"
+import { createRenderer, renderOptionsFromEnv, EgradxRenderBranding } from '@babulvaibhav/egradx-render';
+
+export const renderer = createRenderer({
+  ...renderOptionsFromEnv(),
+  branding: new EgradxRenderBranding({ name: 'Acme Facilities', primaryColour: '#0F766E' }),
+});
+```
+
+Templates are found under `egradx/render/templates/` in the working directory (`resourceRoot`). The built-in engine is a CSS subset: it doesn't draw `counter(page)` footers, so drop that rule or set `engineUrl` to Gotenberg.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-render[weasyprint]"     # or no extra, with engine_url pointing at Gotenberg
+```
+
+```python title="render.py"
+from egradx.render import EgradxRenderBranding, create_renderer, render_options_from_env
+
+renderer = create_renderer(**render_options_from_env(),
+                           branding=EgradxRenderBranding(name="Acme Facilities", primary_colour="#0F766E"))
+```
+
+Templates are found under `egradx/render/templates/` in the working directory (`resource_root`). WeasyPrint needs Pango on the system; without it, set `engine_url`.
+
+</Tab>
+</Languages>
 
 ## 2. Write the template
 
@@ -53,6 +93,9 @@ Values are HTML-escaped. Images and CSS come only from `data:` URIs or `classpat
 
 ## 3. Render and download
 
+<Languages>
+<Tab value="Java">
+
 ```java title="InvoiceController.java"
 @GetMapping("/invoices/{id}/pdf")
 @PreAuthorize("hasAuthority('omniserve.invoice.read')")
@@ -67,6 +110,34 @@ ResponseEntity<byte[]> pdf(@PathVariable UUID id) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="invoices.ts"
+app.get('/invoices/:id/pdf', requireAuthority('omniserve.invoice.read'), async (req, res) => {
+  const invoice = await invoices.find(req.params.id);       // in the caller's organization
+  const pdf = await renderer.pdf('invoices/standard', invoiceView(invoice), invoice.organizationId,
+    `invoice-${invoice.number}.pdf`);
+  res.type(pdf.contentType).attachment(pdf.fileName).send(Buffer.from(pdf.bytes));
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="invoices.py"
+@router.get("/invoices/{id}/pdf", dependencies=[require_authority("omniserve.invoice.read")])
+async def invoice_pdf(id: UUID):
+    invoice = await invoices.find(id)                       # in the caller's organization
+    pdf = await renderer.pdf("invoices/standard", invoice_view(invoice), str(invoice.organization_id),
+                             f"invoice-{invoice.number}.pdf")
+    return Response(pdf.bytes, media_type=pdf.content_type,
+                    headers={"Content-Disposition": f"attachment; filename={pdf.file_name}"})
+```
+
+</Tab>
+</Languages>
+
 `InvoiceView` is a record of what the template shows (`number`, `customer`, `issuedOn`, `lines`, `total`), formatted as text: the template does no arithmetic. Your endpoint decides who may download; the library serves nothing itself.
 
 ## 4. Brand per organization
@@ -80,6 +151,8 @@ EgradxRenderBrandingProvider branding(OrganizationBranding orgs) {
 }
 ```
 
+In Node pass `brandingProvider: async (orgId) => new EgradxRenderBranding({ ... })` to `createRenderer`; in Python `branding_provider=` with a `def` or `async def` returning an `EgradxRenderBranding`.
+
 A logo is a `data:image/png;base64,…` URI (or `classpath:`); colours are `#rrggbb`, checked.
 
 ## 5. Keep it with the invoice
@@ -89,6 +162,8 @@ With `egradx-file-storage`, store the PDF as a file of the organization, attache
 ```java
 EgradxFileDto file = renderStorage.store(fileCaller, pdf, "invoice", "invoice", invoice.id().toString());
 ```
+
+In Node, `await new EgradxRenderStorage(files.service).store(caller, pdf, 'invoice', 'invoice', invoice.id)`; in Python, `await EgradxRenderStorage(files).store(caller, pdf, "invoice", "invoice", str(invoice.id))`.
 
 `fileCaller` is the `EgradxFileService.Caller` (user, organization, authorities) the upload runs as. The file service's size, scan and permission checks apply, and the bytes go to its local disk or S3, never to your tables.
 

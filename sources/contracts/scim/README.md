@@ -28,6 +28,11 @@ Tables: [`../db/postgresql/scim`](../db/postgresql/scim).
 
 Not supported (declared in ServiceProviderConfig): bulk, sort, change password, `/Me`, `POST /.search`.
 
+`../openapi/scim.yaml` lists these endpoints and the group-mapping API (`/egradx/scim/admin/groups`) as the library
+serves them: paths, parameters, headers, statuses and the mapping API's shapes. The SCIM bodies themselves are RFC
+7643/7644's (User, Group, PatchOp, ListResponse, Error) and are not redrawn there; the RFCs stay their contract. Java's
+`EgradxScimOpenApiContractTest` keeps the file equal to what it serves.
+
 Errors use the SCIM error schema: `{"schemas":["urn:ietf:params:scim:api:messages:2.0:Error"],"status":"409","scimType":"uniqueness","detail":"..."}`;
 401 adds `WWW-Authenticate: Bearer`. `scimType` values: `invalidFilter`, `invalidPath`, `invalidSyntax`, `invalidValue`,
 `mutability`, `noTarget`, `uniqueness`. egradx-auth's refusals map to 403 (grant rule), 409 `uniqueness`, 404, 400.

@@ -1,23 +1,26 @@
 ---
 title: Scheduled jobs
-description: Java. Jobs that run on one replica at a time with egradx-scheduler — cron in a time zone or a fixed delay, a rule for missed runs, a run per organization, run history, leader election, and an admin API to run, pause and resume them.
+description: Jobs that run on one replica at a time with egradx-scheduler, in Java, Node and Python — cron in a time zone or a fixed delay, a rule for missed runs, a run per organization, run history, leader election, and an admin API to run, pause and resume them.
 ---
 
 <Parity id="core.scheduler" />
 
 ## What it is
 
-Spring's `@Scheduled` runs a job on **every** replica. With three replicas, the nightly invoice job runs three times. `egradx-scheduler` makes a job run on one replica at a time, records every run, and lets an administrator run, pause or resume it without a release. It is a Java module of its own, `egradx-scheduler`, added 2026-12-22; it arrives with the next republish. Node and Python follow the same contract later.
+Spring's `@Scheduled`, a `setInterval` or an asyncio loop runs a job on **every** replica. With three replicas, the nightly invoice job runs three times. `egradx-scheduler` makes a job run on one replica at a time, records every run, and lets an administrator run, pause or resume it without a release. Java's module `egradx-scheduler` was added 2026-12-22; the Node package `@babulvaibhav/egradx-scheduler` and the Python package `egradx-scheduler` were added 2026-12-24. All three are in the repository and arrive with the next republish. They share the tables, the lease statements and the cron (`contracts/scheduler/README.md`), so Java, Node and Python replicas can share one schedule.
 
 - **Leases on PostgreSQL.** A replica claims a job by taking its lease, a row in `egradx_job_lease`, timed by the database's clock. The others see the lease and skip the job.
-- **Cron or a fixed delay.** Spring's six-field cron (seconds first) in the job's own time zone, or an ISO-8601 delay counted from the end of the previous run.
+- **Cron or a fixed delay.** Spring's six-field cron (seconds first) in the job's own time zone, or an ISO-8601 delay counted from the end of the previous run. Node and Python port Spring's cron line by line, so every language agrees to the second.
 - **Missed runs.** When no replica was up at the due time, the job's rule decides: run once, skip, or run each missed one.
 - **Per organization.** A job can run once for each organization, each in its own transaction, with [row-level security](/docs/guides/multi-tenancy#row-level-security-java) applied.
 - **Leader election.** Long-running work, such as a stream reader, runs on one replica and moves to another within about 12 seconds when that replica stops.
 
-**Rule:** on an application with more than one replica, schedule through `egradx-scheduler`, never with a bare `@Scheduled`.
+**Rule:** on an application with more than one replica, schedule through `egradx-scheduler`, never with a bare `@Scheduled`, timer or loop of your own.
 
 ## Add it
+
+<Languages>
+<Tab value="Java">
 
 ```xml title="pom.xml"
 <dependency>
@@ -34,7 +37,54 @@ egradx:
 
 The scheduler migrates its tables (`egradx_job`, `egradx_job_lease`, `egradx_job_run`) before your migrations, with its own history table `egradx_scheduler_schema_history`.
 
+</Tab>
+<Tab value="Node">
+
+```sh
+npm install @babulvaibhav/egradx-scheduler
+```
+
+```ts title="server.ts"
+import { createScheduler, migrateScheduler, schedulerAuthorityContributor } from '@babulvaibhav/egradx-scheduler';
+import { schedulerRoutes } from '@babulvaibhav/egradx-scheduler/express';
+
+await migrateScheduler(databaseUrl);                 // egradx_scheduler_schema_history, as Java
+egradx.auth.contribute(schedulerAuthorityContributor); // before auth starts
+const scheduler = createScheduler({ prisma, orgScope: tenancy.scope, jobs: [/* below */] });
+api.use(schedulerRoutes(scheduler.scheduler));       // /egradx/scheduler/**
+await scheduler.start();                             // once the app can serve; on shutdown: await scheduler.stop()
+```
+
+There is no annotation scanning: jobs are listed in `createScheduler`. `orgScope` is needed only for per-organization jobs.
+
+</Tab>
+<Tab value="Python">
+
+```sh
+pip install "egradx-scheduler[fastapi]"
+```
+
+```python title="main.py"
+from egradx.scheduler import create_scheduler, define_job, migrate_scheduler, scheduler_authority_contributor
+from egradx.scheduler.fastapi import scheduler_routes
+
+await migrate_scheduler(database_url)              # egradx_scheduler_schema_history, as Java
+auth.contribute(scheduler_authority_contributor())  # before auth starts
+scheduler = create_scheduler(engine, org_scope=tenancy.scope, jobs=[...])   # below
+app.include_router(scheduler_routes(scheduler.scheduler))                   # /egradx/scheduler/**
+# in the lifespan:
+await scheduler.start()                            # on shutdown: await scheduler.stop()
+```
+
+`engine` is the application's SQLAlchemy `AsyncEngine`. The `fastapi` extra is needed only for the admin routes. Nothing scans modules: jobs are listed in `create_scheduler`.
+
+</Tab>
+</Languages>
+
 ## A job
+
+<Languages>
+<Tab value="Java">
 
 ```java title="InvoiceJobs.java"
 @Component
@@ -51,21 +101,62 @@ class InvoiceJobs {
 }
 ```
 
-| Attribute | Meaning | Default |
+</Tab>
+<Tab value="Node">
+
+```ts title="jobs.ts"
+const invoiceRun = {
+  name: 'billing.invoice-run', cron: '0 0 2 * * *', zone: 'Asia/Kolkata', lease: 'PT30M',
+  work: async (ctx: EgradxJobContext) => {
+    for (const batch of await batches.pending()) {
+      if (ctx.isCancelled()) return;           // the lease was lost, or the app is stopping (also ctx.signal)
+      await invoices.issue(batch);
+      await ctx.heartbeat();                   // renew the lease during long work
+    }
+  },
+};
+createScheduler({ prisma, jobs: [invoiceRun] });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="jobs.py"
+async def invoice_run(ctx: EgradxJobContext) -> None:
+    for batch in await batches.pending():
+        if ctx.is_cancelled():                 # the lease was lost, or the app is stopping (also ctx.cancelled)
+            return
+        await invoices.issue(batch)
+        await ctx.heartbeat()                  # renew the lease during long work
+
+create_scheduler(engine, jobs=[
+    define_job("billing.invoice-run", invoice_run, cron="0 0 2 * * *", zone="Asia/Kolkata", lease="PT30M"),
+])
+```
+
+Write work as `async def`: plain functions run on the event loop and block it while they run.
+
+</Tab>
+</Languages>
+
+| Attribute (Java · Node · Python) | Meaning | Default |
 |---|---|---|
 | `name` | unique across the deployment, such as `billing.invoice-run` | required |
 | `cron` | Spring's six fields, seconds first; macros such as `@daily` work | — |
 | `every` | an ISO-8601 delay counted from the end of the previous run, such as `PT60S` | — |
 | `zone` | the zone the cron is read in | `UTC` |
-| `lease` | how long a run may go without renewing before another replica may take the job | `egradx.scheduler.default-lease`, 5 minutes |
-| `perOrg` | run once for each organization | `false` |
+| `lease` | how long a run may go without renewing before another replica may take the job | the default lease, 5 minutes |
+| `perOrg` · `perOrg` · `per_org` | run once for each organization | `false` |
 | `missed` | `ONCE`, `SKIP` or `EVERY` | `ONCE` |
 
-Give exactly one of `cron` and `every`. The method takes no argument or an `EgradxJobContext`, which tells it its `name()`, `orgId()` (in a per-organization pass), `lastRun()`, `scheduledAt()` and `trigger()` (`SCHEDULE`, `CATCH_UP` or `MANUAL`).
+Give exactly one of `cron` and `every`. In Java the method takes no argument or an `EgradxJobContext`, which tells it its `name()`, `orgId()` (in a per-organization pass), `lastRun()`, `scheduledAt()` and `trigger()` (`SCHEDULE`, `CATCH_UP` or `MANUAL`). Node's context has `name`, `orgId`, `tx`, `lastRun`, `scheduledAt`, `trigger` and `signal`; Python's has `name`, `org_id`, `connection`, `last_run`, `scheduled_at`, `trigger` and `cancelled`.
 
-**The lease** is renewed every third of its length while the job runs. Choose a lease longer than any pause in the work, such as a slow query. When a replica loses the lease, `heartbeat()` answers `false`, `isCancelled()` turns true and the job's thread is interrupted: stop the work.
+**The lease** is renewed every third of its length while the job runs. Choose a lease longer than any pause in the work, such as a slow query. When a replica loses the lease, `heartbeat()` answers `false` and `isCancelled()` (Python `is_cancelled()`) turns true: stop the work. Java also interrupts the job's thread; Node aborts `ctx.signal`; Python sets the `ctx.cancelled` event.
 
 **Settings override the code**, per job, so operations can change a schedule without a release:
+
+<Languages>
+<Tab value="Java">
 
 ```yaml title="application.yml"
 egradx:
@@ -80,6 +171,33 @@ egradx:
 
 Libraries and generated jobs declare an `EgradxJobDefinition` bean instead of the annotation: `new EgradxJobDefinition(name, EgradxSchedule.cron("0 0 * * * *", "UTC"), lease, perOrg, missed, ctx -> work())`.
 
+</Tab>
+<Tab value="Node">
+
+```ts
+createScheduler({ prisma, jobs, jobSettings: {
+  'billing.invoice-run': { cron: '0 30 1 * * *', zone: 'Europe/London' },
+  'reports.weekly': { enabled: false },          // registered, never run on this deployment
+} });
+```
+
+`defineJob(options)` checks a job with Java's messages and returns an `EgradxJobDefinition`.
+
+</Tab>
+<Tab value="Python">
+
+```python
+create_scheduler(engine, jobs=jobs, job_settings={
+    "billing.invoice-run": JobSettings(cron="0 30 1 * * *", zone="Europe/London"),
+    "reports.weekly": JobSettings(enabled=False),   # registered, never run on this deployment
+})
+```
+
+A job may also be a plain dict with `define_job`'s keys.
+
+</Tab>
+</Languages>
+
 ## When a job runs
 
 - **A new job** with a cron first runs at the cron's next time; one with `every` runs at once.
@@ -93,11 +211,14 @@ Libraries and generated jobs declare an `EgradxJobDefinition` bean instead of th
 | `SKIP` | doesn't run; counts the next run from now |
 | `EVERY` | runs each missed run in turn |
 
-Each replica looks for due jobs every `egradx.scheduler.poll-interval` (5 seconds), so a job starts up to that long after its time.
+Each replica looks for due jobs every poll interval (5 seconds), so a job starts up to that long after its time.
 
 ## A run per organization
 
-With `perOrg = true` and `egradx-tenancy` in the application, the job runs once for each organization, each in its own transaction, as `EgradxOrgScope.forEachOrg` does. `ctx.orgId()` is the organization of the pass, and row-level security shows only its rows.
+With a per-organization job and `egradx-tenancy` in the application, the job runs once for each organization, each in its own transaction, as the organization scope's `forEachOrg` does. The organization of the pass is in the context, and row-level security shows only its rows. In Node and Python, pass the tenancy scope as `orgScope` / `org_scope`; the scheduler only needs its `forEachOrg` / `for_each_org`.
+
+<Languages>
+<Tab value="Java">
 
 ```java title="SlaJobs.java"
 @EgradxJob(name = "omniserve.sla-sweep", every = "PT60S", perOrg = true)
@@ -106,9 +227,39 @@ void slaSweep(EgradxJobContext ctx) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="jobs.ts"
+{
+  name: 'omniserve.sla-sweep', every: 'PT60S', perOrg: true,
+  work: (ctx) => ctx.tx?.$executeRawUnsafe("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()"),
+}
+```
+
+`ctx.orgId` is the organization of the pass and `ctx.tx` its transaction.
+
+</Tab>
+<Tab value="Python">
+
+```python title="jobs.py"
+async def sla_sweep(ctx: EgradxJobContext) -> None:
+    await ctx.connection.execute(text("UPDATE work_order SET status = 'LATE' WHERE status = 'OPEN' AND due_at < now()"))
+
+define_job("omniserve.sla-sweep", sla_sweep, every="PT60S", per_org=True)
+```
+
+`ctx.org_id` is the organization of the pass and `ctx.connection` its transaction.
+
+</Tab>
+</Languages>
+
 One organization failing doesn't stop the others. The run's outcome is `PARTIAL`, and its `failures` name each organization that failed with its error.
 
 ## Leader election
+
+<Languages>
+<Tab value="Java">
 
 ```java title="Optimiser.java"
 @EgradxLeader("facilitq.optimiser")
@@ -119,7 +270,31 @@ void runLoops(EgradxLeaderContext leader) {
 }
 ```
 
-The method runs while this replica holds the lease `leader:facilitq.optimiser`. The lease lasts `egradx.scheduler.leader-lease` (10 seconds) and is renewed every 3 seconds. A standby tries every 2 seconds, so it takes over within about 12 seconds of the leader stopping. When `isLeader()` turns false, return.
+</Tab>
+<Tab value="Node">
+
+```ts
+createScheduler({ prisma, leaders: [{
+  name: 'facilitq.optimiser',
+  work: async (leader) => { while (leader.isLeader()) await optimiseOnce(); },
+}] });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+async def run_loops(leader: EgradxLeaderContext) -> None:
+    while leader.is_leader():
+        await optimise_once()
+
+create_scheduler(engine, leaders=[EgradxLeaderDefinition("facilitq.optimiser", run_loops)])
+```
+
+</Tab>
+</Languages>
+
+The work runs while this replica holds the lease `leader:facilitq.optimiser`. The lease lasts the leader lease (10 seconds) and is renewed every 3 seconds. A standby tries every 2 seconds, so it takes over within about 12 seconds of the leader stopping. When `isLeader()` (Python `is_leader()`) turns false, return.
 
 ## Runs and the admin API
 
@@ -133,9 +308,9 @@ Every run is a row in `egradx_job_run` with an outcome:
 | `FAILED` | the job threw, or every organization failed |
 | `ABANDONED` | the replica running it stopped and its lease expired |
 
-Errors are kept to 2,000 characters. Runs older than `egradx.scheduler.history-days` (30) are deleted by the built-in job `egradx.scheduler.history-purge`, daily at 03:30 UTC.
+Errors are kept to 2,000 characters. Runs older than the history days (30) are deleted by the built-in job `egradx.scheduler.history-purge`, daily at 03:30 UTC.
 
-The admin API is under `/egradx/scheduler` ([HTTP reference](/docs/reference/http/scheduler)):
+The admin API is under `/egradx/scheduler` ([HTTP reference](/docs/reference/http/scheduler)). Java serves it when enabled; Node mounts `schedulerRoutes(scheduler.scheduler)`, Python includes `scheduler_routes(scheduler.scheduler)`:
 
 | Endpoint | Does | Needs |
 |---|---|---|
@@ -144,29 +319,41 @@ The admin API is under `/egradx/scheduler` ([HTTP reference](/docs/reference/htt
 | `POST /jobs/{name}/trigger` | runs the job on the next poll of whichever replica takes it | `egradx.scheduler.manage` |
 | `POST /jobs/{name}/pause`, `/resume` | stops and restarts its schedule | `egradx.scheduler.manage` |
 
-Both authorities are platform-only: jobs belong to the deployment, not to one organization. A trigger of a paused job waits until it is resumed. In code, `EgradxScheduler` gives the same: `jobs()`, `runs(name, limit)`, `trigger(name, by)`, `pause(name)`, `resume(name)`.
+Both authorities are platform-only: jobs belong to the deployment, not to one organization. A trigger of a paused job waits until it is resumed. In code, `EgradxScheduler` gives the same in every language: `jobs()`, `job(name)`, `runs(name, limit)`, `trigger(name, by)`, `pause(name)`, `resume(name)` (Java's bean; `scheduler.scheduler` in Node and Python, where the calls are async).
 
 ## Configuration
 
-| Key (`egradx.scheduler.*`) | Default | What it does |
-|---|---|---|
-| `enabled` | `false` | registers and runs the jobs, serves the admin API |
-| `poll-interval` | `5s` | how often each replica looks for due jobs |
-| `default-lease` | `5m` | a job's lease when its annotation names none |
-| `leader-lease` | `10s` | a leader role's lease |
-| `history-days` | `30` | how long runs are kept |
-| `instance-name` | the host name | this replica's name in leases and runs |
-| `jobs.<name>.enabled`, `.cron`, `.every`, `.zone` | — | per-job overrides |
-| `schema.migrate` | `true` | apply the tables at start |
+| Java key (`egradx.scheduler.*`) | Node option | Python argument | Default | What it does |
+|---|---|---|---|---|
+| `enabled` | — | — | `false` | registers and runs the jobs, serves the admin API (Node and Python: create the scheduler and call `start()`) |
+| `poll-interval` | `pollInterval` | `poll_interval` | `5s` (`PT5S`) | how often each replica looks for due jobs |
+| `default-lease` | `defaultLease` | `default_lease` | `5m` (`PT5M`) | a job's lease when it names none |
+| `leader-lease` | `leaderLease` | `leader_lease` | `10s` (`PT10S`) | a leader role's lease |
+| `history-days` | `historyDays` | `history_days` | `30` | how long runs are kept |
+| `instance-name` | `instanceName` | `instance_name` | the host name | this replica's name in leases and runs |
+| `jobs.<name>.enabled`, `.cron`, `.every`, `.zone` | `jobSettings` | `job_settings` | — | per-job overrides |
+| `schema.migrate` | — | — | `true` | apply the tables at start (Node `migrateScheduler`, Python `migrate_scheduler`) |
 
-Every key, with its environment variable: [configuration](/docs/reference/configuration#scheduled-jobs-egradx-scheduler).
+Every Java key, with its environment variable: [configuration](/docs/reference/configuration#scheduled-jobs-egradx-scheduler). Node and Python read no environment variables of their own: pass the options.
+
+## Differences between languages
+
+- **Declaring jobs.** Java uses `@EgradxJob` and `@EgradxLeader` on bean methods, or `EgradxJobDefinition` beans. Node lists option objects (`{ name, cron | every, … , work }`, or `defineJob`) and leaders `{ name, work }` in `createScheduler`. Python uses `define_job(name, work, cron=…)` or a dict, and `EgradxLeaderDefinition(name, work)`. Nothing is scanned in Node or Python.
+- **Settings** are Java keys; Node and Python take options in code and read no environment variables.
+- **Durations.** Java and the settings use ISO-8601 or Spring's `5s` form. Node takes ISO-8601 text or a number of milliseconds; Python takes ISO-8601 text, a `timedelta` or milliseconds.
+- **Stopping work.** Every language turns `isCancelled()` (Python `is_cancelled()`) true when the lease is lost or the app stops. Java also interrupts the thread when the lease is lost; Node aborts `ctx.signal`; Python sets `ctx.cancelled` (an `asyncio.Event`) and, at shutdown, cancels tasks still running after the 10 seconds. Their runs stay `RUNNING` and the next replica marks them `ABANDONED`, as in Java.
+- **Per-organization runs** get the pass's transaction in the context: Node `ctx.tx`, Python `ctx.connection`. Pass `orgScope` / `org_scope`; Java finds egradx-tenancy by itself.
+- **Python sync work** runs on the event loop: write `async def`. Python runs every job in an empty context, so a scheduler started inside a request never carries that request into its jobs.
+- **Run errors** name the type in each language's own form: Java the full class name, Node `error.name`, Python `TypeName: message`.
+- **Licence feature.** Java's admin API is the licence feature `egradx.scheduler` (added 2026-12-24); Node and Python declare none yet.
 
 ## Guarantees and limits
 
 - **One replica at a time** per job, in every language that shares the tables: the lease statements are the contract (`contracts/scheduler/README.md`).
-- **Stopping the app** doesn't interrupt a running job (an interrupt closes JDBC connections). `isCancelled()` turns true, the job gets 10 seconds, and the next replica to take the lease marks the run `ABANDONED`.
-- **Jobs run on virtual threads**, one per run.
-- **Not yet:** organization administrators seeing their own part of a per-organization run; metrics for runs; Node and Python.
+- **Stopping the app** doesn't interrupt a running job abruptly. `isCancelled()` turns true, the job gets 10 seconds, and the next replica to take the lease marks the run `ABANDONED`. (In Java an interrupt would close JDBC connections.)
+- **Java jobs run on virtual threads**, one per run; Node and Python jobs run on the event loop.
+- **Who triggered a run** is recorded as the caller's username, else the system label, else the user id, in every language.
+- **Not yet:** organization administrators seeing their own part of a per-organization run; metrics for runs.
 
 ## See also
 

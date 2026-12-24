@@ -1,11 +1,11 @@
 ---
 title: Protect an update with If-Match
-description: Java. Two people edit the same record; the second save is refused with 412 instead of silently overwriting the first, and a client without the header gets 428.
+description: Java, Node and Python. Two people edit the same record; the second save is refused with 412 instead of silently overwriting the first, and a client without the header gets 428.
 ---
 
 <Parity id="core.api-conventions" />
 
-Without a check, the last save wins and the first person's change is lost without anyone knowing. With [egradx-api](/docs/guides/public-api#etags-and-if-match), the client sends back the ETag it read and the server refuses a stale one. It is in the repository (added 2026-12-22) and arrives with the next republish; turn it on with `egradx.api.enabled: true`.
+Without a check, the last save wins and the first person's change is lost without anyone knowing. With [egradx-api](/docs/guides/public-api#etags-and-if-match), the client sends back the ETag it read and the server refuses a stale one. It is in the repository (Java added 2026-12-22, Node and Python 2026-12-24) and arrives with the next republish; in Java turn it on with `egradx.api.enabled: true`, in Node mount `createApi().middleware()`, in Python call `EgradxApi().install(app)` ([add it](/docs/guides/public-api#add-it)).
 
 ## 1. A version column
 
@@ -17,6 +17,9 @@ With JPA, `@Version long version` raises it on every update. With JdbcTemplate, 
 
 ## 2. Return the version, get the ETag
 
+<Languages>
+<Tab value="Java">
+
 ```java title="TicketController.java"
 public record TicketView(UUID id, String title, String status, long version) implements EgradxVersioned {}
 
@@ -26,9 +29,33 @@ TicketView get(@PathVariable UUID id) {
 }
 ```
 
+</Tab>
+<Tab value="Node">
+
+```ts title="tickets.ts"
+app.get('/tickets/:id', async (req, res) => {
+  res.json(versioned(await tickets.view(req.params.id)));   // versioned() from @babulvaibhav/egradx-api/express
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="tickets.py"
+@app.get("/tickets/{id}")
+async def get_ticket(id: str):
+    return versioned(await tickets.view(id))                 # versioned from egradx.api.fastapi
+```
+
+</Tab>
+</Languages>
+
 The answer carries `ETag: W/"3"`. A `GET` with `If-None-Match: W/"3"` answers `304` with no body while the ticket is unchanged.
 
 ## 3. Check it on the update
+
+<Languages>
+<Tab value="Java">
 
 ```java title="TicketController.java"
 @EgradxIfMatchRequired
@@ -42,6 +69,40 @@ TicketView update(@PathVariable UUID id, @RequestBody UpdateTicket body) {
   return tickets.view(id);
 }
 ```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="tickets.ts"
+app.put('/tickets/:id', ifMatchRequired(), jsonBody(), async (req, res) => {
+  const current = await tickets.find(req.params.id);
+  EgradxEtags.checkIfMatch(req, current.version);
+  const changed = await prisma.$executeRawUnsafe(
+    'UPDATE ticket SET title = $1, status = $2, version = version + 1 WHERE id = $3::uuid AND version = $4',
+    req.body.title, req.body.status, req.params.id, current.version);
+  if (changed === 0) throw EgradxApiException.preconditionFailed();   // changed meanwhile: 412
+  res.json(versioned(await tickets.view(req.params.id)));
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="tickets.py"
+@app.put("/tickets/{id}", dependencies=[Depends(if_match_required)])
+async def update_ticket(id: str, body: UpdateTicket, request: Request):
+    current = await tickets.find(id)
+    EgradxEtags.check_if_match(request, current.version)
+    changed = await execute("UPDATE ticket SET title = :title, status = :status, version = version + 1"
+                            " WHERE id = CAST(:id AS uuid) AND version = :version",
+                            title=body.title, status=body.status, id=id, version=current.version)
+    if changed == 0:
+        raise EgradxApiException.precondition_failed()      # changed meanwhile: 412
+    return versioned(await tickets.view(id))
+```
+
+</Tab>
+</Languages>
 
 | The client sends | The answer |
 |---|---|
@@ -58,4 +119,4 @@ Keep the ETag from the read and send it with the save. On `412`, reload the reco
 ## Rules
 
 - Every update of a record that people edit in a form checks `If-Match`.
-- `@EgradxIfMatchRequired` may sit on the whole controller: reads are never refused for it.
+- `@EgradxIfMatchRequired` may sit on the whole controller: reads are never refused for it. In Node and Python put `ifMatchRequired()` / `Depends(if_match_required)` on each write route.
