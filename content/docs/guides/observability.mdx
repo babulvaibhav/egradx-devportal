@@ -125,7 +125,7 @@ The same operations view for every service, as code (added 2026-12-23). `EgradxO
 | File | What it is |
 |---|---|
 | `contracts/observability/metrics.json` | The registry of names: every meter an EGRADX library records, with its type, tags and Prometheus series, plus the platform meters the dashboards read. A dashboard or rule may only read a series listed here |
-| `contracts/observability/grafana/egradx-<capability>.json` | Grafana dashboards (Grafana 10.4 or later): `service` (requests, 5xx, latency, JVM, database pool, every SLO's budget), `auth`, `audit`, `notification`, `events`, `files`, `licensing`, `realtime`, `platform` (Redis and rate limits). Each asks for a Prometheus data source and the services (`job` label) |
+| `contracts/observability/grafana/egradx-<capability>.json` | Grafana dashboards (Grafana 10.4 or later): `service` (requests, 5xx, latency, runtime for Java, Node.js and Python, database pool, every SLO's budget), `auth`, `audit`, `notification`, `events`, `files`, `licensing`, `realtime`, `platform` (Redis and rate limits). Each asks for a Prometheus data source and the services (`job` label) |
 | `contracts/observability/prometheus/egradx-slo-rules.yaml` | SLO recording rules and burn-rate alerts |
 | `contracts/observability/prometheus/egradx-alerts.yaml` | Alerts whatever the traffic: `EgradxServiceDown`, `EgradxDatabasePoolExhausted`, `EgradxAuditWriteFailed`, `EgradxAuditChainBroken`, `EgradxAuditChainStalled`, `EgradxAuditSiemFailing`, `EgradxNotificationDeadLetters`, `EgradxNotificationBacklogGrowing`, `EgradxLicenceExpiringSoon`, `EgradxLicenceExpiring`, `EgradxLicenceRefusals`, `EgradxOrganizationLicenceStale`, `EgradxRedisFailing`, `EgradxRealtimeOverflows` |
 
@@ -178,19 +178,55 @@ The alerts are the multi-window, multi-burn-rate ones from Google's SRE workbook
 
 **Latency needs buckets.** Micrometer publishes no histogram buckets unless asked. `egradx.observability.metrics.slo-buckets` (default `true`) gives egradx timers and `http.server.requests` the buckets every SDK uses (`EgradxSloBuckets.TIMER_BUCKETS`, 5 ms to 10 s), through the bean `egradxSloBuckets`, which you may replace. Buckets you set yourself (`management.metrics.distribution.slo.*`) win.
 
-**Node and Python services** (2026-12-24, in the repository; arrives with the next republish). Python's Prometheus exporter names timers as Micrometer does (`_seconds`, `_total`), so the same files work as they are. Node's exporter (`@opentelemetry/exporter-prometheus`) leaves out the `_seconds` unit, so a Node service scraped by Prometheus passes the views that put it back:
+**Node and Python services** (2026-12-24, in the repository; arrives with the next republish). Python's Prometheus exporter names timers as Micrometer does (`_seconds`, `_total`), so the same files work as they are. Node's exporter (`@opentelemetry/exporter-prometheus`) leaves out units (`_seconds`, `_bytes`), so a Node service scraped by Prometheus passes the views that put them back:
 
 ```ts title="metrics.ts"
 import { MeterProvider } from '@opentelemetry/sdk-metrics';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
-import { prometheusTimerViews } from '@babulvaibhav/egradx-observability';
+import { prometheusViews } from '@babulvaibhav/egradx-observability';
 
-const meterProvider = new MeterProvider({ readers: [new PrometheusExporter({ port: 9464 })], views: prometheusTimerViews() });
+const meterProvider = new MeterProvider({ readers: [new PrometheusExporter({ port: 9464 })], views: prometheusViews() });
 ```
 
-Without them a Node timer is `egradx_auth_login_bucket` and its panels and timer SLOs stay empty. They are opt-in because an OTLP pipeline through the OpenTelemetry Collector already adds the unit, and would add it twice. Node and Python timers always publish the buckets, so there is nothing like `slo-buckets` to set.
+Without them a Node timer is `egradx_auth_login_bucket` and its panels and timer SLOs stay empty. They are opt-in because an OTLP pipeline through the OpenTelemetry Collector already adds the unit, and would add it twice. `prometheusViews()` (2026-12-24) covers the egradx timers, `http.server.requests` and the runtime meters below; `prometheusTimerViews()` still gives the egradx timers only. Node and Python timers always publish the buckets, so there is nothing like `slo-buckets` to set.
 
-Some panels stay empty for Node and Python services whatever you do: the HTTP and JVM panels and the HTTP SLOs read Spring Boot's and Micrometer's `http_server_requests_seconds_*`, `jvm_*` and `hikaricp_*`, and the two `_max` panels read Micrometer's max series, which OpenTelemetry histograms don't have.
+**HTTP, runtime and database pool in Node and Python** (2026-12-24, in the repository; arrives with the next republish). The `service` dashboard and the HTTP SLOs now show Node and Python services too:
+
+- **HTTP:** Node's `requestContext()` (egradx-express) and Python's `install_egradx` (egradx-fastapi) record `http.server.requests` as Spring Boot does: seconds, the shared buckets, and Micrometer's tags `method`, `uri` (the route template, such as `/api/orders/{id}`, never the raw path; `NOT_FOUND`, `REDIRECTION` or `UNKNOWN` with no route), `status`, `outcome`, `exception` and `error` (the class of the failure the error handler answered, else `none`). So `http_server_requests_seconds_*` and the HTTP SLOs work unchanged. Turn it off with `requestContext({ httpMetrics: false })` or `install_egradx(app, http_metrics=False)`. Without egradx-express or egradx-fastapi, use egradx-observability's `httpServerMetrics()` (Express middleware) or `HttpServerMetricsMiddleware` (ASGI).
+- **Runtime:** Node and Python have no JVM, so they record OpenTelemetry's runtime meters instead of `jvm_*`. The panels read both: Node gives `v8js_memory_heap_used_bytes`, `v8js_memory_heap_limit_bytes`, `v8js_gc_duration_seconds_*`, `nodejs_eventloop_delay_p99_seconds`, `nodejs_eventloop_delay_max_seconds` and `nodejs_eventloop_utilization`. Python gives `process_thread_count` and `cpython_gc_collections_total`. Both give `process_cpu_utilization`, `process_memory_usage_bytes` and `process_uptime_seconds`. They start with `requestContext()` and `install_egradx` (`runtimeMetrics: false`, `runtime_metrics=False` to turn them off), or with `runtimeMetrics()` and `runtime_metrics()`.
+- **Database pool:** report your pool once at start-up. Its connections appear in the "Database connections" panel, and `EgradxDatabasePoolExhausted` fires when callers wait for one (`db_client_connection_count{db_client_connection_state}`, `db_client_connection_max`, `db_client_connection_pending_requests`, labelled `db_client_connection_pool_name`).
+
+<Languages>
+<Tab value="Java">
+
+Nothing to do: Spring Boot and HikariCP record `http.server.requests`, `jvm_*` and `hikaricp_*` as before, and those queries are unchanged.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="pool.ts"
+import pg from 'pg';
+import { poolMetrics } from '@babulvaibhav/egradx-observability';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 20 });
+poolMetrics(pool, { name: 'main' });   // the pool you give Prisma's adapter, or your own
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="db.py"
+from sqlalchemy.ext.asyncio import create_async_engine
+from egradx.observability import pool_metrics
+
+engine = create_async_engine(url, pool_size=10, max_overflow=10)
+pool_metrics(engine, name="main")   # an Engine, AsyncEngine or pool; NullPool reports nothing
+```
+
+</Tab>
+</Languages>
+
+The two `_max` panels ("Slowest endpoints" and the realtime delivery lag maximum) still stay empty for Node and Python: they read Micrometer's max series, which OpenTelemetry histograms don't have. Python's waiting count reads SQLAlchemy's queue, which has no public count; if a future SQLAlchemy changes it, the count is left out rather than shown wrong.
 
 **Adding a meter** to an EGRADX library means adding it to `EgradxMetricCatalog` in the same change; a test fails on any series a dashboard or rule reads that the registry does not list. See the recipe [import the default dashboards and SLO alerts](/docs/recipes/import-the-default-dashboards-and-slo-alerts).
 

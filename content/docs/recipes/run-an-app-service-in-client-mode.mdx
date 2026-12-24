@@ -112,7 +112,7 @@ SecurityFilterChain api(HttpSecurity http, EgradxClientModeSecurity clientMode) 
 ## 4. What callers and operators see
 
 - A session ended at the identity service is refused here within `cache-ttl` (60 seconds), as 401 `SESSION_EXPIRED`.
-- A role changed there applies here within the same time. Call `evictRole`, `evictUser` or `evictSession` on `EgradxClientAuthorities` (Node `clientMode.authorities`, Python `client_mode.authorities.evict_role` and so on) to apply it at once.
+- A role changed there applies here within the same time. Call `evictRole`, `evictUser` or `evictSession` on `EgradxClientAuthorities` (Node `clientMode.authorities`, Python `client_mode.authorities.evict_role` and so on) to apply it at once, or add egradx-redis on the identity service's Redis and key prefix: Java wires it on its own, Node calls `redis.relayClientAuthorities(clientMode)`, Python `redis.relay_client_authorities(client_mode)` ([app services](/docs/guides/app-services)).
 - While the identity service can't be reached, calls answer **503** with `Retry-After: 5` (Python: with `EgradxClientModeGate` added; without it, a 500). Put its health in your monitoring.
 - Service accounts get a token from the identity service (`/egradx/auth/oauth/token`, client credentials) and call with it. API keys (`egx_…`) are refused by app services.
 

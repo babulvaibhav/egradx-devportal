@@ -129,7 +129,8 @@ Repeated `#`s count as one. So `acme.order.*.v1` is `^acme\.order\.[a-z0-9-]+\.v
   instance stops the type for all of them; register the same subscriptions on every instance.
 - **Kafka:** the consumer keeps its group (and committed offsets). A topic new to the group is read from its earliest record
   (`auto.offset.reset=earliest`); topics created later that match a pattern are found at the next metadata refresh
-  (`metadata.max.age.ms`, 5 minutes by default).
+  (`metadata.max.age.ms` in Java, `topic.metadata.refresh.interval.ms` in librdkafka, `metadata_max_age_ms` in aiokafka:
+  30 seconds in every SDK, where the clients' own default is 5 minutes; the transport's extra client properties may change it).
 - **Restarts:** subscriptions last while the application runs; the application subscribes again at start-up, best before the
   transport starts consuming. A RabbitMQ binding left by a subscription the application no longer makes stays on the queue
   (AMQP cannot list bindings); the events it brings find no handler and are acknowledged.

@@ -35,6 +35,7 @@ Published with `PUBLISH`, as UTF-8 JSON. Every instance subscribes, its own mess
 | Channel | When | Every instance then |
 |---|---|---|
 | `<prefix>auth:role-authorities-changed` | a change to a role's authorities has committed | evicts that role from its role-authorities cache |
+| `<prefix>auth:caller-changed` | egradx-auth changed what a person may do (organization role or app role, membership removed, account deactivated or reactivated, password set by an administrator or the person, every session cut off), or one session ended (signed out, ended from the person's sessions, left by an organization switch, refresh token reused), and the change has committed | a service in client mode evicts what it keeps about that person (`userId`) or that session (`sessionId`); every instance hears its own messages too, which is harmless |
 | `<prefix>notification:published` | an in-app notification has been stored and its transaction committed | pushes it to the live streams open on that instance that should see it |
 | `<prefix>probe:nudge` | probe work or a cancel was put in a probe's outbox and committed (docs/probe/phase-4-design.md) | the instance named by `instanceId` sends that probe what its outbox holds; the others ignore it |
 | `<prefix>probe:live` | a live event about a probe held by this instance: heartbeat, connect, run, work, log line (docs/probe/phase-6-design.md) | every other instance pushes it to its own matching live streams (`GET /egradx/probe/live`); the publisher skips its own message by `instanceId` |
@@ -45,6 +46,11 @@ Published with `PUBLISH`, as UTF-8 JSON. Every instance subscribes, its own mess
 The messages are in [`messages.json`](messages.json):
 
 - **`role-authorities-changed`**: `{"roleId": "<uuid>"}`.
+- **`caller-changed`**: `{"userId"?: "<uuid>", "sessionId"?: "<uuid>", "organizationId"?: "<uuid>"}`. At least one of
+  `userId` and `sessionId`; a field that does not apply is left out. `userId`: something about the person changed;
+  `sessionId`: that session ended; `organizationId`: the organization concerned, when there is one (for information:
+  receivers evict by `userId` and `sessionId` only). A service in client mode also evicts on `role-authorities-changed`:
+  every answer that came from that role. To hear either, the service uses the identity service's Redis and prefix.
 - **`notification-published`**: `{"item": <inbox item>, "recipientUserId": "<uuid>" | null}`. The item is the
   inbox item exactly as the notification API returns it (`contracts/openapi/notification.yaml`, `EgradxInboxItem`).
   `recipientUserId` is set for a notification to one user only.

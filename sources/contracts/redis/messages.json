@@ -6,6 +6,20 @@
       "message": { "roleId": "0f8e9a3c-2b7d-4c1e-9a5f-3d2c1b0a9e8f" }
     }
   ],
+  "caller-changed": [
+    {
+      "name": "a person's role in an organization",
+      "message": { "userId": "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a", "organizationId": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d" }
+    },
+    {
+      "name": "every session of a person cut off",
+      "message": { "userId": "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a" }
+    },
+    {
+      "name": "one session ended",
+      "message": { "sessionId": "4b3a2918-0716-4f5e-8d4c-3b2a19087f6e", "organizationId": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d" }
+    }
+  ],
   "notification-published": [
     {
       "name": "to one user, unread, with metadata",

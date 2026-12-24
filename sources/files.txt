@@ -299,6 +299,7 @@ contracts/test-vectors/core-utils.json
 contracts/test-vectors/events-ordering.json
 contracts/test-vectors/events.json
 contracts/test-vectors/file-storage-request-order.json
+contracts/test-vectors/files-cipher.json
 contracts/test-vectors/i18n-locales.json
 contracts/test-vectors/i18n-messages.json
 contracts/test-vectors/import-tabular.json

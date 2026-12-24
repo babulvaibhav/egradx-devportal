@@ -647,7 +647,8 @@ For retention by policy (delete after a time, per organization) and legal holds 
 - **Who:** the permission `egradx.file.lock`, on every organization's Admin role. Locking is a records decision, not an uploader's. Audit `files.file.locked` and `files.file.legal_hold`.
 - **Retention only extends,** and `COMPLIANCE` never goes back to `GOVERNANCE`. Profile photos can't be locked.
 - **A locked file can't be deleted** while its retention hasn't passed or its legal hold is on: `DELETE /egradx/files/{id}` and the service's `delete` answer `FILE_LOCKED` (409, `details.retainUntil`, `details.legalHold`).
-- **On S3** the lock is also set on the object (retention and legal hold), so not even someone with the bucket's keys can remove it; the bucket must be created with Object Lock enabled. A bucket that refuses answers `FILE_LOCK_UNSUPPORTED` (409) and nothing is recorded. `storageEnforced: true`.
+- **On S3** the lock is also set on the object (retention and legal hold), so not even someone with the bucket's keys can remove it; the bucket must be created with Object Lock enabled. A bucket without Object Lock answers `FILE_LOCK_UNSUPPORTED` (409) and nothing is recorded. `storageEnforced: true`.
+- **What S3 keeps:** Object Lock protects a version of the object, not its name. Once the lock has passed, deleting the file leaves a delete marker and the old version in the bucket (so does promoting a staged file, under `staging/`); add a lifecycle rule that expires noncurrent versions and removes expired delete markers, or the versions stay and are billed. In `GOVERNANCE` mode someone granted `s3:BypassGovernanceRetention` can still remove a version that has no legal hold; `COMPLIANCE` can't be bypassed by anyone until its date, so try your set-up with `GOVERNANCE` and short dates first. These rules are checked against a real S3-compatible store in Java, Node and Python.
 - **On local disk or a store of your own** only the library enforces it: the row is checked on every delete, but anyone with disk access can still remove the bytes. `storageEnforced: false` says so. Set `egradx.files.object-lock.require-storage: true` (Node `objectLock: { requireStorage: true }`, Python `object_lock_require_storage=True`) to refuse such locks with `FILE_LOCK_UNSUPPORTED` instead.
 
 Expose locking on your own records' endpoints, behind `egradx.file.lock`; there is no lock endpoint of the SDK's.
@@ -787,7 +788,7 @@ The upload's audit record is written in the row's transaction. Uploads and downl
 - **Encrypted uploads in Python** are spooled (in memory up to 8 MB, then a temporary file) before they are stored, because Python stores need a re-readable file; the plain bytes are still hashed as they pass. Node streams straight through, as Java.
 - **The clean-up as a scheduler job** is registered by Java itself; in Node and Python the application registers it (above).
 - **Without egradx-auth** is a Maven exclusion in Java and an omitted `auth` in Node and Python. Python's `files_authority_contributor` is built on first use, so importing file storage doesn't import egradx-auth.
-- **S3 Object Lock and moves** run the same calls in every language (Node `CopyObject`, `PutObjectRetention`, `PutObjectLegalHold`; Python `copy_object`, `put_object_retention`, `put_object_legal_hold`).
+- **S3 Object Lock and moves** run the same calls in every language (Node `CopyObject`, `PutObjectRetention`, `PutObjectLegalHold`; Python `copy_object`, `put_object_retention`, `put_object_legal_hold`), and the same tests prove them on a real S3-compatible store in all three.
 
 ## In OIM
 

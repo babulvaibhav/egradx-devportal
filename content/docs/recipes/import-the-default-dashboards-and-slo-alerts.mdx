@@ -76,10 +76,10 @@ providers:
       path: /var/lib/grafana/dashboards/egradx
 ```
 
-Start with **EGRADX service**: requests, errors, latency, JVM, the database pool and every SLO's remaining budget, for the services chosen in its `job` variable.
+Start with **EGRADX service**: requests, errors, latency, the runtime (JVM, Node.js or Python), the database pool and every SLO's remaining budget, for the services chosen in its `job` variable.
 
 ## Rules
 
 - Don't edit the imported files: take new ones after an SDK upgrade, and add panels of your own on dashboards of your own.
-- Node services scraped by Prometheus: pass `views: prometheusTimerViews()` (from `@babulvaibhav/egradx-observability`) to their `MeterProvider`, or their timer panels and timer SLOs stay empty. Python services need nothing. For both, the HTTP, JVM and `_max` panels stay empty: they read Spring Boot's and Micrometer's meters.
+- Node services scraped by Prometheus: pass `views: prometheusViews()` (from `@babulvaibhav/egradx-observability`) to their `MeterProvider`, or their timer, HTTP and runtime panels and the SLOs stay empty. Python services need nothing. Node and Python services record HTTP and runtime meters through egradx-express's `requestContext()` and egradx-fastapi's `install_egradx`; report the database pool with `poolMetrics(pool)` or `pool_metrics(engine)` ([HTTP, runtime and database pool](/docs/guides/observability#dashboards-and-slos)). The two `_max` panels stay empty for them: they read Micrometer's max series.
 - Read each alert's `description` annotation in the rule files before routing it.

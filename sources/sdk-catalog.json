@@ -214,7 +214,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "included",
-      "docs": "/docs/guides/app-services"
+      "docs": "/docs/guides/java-only"
     },
     {
       "language": "java",
@@ -1453,7 +1453,7 @@
       ],
       "optionalDependsOn": [],
       "role": "included",
-      "docs": "/docs/guides/app-services"
+      "docs": "/docs/guides/java-only"
     },
     {
       "language": "node",
@@ -3023,6 +3023,13 @@
     "EGRADX_SIGNUP_MODE",
     "EGRADX_TAR_IMAGE",
     "EGRADX_TEST_KAFKA_BOOTSTRAP",
+    "EGRADX_TEST_KAFKA_SECURED",
+    "EGRADX_TEST_KAFKA_SECURED_CA",
+    "EGRADX_TEST_KAFKA_SECURED_CLIENT",
+    "EGRADX_TEST_KAFKA_SECURED_HOST",
+    "EGRADX_TEST_KAFKA_SECURED_KEYSTORE",
+    "EGRADX_TEST_KAFKA_SECURED_PASSWORD",
+    "EGRADX_TEST_KAFKA_SECURED_TRUSTSTORE",
     "EGRADX_TEST_PG",
     "EGRADX_TEST_PG_DATABASE",
     "EGRADX_TEST_PG_HOST",

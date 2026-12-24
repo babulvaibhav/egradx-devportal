@@ -1,0 +1,236 @@
+{
+  "description" : "egradx-file-storage's at-rest file encryption (com.egradx.files.crypto.EgradxFileCipher, docs/files/design.md \"Encryption\"), byte for byte. AES-256-GCM over 64 KiB plaintext segments; segment i is stored as its ciphertext then its 16-byte tag at offset i * (65536 + 16); its 12-byte nonce is the file's 7-byte prefix, i as 4 bytes big-endian, then 0x01 for the file's last segment or 0x00. key (32 bytes) and prefix (7 bytes) are base64; in production both are random per file (the key is then sealed with the organisation's data key by egradx-secrets, pinned by secrets.json), here they are fixed. A pattern plaintext's byte j is ((start + j) * 31 + seed) mod 256. encrypt: encrypt the plaintext as segments numbered from firstSegment (endsFile: its last segment is marked last); the result has storedSize bytes and SHA-256 storedSha256 (storedBase64 too when small), and segmentTags are the tags of its segments in order; decrypting it from firstSegment through lastSegment of a file of fileSize bytes gives the plaintext back. joins: the stored bytes of parts, concatenated, equal the stored bytes of whole. refuse: take the stored bytes of case `of`, replace its key or prefix when given, apply swapSegments (exchange two whole segments), flip (XOR 0x01 at each offset) and truncate (keep that many bytes) in that order, then decrypting from firstSegment through lastSegment of a file of fileSize bytes must fail, with a message containing error (\"altered\": the stored file is damaged or was altered; \"cut short\"). Written by the Java SDK's EgradxFileCipherContractTest with -Degradx.contracts.write=true on 2026-12-24 (it fills storedSize, storedSha256, storedBase64 and segmentTags); every SDK must produce and refuse the same.",
+  "segmentBytes" : 65536,
+  "tagBytes" : 16,
+  "encrypt" : [ {
+    "name" : "empty",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "plaintextBase64" : "",
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "endsFile" : true,
+    "fileSize" : 0,
+    "storedSize" : 16,
+    "storedSha256" : "04f21eaea427f5755463e71c656263a595a83e45ddd9911fb946dfa849065065",
+    "storedBase64" : "Pk8Xt39BYdbVALXWUC3UpQ==",
+    "segmentTags" : [ "Pk8Xt39BYdbVALXWUC3UpQ==" ]
+  }, {
+    "name" : "small-text",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "plaintextBase64" : "SW52b2ljZSBJTlYtMjAyNi0wMDQyLCB0w6RzdCDwn5SRCg==",
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "endsFile" : true,
+    "fileSize" : 34,
+    "storedSize" : 50,
+    "storedSha256" : "5cde383d05adad62a02ef7f4cf499fa16282a98ba97e51c20aa3911c453d55af",
+    "storedBase64" : "5wGycsV12S53l2CCHlomRCdGtUK9Pout5WscIrN+jSsu56gyCkOBVd9TfztCiEI8Ovw=",
+    "segmentTags" : [ "qDIKQ4FV31N/O0KIQjw6/A==" ]
+  }, {
+    "name" : "small-binary-other-key",
+    "key" : "0FXZ8Z76V9zbdYiECdxECTVIzE9meE7+b440CJOzylU=",
+    "prefix" : "cAjiiN68zg==",
+    "pattern" : {
+      "start" : 0,
+      "length" : 1000,
+      "seed" : 3
+    },
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "endsFile" : true,
+    "fileSize" : 1000,
+    "storedSize" : 1016,
+    "storedSha256" : "63ad0ba42572b32693a7d4c097523e8751a0cd74c3af676b0db7f6166a21685a",
+    "storedBase64" : "4mQYJGKmWqy2GRLONLTPMgwKsCfZ3RlY2jD2HDcYixx4QI9bQuch62zA3SH9I44a0EjjwWCbU1sfaVgcadmM67oJMjGEshTz/dAMSq6rX9AH8sn963UKrY12EDhoL3XI/JyHRIjb+KXLa5tXaN8yHn/UUZrhXFLp+fdHA4qTkNUHqHW8KqtTHfMbqB1MCYDRUgD1meEPlINuhu+3HsLX8Ki3zfeWqy5oJ8p87MXoSbYm34qLhri9Eve3NeBvtSOQUHzHFWceN9IVz+mX63q5jJrsgWrkehdyHVXaZtftXGZgZmJVSNYHLdjniArzBGyKpSRpeNQ2RIc8LrjMlFwOlYniEBUn9s29zZGYiHN5Bq4oia3+1E2F/vvy/e2zCpOLP/EdY4P/DPzsuVBVXkGxyubvZWHo6q8p1eCA89qYta05fPunzKNnfgCbKiI5n5jg2hL0AmEv/rs1VUt858r+aFSzFbOzbV0Oq1JvITE2HFnVC2n7zhgM5Y5kpoB795jolArF/7MRNm55x3p6eTtV7y74qr5GFll+28ugkIqwuCPonZlVkyoGW6Muc2prooUXU05U3mR2WsZYFffLdFPkQZF/7671lL99Zfs+SX1NqeRdsYT48JPHDRw3+tcvogKn1LpayaQraFVWoJAakZpbOpk4DMDkV8wiLTy3EeGtJxVowCUSYPbhzdy3AB8neh7Nm2o3J+WC4lIQua+2hqDAZrX3SodHvAfGvwlYr8AdgdqhsqcT1CAVXQmw3lq5pVkUGksPnDnsp4OYGtWVx2iKQtr5cuCaSGfg7LhogBV5Op4EkLT/+ctDpX/VjS0Cncyhny8tEvrw2myNQZsU4HRxWC87MmGSMVi/G/d1CQjkm5ztQcL6HK7rXZI364pFq4/4IDdayPBWZ8fPTNBOxLROJGB4BOnd8W5hGOPLA359UZyCHr8h+9Q/vRMkeYDzPre7UpGWpNjpSrQe7Ds4BLVxJ27XGjmLyV0AY7Vd2r34Pklp8uiW5YzFFvg1D2UNWGtpFeEoesHmANYnGT/Mp+QFC/pFL3Bfcwzu5TRFzBdQfnXCNrtmbgCRagUmU8EEEc7eA+1mBffAyIKZDFyPYC4IkGdLnmfyBiBh5/enzpJbTuXJ3Usj36E0zBK2LwEvDDuVOo8dff6NxZaVM1xtUvRD6HfARPjUAkrJpoOHKtV+3B2T1oXGz1UudIy/gWtHE8eFvs3PB/H49taqeozRB686hBq8BUBtfswtC6HQEMrg4sk14gdCpTFhZ38oHA1ND4+Rp39WkFIug61Wc2yf1RjlEP1wY0iW0ICWnw+cv1DdvzaQxGwu43l5VhHdNcAqPaUKR8Glsq461Ws=",
+    "segmentTags" : [ "Ed01wCo9pQpHwaWyrjrVaw==" ]
+  }, {
+    "name" : "exactly-one-segment",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "pattern" : {
+      "start" : 0,
+      "length" : 65536,
+      "seed" : 5
+    },
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "endsFile" : true,
+    "fileSize" : 65536,
+    "storedSize" : 65552,
+    "storedSha256" : "f86cfdbe250f78decb207f6651733d1b1228650db4a3f7626c7b4b95470123e8",
+    "segmentTags" : [ "jHQXpWGwusaRtSAgV6svRQ==" ]
+  }, {
+    "name" : "one-segment-and-one-byte-other-key",
+    "key" : "0FXZ8Z76V9zbdYiECdxECTVIzE9meE7+b440CJOzylU=",
+    "prefix" : "cAjiiN68zg==",
+    "pattern" : {
+      "start" : 0,
+      "length" : 65537,
+      "seed" : 7
+    },
+    "firstSegment" : 0,
+    "lastSegment" : 1,
+    "endsFile" : true,
+    "fileSize" : 65537,
+    "storedSize" : 65569,
+    "storedSha256" : "6b621b054f228d9914cf0f4be07b8958c9a4163a29aa5b31ca0f8f05d7b0e65e",
+    "segmentTags" : [ "asO3FaeCmFWLStTiHsgGEQ==", "V3n01pGh3V46ev7yhWtGlw==" ]
+  }, {
+    "name" : "three-segments-and-17",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "pattern" : {
+      "start" : 0,
+      "length" : 196625,
+      "seed" : 11
+    },
+    "firstSegment" : 0,
+    "lastSegment" : 3,
+    "endsFile" : true,
+    "fileSize" : 196625,
+    "storedSize" : 196689,
+    "storedSha256" : "aacbf280e81e2cea2be817b3d56d3c6db096bd61f41c5d01cf93d5a64c1dcac2",
+    "segmentTags" : [ "o2XQzy4CjJ0zOy3Lwca8PA==", "euF/JyinRj1IY4Sta8tf9w==", "c4wShN4pzRY0qMnIFTBWJw==", "fGL1HEZNsDQA9h6DtjwGrw==" ]
+  }, {
+    "name" : "part-1-of-three-segments-and-17",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "pattern" : {
+      "start" : 0,
+      "length" : 131072,
+      "seed" : 11
+    },
+    "firstSegment" : 0,
+    "lastSegment" : 1,
+    "endsFile" : false,
+    "fileSize" : 196625,
+    "storedSize" : 131104,
+    "storedSha256" : "d7c446b4d6c1965848282f15df4f4c52bcaec2b1ea9455a78cbce0a23065da1a",
+    "segmentTags" : [ "o2XQzy4CjJ0zOy3Lwca8PA==", "euF/JyinRj1IY4Sta8tf9w==" ]
+  }, {
+    "name" : "part-2-of-three-segments-and-17",
+    "key" : "LWuIqwEaRmLcD01XwnE3GHR0V1xDGSYHfg/QSbKWlZk=",
+    "prefix" : "LSWrGXcC7g==",
+    "pattern" : {
+      "start" : 131072,
+      "length" : 65553,
+      "seed" : 11
+    },
+    "firstSegment" : 2,
+    "lastSegment" : 3,
+    "endsFile" : true,
+    "fileSize" : 196625,
+    "storedSize" : 65585,
+    "storedSha256" : "2d0adb3806db230fdb0ef0225adecf5619f32976b03d91153b1bb1eb3ac61d20",
+    "segmentTags" : [ "c4wShN4pzRY0qMnIFTBWJw==", "fGL1HEZNsDQA9h6DtjwGrw==" ]
+  } ],
+  "joins" : [ {
+    "parts" : [ "part-1-of-three-segments-and-17", "part-2-of-three-segments-and-17" ],
+    "whole" : "three-segments-and-17"
+  } ],
+  "refuse" : [ {
+    "name" : "wrong-key",
+    "of" : "small-text",
+    "key" : "s0ECr75c4J3m3B6m/iiR9iBDeLRyR/y2UwXt6E1Z1A4=",
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "altered"
+  }, {
+    "name" : "wrong-prefix",
+    "of" : "small-text",
+    "prefix" : "MRkbR4PJow==",
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "altered"
+  }, {
+    "name" : "ciphertext-byte-flipped",
+    "of" : "small-text",
+    "flip" : [ 5 ],
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "altered"
+  }, {
+    "name" : "tag-byte-flipped",
+    "of" : "small-text",
+    "flip" : [ 49 ],
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "altered"
+  }, {
+    "name" : "one-byte-short",
+    "of" : "small-text",
+    "truncate" : 49,
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "altered"
+  }, {
+    "name" : "shorter-than-a-tag",
+    "of" : "small-text",
+    "truncate" : 10,
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 34,
+    "error" : "cut short"
+  }, {
+    "name" : "empty-file-without-its-tag",
+    "of" : "empty",
+    "truncate" : 0,
+    "firstSegment" : 0,
+    "lastSegment" : 0,
+    "fileSize" : 0,
+    "error" : "cut short"
+  }, {
+    "name" : "byte-flipped-in-second-segment",
+    "of" : "three-segments-and-17",
+    "flip" : [ 65652 ],
+    "firstSegment" : 0,
+    "lastSegment" : 3,
+    "fileSize" : 196625,
+    "error" : "altered"
+  }, {
+    "name" : "segments-swapped",
+    "of" : "three-segments-and-17",
+    "swapSegments" : [ 0, 1 ],
+    "firstSegment" : 0,
+    "lastSegment" : 3,
+    "fileSize" : 196625,
+    "error" : "altered"
+  }, {
+    "name" : "last-segment-dropped-and-size-shortened",
+    "of" : "three-segments-and-17",
+    "truncate" : 196656,
+    "firstSegment" : 0,
+    "lastSegment" : 2,
+    "fileSize" : 196608,
+    "error" : "altered"
+  }, {
+    "name" : "cut-at-a-segment-boundary",
+    "of" : "three-segments-and-17",
+    "truncate" : 196656,
+    "firstSegment" : 0,
+    "lastSegment" : 3,
+    "fileSize" : 196625,
+    "error" : "cut short"
+  }, {
+    "name" : "part-not-marked-last-read-as-a-whole-file",
+    "of" : "part-1-of-three-segments-and-17",
+    "firstSegment" : 0,
+    "lastSegment" : 1,
+    "fileSize" : 131072,
+    "error" : "altered"
+  }, {
+    "name" : "segment-read-under-another-number",
+    "of" : "small-text",
+    "firstSegment" : 1,
+    "lastSegment" : 1,
+    "fileSize" : 65570,
+    "error" : "altered"
+  } ]
+}
