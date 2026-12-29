@@ -2726,6 +2726,19 @@
     },
     {
       "language": "probe",
+      "name": "egradx-pack-http-api",
+      "dir": "probes/packs/egradx-pack-http-api",
+      "coordinate": "com.egradx:egradx-pack-http-api",
+      "packaging": "jar",
+      "description": "The HTTPS API pack, egradx.http-api (provides http-api): a vetted, read-only HTTPS client for scripts that read devices' and platforms' management APIs (load balancers, API gateways, hypervisors, Kubernetes, storage arrays, application server managers). GET and HEAD only, POST only to login and query paths on an allow-list; certificates checked against Java's CAs, a CA bundle or a pinned SHA-256 fingerprint; timeouts, size caps, same-origin redirects; basic, bearer, API key, OAuth2 client credentials and vendor session logins (F5, NetScaler, vCenter, Proxmox, generic); JSON and XML parsing; only the hosts its settings allow. A Maven dependency builds it into a specialised probe; target/egradx.http-api-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/https-apis"
+    },
+    {
+      "language": "probe",
       "name": "egradx-probe-helpers",
       "dir": "probes/egradx-probe-helpers",
       "coordinate": "com.egradx:egradx-probe-helpers",

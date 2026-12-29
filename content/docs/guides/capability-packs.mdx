@@ -56,10 +56,13 @@ Each is a module under `probes/packs` in the SDK's repository, built and signed 
 | `egradx.lorawan` | LoRaWAN | `egradx-pack-lorawan` | `lorawan` | Connects to your LoRaWAN network server's MQTT broker, or opens the HTTP port you set for it; keeps device profiles' codecs in its data folder | at once | — |
 | `egradx.video-edge` | Video edge | `egradx-pack-video-edge` | `video-edge` | Calls the ONVIF cameras on the networks you allow; opens the event port you set; keeps snapshots and clips in its data folder until they are sent | at once | — |
 | `egradx.fallback-alerting` | Fallback alerting | `egradx-pack-fallback-alerting` | `fallback-alerting` | Sends email, SMS and a siren signal through the channels you set while the probe can't reach the app; keeps what it sent in its data folder | at once | — |
+| `egradx.http-api` | HTTPS APIs | `egradx-pack-http-api` | `http-api` | Calls the management APIs of the hosts you allow over HTTPS: GET and HEAD, and POST only to sign in and to read-only query paths | at once | 0.1 MB |
 
 The last three (2026-12-22) are bound into scripts as objects rather than classes: `discovery`, `netflowSyslog` and `firewall`, which apply the pack's settings and safety limits on every call. Each is safe until an administrator sets it up: discovery reaches only **Allowed network ranges** (none by default), the listeners open only the ports set (none by default), and the firewall reader only sends GETs. Their results are JSON documents pinned by schemas in `contracts/probe/` (`discovery-assets`, `netflow-syslog`, `firewall-rules`). Credentials go in the work's secrets. See [discover your network](/docs/guides/network-discovery), [receive syslog and NetFlow](/docs/guides/syslog-and-netflow) and [track firewall rules](/docs/guides/firewall-rules). Sizes are given once a release builds them.
 
 The P3 packs (2026-12-23) are bound the same way: `bacnet`, `modbus`, `lorawan`, `videoEdge` and `fallbackAlerting`. Each is off until an administrator sets it up (**Allowed networks** for BACnet, Modbus and video edge, a network server for LoRaWAN, a channel and rules for fallback alerting), and writes and downlinks have their own switch, off by default. BACnet and Modbus write only through a guarded command path answered as `egradx-control-command/1`, with a watchdog that hands the plant back when the app is lost. Results are pinned in `contracts/probe/` (`bacnet`, `modbus-points`, `control-command`, `lorawan-uplinks`, `video-edge`, `fallback-alerting`). See [BACnet](/docs/guides/bacnet), [Modbus](/docs/guides/modbus), [LoRaWAN](/docs/guides/lorawan), [video at the edge](/docs/guides/video-edge) and [fallback alerting](/docs/guides/fallback-alerting).
+
+**For OmniTrace's collector replacement** (2026-12-29): the **HTTPS APIs** pack (`egradx.http-api`) binds `httpApi`, a read-only HTTPS client for management APIs (load balancers, API gateways, hypervisors, Kubernetes, storage arrays, application server managers) that calls only its **Allowed targets** (none by default), sends GET and HEAD, and POST only to the vendor logins and read-only query paths on its allow-list, checks or pins certificates, and signs vendor sessions out when the run ends; see [read management APIs over HTTPS](/docs/guides/https-apis). The discovery pack gained `discovery.fingerprint`, which asks each open port what it is (SSH, SMB, RDP, SQL Server, TLS, HTTP) without signing in; see [fingerprints](/docs/guides/network-discovery#fingerprints).
 
 ### Capability names
 
@@ -75,6 +78,7 @@ What a script needs and a pack provides are names from `contracts/probe/capabili
 | `modbus` | read Modbus devices | `egradx.modbus` |
 | `modbus.write` | write to Modbus devices | `egradx.modbus` |
 | `lorawan`, `video-edge`, `fallback-alerting` | as their packs | their packs |
+| `http-api` | call device and platform APIs over HTTPS (read-only) | `egradx.http-api`; not yet in `capabilities.json` (2026-12-29), so screens show the name as it is |
 
 **Writing is a capability of its own** (2026-12-24, all three hubs): `bacnet` and `modbus` mean reading, and a `write-command` script needs `bacnet.write` or `modbus.write` as well. A script or an app that declares only `bacnet` or `modbus` is not taken to need, or be allowed, writes, so a [work check](/docs/guides/probe-work#checking-work-before-it-is-sent) can refuse writes by name. Probes with packs built before then report only `bacnet` and `modbus`: work that needs `.write` waits for them until their packs are updated. The probe itself does not yet stop a script that declared only `bacnet` from calling the pack's write helpers; the hub's capability check and your work checks guard what is sent.
 
@@ -96,6 +100,7 @@ Ping and the TCP check stay in the base probe: `com.egradx.probe.helpers.net.ImU
 | Network discovery | `discover-range` | a range in Allowed network ranges, ports, SNMP community | Sweeps the range: ping, TCP ports, DNS names, SNMP details |
 | NetFlow and syslog | `listener-status` | nothing | Shows the listeners and their counters, taking nothing |
 | Firewall rules | `read-fortigate` | host, port, VDOM, API token | Reads a FortiGate's rules and what changed since the last read |
+| HTTPS APIs | `read-json` | API address (in Allowed targets), path, sign-in, user, password or token, certificate fingerprint | Reads one JSON document with GET |
 
 Every one of the first seven passes on Windows and on Linux (desktop automation on Windows only), run by the light probe's own command line
 against an SSH server, an SNMP agent and a WinRM endpoint the test starts (`PacksTryItIT`, and
@@ -411,6 +416,60 @@ Each probe's install state comes from its own reports (`GET …/clusters/{cluste
 again only when you choose **Retry** (`POST /egradx/probe/probes/{probeId}/packs/{packId}/retry`); **Restart now** is
 `POST /egradx/probe/probes/{probeId}/restart`.
 
+### Changing some settings
+
+To change one setting (the ranges a discovery pack may scan, say) and keep the rest, merge it in rather than
+assigning again: the version, the pin, every setting you don't name and the sealed secret settings stay as they are
+(the secrets are opened only when you name a secret one). A probe without its own assignment gets one, copied from its
+cluster's. Each name must be a setting of the pack's manifest and each value of its type, within its `enum`, bounds and
+`pattern`; a null value, or naming it in the removals, removes it. Audited as `probe.pack.settings_changed` with the
+names only, never the values; the probes get the new plan at once.
+
+<Languages>
+<Tab value="Java">
+
+```java
+probePacks.updateSettings(caller, EgradxProbePacks.Target.probe(probeId), "egradx.discovery",
+    Map.of("allowedRanges", "10.1.0.0/24"), Set.of("excludedRanges"));
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await probes.packs!.updateSettings(caller, { probeId }, 'egradx.discovery', { allowedRanges: '10.1.0.0/24' }, ['excludedRanges']);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+await probes.packs.update_settings(caller, Target.probe(probe_id), "egradx.discovery",
+                                   {"allowedRanges": "10.1.0.0/24"}, ["excludedRanges"])
+```
+
+</Tab>
+</Languages>
+
+### Settings in effect on a probe
+
+A probe reports, for each pack it has loaded, the settings the pack actually runs with: the manifest's defaults, the
+app's settings, then any the probe's owner set on the machine (`<packId>.<setting>`), which win. Each install in
+`GET …/probes/{probeId}/packs` (and the cluster's) carries them as `effectiveSettings`: `name`, `value` (as text),
+`secret`, `set` and `source` (`default`, `app` or `owner`). A secret setting's value is never sent, only whether it is
+set, and `source: owner` tells you the owner overrides the app's value here. `effectiveSettings` is null for a probe
+that predates it (update the probe) or a pack it hasn't loaded yet.
+
+### Assignment events
+
+Every change to an assignment (assigned or replaced, settings changed, removed, also from a probe window) is published
+as `egradx.probe.pack.assignment.changed.v1` through [events](/docs/guides/events), in the transaction that saves it,
+so you only hear of committed changes. `data` holds `change` (`assigned`, `settings_changed`, `unassigned`), the
+cluster or probe, the pack, version, pin, origin, the settings that are not secret, the names of the secret ones
+(never their values), the names a settings change named, who and when; the subject is `<clusterId or probeId>/<packId>`.
+On by default: `egradx.probe.packs.events` (Java), `packs.events` (Node and Python); nothing is published when the app
+has no event publisher. See the [events reference](/docs/reference/events).
+
 ### Routing work by needs
 
 A script declares what it needs, and the hub sends its work only to probes that have every one:
@@ -635,6 +694,7 @@ restart pack and turn each local switch on and off.
 | **7e** | SSH, Windows remote, SNMP, browsers, desktop, extension servers and Python become packs (`probes/packs`, signed by `egradx-pack-maven-plugin`); the light probe and its installers; a full probe upgraded to it gets its packs (`Hello.migrated_from`, `V10__probe_migrated_from.sql`); the EGRADX key in one place | **Built** (2026-11-26; every pack's Try it on Windows and Linux; conformance on all three OIM backends with packs instead of built-ins) |
 | **7f** | An example pack for IT service management (`oim.itsm`, `egradx-pack-itsm`): inventory, discovery and checks, signed with OIM's own app key and trusted through OIM's keys file; its results as a table on the run's page | **Built** (2026-11-26; Try it on Windows and Linux; conformance on all three OIM backends; OIM's browser tests) |
 | **P2** | Discovery (`egradx.discovery`), NetFlow and syslog (`egradx.netflow-syslog`) and firewall rules (`egradx.firewall`, FortiGate), with result schemas in `contracts/probe/` | **Built** (2026-12-22; tested against a fake FortiOS API, an SSH server, an SNMP agent and loopback sockets; not yet against real devices). Their capability names are not yet in `contracts/probe/capabilities.json` |
+| **OmniTrace gaps** | HTTPS APIs (`egradx.http-api`) and fingerprints in discovery (`discovery.fingerprint`), with the discovery schema extended compatibly | **Built** (2026-12-29; tested against fake APIs and stub SSH, SMB, RDP, SQL Server, TLS and HTTP services; not yet against real devices). `http-api` is not yet in `contracts/probe/capabilities.json` |
 | **P3** | BACnet (`egradx.bacnet`), Modbus (`egradx.modbus`), LoRaWAN (`egradx.lorawan`, ChirpStack v4), video edge (`egradx.video-edge`, ONVIF) and fallback alerting (`egradx.fallback-alerting`), with result schemas in `contracts/probe/` | **Built** (2026-12-23; tested against simulators, a local broker, simulated cameras, a local mail server and an HTTP gateway; not yet against real devices). Their capability names are not yet in `contracts/probe/capabilities.json` |
 
 To make your own pack today, see [write and sign your own pack](/docs/recipes/write-and-sign-your-own-pack).

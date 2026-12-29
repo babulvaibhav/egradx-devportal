@@ -399,6 +399,36 @@ reconnect clears it. `contracts/test-vectors/probe-restart-overdue.json` pins th
 come back after restarting. Check the service on that machine (EgradxProbe on Windows, egradx-probe on Linux), or start
 it from its tray."
 
+**Changing some of a pack's settings.** `EgradxProbePacks.updateSettings(caller, target, packId, changes, remove)`
+(Node `updateSettings`, Python `update_settings`) merges `changes` into the target's own assignment: a null value
+removes a setting, as naming it in `remove` does; the version, the pin and every setting not named stay as stored, and
+the sealed secret settings are opened (and sealed again) only when a secret one is named and changes. A probe without
+its own assignment gets one made from its cluster's (version, pin and settings, the sealed secrets carried over byte for
+byte), origin `admin`. Each name must be a setting of the manifest's form (of the assigned version, else the latest)
+and each value of its type (`integer` a whole number, a boolean never a number), within its `enum`, `minimum`,
+`maximum` and `pattern`; nothing to change, an unknown name, a wrong value or an excluded pack is a validation error
+(400). It is audited as `probe.pack.settings_changed` with the setting names only (`details.settings`, sorted, and
+`createdForProbe`), never values, and the probes' plans are refreshed. `assign` (a whole assignment) is unchanged.
+`contracts/test-vectors/probe-pack-settings.json` ("merge") pins the merge.
+
+**Pack settings in effect.** For each pack it has loaded, a probe reports `InstalledPack.settings` with
+`settings_reported` true: one `PackSetting` per setting the manifest declares, in its order, with the value as the pack
+reads it (the manifest's default, the app's settings and secrets, then the probe owner's `<packId>.<name>` on top),
+`source` `default`, `app` or `owner` (the owner set it on the probe, overriding the app's) and `set`; a secret setting's
+value is never sent, only `set`. Settings the manifest doesn't declare are not reported. The hub keeps the last report
+per pack (`egradx_probe_pack_install.effective_settings`, `V12__probe_pack_settings.sql`), dropping any secret value,
+and shows it as the install view's `effectiveSettings` (REST `PackInstall.effectiveSettings`); null when the probe
+doesn't report settings (it predates them, or hasn't loaded the pack). Vectors: "effective" (the probe) and "hubView"
+(the hub).
+
+**Pack assignment events.** Every change to an assignment (assigned or replaced, settings changed, removed, including a
+probe window's add and remove) is published as `egradx.probe.pack.assignment.changed.v1`
+(`contracts/events/schemas/`) through egradx-platform-events, in the transaction that saves the change, so it is sent
+only once committed; subject and ordering key `<clusterId or probeId>/<packId>`. The data is the assignment as it is now
+(its settings that are not secret, the names of the secret ones it holds, the names a settings change named, who and
+when); never a secret value. On by default (`egradx.probe.packs.events`; Node and Python `packs.events`); nothing is
+published when the application has no event publisher.
+
 ## Pack signing and trust
 
 - **Keys** are Ed25519, kept as their raw 32 bytes. A **key id** is base64url (no padding) of SHA-256 of the public key.
@@ -456,9 +486,15 @@ The P2 packs (probes/packs; decisions in docs/probe/packs-p2-decisions.md) give 
 pinned here:
 
 - **`discovery-assets.schema.json`**, `egradx-discovery-assets/1`: the discovery pack's (`egradx.discovery`)
-  `discovery.sweep()` and `discovery.host()`. Assets with stable ids (`ip:<address>`), what each was found by
-  (`icmp`, `tcp`, `dns`, `snmp`, `ssh`), open TCP services, SNMP system details, and from a host inventory its
-  operating system, addresses, listening ports and established connections. Secrets masked on the probe.
+  `discovery.sweep()`, `discovery.fingerprint()` and `discovery.host()`. Assets with stable ids (`ip:<address>`),
+  what each was found by (`icmp`, `tcp`, `dns`, `snmp`, `ssh`, `fingerprint`), open TCP services, SNMP system details,
+  and from a host inventory its operating system, addresses, listening ports and established connections. Secrets
+  masked on the probe. Since 2026-12-29 (a compatible extension: `collector.method` `fingerprint`, source
+  `fingerprint`, optional service fields), a fingerprint sweep's services also carry what each open port said about
+  itself before any sign-in: `banner`, `product`, `version`, and `ssh`, `tls` (certificate subject, issuer, validity,
+  names, SHA-256, TLS 1.3/1.2), `http` (status, Server, X-Powered-By, title), `smb` (dialect, signing, Windows version
+  and names from the NTLM challenge; no sign-in is attempted), `rdp` (selected security, NLA) and `mssql` (version,
+  encryption); an asset's `os` comes from SMB when it gave one.
 - **`netflow-syslog.schema.json`**, `egradx-netflow-syslog/1`: the NetFlow and syslog pack's
   (`egradx.netflow-syslog`) `netflowSyslog.drain()`. Parsed syslog messages, flow summaries per minute, counters for
   everything received and dropped, and each listener's state (`setBy`: `app` once the probe holds the app's plan of
@@ -470,6 +506,11 @@ pinned here:
 
 Their capabilities, `discovery`, `netflow`, `syslog` and `firewall`, are not yet in `capabilities.json` (names outside
 it are allowed); adding them, with the packs' entries, is an owner decision (docs/probe/packs-p2-decisions.md).
+
+The HTTPS API pack (`egradx.http-api`, 2026-12-29) gives scripts `httpApi`, a read-only HTTPS client for management
+APIs; its answers are the APIs' own documents, so no schema pins them. Its capability, `http-api`, is not yet in
+`capabilities.json` (names outside it are allowed); adding it with the hub copies is an owner decision
+(docs/probe/packs-p2-decisions.md, "2026-12-29").
 
 ## BACnet, Modbus, LoRaWAN, video edge and fallback alerting results
 

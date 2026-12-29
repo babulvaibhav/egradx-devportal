@@ -104,6 +104,7 @@ contracts/db/postgresql/notification/V8__trace_context.sql
 contracts/db/postgresql/notification/V9__alerting.sql
 contracts/db/postgresql/probe/V10__probe_migrated_from.sql
 contracts/db/postgresql/probe/V11__probe_listeners_relay.sql
+contracts/db/postgresql/probe/V12__probe_pack_settings.sql
 contracts/db/postgresql/probe/V1__probe.sql
 contracts/db/postgresql/probe/V2__probe_work.sql
 contracts/db/postgresql/probe/V3__probe_results.sql
@@ -138,6 +139,7 @@ contracts/events/schemas/egradx.assistant.knowledge.reindex.v1.json
 contracts/events/schemas/egradx.files.file.deleted.v1.json
 contracts/events/schemas/egradx.files.file.stored.v1.json
 contracts/events/schemas/egradx.log.record.v1.json
+contracts/events/schemas/egradx.probe.pack.assignment.changed.v1.json
 contracts/events/schemas/egradx.probe.run.finished.v1.json
 contracts/events/schemas/egradx.search.document.indexed.v1.json
 contracts/events/schemas/egradx.search.document.removed.v1.json
@@ -316,6 +318,7 @@ contracts/test-vectors/notification-sms-dlt.json
 contracts/test-vectors/observability.json
 contracts/test-vectors/probe-envelope.json
 contracts/test-vectors/probe-listeners.json
+contracts/test-vectors/probe-pack-settings.json
 contracts/test-vectors/probe-pack-signing.json
 contracts/test-vectors/probe-reattach.json
 contracts/test-vectors/probe-restart-overdue.json

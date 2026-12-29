@@ -2076,6 +2076,33 @@ components:
           - "null"
           items:
             $ref: "#/components/schemas/PackVersion"
+    PackEffectiveSetting:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        secret:
+          type:
+          - boolean
+          - "null"
+        set:
+          type:
+          - boolean
+          - "null"
+        source:
+          type:
+          - string
+          - "null"
+          enum:
+          - default
+          - app
+          - owner
+        value:
+          type:
+          - string
+          - "null"
     PackInstall:
       type: object
       properties:
@@ -2089,6 +2116,12 @@ components:
           - integer
           - "null"
           format: int64
+        effectiveSettings:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/PackEffectiveSetting"
         error:
           type:
           - string

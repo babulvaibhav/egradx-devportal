@@ -1,0 +1,114 @@
+---
+title: Read management APIs over HTTPS
+description: The HTTPS APIs pack (egradx.http-api) — a vetted, read-only HTTPS client for probe scripts that read load balancers, API gateways, hypervisors, Kubernetes, storage arrays and application server managers; only allowed targets, GET and HEAD, POST only to logins and read-only queries on an allow-list, pinned or checked certificates, vendor sign-ins, size caps and time limits.
+---
+
+<Parity id="probe.http-api" />
+
+## What it is
+
+Many devices and platforms are read through their management API: F5 BIG-IP and NetScaler, Kong and Apigee hybrid, vCenter, Proxmox VE, Nutanix and Kubernetes, NetApp ONTAP, Dell PowerStore and Unity, HPE 3PAR/Primera/Alletra and Pure FlashArray, WebLogic, WildFly and the Tomcat manager. These APIs sit on management networks your app can't reach. The **HTTPS APIs pack** (`egradx.http-api`, module `egradx-pack-http-api` under `probes/packs`) gives a [probe](/docs/guides/probes) next to them a client that is safe to hand to scripts:
+
+- **Only allowed targets:** nothing is called until an administrator sets **Allowed targets** (host names, `*.domain`, IPv4 ranges); every target and every OAuth2 token server must be in them.
+- **Read-only by design:** GET and HEAD; POST and DELETE only to the vendor logins, logouts and read-only list queries on the pack's allow-list, plus what an administrator adds. A script can't add to the list.
+- **Certificates checked or pinned:** a call pins the device's own certificate by its SHA-256 fingerprint, or the certificate is checked against Java's CAs, the pack's trusted certificates and the call's CA bundle, with the host name.
+- **Bounded:** a time limit and a size cap on every call (a larger answer is an error, never a truncated document), redirects only on the same host.
+- **Vendor sign-ins built in**, signed out when the script closes the session or the run ends.
+- **Secrets never logged:** no message carries a header, a body or a credential; secret-looking query values are masked; answers leave out cookies and token headers.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-29 against fake APIs on the machine, signed with the development key until a release. It runs in the Java probe program, under a Java, Node or Python hub alike. It was added for OmniTrace, whose collector read these APIs itself.
+
+## Assign it, with the targets it may call
+
+On the app's **Capabilities** page, **Assign…** **HTTPS APIs** to the cluster or probe that can reach the management addresses:
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed targets (`allowedTargets`) | none: pack off | `f5.corp.example, *.mgmt.corp.example, 10.20.0.0/24, 10.0.0.1-10.0.0.50`. A name not listed is allowed when every address it resolves to is in the ranges |
+| Check certificates (`verifyTls`) | on | off for a lab only (answers then say `tls: 'unchecked'`); pinned calls are always checked |
+| Trusted certificates (`trustedCertificates`) | none | a PEM file of CA or device certificates on the probe's machine |
+| Time for each call (`timeoutSeconds`) | 30 (5 to 300) | a call may ask for less |
+| Largest answer (`maxResponseMb`) | 10 (1 to 100) | a call may ask for less |
+| Redirects to follow (`maxRedirects`) | 3 (0 to 5) | same host, GET and HEAD only |
+| Allowed POST paths (`allowedPostPaths`) | none | read-only query or login paths added to the built-in list: `POST /api/search, DELETE /api/session` (`*` one segment, `**` anything) |
+| Allow plain HTTP (`allowPlainHttp`) | off | labs only |
+
+A change applies to the next session. The probe's owner can set them on the machine (`egradx.probe.client.packs.settings.egradx.http-api.allowedTargets=10.20.0.0/24`), and `egradx-probe doctor` shows an **HTTPS API** line: the targets it may call, or that it is off.
+
+## Use it in a script
+
+Scripts get `httpApi`, bound into every run while the pack is active. Declare `"needs": ["http-api"]` so the hub sends the script only to probes that have the pack. Credentials go in the work's **secrets**.
+
+```js title="read-f5-pools.js"
+// needs: ["http-api"]
+const api = httpApi.session({
+  baseUrl: 'https://' + serviceParameters.get('host'),
+  auth: { type: 'f5', user: serviceParameters.get('user'), password: serviceParameters.get('password') },
+  pinSha256: serviceParameters.get('pinSha256')        // from discovery.fingerprint's tls.sha256, confirmed by a person
+});
+try {
+  const pools = api.getJson('/mgmt/tm/ltm/pool', { query: { expandSubcollections: 'true' } });
+  pools
+} finally {
+  api.close();                                         // deletes the F5 token
+}
+```
+
+| Call | What it does |
+|---|---|
+| `httpApi.session(target)` | signs in; `target`: `baseUrl` (or `host`, `port`, `https`), `auth`, `pinSha256` (one or a list) or `caBundle` (PEM text), `timeoutSeconds`, `maxResponseMb`, `headers` |
+| `session.get(path, {query, headers, as})` | the whole answer, whatever its status: `{status, url, headers, body, json or xml, redirects, tls}` |
+| `session.getJson(path, options)`, `session.getXml(path, options)` | parsed; anything but 2xx is an error that says what to check (401: the credentials; 404: the path or API version) |
+| `session.head(path, options)` | status and headers |
+| `session.post(path, body, options)`, `session.postJson(path, body, options)` | only to a path on the allow-list; an object is sent as JSON |
+| `session.info()`, `session.close()` | how the session is trusted and signed in; sign out |
+| `httpApi.getJson(target, path)`, `httpApi.getXml(target, path)` | one GET in a session of its own |
+| `httpApi.parseJson(text)`, `httpApi.parseXml(text)`, `httpApi.xpath(text, expression)` | XML as maps (`@attribute`, `#text`, repeated children as lists); DOCTYPEs refused |
+| `httpApi.settings()` | the settings in effect and the POST allow-list |
+
+### Sign-ins
+
+| `auth.type` | Fields | Used for |
+|---|---|---|
+| `basic` | `user`, `password` | ONTAP, PowerStore, Unity, Nutanix, WebLogic, WildFly, Tomcat manager |
+| `bearer` | `token` | Kubernetes service accounts, Kong Konnect |
+| `apiKey` | `value`, `header` (`X-API-Key`) or `query`, `prefix` | Kong `Kong-Admin-Token`, Proxmox API tokens (`header: 'Authorization', prefix: 'PVEAPIToken='`), Pure `api-token` |
+| `oauth2` | `tokenUrl`, `clientId`, `clientSecret`, `scope`, `audience`, `clientAuth` (`basic` or `body`) | client credentials (Apigee); the token is reused until shortly before it expires; the token server is checked against trusted CAs, never the target's pin |
+| `f5` | `user`, `password`, `loginProvider` (`tmos`) | iControl REST token, deleted at close |
+| `netscaler` | `user`, `password` | NITRO session, logged out at close (NetScaler limits concurrent sessions) |
+| `vcenter` | `user`, `password` | `/api/session`, or `/rest/com/vmware/cis/session` before 7.0 U2; deleted at close |
+| `proxmox` | `user`, `password`, `realm` (`pam`) | ticket cookie |
+| `login` | `path`, `json` or `form`, `token` (`{json: '/key'}`, `{header}` or `{cookie}`), `send` (`{header, prefix}` or `{cookie}`), `logout` (`{method, path}` with `{token}`) | any other vendor whose login path is on the allow-list, such as HPE WSAPI's `/api/v1/credentials` |
+
+### The built-in allow-list
+
+GET and HEAD need no list. POST and DELETE go only to:
+
+| Vendor | Entries |
+|---|---|
+| F5 BIG-IP | `POST /mgmt/shared/authn/login`, `DELETE /mgmt/shared/authz/tokens/*` |
+| NetScaler | `POST /nitro/v1/config/login`, `POST /nitro/v1/config/logout` |
+| vCenter | `POST` and `DELETE /api/session`, `/rest/com/vmware/cis/session` |
+| Proxmox VE | `POST /api2/json/access/ticket` |
+| HPE 3PAR, Primera, Alletra | `POST /api/v1/credentials`, `DELETE /api/v1/credentials/*` |
+| Pure FlashArray | `POST /api/*/login`, `POST /api/*/auth/session` |
+| Nutanix Prism v3 | `POST /api/nutanix/v3/*/list` (list calls that only read) |
+
+## Certificates
+
+1. **Pinned** (`pinSha256`): the device's own certificate must have this SHA-256 fingerprint; nothing else is asked, so a self-signed certificate that doesn't name the address works. Give a list while a certificate is being replaced. A [fingerprint sweep](/docs/guides/network-discovery#fingerprints) reports it as `tls.sha256`; have a person confirm it before your app stores it as the target's pin.
+2. **Checked** (the default): Java's CAs, the pack's **Trusted certificates** and the call's `caBundle`, with the host name.
+3. **Unchecked:** only while an administrator has **Check certificates** off; every answer and `info()` say so. A script can pin, but can't turn checking off.
+
+## Guarantees and limits
+
+- **Nothing outside Allowed targets** is called, and nothing at all until they are set. IPv6 targets are not supported yet (use a name with an IPv4 address).
+- **Read-only:** GET and HEAD; POST and DELETE only on the allow-list. The pack's own POSTs are logins and logouts; it never changes a device's configuration.
+- **HTTP/1.1, no proxy.**
+- **Not checked against real devices yet:** the tests use fake APIs that answer as the vendors document.
+- **The capability name** `http-api` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Discover your network](/docs/guides/network-discovery) · [Track firewall rules](/docs/guides/firewall-rules)
+- [Send work to a cluster](/docs/recipes/send-work-to-a-cluster) · [Handle probe results](/docs/recipes/handle-probe-results)

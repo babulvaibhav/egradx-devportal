@@ -492,6 +492,20 @@ message InstalledPack {
   string error_code = 5;                        // a refusal reason, e.g. "changed_file" or "older_version"
   string error = 6;                             // its words
   string rolled_back_to = 7;
+  // The pack's settings in effect on the probe (the manifest's defaults, the app's, the probe owner's on top), one per
+  // setting the pack's manifest declares; only for a pack the probe has loaded. A secret setting's value is never sent.
+  repeated PackSetting settings = 8;
+  bool settings_reported = 9;                   // settings is filled in; false from probes that predate it
+}
+
+// One setting in effect on a probe (InstalledPack.settings).
+message PackSetting {
+  string name = 1;
+  string value = 2;                             // as the pack reads it, as text; always empty for a secret setting
+  bool secret = 3;                              // the manifest marks it secret: only whether it has a value is told
+  bool set = 4;                                 // it has a value (its own or the manifest's default)
+  string source = 5;                            // "default", "app", "owner" (set on the probe by its owner, overriding
+                                                // the app's) or "" when it has no value
 }
 
 // The probe's packs on every change; acknowledged and sent again after a reconnect, as results are.

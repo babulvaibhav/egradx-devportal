@@ -5,6 +5,12 @@ description: What changed in the SDK and the portal, by date — while every pac
 
 Every package is published as **1.0.0** until the SDK is complete, so changes are listed here by date. To pick up a republished package, see [upgrading](/docs/operate/upgrading).
 
+## 2026-12-29
+
+**HTTPS APIs pack and service fingerprints** (in the repository; they arrive with the next pack release). For apps replacing their own collectors, such as OmniTrace: the new [HTTPS APIs pack](/docs/guides/https-apis) (`egradx.http-api`) gives probe scripts `httpApi`, a read-only HTTPS client that calls only Allowed targets, sends GET and HEAD (POST only to vendor logins and read-only queries on an allow-list), pins or checks certificates, caps size and time, and signs in to F5, NetScaler, vCenter, Proxmox, OAuth2 and other APIs; and the discovery pack's new [`discovery.fingerprint`](/docs/guides/network-discovery#fingerprints) asks each open port what it is (SSH, SMB and Windows version, RDP, SQL Server, MySQL, TLS certificate, HTTP Server and title) without signing in, with `egradx-discovery-assets/1` extended compatibly.
+
+**Capability pack settings: merge, settings in effect, assignment events** (in the repository; they arrive with the next republish, with a probe rebuild for the report). `updateSettings` (Node `updateSettings`, Python `update_settings`) changes some of a pack's settings for a cluster or one probe and keeps the rest and the sealed secrets, checked against the pack's manifest and audited by name only; probes now report the [settings in effect](/docs/guides/capability-packs#settings-in-effect-on-a-probe) for each loaded pack (secrets as set or unset, and which ones the probe's owner overrides), shown as `effectiveSettings`; and every assignment change is published as [`egradx.probe.pack.assignment.changed.v1`](/docs/guides/capability-packs#assignment-events), after commit, without secret values.
+
 ## 2026-12-24
 
 **Twelve Java libraries now in Node and Python** (in the repository; they arrive with the next republish). Each port is a package of its own, `@babulvaibhav/egradx-<name>` for Node and `egradx-<name>` for Python (imported as `egradx.<name>`), built from the same contract and test vectors as Java, on the same tables, so replicas in different languages can share one database. Each guide now has Node and Python tabs and a "Differences between languages" section.

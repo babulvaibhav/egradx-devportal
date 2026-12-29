@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.com/contracts/events/egradx.probe.pack.assignment.changed.v1.json",
+  "title": "egradx.probe.pack.assignment.changed.v1 data",
+  "description": "A capability pack's assignment to a cluster or to one probe changed (contracts/probe/README.md, \"Pack assignment events\"): assigned or replaced, its settings changed, or removed. The assignment as it is now; a secret setting's value is never in it, only its name. Fields with no value are null.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["organizationId", "change", "clusterId", "probeId", "packId", "version", "pinned", "exclude", "origin", "settings", "secretSettings", "changedSettings", "by", "at"],
+  "properties": {
+    "organizationId": { "type": "string", "format": "uuid" },
+    "change": {
+      "description": "assigned: made or replaced (pinned, excluded or settings given as a whole); settings_changed: some settings merged in or removed (EgradxProbePacks.updateSettings); unassigned: removed.",
+      "enum": ["assigned", "settings_changed", "unassigned"]
+    },
+    "clusterId": { "type": ["string", "null"], "format": "uuid", "description": "The cluster's assignment; null for one probe's own." },
+    "probeId": { "type": ["string", "null"], "format": "uuid", "description": "The probe's own assignment; null for a cluster's." },
+    "packId": { "type": "string" },
+    "version": { "type": ["string", "null"], "description": "The version assigned; null for the latest, and for unassigned." },
+    "pinned": { "type": "boolean" },
+    "exclude": { "type": "boolean", "description": "The probe's \"not on this probe\" for a pack its cluster has." },
+    "origin": {
+      "description": "Who made the assignment: an administrator or the application's code (admin), the probe's window (local_request, local_file), or the move from built-in packs (migration).",
+      "enum": ["admin", "local_request", "local_file", "migration"]
+    },
+    "settings": {
+      "type": "object",
+      "description": "The assignment's settings that are not secret, as stored; empty for unassigned.",
+      "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+    },
+    "secretSettings": {
+      "type": "array",
+      "description": "The names of the secret settings it holds a value for; never their values.",
+      "items": { "type": "string" }
+    },
+    "changedSettings": {
+      "type": "array",
+      "description": "For settings_changed: the names given (changed or removed), secret ones included; empty otherwise.",
+      "items": { "type": "string" }
+    },
+    "by": { "type": ["string", "null"], "description": "Who made the change: a person's id, a system label such as application, or probe:<name>." },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

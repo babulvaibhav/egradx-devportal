@@ -1,0 +1,883 @@
+{
+  "description": "Capability pack settings (contracts/probe/README.md, \"Changing some of a pack's settings\" and \"Pack settings in effect\"). merge: EgradxProbePacks.updateSettings on the hub, every SDK. Given the target's stored settings that are not secret (plain) and its opened secret ones (secrets), the changes (a null value removes) and the names to remove, the result is the new plain and secret settings (compared as maps), whether the secrets are sealed again (false: the stored sealed text is kept byte for byte, never opened), and changedSettings, the names given, sorted, as audited and sent in the event. A refused case is a validation error (400, INVALID_REQUEST); 'why' is a hint, not words to match. Values are checked against the manifest's settings form: the name is declared; string is text, integer a whole number, number any number, boolean true or false (a boolean is never a number); enum, minimum, maximum and pattern (searched, as JSON Schema does) when given. effective: the probe's PacksReport, InstalledPack.settings: one entry per setting the manifest declares, in its order; the value as the pack reads it (as text), from the manifest's default, the app's settings or secrets, or the probe owner's own (keys <packId>.<name>, which win); secret settings told as set or unset only. hubView: what the hub keeps and shows of a report (EgradxProbePacks InstallView.effectiveSettings): entries with a blank name and later repeats dropped; a secret's value always null; an empty value or source null; a source other than default, app or owner null; names cut to 64 characters, values to 4096; at most 100 entries.",
+  "packId": "com.example.discovery",
+  "manifestSettings": {
+    "type": "object",
+    "properties": {
+      "allowedRanges": {
+        "type": "string",
+        "title": "Ranges to discover"
+      },
+      "maxHosts": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4096,
+        "default": 256
+      },
+      "timeoutSeconds": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 30,
+        "default": 2
+      },
+      "resolveNames": {
+        "type": "boolean",
+        "default": true
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "ping",
+          "arp"
+        ],
+        "default": "ping"
+      },
+      "hostPattern": {
+        "type": "string",
+        "pattern": "^[a-z0-9.-]+$"
+      },
+      "community": {
+        "type": "string",
+        "secret": true
+      },
+      "apiKey": {
+        "type": "string",
+        "secret": true
+      }
+    }
+  },
+  "merge": [
+    {
+      "name": "one plain setting changed: the others and the sealed secrets stay as stored",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "allowedRanges": "10.0.0.0/16"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/16",
+          "maxHosts": 512
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "allowedRanges"
+        ]
+      }
+    },
+    {
+      "name": "a new plain setting added beside the stored ones",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "resolveNames": false,
+        "mode": "arp"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 512,
+          "resolveNames": false,
+          "mode": "arp"
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "mode",
+          "resolveNames"
+        ]
+      }
+    },
+    {
+      "name": "a secret setting added: merged into the opened secrets and sealed again",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "apiKey": "k-123"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 512
+        },
+        "secrets": {
+          "community": "public-ro",
+          "apiKey": "k-123"
+        },
+        "secretsResealed": true,
+        "changedSettings": [
+          "apiKey"
+        ]
+      }
+    },
+    {
+      "name": "a secret setting replaced",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "community": "private-rw"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 512
+        },
+        "secrets": {
+          "community": "private-rw"
+        },
+        "secretsResealed": true,
+        "changedSettings": [
+          "community"
+        ]
+      }
+    },
+    {
+      "name": "a plain setting removed",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {},
+      "remove": [
+        "maxHosts"
+      ],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24"
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "maxHosts"
+        ]
+      }
+    },
+    {
+      "name": "the last secret removed: no sealed secrets are kept",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {},
+      "remove": [
+        "community"
+      ],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 512
+        },
+        "secrets": {},
+        "secretsResealed": true,
+        "changedSettings": [
+          "community"
+        ]
+      }
+    },
+    {
+      "name": "a null value removes the setting, as remove does",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "allowedRanges": null
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "maxHosts": 512
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "allowedRanges"
+        ]
+      }
+    },
+    {
+      "name": "removing a setting that has no value is not an error",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {},
+      "remove": [
+        "apiKey",
+        "mode"
+      ],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 512
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "apiKey",
+          "mode"
+        ]
+      }
+    },
+    {
+      "name": "numbers within the bounds and a matching pattern are taken",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "maxHosts": 4096,
+        "timeoutSeconds": 0.5,
+        "hostPattern": "core-sw.lan"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "10.0.0.0/24",
+          "maxHosts": 4096,
+          "timeoutSeconds": 0.5,
+          "hostPattern": "core-sw.lan"
+        },
+        "secrets": {
+          "community": "public-ro"
+        },
+        "secretsResealed": false,
+        "changedSettings": [
+          "hostPattern",
+          "maxHosts",
+          "timeoutSeconds"
+        ]
+      }
+    },
+    {
+      "name": "an empty assignment gets its first settings",
+      "plain": {},
+      "secrets": {},
+      "changes": {
+        "allowedRanges": "192.168.1.0/24",
+        "community": "c"
+      },
+      "remove": [],
+      "expected": {
+        "plain": {
+          "allowedRanges": "192.168.1.0/24"
+        },
+        "secrets": {
+          "community": "c"
+        },
+        "secretsResealed": true,
+        "changedSettings": [
+          "allowedRanges",
+          "community"
+        ]
+      }
+    },
+    {
+      "name": "a setting the manifest doesn't declare",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "ranges": "10.0.0.0/8"
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "unknown setting"
+    },
+    {
+      "name": "removing a setting the manifest doesn't declare",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {},
+      "remove": [
+        "ranges"
+      ],
+      "error": "VALIDATION",
+      "why": "unknown setting"
+    },
+    {
+      "name": "text for an integer",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "maxHosts": "12"
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "a fraction for an integer",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "maxHosts": 1.5
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "text for a boolean",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "resolveNames": "true"
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "a number for text",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "allowedRanges": 10
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "true for a number",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "timeoutSeconds": true
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "an object for text",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "allowedRanges": {
+          "from": "10.0.0.1"
+        }
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "type"
+    },
+    {
+      "name": "a value outside the enum",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "mode": "tcp"
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "enum"
+    },
+    {
+      "name": "below the minimum",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "maxHosts": 0
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "minimum"
+    },
+    {
+      "name": "above the maximum",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "timeoutSeconds": 31
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "maximum"
+    },
+    {
+      "name": "text that doesn't match the pattern",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "hostPattern": "Core SW"
+      },
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "pattern"
+    },
+    {
+      "name": "a setting both changed and removed",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {
+        "maxHosts": 10
+      },
+      "remove": [
+        "maxHosts"
+      ],
+      "error": "VALIDATION",
+      "why": "both"
+    },
+    {
+      "name": "nothing to change",
+      "plain": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512
+      },
+      "secrets": {
+        "community": "public-ro"
+      },
+      "changes": {},
+      "remove": [],
+      "error": "VALIDATION",
+      "why": "nothing"
+    }
+  ],
+  "effective": [
+    {
+      "name": "only the manifest's defaults: unset settings and secrets are told as unset",
+      "app": {},
+      "appSecrets": {},
+      "owner": {},
+      "reported": [
+        {
+          "name": "allowedRanges",
+          "value": "",
+          "secret": false,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "maxHosts",
+          "value": "256",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "timeoutSeconds",
+          "value": "2",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "resolveNames",
+          "value": "true",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "mode",
+          "value": "ping",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "hostPattern",
+          "value": "",
+          "secret": false,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "community",
+          "value": "",
+          "secret": true,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "apiKey",
+          "value": "",
+          "secret": true,
+          "set": false,
+          "source": ""
+        }
+      ]
+    },
+    {
+      "name": "the app's settings and secrets over the defaults; secret values never told",
+      "app": {
+        "allowedRanges": "10.0.0.0/24",
+        "maxHosts": 512,
+        "timeoutSeconds": 1.5
+      },
+      "appSecrets": {
+        "community": "public-ro"
+      },
+      "owner": {},
+      "reported": [
+        {
+          "name": "allowedRanges",
+          "value": "10.0.0.0/24",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "maxHosts",
+          "value": "512",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "timeoutSeconds",
+          "value": "1.5",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "resolveNames",
+          "value": "true",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "mode",
+          "value": "ping",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "hostPattern",
+          "value": "",
+          "secret": false,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "community",
+          "value": "",
+          "secret": true,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "apiKey",
+          "value": "",
+          "secret": true,
+          "set": false,
+          "source": ""
+        }
+      ]
+    },
+    {
+      "name": "the probe owner's own settings win and say so; another pack's and undeclared keys are not told",
+      "app": {
+        "allowedRanges": "10.0.0.0/24"
+      },
+      "appSecrets": {
+        "community": "public-ro"
+      },
+      "owner": {
+        "com.example.discovery.allowedRanges": "10.1.0.0/24",
+        "com.example.discovery.apiKey": "local-key",
+        "com.example.discovery.extra": "x",
+        "com.example.other.maxHosts": "9",
+        "com.example.discovery.mode.sub": "y"
+      },
+      "reported": [
+        {
+          "name": "allowedRanges",
+          "value": "10.1.0.0/24",
+          "secret": false,
+          "set": true,
+          "source": "owner"
+        },
+        {
+          "name": "maxHosts",
+          "value": "256",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "timeoutSeconds",
+          "value": "2",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "resolveNames",
+          "value": "true",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "mode",
+          "value": "ping",
+          "secret": false,
+          "set": true,
+          "source": "default"
+        },
+        {
+          "name": "hostPattern",
+          "value": "",
+          "secret": false,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "community",
+          "value": "",
+          "secret": true,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "apiKey",
+          "value": "",
+          "secret": true,
+          "set": true,
+          "source": "owner"
+        }
+      ]
+    }
+  ],
+  "hubView": [
+    {
+      "name": "kept as reported, an empty value or source as null",
+      "reported": [
+        {
+          "name": "allowedRanges",
+          "value": "10.1.0.0/24",
+          "secret": false,
+          "set": true,
+          "source": "owner"
+        },
+        {
+          "name": "hostPattern",
+          "value": "",
+          "secret": false,
+          "set": false,
+          "source": ""
+        },
+        {
+          "name": "community",
+          "value": "",
+          "secret": true,
+          "set": true,
+          "source": "app"
+        }
+      ],
+      "view": [
+        {
+          "name": "allowedRanges",
+          "value": "10.1.0.0/24",
+          "secret": false,
+          "set": true,
+          "source": "owner"
+        },
+        {
+          "name": "hostPattern",
+          "value": null,
+          "secret": false,
+          "set": false,
+          "source": null
+        },
+        {
+          "name": "community",
+          "value": null,
+          "secret": true,
+          "set": true,
+          "source": "app"
+        }
+      ]
+    },
+    {
+      "name": "a secret's value is dropped even if a probe sends one; blank names and repeats dropped; an unknown source as null",
+      "reported": [
+        {
+          "name": "apiKey",
+          "value": "should-not-be-kept",
+          "secret": true,
+          "set": true,
+          "source": "owner"
+        },
+        {
+          "name": "",
+          "value": "x",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "apiKey",
+          "value": "",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        },
+        {
+          "name": "mode",
+          "value": "arp",
+          "secret": false,
+          "set": true,
+          "source": "elsewhere"
+        }
+      ],
+      "view": [
+        {
+          "name": "apiKey",
+          "value": null,
+          "secret": true,
+          "set": true,
+          "source": "owner"
+        },
+        {
+          "name": "mode",
+          "value": "arp",
+          "secret": false,
+          "set": true,
+          "source": null
+        }
+      ]
+    },
+    {
+      "name": "a long value is cut to 4096 characters, a long name to 64",
+      "reported": [
+        {
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        }
+      ],
+      "view": [
+        {
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "secret": false,
+          "set": true,
+          "source": "app"
+        }
+      ]
+    }
+  ]
+}

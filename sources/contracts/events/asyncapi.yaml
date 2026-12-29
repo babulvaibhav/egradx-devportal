@@ -63,6 +63,12 @@ channels:
     messages:
       probeRunFinished:
         $ref: '#/components/messages/ProbeRunFinished'
+  probePackAssignmentsChanged:
+    address: egradx.probe.pack.assignment.changed.v1
+    description: A capability pack's assignment changed (assigned, settings changed, removed), when egradx.probe.packs.events is true (the default) (contracts/probe/README.md, "Pack assignment events").
+    messages:
+      probePackAssignmentChanged:
+        $ref: '#/components/messages/ProbePackAssignmentChanged'
   filesStored:
     address: egradx.files.file.stored.v1
     description: "A file was stored (uploaded, finished in parts, or promoted from staging). Java egradx-file-storage publishes it when egradx-platform-events is present and egradx.files.events.enabled (default true), in the file's own transaction; subject and ordering key the file id. Consumed by the assistant's knowledge indexer (contracts/assistant/README.md, section 12)."
@@ -152,6 +158,15 @@ operations:
     description: |
       egradx-probe-service, in the transaction that records the run's end, through the events outbox.
       The subject is the run's id; organizationid is the work's organization.
+
+  publishProbePackAssignmentsChanged:
+    action: send
+    channel:
+      $ref: '#/channels/probePackAssignmentsChanged'
+    description: |
+      egradx-probe-service, in the transaction that saves the assignment, through the events outbox, so it is sent
+      only after the change is committed. The subject (and ordering key) is <clusterId or probeId>/<packId>;
+      organizationid is the assignment's organization.
 
   publishFileStored:
     action: send
@@ -261,6 +276,17 @@ components:
                 const: egradx.probe.run.finished.v1
               data:
                 $ref: './schemas/egradx.probe.run.finished.v1.json'
+    ProbePackAssignmentChanged:
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: './schemas/cloudevent.json'
+          - type: object
+            properties:
+              type:
+                const: egradx.probe.pack.assignment.changed.v1
+              data:
+                $ref: './schemas/egradx.probe.pack.assignment.changed.v1.json'
     FileStored:
       contentType: application/cloudevents+json
       payload:

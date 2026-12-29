@@ -55,6 +55,7 @@
     "network-discovery",
     "syslog-and-netflow",
     "firewall-rules",
+    "https-apis",
     "bacnet",
     "modbus",
     "lorawan",
