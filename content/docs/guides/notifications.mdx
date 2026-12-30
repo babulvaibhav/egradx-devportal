@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: The in-app bell with its live stream, and email, Slack, SMS, WhatsApp, webhooks and voice — templated, queued with your change, retried, held in quiet hours or digested, escalated to whoever is on call, and sent only where people want them.
+description: The in-app bell with its live stream, and email, Slack, SMS, WhatsApp, webhooks, voice and Web Push — templated, queued with your change, retried, held in quiet hours or digested, escalated to whoever is on call, and sent only where people want them.
 ---
 
 <Parity id="notifications.in-app" />
@@ -422,6 +422,51 @@ In India every commercial SMS must use a template registered on DLT. An organiza
 
 The `voice` channel (Java `egradx.notification.channels.voice.enabled: true` since 2026-12-23; Node `builtInChannels: { voice: { providers, loggingProvider } }` and Python `BuiltInChannels(voice=[...], voice_logging_provider=...)` since 2026-12-24) rings a number, reads the message and listens for a key — mostly for escalations. A calling service is an `EgradxVoiceProvider` (a bean in Java, one of `providers` in Node and Python) named in the organization's voice settings (`{"provider": "…", "acknowledgeDigit": "1"}`); when the person presses the key, your provider's callback endpoint calls `acknowledgeByKeypad(deliveryId, digits)` on the escalation service. Only a logging provider ships (`log`, with the logging-provider setting), for development; messages are at most 1000 characters and never digested.
 
+## Web Push to browsers
+
+<Parity id="notifications.web-push" />
+
+The `webpush` channel (since 2026-12-31 in Java, Node and Python; arriving with the next republish) sends a notification to every browser a person has allowed, even with the app closed. It is a channel like e-mail: queued with your change, retried, logged and reported the same way. It is **off by default**.
+
+```yaml title="application.yml (Java)"
+egradx.notification.web-push:
+  enabled: true
+  subject: mailto:ops@example.com   # required: push services contact you here
+  # public-key / private-key: a VAPID pair you bring (base64url). Leave both out to have one made once and sealed with egradx-secrets.
+```
+
+Node: `webPush: { enabled: true, subject, credentials }` in the notification options. Python: `NotificationsOptions(web_push=WebPushSettings(enabled=True, subject=…, credentials=…))`. In Node and Python, pass egradx-secrets' credentials store as `credentials` unless you bring the pair.
+
+**The VAPID keys** are one pair per deployment, because a browser's subscription is bound to the key it was made with. If you set `public-key` and `private-key`, they are checked to be a pair at startup. If you don't, a pair is made once, under a database lock so replicas starting together share it. It is sealed as the platform credential `egradx.notification/web-push/vapid`. Startup fails, saying what to set, if the subject is missing, or if you set neither keys nor a secrets store. If the secrets store can't be reached later, subscribing answers 503 `WEB_PUSH_UNAVAILABLE`.
+
+**Browsers subscribe** through the signed-in person's own endpoints, in the organization their session is in:
+
+| Endpoint | Answer |
+|---|---|
+| `GET /egradx/notifications/web-push` | `{ available, publicKey, reason }`: pass `publicKey` as `applicationServerKey` to `pushManager.subscribe` |
+| `GET /egradx/notifications/web-push/subscriptions` | their browsers: `{ id, pushService, userAgent, createdAt, lastSuccessAt, lastFailure }`, never the keys or the full endpoint |
+| `POST /egradx/notifications/web-push/subscriptions` | `PushSubscription.toJSON()`, plus an optional `userAgent`. **201** new, **200** when the same endpoint is subscribed again |
+| `DELETE /egradx/notifications/web-push/subscriptions/{id}` | **204**; another person's or unknown: 404 |
+
+- **Only known push services are called:** endpoints must be `https`, without user info, on `allowed-hosts`. The default list is `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`. Any other endpoint is refused with 400 `INVALID_REQUEST`, both when subscribing and again when sending, so a typed URL can't make your server call an address of someone's choosing.
+- **A person keeps up to 20 browsers** per organization (`max-per-person`). When they add another, the oldest is removed. Code can hand existing subscriptions over with `subscribe(org, user, subscription, userAgent)` on the subscriptions service.
+
+**Sending** works like any channel. The payload the service worker gets is `{"title","body","link"?,"topic"?}`:
+
+```java
+messenger.send(EgradxMessageRequest.on(EgradxChannel.WEB_PUSH).organization(orgId).toUsers(userId)
+        .content(EgradxWebPushPayload.of("Disk full", "db-01 is at 95%", "/alerts/42").toContent()).build());
+```
+
+Node: `EgradxWebPushPayload.of(title, body, link).toContent()` on `EgradxChannels.WEB_PUSH`. Python: `EgradxWebPushPayload.of(title, body, link).to_content()` on `EgradxChannels.WEB_PUSH`. A type can have `webpush` templates instead: a rendered body that is a JSON object is sent as it is; otherwise the subject becomes the title. A long body is shortened with `…` to fit the 4 KB record.
+
+- **Every browser is reached:** the person is first checked on `email` through your recipient resolver, so a deactivated user or a non-member stays unreachable and their language is known. Then each of their subscriptions in the message's organization gets its own delivery. A person with no browser is unreachable on `webpush`.
+- **Headers:** `TTL` (24 h), `Urgency` from the message's priority (high and critical are sent as `high`), and `Topic` from the payload's `topic`, which lets a newer message replace an older one not yet shown.
+- **What push services answer:** 2xx is sent. 404 and 410 mean the browser has gone: the subscription is deleted. 429 and 5xx are retried no sooner than `Retry-After`, capped at 1 h. Anything else fails for good.
+- **Quiet hours apply; digests never do.** A digest is one message to one address, and a person's browsers are many.
+
+The encryption (RFC 8291 `aes128gcm`) and the VAPID token (RFC 8292, valid 12 hours) are each platform's own crypto. No web-push library is added. All three languages are pinned by `contracts/test-vectors/notification-web-push.json` and use the table from migration `V11__web_push.sql`, so a subscription made through one language's service can be sent to by another's.
+
 ## Audit of the new settings
 
 Recorded since 2026-12-23 (Java) and 2026-12-24 (Node and Python): `notification.delivery_settings.saved` (also when cleared), `notification.oncall_schedule.saved`, `notification.oncall_schedule.deleted`, `notification.oncall_override.added`, `notification.oncall_override.removed`, `notification.escalation_policy.saved`, `notification.escalation_policy.deleted`, `notification.escalation.acknowledged`, `notification.escalation.resolved`.
@@ -439,6 +484,7 @@ Recorded since 2026-12-23 (Java) and 2026-12-24 (Node and Python): `notification
 | Bulk send cap | `bulk.max-recipients` | `bulk: { maxRecipients }` | `bulk_max_recipients` | 1000 |
 | Keep sent / dead / in-app | `retention.sent`, `.dead`, `.in-app` | `retention: {…}` | `RetentionSettings(…)` | 30 d / 90 d / 365 d |
 | The logging channel | `channels.log.enabled` | `builtInChannels.log` | `BuiltInChannels(log=True)` | off |
+| Web Push | `web-push.enabled`, `.subject`, `.public-key`, `.private-key`, `.allowed-hosts`, `.ttl`, `.timeout`, `.max-per-person`, `.max-retry-after` | `webPush: { enabled, subject, publicKey, privateKey, allowedHosts, ttlMs, timeoutMs, maxPerPerson, maxRetryAfterMs, credentials }` | `web_push=WebPushSettings(enabled, subject, public_key, private_key, allowed_hosts, ttl_seconds, timeout_seconds, max_per_person, max_retry_after_seconds, credentials)` | off; the four vendors; 24 h, 10 s, 20, 1 h |
 
 Quiet hours, on-call, DLT and voice, in Java: `delivery-timing.enabled` (false), `.default-time-zone` (UTC), `.daily-digest-at` (08:00), `.release-batch-size` (200); `oncall.enabled` (false), `.batch-size` (100); `channels.sms.require-dlt` (false); `channels.voice.enabled` (false), `.logging-provider` (false). The jobs `egradx.notification.digests` and `egradx.notification.escalations` can be retimed under `egradx.scheduler.jobs.<name>.*`.
 
@@ -458,7 +504,7 @@ Set `management.health.mail.enabled: false` in Java: a mail server outage delays
 - **Live push is per instance:** a notice published on one instance reaches the streams open on that instance. Nothing is lost — the others see it on their next load — and `egradx-redis` makes it live everywhere ([two instances](/docs/recipes/two-instances); all three OIM backends do, [in OIM](/docs/recipes/two-instances#in-oim)).
 - **Five streams per person per instance**, each reconnecting every five minutes.
 - **Slack, SMS, WhatsApp and webhooks** are tested against local stand-ins of those services, not the live ones.
-- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migrations V9 (quiet hours, digests, on-call) and V10 (e-mail options) are applied by all three.
+- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migrations V9 (quiet hours, digests, on-call), V10 (e-mail options) and V11 (Web Push subscriptions, the message's priority) are applied by all three.
 - **Not built in any language:** a voice keypad callback endpoint, a real voice provider, and retention for escalations and their notices.
 
 ## Differences between languages
@@ -467,6 +513,7 @@ Set `management.health.mail.enabled: false` in Java: a mail server outage delays
 - **Times:** Node keeps instants to the millisecond (PostgreSQL and Java keep microseconds); this only shows in sub-millisecond override times. Python durations are `timedelta`. Durations and local times are read and written in Java's text forms in all three (`parseDuration`, `formatDuration`, `parseLocalDateTime`, `formatLocalDateTime` in Node).
 - **Triggering an escalation** returns `{ escalation, duplicate }` in Node and the tuple `(escalation, duplicate)` in Python; escalation views are plain objects (dicts) with Java's field names.
 - **Routes:** each alerting route is mounted only when its feature is on, in every language.
+- **Web Push keys:** Java finds egradx-secrets itself (an optional dependency); Node and Python are given its credentials store as `credentials`. Java wraps your recipient resolver bean to reach every browser, so that bean's type is the wrapper's; Node and Python wrap the resolver you pass. Durations are `ttlMs`, `timeoutMs` and `maxRetryAfterMs` in Node, and seconds in Python.
 
 ## See also
 

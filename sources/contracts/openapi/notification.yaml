@@ -31,6 +31,9 @@ tags:
 - description: "An escalation that told you, and acknowledging it. Anyone it did not\
     \ tell gets `NOT_FOUND` (404)."
   name: Escalations
+- description: "Your browsers' push subscriptions in the organization your session\
+    \ is in, and the server's VAPID public key to subscribe with."
+  name: Web Push
 - description: "The notification administration routes for what belongs to no single\
     \ organization: templates and channel settings that apply to every organization\
     \ without their own, the log of platform-level messages, in-app notices to every\
@@ -42,7 +45,7 @@ paths:
     get:
       description: "A page of the caller's notifications, newest first; `unreadOnly=true`\
         \ leaves out those already read. Needs a signed-in session."
-      operationId: list
+      operationId: list_1
       parameters:
       - in: query
         name: page
@@ -1434,6 +1437,81 @@ paths:
       summary: Count your unread notifications
       tags:
       - Notifications inbox
+  /egradx/notifications/web-push:
+    get:
+      description: "The VAPID public key a browser subscribes with (`applicationServerKey`),\
+        \ or `available: false` and why. Needs a signed-in session."
+      operationId: key
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/KeyView"
+          description: OK
+      summary: Get the Web Push key
+      tags:
+      - Web Push
+  /egradx/notifications/web-push/subscriptions:
+    get:
+      description: "Your Web Push subscriptions in the organization your session is\
+        \ in, oldest first: never their keys, and of the endpoint only the push service.\
+        \ Needs a signed-in session."
+      operationId: list
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EgradxWebPushSubscriptionView"
+          description: OK
+      summary: List my browsers
+      tags:
+      - Web Push
+    post:
+      description: "Send the browser's `PushSubscription.toJSON()`, and optionally\
+        \ `userAgent`. `201` for a new subscription; `200` when this browser was already\
+        \ subscribed in the organization (its keys and person replaced). An endpoint\
+        \ that is not https on an allowed push service, or keys that are not a browser's,\
+        \ is `INVALID_REQUEST` (400); `WEB_PUSH_UNAVAILABLE` (503) when the server's\
+        \ key pair cannot be had now. Needs a signed-in session."
+      operationId: subscribe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubscribeBody"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxWebPushSubscriptionView"
+          description: OK
+      summary: Subscribe my browser
+      tags:
+      - Web Push
+  /egradx/notifications/web-push/subscriptions/{id}:
+    delete:
+      description: Removes one of your own subscriptions; `NOT_FOUND` (404) for another
+        person's or an unknown one. Answers 204. Needs a signed-in session.
+      operationId: unsubscribe
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+      summary: Unsubscribe a browser
+      tags:
+      - Web Push
   /egradx/notifications/{id}/read:
     post:
       description: Answers 204. Needs a signed-in session. A notification that is
@@ -2021,6 +2099,36 @@ components:
           - string
           - "null"
           format: date-time
+    EgradxWebPushSubscriptionView:
+      type: object
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        id:
+          type:
+          - string
+          - "null"
+          format: uuid
+        lastFailure:
+          type:
+          - string
+          - "null"
+        lastSuccessAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        pushService:
+          type:
+          - string
+          - "null"
+        userAgent:
+          type:
+          - string
+          - "null"
     InAppRequest:
       type: object
       properties:
@@ -2055,6 +2163,32 @@ components:
           - string
           - "null"
           format: uuid
+    KeyView:
+      type: object
+      properties:
+        available:
+          type:
+          - boolean
+          - "null"
+        publicKey:
+          type:
+          - string
+          - "null"
+        reason:
+          type:
+          - string
+          - "null"
+    Keys:
+      type: object
+      properties:
+        auth:
+          type:
+          - string
+          - "null"
+        p256dh:
+          type:
+          - string
+          - "null"
     LevelBody:
       type: object
       properties:
@@ -2385,6 +2519,26 @@ components:
           - integer
           - "null"
           format: int64
+    SubscribeBody:
+      type: object
+      properties:
+        endpoint:
+          type:
+          - string
+          - "null"
+        expirationTime:
+          type:
+          - integer
+          - "null"
+          format: int64
+        keys:
+          anyOf:
+          - $ref: "#/components/schemas/Keys"
+          - type: "null"
+        userAgent:
+          type:
+          - string
+          - "null"
     TargetBody:
       type: object
       properties:

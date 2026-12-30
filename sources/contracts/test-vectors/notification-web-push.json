@@ -1,0 +1,481 @@
+{
+  "description": "egradx-notification Web Push (docs/notification/channels/web-push.md), alike in every SDK. encrypt: RFC 8291 aes128gcm with the given one-time key pair (asPrivate, asPublic) and salt, for the browser key uaPublic and secret auth, gives exactly body (all base64url without padding); the first case is RFC 8291 appendix A. A message is one record of size recordSize, so its plaintext is at most maxPlaintext bytes (4096 less the 86-byte header, the delimiter and the 16-byte tag). A test browser holding uaPrivate opens each body to its plaintext. vapid: the Authorization header is 'vapid t=<JWT>, k=<public key>'; the JWT's header is exactly header and its claims exactly claims ({\"aud\",\"exp\",\"sub\"} in that order, only backslash and double quote escaped); signingInput is header.claims; the signature is ES256 as JWS wants it (r||s, 64 bytes, base64url). ECDSA signatures differ each time, so each SDK signs signingInput itself and verifies its own token with publicKey, and checks the verify cases (the first made by another SDK, the second carrying the signature of another input). A token expires expiresAfterSeconds after it is made. endpoints: a subscription's endpoint is trimmed, at most 1000 characters, https (http only with allowHttp, which is for tests), names a host and no user info, and its host (lower-cased) is one of allowedHosts (the given list, else the default here: the browser vendors' push services), where '*.domain' is any subdomain of domain but not domain itself. error is which check refused it: invalid (empty, too long, not a URL), scheme, user, host. origin is the VAPID audience: scheme://host, with :port only when a port is given that is not the scheme's default. keys: a subscription's keys.p256dh is a P-256 point, 65 bytes uncompressed (0x04, x, y) and on the curve; keys.auth is 16 bytes; both base64url, with or without padding, the standard alphabet's + and / read as - and _. statuses: how a push service's answer is taken: 2xx sent (the Location header, when given, as the provider message id); 404 and 410 gone (the subscription is deleted and the delivery fails permanently); 429 and 5xx retryable; anything else permanent. retryAfterSeconds is the Retry-After header (delta-seconds digits, or an IMF-fixdate counted from now, a past date being 0) clamped to at most maxRetryAfterSeconds; anything else is none. A retryable delivery's next attempt is the later of the usual backoff and the Retry-After. urgency: the RFC 8030 Urgency header from the message's priority (none is normal). topics: the optional Topic header comes from the payload's topic field: 1 to 32 characters of the base64url alphabet; a payload with another topic is refused when sent. payload: the service worker's JSON, {\"title\",\"body\",\"link\"?,\"topic\"?} in that order with no spaces, written with only double quote, backslash, \\n, \\r and \\t escaped as such and other characters below U+0020 as \\u00xx (lower-case hex), nothing else escaped; a blank title is refused (refused: true); when the UTF-8 JSON is over maxPlaintext bytes the body is cut to its longest prefix of whole characters that, with U+2026 appended, fits. fromContent: a rendered message's content as the payload: a body that is a JSON object (after trimming) is sent as it is (sentAsIs); otherwise the subject (trimmed) is the title and the body the body, and with no subject the body's first line (trimmed) is the title and the rest (trimmed) the body.",
+  "recordSize": 4096,
+  "maxPlaintext": 3993,
+  "encrypt": [
+    {
+      "name": "RFC 8291 appendix A",
+      "plaintext": "When I grow up, I want to be a watermelon",
+      "asPrivate": "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
+      "asPublic": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+      "uaPrivate": "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
+      "uaPublic": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "salt": "DGv6ra1nlYgDCS1FRnbzlw",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "body": "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+    },
+    {
+      "name": "a JSON payload with non-ASCII text, other salt",
+      "plaintext": "{\"title\":\"Disk full\",\"body\":\"Server ünïcode ✓ at 95%\",\"link\":\"/alerts/42\"}",
+      "asPrivate": "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
+      "asPublic": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+      "uaPrivate": "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
+      "uaPublic": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "salt": "AAECAwQFBgcICQoLDA0ODw",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "body": "AAECAwQFBgcICQoLDA0ODwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A9NTdDWyteh8-eUq6WX9T0Py9wNA3CRD5WmQuW_bm-cPFO6wyLrLH-H8W24HQzZgXqbGD6OJRvXBlXWZoDleAOJu-KsMHte8f2IY8HUaFowxLV6XkXSlZfI4eyjT9bsvA"
+    }
+  ],
+  "vapid": {
+    "privateKey": "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
+    "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+    "header": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9",
+    "expiresAfterSeconds": 43200,
+    "cases": [
+      {
+        "audience": "https://fcm.googleapis.com",
+        "expires": 1798761600,
+        "subject": "mailto:ops@example.com",
+        "claims": "eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTc5ODc2MTYwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9",
+        "signingInput": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTc5ODc2MTYwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9"
+      },
+      {
+        "audience": "https://web.push.apple.com:8443",
+        "expires": 1798804800,
+        "subject": "https://example.com/contact",
+        "claims": "eyJhdWQiOiJodHRwczovL3dlYi5wdXNoLmFwcGxlLmNvbTo4NDQzIiwiZXhwIjoxNzk4ODA0ODAwLCJzdWIiOiJodHRwczovL2V4YW1wbGUuY29tL2NvbnRhY3QifQ",
+        "signingInput": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3dlYi5wdXNoLmFwcGxlLmNvbTo4NDQzIiwiZXhwIjoxNzk4ODA0ODAwLCJzdWIiOiJodHRwczovL2V4YW1wbGUuY29tL2NvbnRhY3QifQ"
+      },
+      {
+        "audience": "https://updates.push.services.mozilla.com",
+        "expires": 1798761600,
+        "subject": "mailto:a\"b\\c@example.com",
+        "claims": "eyJhdWQiOiJodHRwczovL3VwZGF0ZXMucHVzaC5zZXJ2aWNlcy5tb3ppbGxhLmNvbSIsImV4cCI6MTc5ODc2MTYwMCwic3ViIjoibWFpbHRvOmFcImJcXGNAZXhhbXBsZS5jb20ifQ",
+        "signingInput": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3VwZGF0ZXMucHVzaC5zZXJ2aWNlcy5tb3ppbGxhLmNvbSIsImV4cCI6MTc5ODc2MTYwMCwic3ViIjoibWFpbHRvOmFcImJcXGNAZXhhbXBsZS5jb20ifQ"
+      }
+    ],
+    "verify": [
+      {
+        "authorization": "vapid t=eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTc5ODc2MTYwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9.iS2wnLUmklOXkzHJjcAZHXmahVQSf0kO7JfZhInOcudM-PcRWuoi0gH_EVbp9kCY7lrGjYwhbj18GigoSZSMPg, k=BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+        "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+        "valid": true
+      },
+      {
+        "authorization": "vapid t=eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3dlYi5wdXNoLmFwcGxlLmNvbTo4NDQzIiwiZXhwIjoxNzk4ODA0ODAwLCJzdWIiOiJodHRwczovL2V4YW1wbGUuY29tL2NvbnRhY3QifQ.iS2wnLUmklOXkzHJjcAZHXmahVQSf0kO7JfZhInOcudM-PcRWuoi0gH_EVbp9kCY7lrGjYwhbj18GigoSZSMPg, k=BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+        "publicKey": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+        "valid": false
+      }
+    ]
+  },
+  "endpoints": {
+    "allowedHosts": [
+      "fcm.googleapis.com",
+      "updates.push.services.mozilla.com",
+      "*.push.apple.com",
+      "*.notify.windows.com"
+    ],
+    "cases": [
+      {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc:def",
+        "host": "fcm.googleapis.com",
+        "origin": "https://fcm.googleapis.com"
+      },
+      {
+        "endpoint": "https://web.push.apple.com/QOv7",
+        "host": "web.push.apple.com",
+        "origin": "https://web.push.apple.com"
+      },
+      {
+        "endpoint": "https://WEB.Push.Apple.com:8443/x",
+        "host": "web.push.apple.com",
+        "origin": "https://web.push.apple.com:8443"
+      },
+      {
+        "endpoint": "https://fcm.googleapis.com:443/x",
+        "host": "fcm.googleapis.com",
+        "origin": "https://fcm.googleapis.com"
+      },
+      {
+        "endpoint": "https://wns2-par02p.notify.windows.com/w/?token=x",
+        "host": "wns2-par02p.notify.windows.com",
+        "origin": "https://wns2-par02p.notify.windows.com"
+      },
+      {
+        "endpoint": "  https://updates.push.services.mozilla.com/wpush/v2/gAAA  ",
+        "host": "updates.push.services.mozilla.com",
+        "origin": "https://updates.push.services.mozilla.com"
+      },
+      {
+        "endpoint": "http://fcm.googleapis.com/x",
+        "error": "scheme"
+      },
+      {
+        "endpoint": "ftp://fcm.googleapis.com/x",
+        "error": "scheme"
+      },
+      {
+        "endpoint": "https://push.apple.com/x",
+        "error": "host",
+        "note": "*.push.apple.com is subdomains only"
+      },
+      {
+        "endpoint": "https://push.apple.com.evil.example/x",
+        "error": "host"
+      },
+      {
+        "endpoint": "https://evilpush.apple.com/x",
+        "error": "host",
+        "note": "a suffix match needs the dot"
+      },
+      {
+        "endpoint": "https://169.254.169.254/latest/meta-data",
+        "error": "host"
+      },
+      {
+        "endpoint": "https://user:pw@fcm.googleapis.com/x",
+        "error": "user"
+      },
+      {
+        "endpoint": "https://user@fcm.googleapis.com/x",
+        "error": "user"
+      },
+      {
+        "endpoint": "",
+        "error": "invalid"
+      },
+      {
+        "endpoint": "fcm.googleapis.com/x",
+        "error": "scheme"
+      },
+      {
+        "endpoint": "https://fcm.googleapis.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "error": "invalid",
+        "note": "over 1000 characters"
+      },
+      {
+        "endpoint": "http://localhost:9000/p",
+        "allowedHosts": [
+          "localhost"
+        ],
+        "allowHttp": true,
+        "host": "localhost",
+        "origin": "http://localhost:9000"
+      },
+      {
+        "endpoint": "http://localhost:80/p",
+        "allowedHosts": [
+          "localhost"
+        ],
+        "allowHttp": true,
+        "host": "localhost",
+        "origin": "http://localhost"
+      },
+      {
+        "endpoint": "https://localhost/p",
+        "allowedHosts": [],
+        "allowHttp": true,
+        "error": "host"
+      }
+    ]
+  },
+  "keys": [
+    {
+      "name": "a browser's key and secret",
+      "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "valid": true
+    },
+    {
+      "name": "padding and the standard alphabet are read too",
+      "p256dh": "BCVxsr7N/eNgVRqvHtD0zTZsEc6+VV+JvLexhqUzORcxaOzi6+AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4=",
+      "auth": "BTBZMqHH6r4Tts7J/aSIgg==",
+      "valid": true
+    },
+    {
+      "name": "a key of 64 bytes",
+      "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "valid": false,
+      "field": "p256dh"
+    },
+    {
+      "name": "a key not starting 0x04",
+      "p256dh": "AiVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "valid": false,
+      "field": "p256dh"
+    },
+    {
+      "name": "a point not on P-256",
+      "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw8",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "valid": false,
+      "field": "p256dh"
+    },
+    {
+      "name": "a secret of 8 bytes",
+      "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "auth": "MTIzNDU2Nzg",
+      "valid": false,
+      "field": "auth"
+    },
+    {
+      "name": "a secret that is not base64url",
+      "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+      "auth": "!!!!",
+      "valid": false,
+      "field": "auth"
+    },
+    {
+      "name": "no key",
+      "p256dh": "",
+      "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+      "valid": false,
+      "field": "p256dh"
+    }
+  ],
+  "statuses": {
+    "now": "2026-12-31T12:00:00Z",
+    "maxRetryAfterSeconds": 3600,
+    "cases": [
+      {
+        "status": 201,
+        "location": "https://fcm.googleapis.com/0:1234%7Cabc",
+        "outcome": "sent",
+        "providerMessageId": "https://fcm.googleapis.com/0:1234%7Cabc"
+      },
+      {
+        "status": 200,
+        "outcome": "sent",
+        "providerMessageId": null
+      },
+      {
+        "status": 202,
+        "outcome": "sent",
+        "providerMessageId": null
+      },
+      {
+        "status": 404,
+        "outcome": "gone"
+      },
+      {
+        "status": 410,
+        "outcome": "gone"
+      },
+      {
+        "status": 429,
+        "outcome": "retryable",
+        "retryAfter": "120",
+        "retryAfterSeconds": 120
+      },
+      {
+        "status": 429,
+        "outcome": "retryable",
+        "retryAfterSeconds": null
+      },
+      {
+        "status": 503,
+        "outcome": "retryable",
+        "retryAfter": "Thu, 31 Dec 2026 12:05:00 GMT",
+        "retryAfterSeconds": 300
+      },
+      {
+        "status": 500,
+        "outcome": "retryable",
+        "retryAfter": "Thu, 31 Dec 2026 11:00:00 GMT",
+        "retryAfterSeconds": 0,
+        "note": "a date in the past is now"
+      },
+      {
+        "status": 502,
+        "outcome": "retryable",
+        "retryAfter": "86400",
+        "retryAfterSeconds": 3600,
+        "note": "capped at an hour"
+      },
+      {
+        "status": 503,
+        "outcome": "retryable",
+        "retryAfter": "soon",
+        "retryAfterSeconds": null
+      },
+      {
+        "status": 503,
+        "outcome": "retryable",
+        "retryAfter": "-5",
+        "retryAfterSeconds": null
+      },
+      {
+        "status": 400,
+        "outcome": "permanent"
+      },
+      {
+        "status": 401,
+        "outcome": "permanent"
+      },
+      {
+        "status": 403,
+        "outcome": "permanent"
+      },
+      {
+        "status": 413,
+        "outcome": "permanent"
+      },
+      {
+        "status": 301,
+        "outcome": "permanent"
+      }
+    ]
+  },
+  "urgency": [
+    {
+      "priority": "low",
+      "urgency": "low"
+    },
+    {
+      "priority": "normal",
+      "urgency": "normal"
+    },
+    {
+      "priority": "high",
+      "urgency": "high"
+    },
+    {
+      "priority": "critical",
+      "urgency": "high"
+    },
+    {
+      "priority": null,
+      "urgency": "normal"
+    }
+  ],
+  "topics": [
+    {
+      "topic": "disk-db-01",
+      "valid": true
+    },
+    {
+      "topic": "A_b-9",
+      "valid": true
+    },
+    {
+      "topic": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": true
+    },
+    {
+      "topic": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false
+    },
+    {
+      "topic": "a b",
+      "valid": false
+    },
+    {
+      "topic": "",
+      "valid": false
+    },
+    {
+      "topic": "ü",
+      "valid": false
+    }
+  ],
+  "payload": [
+    {
+      "name": "title, body and link",
+      "title": "Disk full",
+      "body": "db-01 is at 95%",
+      "link": "/alerts/42",
+      "expected": "{\"title\":\"Disk full\",\"body\":\"db-01 is at 95%\",\"link\":\"/alerts/42\"}",
+      "expectedBytes": 66
+    },
+    {
+      "name": "no link",
+      "title": "Disk full",
+      "body": "db-01 is at 95%",
+      "expected": "{\"title\":\"Disk full\",\"body\":\"db-01 is at 95%\"}",
+      "expectedBytes": 46
+    },
+    {
+      "name": "topic",
+      "title": "Disk full",
+      "body": "db-01",
+      "link": "/alerts/42",
+      "topic": "disk-db-01",
+      "expected": "{\"title\":\"Disk full\",\"body\":\"db-01\",\"link\":\"/alerts/42\",\"topic\":\"disk-db-01\"}",
+      "expectedBytes": 77
+    },
+    {
+      "name": "escapes quotes, backslashes, new lines, tabs and other controls, not slashes or non-ASCII",
+      "title": "Say \"hi\"",
+      "body": "a\\b\nc\td\u0001e/f ü ✓",
+      "link": "/x?y=1&z=2",
+      "expected": "{\"title\":\"Say \\\"hi\\\"\",\"body\":\"a\\\\b\\nc\\td\\u0001e/f ü ✓\",\"link\":\"/x?y=1&z=2\"}",
+      "expectedBytes": 78
+    },
+    {
+      "name": "an empty body",
+      "title": "Ping",
+      "body": "",
+      "expected": "{\"title\":\"Ping\",\"body\":\"\"}",
+      "expectedBytes": 26
+    },
+    {
+      "name": "a long body is shortened with an ellipsis to fit one record",
+      "title": "Disk full",
+      "body": "Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. ",
+      "link": "/alerts/42",
+      "expected": "{\"title\":\"Disk full\",\"body\":\"Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% full on host db-01. Disk /var is 95% …\",\"link\":\"/alerts/42\"}",
+      "expectedBytes": 3993
+    },
+    {
+      "name": "shortening counts escaped bytes and never splits a character",
+      "title": "Ünïcödé",
+      "body": "é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"é\n✓\"",
+      "expected": "{\"title\":\"Ünïcödé\",\"body\":\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n✓\\\"é\\n…\"}",
+      "expectedBytes": 3991
+    },
+    {
+      "name": "a blank title is refused",
+      "title": "  ",
+      "body": "x",
+      "refused": true
+    }
+  ],
+  "fromContent": [
+    {
+      "name": "a subject is the title, the body the body",
+      "subject": "Order shipped",
+      "body": "Your order 42 is on its way.",
+      "expected": "{\"title\":\"Order shipped\",\"body\":\"Your order 42 is on its way.\"}",
+      "sentAsIs": false
+    },
+    {
+      "name": "no subject: the first line is the title and the rest the body",
+      "subject": null,
+      "body": "Order shipped\n\nYour order 42 is on its way.\nThanks.",
+      "expected": "{\"title\":\"Order shipped\",\"body\":\"Your order 42 is on its way.\\nThanks.\"}",
+      "sentAsIs": false
+    },
+    {
+      "name": "a body that is a JSON object is sent as it is",
+      "subject": "ignored",
+      "body": "{\"title\":\"Hi\",\"body\":\"There\",\"url\":\"https://example.com/x\"}",
+      "expected": "{\"title\":\"Hi\",\"body\":\"There\",\"url\":\"https://example.com/x\"}",
+      "sentAsIs": true
+    },
+    {
+      "name": "a body that only looks like JSON is text",
+      "subject": "Note",
+      "body": "{not json",
+      "expected": "{\"title\":\"Note\",\"body\":\"{not json\"}",
+      "sentAsIs": false
+    },
+    {
+      "name": "a JSON array is text",
+      "subject": null,
+      "body": "[1,2]",
+      "expected": "{\"title\":\"[1,2]\",\"body\":\"\"}",
+      "sentAsIs": false
+    }
+  ]
+}

@@ -249,7 +249,8 @@
         "egradx-observability"
       ],
       "optionalDependsOn": [
-        "egradx-scheduler"
+        "egradx-scheduler",
+        "egradx-secrets"
       ],
       "version": "1.0.0",
       "role": "included",
@@ -1976,7 +1977,7 @@
       "dir": "sdks/python/packages/egradx-notification",
       "coordinate": "egradx-notification",
       "version": "1.0.0",
-      "description": "EGRADX server SDK for Python: in-app notifications with a live stream, and outbound messages (email, Slack, SMS, WhatsApp, webhooks) through an outbox, sharing egradx-notification's tables, templates and endpoints with the Java and Node SDKs.",
+      "description": "EGRADX server SDK for Python: in-app notifications with a live stream, and outbound messages (email, Slack, SMS, WhatsApp, webhooks, Web Push) through an outbox, sharing egradx-notification's tables, templates and endpoints with the Java and Node SDKs.",
       "requiresPython": ">=3.12",
       "extras": [
         "fastapi"

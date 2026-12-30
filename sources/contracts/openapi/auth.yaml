@@ -4559,6 +4559,13 @@ components:
           - "null"
           maxLength: 64
           minLength: 0
+        appRoles:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+            format: uuid
         description:
           type:
           - string
@@ -4587,6 +4594,16 @@ components:
           type: string
           maxLength: 100
           minLength: 0
+        readOnly:
+          type:
+          - boolean
+          - "null"
+        scopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
       required:
       - name
     EgradxEmailChangeStartedDto:
@@ -5197,6 +5214,13 @@ components:
           type:
           - string
           - "null"
+        appRoles:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+            format: uuid
         createdAt:
           type:
           - string
@@ -5265,11 +5289,21 @@ components:
           type:
           - string
           - "null"
+        readOnly:
+          type:
+          - boolean
+          - "null"
         revokedAt:
           type:
           - string
           - "null"
           format: date-time
+        scopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
         secret:
           type:
           - string
@@ -6072,6 +6106,13 @@ components:
           - "null"
           maxLength: 64
           minLength: 0
+        appRoles:
+          type:
+          - object
+          - "null"
+          additionalProperties:
+            type: string
+            format: uuid
         description:
           type:
           - string
