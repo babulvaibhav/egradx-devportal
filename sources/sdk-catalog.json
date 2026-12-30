@@ -2546,7 +2546,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "probe",
-      "docs": "/docs/guides/probe-helpers"
+      "docs": "/docs/guides/probe-program"
     },
     {
       "language": "probe",
@@ -2572,7 +2572,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "probe",
-      "docs": "/docs/guides/probe-helpers"
+      "docs": "/docs/guides/probe-program"
     },
     {
       "language": "probe",
@@ -2585,7 +2585,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "probe",
-      "docs": "/docs/guides/probe-helpers"
+      "docs": "/docs/guides/probe-program"
     },
     {
       "language": "probe",
@@ -2598,7 +2598,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "probe",
-      "docs": "/docs/guides/probe-helpers"
+      "docs": "/docs/guides/probe-program"
     },
     {
       "language": "probe",

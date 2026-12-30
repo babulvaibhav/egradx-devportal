@@ -266,6 +266,70 @@ done = await sent.result   # DONE, FAILED, REJECTED, EXPIRED or UNDELIVERED
 3. The device answers on `…/ack/<id>` with `{"status": "done" | "failed" | "rejected", "result": …, "message": "…"}`. Only that device, in that organization, before expiry, settles it; whichever replica receives it updates the table, and the sender's future completes within a second.
 4. Open commands past `expiresAt` become `EXPIRED`. `commands.get(orgId, id)` and `commands.recent(orgId, deviceId, limit)` read them back (both async in Node and Python); settled ones are deleted after `commands.history` (30 days).
 
+### Devices that already use other topics
+
+Devices in the field that take commands on other topics, or answer with other fields, don't need re-provisioning: map their topics and fields in the settings (added 2026-12-30). The defaults stay the SDK's own. For devices that take commands on `cmd` as `{"v":1,"commandId","command","params","expiresAt"}` and answer on `cmd/ack` with `{"commandId","status":"applied"|"rejected","appliedState","error"}`:
+
+<Languages items={['Java', 'Node', 'Python']}>
+<Tab value="Java">
+
+```yaml title="application.yml"
+egradx:
+  mqtt:
+    commands:
+      topic: cmd                 # after t/<orgId>/d/<deviceId>/; {id} is the command id
+      ack-topic: cmd/ack
+      payload:
+        id-field: commandId
+        name-field: command
+        args-field: params
+        constants:
+          v: 1                   # JSON when it reads as JSON, else text
+      ack:
+        id-field: commandId      # needed when the answer topic has no {id}
+        result-field: appliedState
+        message-field: error
+        statuses:
+          applied: DONE          # beside done, failed and rejected
+```
+
+In code, `new EgradxMqttTopics(prefix, EgradxMqttCommandFormat.builder().commandTopic("cmd")...build())`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="mqtt.ts"
+const mqtt = await createMqtt({ prisma, brokerUrl, username, password, commands: {
+  topic: 'cmd', ackTopic: 'cmd/ack',
+  payload: { idField: 'commandId', nameField: 'command', argsField: 'params', constants: { v: '1' } },
+  ack: { idField: 'commandId', resultField: 'appliedState', messageField: 'error', statuses: { applied: 'DONE' } },
+} });
+```
+
+In code, `new EgradxMqttTopics(prefix, new EgradxMqttCommandFormat({ ... }))`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="mqtt.py"
+setup = create_mqtt(engine, broker_url=broker_url, username=username, password=password,
+                    commands_topic="cmd", commands_ack_topic="cmd/ack",
+                    commands_payload_id_field="commandId", commands_payload_name_field="command",
+                    commands_payload_args_field="params", commands_payload_constants={"v": "1"},
+                    commands_ack_id_field="commandId", commands_ack_result_field="appliedState",
+                    commands_ack_message_field="error", commands_ack_statuses={"applied": "DONE"})
+```
+
+In code, `EgradxMqttTopics(prefix, EgradxMqttCommandFormat(topic="cmd", ...))`.
+
+</Tab>
+</Languages>
+
+- **Topic templates** are the part after `t/<orgId>/d/<deviceId>/`: 1 to 9 segments, `{id}` at most once and never first; the first segment can't be `telemetry`, `state` or `event`, and the command and answer templates can't match the same topic. The answers' subscription is the template with `{id}` as `#` when it is last, else `+` (`…/cmd/ack` here, `…/ack/#` by default).
+- **The payload** is written field by field: the constants in their order, then id, name, expiry and arguments. An answer's command id comes from the topic, or from `ack.id-field` when the topic has none; its status is mapped by `ack.statuses` (unknown values are ignored, as before); `result` is any JSON, `message` text.
+- **The hooks follow the mapping:** a device may publish on its own answer topic and subscribe only to its own command topic (with the id a segment, `+`, or `#` when the id is last).
+- **Settings it can't use** stop the application at start (Java) or throw (Node, Python), with 400 `INVALID_REQUEST` naming the setting in `details.parameter`.
+
 ## Health
 
 The `mqtt` health indicator (Node: `mqttHealth(mqtt.mqtt)`, Python: `mqtt_health(setup.mqtt)`, with the same details) is UP while connected (or when no broker is configured) and DOWN while reconnecting, with the failed tries and the last error. The client connects in the background, so the application starts with the broker down, and reconnects waiting 1 second doubling to 60, re-subscribing each time.
@@ -299,10 +363,13 @@ Malformed input (topic, QoS, command name, arguments) is 400 `INVALID_REQUEST` w
 | `bridge.shared-group`, `bridge.channels`, `bridge.qos` | `egradx-bridge`, `telemetry, state, event`, `1` | what is bridged |
 | `commands.enabled`, `commands.default-timeout` | `true`, `30s` | commands, and their expiry |
 | `commands.shared-group`, `commands.history` | `egradx-commands`, `30d` | acknowledgements, and how long settled commands are kept |
+| `commands.topic`, `commands.ack-topic` | `cmd/{id}`, `ack/{id}` | the command and answer topics after the device's base ([other topics](#devices-that-already-use-other-topics)) |
+| `commands.payload.id-field`, `name-field`, `expires-at-field`, `args-field`, `constants.*` | `id`, `name`, `expiresAt`, `args`, none | the command payload's fields, and fields every command carries |
+| `commands.ack.id-field`, `status-field`, `result-field`, `message-field`, `statuses.*` | none, `status`, `result`, `message`, none | how an answer reads; `statuses.<value>` = `DONE`, `FAILED` or `REJECTED` |
 
 ## Guarantees and limits
 
-- **Same bytes in every language:** `contracts/test-vectors/mqtt-topics.json` pins usernames, topics and the ACL, `mqtt-hooks.json` the hook decisions and secret hashes, `mqtt-bridge.json` the Kafka key and value and the command payload, byte for byte.
+- **Same bytes in every language:** `contracts/test-vectors/mqtt-topics.json` pins usernames, topics and the ACL, `mqtt-hooks.json` the hook decisions and secret hashes, `mqtt-bridge.json` the Kafka key and value and the command payload, byte for byte, and `mqtt-command-format.json` the mapped command topics, payloads, answers and ACL.
 - **At least once:** messages are acknowledged after your handlers or Kafka, so a crash means a redelivery.
 - **Not yet:** disconnecting a revoked device through EMQX's API, MQTT 5 features on the application's own connection (3.1.1; EMQX translates for v5 devices), bridging straight into egradx-timeseries (map messages in a handler).
 

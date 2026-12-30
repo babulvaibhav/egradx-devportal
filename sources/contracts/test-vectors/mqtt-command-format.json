@@ -1,0 +1,564 @@
+{
+  "description": "egradx-mqtt command topics and payload mapping (contracts/mqtt/README.md, section 7). 'settings' are egradx.mqtt.commands.* in each SDK's own spelling (topic, ackTopic, payload.idField/nameField/expiresAtField/argsField/constants, ack.idField/statusField/resultField/messageField/statuses); missing ones keep their defaults. commands: the topic and payload (byte for byte) of a command. ackFilter: the subscription for every device's answers. answers: a message on 'topic' (payload as text) read as an answer (null: ignored); 'result' compares as JSON. acl: may the device of 'username' do 'action' on 'topic'. invalid: settings refused, naming the parameter.",
+  "prefix": "t",
+  "formats": [
+    {
+      "name": "default: the SDK's own topics and fields",
+      "settings": {},
+      "commands": [
+        {
+          "name": "arguments",
+          "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+          "deviceId": "ahu-3",
+          "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "commandName": "setpoint",
+          "expiresAt": "2027-03-01T10:00:30.000Z",
+          "args": "{\"value\":21.5}",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"id\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"name\":\"setpoint\",\"expiresAt\":\"2027-03-01T10:00:30.000Z\",\"args\":{\"value\":21.5}}"
+        }
+      ],
+      "ackFilter": [
+        {
+          "sharedGroup": "egradx-commands",
+          "filter": "$share/egradx-commands/t/+/d/+/ack/#"
+        },
+        {
+          "sharedGroup": "",
+          "filter": "t/+/d/+/ack/#"
+        }
+      ],
+      "answers": [
+        {
+          "name": "done with a result",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":\"done\",\"result\":{\"applied\":21.5},\"message\":\"ok\"}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "DONE",
+            "result": {
+              "applied": 21.5
+            },
+            "message": "ok"
+          }
+        },
+        {
+          "name": "rejected, no result",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":\"rejected\"}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "REJECTED",
+            "result": null,
+            "message": null
+          }
+        },
+        {
+          "name": "failed with a null result and a non-text message",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":\"failed\",\"result\":null,\"message\":5}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "FAILED",
+            "result": null,
+            "message": null
+          }
+        },
+        {
+          "name": "upper-case id in the topic",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7C9E6679-7425-40DE-944B-E07FC1F90AE7",
+          "payload": "{\"status\":\"done\"}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "DONE",
+            "result": null,
+            "message": null
+          }
+        },
+        {
+          "name": "unknown status",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":\"applied\"}",
+          "answer": null
+        },
+        {
+          "name": "status not text",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":1}",
+          "answer": null
+        },
+        {
+          "name": "not JSON",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "done",
+          "answer": null
+        },
+        {
+          "name": "a JSON array",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "[\"done\"]",
+          "answer": null
+        },
+        {
+          "name": "id not a UUID",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/42",
+          "payload": "{\"status\":\"done\"}",
+          "answer": null
+        },
+        {
+          "name": "too deep",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7/x",
+          "payload": "{\"status\":\"done\"}",
+          "answer": null
+        },
+        {
+          "name": "the old fixed topic",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"status\":\"done\"}",
+          "answer": null
+        }
+      ],
+      "acl": [
+        {
+          "name": "publish an answer",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "allowed": true
+        },
+        {
+          "name": "publish on cmd/ack",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "allowed": false
+        },
+        {
+          "name": "publish a command",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "allowed": false
+        },
+        {
+          "name": "subscribe cmd/#",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/#",
+          "allowed": true
+        },
+        {
+          "name": "subscribe cmd/+",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/+",
+          "allowed": true
+        },
+        {
+          "name": "subscribe one command",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "allowed": true
+        },
+        {
+          "name": "subscribe cmd alone",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd",
+          "allowed": false
+        },
+        {
+          "name": "subscribe answers",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/#",
+          "allowed": false
+        },
+        {
+          "name": "another device's commands",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-4/cmd/#",
+          "allowed": false
+        }
+      ]
+    },
+    {
+      "name": "one command topic and cmd/ack, with other field names",
+      "settings": {
+        "topic": "cmd",
+        "ackTopic": "cmd/ack",
+        "payload": {
+          "idField": "commandId",
+          "nameField": "command",
+          "argsField": "params",
+          "constants": {
+            "v": "1"
+          }
+        },
+        "ack": {
+          "idField": "commandId",
+          "resultField": "appliedState",
+          "messageField": "error",
+          "statuses": {
+            "applied": "DONE"
+          }
+        }
+      },
+      "commands": [
+        {
+          "name": "arguments",
+          "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+          "deviceId": "ahu-3",
+          "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "commandName": "setpoint",
+          "expiresAt": "2027-03-01T10:00:30.000Z",
+          "args": "{\"value\":21.5}",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd",
+          "payload": "{\"v\":1,\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"command\":\"setpoint\",\"expiresAt\":\"2027-03-01T10:00:30.000Z\",\"params\":{\"value\":21.5}}"
+        },
+        {
+          "name": "no arguments",
+          "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+          "deviceId": "ahu-3",
+          "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "commandName": "reboot",
+          "expiresAt": "2027-03-01T10:00:30.000Z",
+          "args": "{}",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd",
+          "payload": "{\"v\":1,\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"command\":\"reboot\",\"expiresAt\":\"2027-03-01T10:00:30.000Z\",\"params\":{}}"
+        }
+      ],
+      "ackFilter": [
+        {
+          "sharedGroup": "egradx-commands",
+          "filter": "$share/egradx-commands/t/+/d/+/cmd/ack"
+        },
+        {
+          "sharedGroup": "",
+          "filter": "t/+/d/+/cmd/ack"
+        }
+      ],
+      "answers": [
+        {
+          "name": "applied with the state",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"v\":1,\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"ts\":\"2027-03-01T10:00:02.000Z\",\"status\":\"applied\",\"appliedState\":{\"setpoint\":21.5}}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "DONE",
+            "result": {
+              "setpoint": 21.5
+            },
+            "message": null
+          }
+        },
+        {
+          "name": "rejected with an error",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"v\":1,\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"status\":\"rejected\",\"error\":\"Unsupported command\"}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "REJECTED",
+            "result": null,
+            "message": "Unsupported command"
+          }
+        },
+        {
+          "name": "the default values still read",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"status\":\"done\"}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "DONE",
+            "result": null,
+            "message": null
+          }
+        },
+        {
+          "name": "no command id",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"status\":\"applied\"}",
+          "answer": null
+        },
+        {
+          "name": "command id not text",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"commandId\":7,\"status\":\"applied\"}",
+          "answer": null
+        },
+        {
+          "name": "unknown status",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "payload": "{\"commandId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"status\":\"queued\"}",
+          "answer": null
+        },
+        {
+          "name": "the SDK's default topic is not an answer here",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "payload": "{\"status\":\"done\"}",
+          "answer": null
+        }
+      ],
+      "acl": [
+        {
+          "name": "publish on cmd/ack",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "allowed": true
+        },
+        {
+          "name": "publish telemetry still",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/telemetry",
+          "allowed": true
+        },
+        {
+          "name": "publish on ack/<id>",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/ack/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "allowed": false
+        },
+        {
+          "name": "publish a command",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd",
+          "allowed": false
+        },
+        {
+          "name": "subscribe cmd",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd",
+          "allowed": true
+        },
+        {
+          "name": "subscribe cmd/#",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/#",
+          "allowed": false
+        },
+        {
+          "name": "subscribe cmd/ack",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/cmd/ack",
+          "allowed": false
+        },
+        {
+          "name": "another device's commands",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-4/cmd",
+          "allowed": false
+        }
+      ]
+    },
+    {
+      "name": "the id inside the topic, constants as text",
+      "settings": {
+        "topic": "control/{id}/do",
+        "ackTopic": "control/{id}/done",
+        "payload": {
+          "constants": {
+            "kind": "command",
+            "quote": "say \"hi\""
+          }
+        }
+      },
+      "commands": [
+        {
+          "name": "constants first",
+          "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+          "deviceId": "ahu-3",
+          "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "commandName": "reboot",
+          "expiresAt": "2027-03-01T10:00:30.000Z",
+          "args": "{}",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/7c9e6679-7425-40de-944b-e07fc1f90ae7/do",
+          "payload": "{\"kind\":\"command\",\"quote\":\"say \\\"hi\\\"\",\"id\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"name\":\"reboot\",\"expiresAt\":\"2027-03-01T10:00:30.000Z\",\"args\":{}}"
+        }
+      ],
+      "ackFilter": [
+        {
+          "sharedGroup": "",
+          "filter": "t/+/d/+/control/+/done"
+        }
+      ],
+      "answers": [
+        {
+          "name": "done",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/7c9e6679-7425-40de-944b-e07fc1f90ae7/done",
+          "payload": "{\"status\":\"done\",\"result\":[1,2]}",
+          "answer": {
+            "orgId": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b",
+            "deviceId": "ahu-3",
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "status": "DONE",
+            "result": [
+              1,
+              2
+            ],
+            "message": null
+          }
+        }
+      ],
+      "acl": [
+        {
+          "name": "publish an answer",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/7c9e6679-7425-40de-944b-e07fc1f90ae7/done",
+          "allowed": true
+        },
+        {
+          "name": "publish a command",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "publish",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/7c9e6679-7425-40de-944b-e07fc1f90ae7/do",
+          "allowed": false
+        },
+        {
+          "name": "subscribe control/+/do",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/+/do",
+          "allowed": true
+        },
+        {
+          "name": "subscribe one command",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/7c9e6679-7425-40de-944b-e07fc1f90ae7/do",
+          "allowed": true
+        },
+        {
+          "name": "subscribe control/#",
+          "username": "0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b:ahu-3",
+          "action": "subscribe",
+          "topic": "t/0b5f2c1e-8d4a-4f3b-9c2e-1a7d6e5f4c3b/d/ahu-3/control/#",
+          "allowed": false
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "an uplink channel",
+      "settings": {
+        "topic": "telemetry/{id}"
+      },
+      "parameter": "commands.topic"
+    },
+    {
+      "name": "the id first",
+      "settings": {
+        "ackTopic": "{id}/ack"
+      },
+      "parameter": "commands.ack-topic"
+    },
+    {
+      "name": "the id twice",
+      "settings": {
+        "topic": "cmd/{id}/{id}"
+      },
+      "parameter": "commands.topic"
+    },
+    {
+      "name": "a wildcard",
+      "settings": {
+        "topic": "cmd/+"
+      },
+      "parameter": "commands.topic"
+    },
+    {
+      "name": "an empty segment",
+      "settings": {
+        "topic": "cmd//x"
+      },
+      "parameter": "commands.topic"
+    },
+    {
+      "name": "ten segments",
+      "settings": {
+        "topic": "a/b/c/d/e/f/g/h/i/j"
+      },
+      "parameter": "commands.topic"
+    },
+    {
+      "name": "answers on the command topic",
+      "settings": {
+        "topic": "cmd/{id}",
+        "ackTopic": "cmd/ack"
+      },
+      "parameter": "commands.ack-topic"
+    },
+    {
+      "name": "answer topic without the id and no id field",
+      "settings": {
+        "ackTopic": "reply"
+      },
+      "parameter": "commands.ack.id-field"
+    },
+    {
+      "name": "a field name with a quote",
+      "settings": {
+        "payload": {
+          "nameField": "na\"me"
+        }
+      },
+      "parameter": "commands.payload.name-field"
+    },
+    {
+      "name": "a field named twice",
+      "settings": {
+        "payload": {
+          "nameField": "id"
+        }
+      },
+      "parameter": "commands.payload"
+    },
+    {
+      "name": "a constant on a field",
+      "settings": {
+        "payload": {
+          "constants": {
+            "args": "1"
+          }
+        }
+      },
+      "parameter": "commands.payload.constants"
+    },
+    {
+      "name": "an unknown settled status",
+      "settings": {
+        "ack": {
+          "statuses": {
+            "applied": "OK"
+          }
+        }
+      },
+      "parameter": "commands.ack.statuses"
+    }
+  ]
+}

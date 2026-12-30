@@ -28,7 +28,7 @@ A script without `needs` that reaches a helper whose pack isn't on the probe fai
 | Helper | Package | Classes |
 |---|---|---|
 | [SNMP](#snmp) | `com.egradx.probe.helpers.snmp` | `SnmpClientBuilder`, `SnmpClient`, `SnmpField`, `SnmpOctetStringField`, `SnmpOIDField`, `SnmpEnumField` |
-| [SSH](#ssh) | `com.egradx.probe.helpers.ssh` | `ShellScriptExecutor`, `ShellScript`, `ShellScriptException` |
+| [SSH](#ssh) | `com.egradx.probe.helpers.ssh` | `ShellScriptExecutor`, `ShellScript`, `PromptedShell`, `ShellScriptException` |
 | [WMI and Windows scripts](#windows-wmi-and-scripts-over-winrm) | `com.egradx.probe.helpers.windows` | `WmiClientBuilder`, `WmiClient`, `WmiQueryResult`, `WindowsScriptExecutorBuilder`, `WindowsScriptExecutor`, `WindowsScriptBuilder`, `WindowsScript` |
 | [The WinRM client](#the-winrm-client) | `com.egradx.probe.helpers.windows.winrm` | `WinRmClient`, `WinRmResult`, `WinRmException` |
 | [Browsers](#browsers) | `com.egradx.probe.helpers.browser` | `ChromeDriverFactory`, `FirefoxDriverFactory`, bound as `chromeDriverFactory` and `firefoxDriverFactory` |
@@ -168,6 +168,7 @@ const results = ssh.execute(new ShellScript('cat /proc/loadavg | cut -d" " -f1',
 - `new ShellScript(text, resultName, sudo)`: an exec channel;
 - `new ShellScript(text, resultName, 'string', sudo)`: stdout as raw text, unparsed;
 - `new ShellScript(text, resultName, sudo, true, waitSeconds)`: a shell channel. Its output lines are collected until the shell exits or `waitSeconds` pass.
+- `new PromptedShell(resultName).step(command)...`: a shell channel that waits for the device's prompt after each command and answers pagers, for [network devices](#network-devices-prompted-sessions).
 
 ### Results
 
@@ -190,6 +191,29 @@ How stdout is read:
 ### Sudo
 
 The account's password is written to the script's stdin, so scripts use `sudo -S`. `-p ""` keeps sudo's prompt out of `stderr`. An executor that signs in with a key has no password, so it refuses sudo scripts.
+
+### Network devices: prompted sessions
+
+Switches, routers and firewalls often take commands only in an interactive shell, page long output (`--More--`) and ask questions. A plain shell-channel script can't wait for them, so it stalls until its wait runs out. `PromptedShell` (added 2026-12-30) waits for the first prompt after signing in, then types each step's command and reads until the prompt comes back, answering pagers on the way, each step with its own timeout:
+
+```js title="Back up a switch's configuration"
+const PromptedShell = Java.type('com.egradx.probe.helpers.ssh.PromptedShell');
+const shell = new PromptedShell('config')
+  .step('enable', 10000, '[Pp]assword:$')        // waits for "Password:" instead of the prompt
+  .secretStep(enablePassword)                     // never put in the result
+  .answer('\\[confirm\\]$', '\n')                 // a question, answered when it shows
+  .step('show running-config', 120000);           // 2 minutes for this step
+const r = ssh.execute(shell).get(0);
+if (r.get('error')) { /* a step saw no prompt in time: the message says what the device last showed */ }
+const text = r.get('config').get(2).get('output'); // without the echoed command and the prompt
+```
+
+- **The prompt:** by default a host or mode name ending in `#`, `>`, `$`, `%` or `]`, alone on its line (`switch-01#`, `Router(config-if)#`, `user@router>`, `<HUAWEI>`, `[admin@MikroTik] >`, `FGT60E #`). `prompt(pattern)` sets another for every step; `step(command, timeoutMillis, pattern)` waits for a pattern of its own. Patterns are Java regular expressions, searched in the last line the device shows (escape sequences dropped, trailing spaces removed). A prompt counts once the output has been quiet for 300 ms (`settleMillis`).
+- **Pagers answered by default** with a space: `--More--`, `-- More --` and `--MORE--` (Cisco, Aruba, Dell, Fortinet, HPE), `---(more)---` and `---(more 42%)---` (Juniper), `---- More ----` (Huawei, H3C), `<--- More --->` (Cisco ASA), `-- [Q quit|D dump|down]` (MikroTik), "Press any key to continue"; "Press ENTER to continue" gets a line end. `answer(pattern, reply)` adds more; `noDefaultPagers()` drops the defaults. Pagers are taken out of the output, and the erasing a device does after them is applied as a terminal would.
+- **Timeouts:** each step waits at most its own timeout, else `stepTimeoutMillis` (30 seconds); the first prompt waits `loginTimeoutMillis` (the step timeout). A step that sees no prompt in time stops the session, unless `continueAfterTimeout(true)`; `error` then names the step and what the device last showed, so an unexpected prompt shows up at once instead of after a long wait.
+- **The end:** after the last step `exit` is typed (`exitCommand(null)` just closes). `lineEnding('\r')` for devices that want a carriage return. The terminal asked for is 400 columns wide, so long lines aren't wrapped.
+
+The result map holds, under the result name, one map per step that ran: `command` (`******` for a secret step), `output`, `prompt` (the prompt line that ended it, or null), `timedOut` and `answered` (pagers and questions answered). Beside it: `output` (every step's output joined by line ends), `login` (`{output, prompt}`: what the device showed before its first prompt), `scriptName`, `exitStatus` (-1 when the session didn't end by itself), `hostKey`, and `error` when a step or the first prompt timed out. Secrets are replaced by `******` should the device echo them. A `PromptedShell` can sit among other scripts in one `execute(...)`.
 
 ### Host keys
 

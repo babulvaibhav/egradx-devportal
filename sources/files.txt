@@ -318,6 +318,7 @@ contracts/test-vectors/licensing-organisations.json
 contracts/test-vectors/licensing-request-order.json
 contracts/test-vectors/licensing.json
 contracts/test-vectors/mqtt-bridge.json
+contracts/test-vectors/mqtt-command-format.json
 contracts/test-vectors/mqtt-hooks.json
 contracts/test-vectors/mqtt-topics.json
 contracts/test-vectors/notification-delivery-timing.json
