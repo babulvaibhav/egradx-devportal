@@ -457,7 +457,25 @@ platform's staff, system jobs) are decided by the deployment licence alone. `has
 | end of grace | + `readOnlyHours` (168) | `READ_ONLY` | reads only: `GET`, `HEAD`, `OPTIONS`; a write is refused `LICENSE_ORG_READ_ONLY` |
 | after that | | `BLOCKED` | nothing: `LICENSE_ORG_BLOCKED` |
 
-An app on hold, suspended or past its trial is refused `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`. A feature
+An app on hold, suspended or past its trial is refused `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`.
+
+**Read-only apps** (since 2026-12-30, in all three languages). An app entry in the licence can let an organization look at
+its data but not change it: reads go through, and a write is refused `LICENSE_ORG_APP_UNAVAILABLE` with
+`details.reason` `read_only` ("omniserve is read-only for your organisation: you can look at its data but not change
+it."). Two ways:
+
+| Entry | What works |
+|---|---|
+| `{"state": "read_only", "reason": "INVOICE_OVERDUE"}` | reads only, until the issuer signs another state |
+| `{"state": "trial", "trialEndsAt": "2027-04-01T00:00:00Z", "readOnlyUntil": "2027-04-08T00:00:00Z"}` | everything until `trialEndsAt`; reads only until `readOnlyUntil`; then `trial_ended`, reads refused too |
+
+The second lets read-only days follow a trial with no new licence when they start or end. A limit check counts as a write.
+Code that checks an app itself calls `EgradxOrgLicenseRules.appReason(grant, app, now, write)` (Node
+`appReasonOf(grant, app, now, write)`, Python `app_reason(grant, app, now, write)`); the older three-argument form
+treats the call as a write. An SDK from before 2026-12-30 refuses a licence carrying `read_only` or `readOnlyUntil`
+(reason `schema`), so the issuer uses them only once its services run this release.
+
+A feature
 the organization didn't buy is `LICENSE_FEATURE_NOT_INCLUDED`, and a limit reached is `LICENSE_LIMIT_REACHED`, both with
 `details.scope` `organisation`. With no licence for the organization at all, calls answer **503**
 `LICENSE_ORG_UNAVAILABLE`; in development, everything is allowed.

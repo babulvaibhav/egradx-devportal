@@ -378,7 +378,7 @@ one held for that organisation (`seq`).
 | From | Until | State | What works |
 |---|---|---|---|
 | | `validUntil` | `VALID` | everything the grant lists |
-| `validUntil` | + `graceHours` | `GRACE` | the same: the last app states (active, trial) are kept; hold and suspended stay enforced |
+| `validUntil` | + `graceHours` | `GRACE` | the same: the last app states (active, trial, read_only) are kept; hold and suspended stay enforced |
 | grace end | + `readOnlyHours` | `READ_ONLY` | reads only; a write is refused `LICENSE_ORG_READ_ONLY` |
 | block time | | `BLOCKED` | nothing: `LICENSE_ORG_BLOCKED` |
 
@@ -403,7 +403,10 @@ has an organisation:
 1. No grant: 503 `LICENSE_ORG_UNAVAILABLE`. Development: allowed.
 2. `BLOCKED`: `LICENSE_ORG_BLOCKED`. `READ_ONLY` and a write: `LICENSE_ORG_READ_ONLY`.
 3. When the grant has `apps`: the app not listed (`not_included`), `hold`, `suspended`, or `trial` at or after
-   `trialEndsAt` (`trial_ended`) refuse `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`.
+   `trialEndsAt` (`trial_ended`) refuse `LICENSE_ORG_APP_UNAVAILABLE` with `details.reason`. A **read-only app**
+   allows reads and refuses a write with `LICENSE_ORG_APP_UNAVAILABLE`, `details.reason` `read_only`: state `read_only`
+   (until the issuer signs another state), or a `trial` with `readOnlyUntil` between `trialEndsAt` and `readOnlyUntil`
+   (read-only days after a trial; from `readOnlyUntil` it is `trial_ended` for reads too). A limit check is a write.
 4. A feature the grant doesn't list: `LICENSE_FEATURE_NOT_INCLUDED`; a limit where `used + add` is above the grant's
    (not listed 0, -1 unlimited): `LICENSE_LIMIT_REACHED`. The limit is counted by the counter declared with it, on the
    caller's thread (with egradx-tenancy, row-level security makes that the organisation's count).
@@ -411,7 +414,7 @@ has an organisation:
 Names of other apps (such as `egradx.*`) and callers without an organisation are decided by the deployment licence alone.
 An organisation refusal carries `details.scope` `organisation`, `organizationId`, `state`, `source`, and `app` and
 `reason` where they apply. Its words are `organisation-messages.json` (keys with a suffix as in "Messages":
-`LICENSE_ORG_APP_UNAVAILABLE:hold`, `:suspended`, `:trial_ended`, `LICENSE_FEATURE_NOT_INCLUDED:organisation`,
+`LICENSE_ORG_APP_UNAVAILABLE:hold`, `:suspended`, `:read_only`, `:trial_ended`, `LICENSE_FEATURE_NOT_INCLUDED:organisation`,
 `LICENSE_LIMIT_REACHED:organisation`).
 
 **The caller's organisation** comes from the request: the access token's `organizationId` claim, the SDK's own sign-in

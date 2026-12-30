@@ -25,6 +25,10 @@
       "everyone": "{app} is suspended for your organisation. Ask your administrator.",
       "administrator": "The reason: {reason}."
     },
+    "LICENSE_ORG_APP_UNAVAILABLE:read_only": {
+      "everyone": "{app} is read-only for your organisation: you can look at its data but not change it. Ask your administrator.",
+      "administrator": "The reason: {reason}."
+    },
     "LICENSE_ORG_APP_UNAVAILABLE:trial_ended": {
       "everyone": "Your organisation's trial of {app} ended on {trialEndsOn}. Ask your administrator.",
       "administrator": null

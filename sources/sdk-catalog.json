@@ -698,7 +698,8 @@
       "packaging": "jar",
       "description": "EGRADX import: CSV and XLSX imports for an application's own record kinds: template, column mapping, per-row validation, preview with each row's action (new, update, same, error), dry run, commit of valid rows or all or nothing, an errors CSV, large files in the background with progress, the files kept in egradx-file-storage (contracts/import).",
       "dependsOn": [
-        "egradx-core"
+        "egradx-core",
+        "egradx-api"
       ],
       "optionalDependsOn": [
         "egradx-file-storage",
@@ -1091,6 +1092,7 @@
       "description": "EGRADX server SDK for Node: bulk import of CSV and Excel files. Upload, map columns, validate every row, preview problems, then commit in batches, with jobs, audit and /egradx/imports. The counterpart of the Java egradx-import, on the same tables.",
       "nodeEngine": ">=22",
       "dependsOn": [
+        "@babulvaibhav/egradx-api",
         "@babulvaibhav/egradx-core",
         "@babulvaibhav/egradx-migrations"
       ],
@@ -1892,6 +1894,7 @@
         "egradx.imports"
       ],
       "dependsOn": [
+        "egradx-api",
         "egradx-core",
         "egradx-migrations"
       ],
@@ -2484,7 +2487,7 @@
       "optionalDependsOn": [],
       "version": "1.0.0",
       "role": "probe",
-      "docs": "/docs/guides/capability-packs"
+      "docs": "/docs/guides/probe-program"
     },
     {
       "language": "probe",
@@ -2507,7 +2510,7 @@
       "dir": "probes/packs",
       "coordinate": "com.egradx:egradx-probe-packs",
       "packaging": "pom",
-      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, firewall rules, BACnet, Modbus, LoRaWAN, video at the edge and fallback alerting, each a jar and a signed .egpack.",
+      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, firewall rules, BACnet, Modbus, LoRaWAN, video at the edge, fallback alerting, HTTPS APIs and databases, each a jar and a signed .egpack.",
       "dependsOn": [
         "egradx-probe-core"
       ],
@@ -2652,7 +2655,7 @@
       "dir": "probes/packs/egradx-pack-firewall",
       "coordinate": "com.egradx:egradx-pack-firewall",
       "packaging": "jar",
-      "description": "The firewall pack, egradx.firewall (provides firewall): reads a firewall's policy, read-only, through its API (Fortinet FortiGate's REST API first; other vendors through the FirewallReader interface), expands address and service objects into a normalised rule model (egradx-firewall-rules/1), keeps the last read per device in the pack's data folder and gives the change since then, with the device's own configuration-change log. A Maven dependency builds it into a specialised probe; target/egradx.firewall-1.0.0.egpack is the signed pack.",
+      "description": "The firewall pack, egradx.firewall (provides firewall): reads a firewall's policy, read-only, through its API (Fortinet FortiGate, Palo Alto PAN-OS, Cisco FMC, Check Point, Sophos and SonicWall; others through the FirewallReader interface), expands address and service objects into a normalised rule model (egradx-firewall-rules/1), keeps the last read per device in the pack's data folder and gives the change since then, with the device's own configuration-change log. A Maven dependency builds it into a specialised probe; target/egradx.firewall-1.0.0.egpack is the signed pack.",
       "dependsOn": [],
       "optionalDependsOn": [],
       "version": "1.0.0",
@@ -2736,6 +2739,45 @@
       "version": "1.0.0",
       "role": "probe",
       "docs": "/docs/guides/https-apis"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-jdbc",
+      "dir": "probes/packs/egradx-pack-jdbc",
+      "coordinate": "com.egradx:egradx-pack-jdbc",
+      "packaging": "jar",
+      "description": "The database pack, egradx.jdbc (provides jdbc): read-only database queries for discovery. PostgreSQL, MySQL and MariaDB (MariaDB Connector/J), and SQL Server; a vetted catalogue of metadata queries per database (version, databases and their sizes, schemas, tables, columns, table sizes, connections, settings, replication), and SELECT or WITH queries of a script's own only when an administrator allows them. Read-only session and transaction, statement time limit, row and size caps, TLS checked by default, only the hosts its settings allow, never a raw JDBC URL. A Maven dependency builds it into a specialised probe; target/egradx.jdbc-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/database-reads"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-secret-sources",
+      "dir": "probes/packs/egradx-pack-secret-sources",
+      "coordinate": "com.egradx:egradx-pack-secret-sources",
+      "packaging": "jar",
+      "description": "The secret sources pack, egradx.secret-sources (provides secret-sources): the probe fetches the secrets a work names ({\"$secretRef\": ...}) from sources it reaches itself, CyberArk's Central Credential Provider (REST, client certificate), HashiCorp Vault (KV v2, token or AppRole, namespaces) and Windows LAPS over LDAP (legacy ms-Mcs-AdmPwd and Windows LAPS msLAPS-Password), so they never travel through the app. Set up by the probe's owner only, with an allow-list per source. A Maven dependency builds it into a specialised probe; target/egradx.secret-sources-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/probe-secret-sources"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-ot-capture",
+      "dir": "probes/packs/egradx-pack-ot-capture",
+      "coordinate": "com.egradx:egradx-pack-ot-capture",
+      "packaging": "jar",
+      "description": "The passive OT capture pack, egradx.ot-capture (provides ot-capture): reads the pcap and pcapng files a capture tool on a SPAN or mirror port writes into a folder, and reports the OT assets and flows it sees, identifying Modbus/TCP, S7comm (and S7comm-plus), EtherNet/IP (CIP), BACnet/IP and DNP3. It never sends a packet and opens no socket. A Maven dependency builds it into a specialised probe; target/egradx.ot-capture-1.0.0.egpack is the signed pack.",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/ot-capture"
     },
     {
       "language": "probe",

@@ -44,7 +44,8 @@
     "org-a-later": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjUwLCJpc3N1ZWRBdCI6IjIwMjctMDQtMTBUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMTFUMDA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6NzIsInJlYWRPbmx5SG91cnMiOjE2OCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.FX07Oni8RDWUJKCM6sX2J0rfFUkBEsa6SK9NHtf4YzffM08-RF1cVJcjj_LZPNpCweYWA9E9X9V4SDKW2KegAQ",
     "org-defaults": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.6DtjKYmbhsXrvhRjj-F1ODISssewejEUkzoEZzo7eC62ovqhPcyS8WwMBENgklDKEhVwm_x2BTv3JREUKO7RBg",
     "org-no-grace": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQyLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMDJUMTA6MDA6MDBaIiwiZ3JhY2VIb3VycyI6MCwicmVhZE9ubHlIb3VycyI6MCwiYXBwcyI6eyJmYWNpbGl0cSI6eyJzdGF0ZSI6ImFjdGl2ZSIsInBsYW4iOiJwcm9mZXNzaW9uYWwifSwib21uaXNlcnZlIjp7InN0YXRlIjoiaG9sZCIsInJlYXNvbiI6IklOVk9JQ0VfT1ZFUkRVRSIsImludm9pY2UiOiJJTlYvMjAyNy0yOC8wMDAxMjMifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0xMFQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImZhY2lsaXRxLm9wdGltaXNhdGlvbiIsImZhY2lsaXRxLnJlcG9ydHMiLCJvYnNlcnZhbGVudC5tb25pdG9yaW5nIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJvbW5pc2VydmUuaW90Il0sImxpbWl0cyI6eyJmYWNpbGl0cS5lbmRwb2ludHMiOjIwMDAsIm9ic2VydmFsZW50LmRldmljZXMiOi0xLCJvYnNlcnZhbGVudC5jYW1lcmFzIjoxNn0sImNvbm5lY3Rpb25zIjpbImZhY2lsaXRxLW9tbmlzZXJ2ZS53b3JrLW9yZGVycyJdLCJub3RlcyI6IlZlY3RvciBvcmdhbmlzYXRpb24gQSJ9.yyyzpg49q8qHifptHDmmRk_HRyeHA1BEPMUonf06sxnrR7eEW8ddH42VQ2Azb8YL8nzDPLM3dXdtrkZRMT_uCg",
-    "org-b": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0wMDAwMDAwMDAwMGIiLCJzZXEiOjEsImlzc3VlZEF0IjoiMjAyNy0wNC0wMVQxMDowMDowMFoiLCJ2YWxpZFVudGlsIjoiMjAyNy0wNC0wMlQxMDowMDowMFoiLCJhcHBzIjp7ImZhY2lsaXRxIjp7InN0YXRlIjoic3VzcGVuZGVkIiwicmVhc29uIjoiVkVORE9SX1NVU1BFTkRFRCJ9fSwiZmVhdHVyZXMiOlsiZmFjaWxpdHEub3B0aW1pc2F0aW9uIl0sImxpbWl0cyI6e319.6UdJBREgq0GlRhJ2insOLZ8a54CH_ak-LM2f9tsYEmWzzAOws-j3Z1YImb5VO5gAJk2jNANB6wUe_q87K3qHBw"
+    "org-b": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0wMDAwMDAwMDAwMGIiLCJzZXEiOjEsImlzc3VlZEF0IjoiMjAyNy0wNC0wMVQxMDowMDowMFoiLCJ2YWxpZFVudGlsIjoiMjAyNy0wNC0wMlQxMDowMDowMFoiLCJhcHBzIjp7ImZhY2lsaXRxIjp7InN0YXRlIjoic3VzcGVuZGVkIiwicmVhc29uIjoiVkVORE9SX1NVU1BFTkRFRCJ9fSwiZmVhdHVyZXMiOlsiZmFjaWxpdHEub3B0aW1pc2F0aW9uIl0sImxpbWl0cyI6e319.6UdJBREgq0GlRhJ2insOLZ8a54CH_ak-LM2f9tsYEmWzzAOws-j3Z1YImb5VO5gAJk2jNANB6wUe_q87K3qHBw",
+    "org-read-only": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQzLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMzBUMDA6MDA6MDBaIiwiYXBwcyI6eyJkbXMiOnsic3RhdGUiOiJyZWFkX29ubHkiLCJyZWFzb24iOiJJTlZPSUNFX09WRVJEVUUifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0wMVQwMDowMDowMFoiLCJyZWFkT25seVVudGlsIjoiMjAyNy0wNC0wOFQwMDowMDowMFoifSwiZmFjaWxpdHEiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0wMVQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImRtcy5yZWNvcmRzIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJmYWNpbGl0cS5vcHRpbWlzYXRpb24iXSwibGltaXRzIjp7Im9ic2VydmFsZW50LmNhbWVyYXMiOjE2LCJkbXMucmVjb3JkcyI6MTAwfX0.kTB_2XE_cOL4CpwzOF6OcbM4omfmRF3D9nHNAtZZGRT5aqR9JFbIKwlyZ97uMMjHtpI9Ku71FTQ-qNn7QEkaCw"
   },
   "checks": [
     {
@@ -78,6 +79,17 @@
       "expect": {
         "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
         "seq": 42
+      }
+    },
+    {
+      "name": "a read_only app and a trial with readOnlyUntil",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImVncmFkeC1vcmctbGljZW5zZStqd3MiLCJraWQiOiJlZ3JhZHgtb3JnLXRlc3QtMSJ9.eyJ2IjoxLCJraW5kIjoib3JnYW5pc2F0aW9uIiwib3JnSWQiOiIwMTkzYjdhYS00YzFlLTdkMmEtOWYwMC0xYTJiM2M0ZDVlNmYiLCJzZXEiOjQzLCJpc3N1ZWRBdCI6IjIwMjctMDQtMDFUMTA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDQtMzBUMDA6MDA6MDBaIiwiYXBwcyI6eyJkbXMiOnsic3RhdGUiOiJyZWFkX29ubHkiLCJyZWFzb24iOiJJTlZPSUNFX09WRVJEVUUifSwib2JzZXJ2YWxlbnQiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0wMVQwMDowMDowMFoiLCJyZWFkT25seVVudGlsIjoiMjAyNy0wNC0wOFQwMDowMDowMFoifSwiZmFjaWxpdHEiOnsic3RhdGUiOiJ0cmlhbCIsInRyaWFsRW5kc0F0IjoiMjAyNy0wNC0wMVQwMDowMDowMFoifX0sImZlYXR1cmVzIjpbImRtcy5yZWNvcmRzIiwib2JzZXJ2YWxlbnQudmlkZW8iLCJmYWNpbGl0cS5vcHRpbWlzYXRpb24iXSwibGltaXRzIjp7Im9ic2VydmFsZW50LmNhbWVyYXMiOjE2LCJkbXMucmVjb3JkcyI6MTAwfX0.kTB_2XE_cOL4CpwzOF6OcbM4omfmRF3D9nHNAtZZGRT5aqR9JFbIKwlyZ97uMMjHtpI9Ku71FTQ-qNn7QEkaCw",
+      "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+      "heldSeq": null,
+      "accepted": true,
+      "expect": {
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "seq": 43
       }
     },
     {
@@ -1768,6 +1780,198 @@
       }
     },
     {
+      "name": "a read_only app: a read allowed",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "dms.records",
+      "write": false,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "a read_only app: a write refused",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "dms.records",
+      "write": true,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "dms",
+        "reason": "read_only",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:read_only"
+      }
+    },
+    {
+      "name": "a trial in its read-only days: a read allowed",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": false,
+      "expect": {
+        "allowed": true,
+        "errorCode": null,
+        "status": 0,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": null,
+        "reason": null,
+        "messageKey": null
+      }
+    },
+    {
+      "name": "a trial in its read-only days: a write refused",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": true,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "observalent",
+        "reason": "read_only",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:read_only"
+      }
+    },
+    {
+      "name": "a trial at readOnlyUntil: ended, reads refused too",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-08T00:00:00Z"
+      },
+      "feature": "observalent.video",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "observalent",
+        "reason": "trial_ended",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:trial_ended"
+      }
+    },
+    {
+      "name": "a trial ended without readOnlyUntil: reads refused",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "feature": "facilitq.optimisation",
+      "write": false,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "facilitq",
+        "reason": "trial_ended",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:trial_ended"
+      }
+    },
+    {
       "name": "organisation licences off: the deployment decides alone",
       "context": {
         "deploymentState": "VALID",
@@ -2132,6 +2336,40 @@
       }
     },
     {
+      "name": "a read_only app: adding is a write",
+      "context": {
+        "deploymentState": "VALID",
+        "deploymentFeatures": ["facilitq.optimisation", "facilitq.forecasts", "observalent.monitoring", "observalent.video", "omniserve.iot", "dms.records", "egradx.audit.export"],
+        "deploymentLimits": {
+          "facilitq.endpoints": 5000,
+          "observalent.devices": -1,
+          "observalent.cameras": 100,
+          "dms.records": 1000
+        },
+        "enabled": true,
+        "apps": ["facilitq", "observalent", "omniserve", "dms"],
+        "orgId": "0193b7aa-4c1e-7d2a-9f00-1a2b3c4d5e6f",
+        "orgLicense": "org-read-only",
+        "deploymentLicense": null,
+        "development": false,
+        "now": "2027-04-01T12:00:00Z"
+      },
+      "limit": "dms.records",
+      "used": 0,
+      "add": 1,
+      "expect": {
+        "allowed": false,
+        "errorCode": "LICENSE_ORG_APP_UNAVAILABLE",
+        "status": 403,
+        "scope": "organisation",
+        "source": "organisation",
+        "state": "VALID",
+        "app": "dms",
+        "reason": "read_only",
+        "messageKey": "LICENSE_ORG_APP_UNAVAILABLE:read_only"
+      }
+    },
+    {
       "name": "the deployment licence not active",
       "context": {
         "deploymentState": "REVOKED",
@@ -2483,6 +2721,24 @@
           "trialEndsOn": "2027-04-10T00:00:00Z"
         },
         "text": "Your organisation's trial of observalent ended on 10 April 2027. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE:read_only",
+        "audience": "everyone",
+        "params": {
+          "app": "dms",
+          "reason": "INVOICE_OVERDUE"
+        },
+        "text": "dms is read-only for your organisation: you can look at its data but not change it. Ask your administrator."
+      },
+      {
+        "key": "LICENSE_ORG_APP_UNAVAILABLE:read_only",
+        "audience": "administrator",
+        "params": {
+          "app": "dms",
+          "reason": "INVOICE_OVERDUE"
+        },
+        "text": "The reason: INVOICE_OVERDUE."
       },
       {
         "key": "LICENSE_FEATURE_NOT_INCLUDED:organisation",

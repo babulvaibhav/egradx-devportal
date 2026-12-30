@@ -486,7 +486,7 @@ The P2 packs (probes/packs; decisions in docs/probe/packs-p2-decisions.md) give 
 pinned here:
 
 - **`discovery-assets.schema.json`**, `egradx-discovery-assets/1`: the discovery pack's (`egradx.discovery`)
-  `discovery.sweep()`, `discovery.fingerprint()` and `discovery.host()`. Assets with stable ids (`ip:<address>`),
+  `discovery.sweep()`, `discovery.fingerprint()`, `discovery.host()` and `discovery.route()`. Assets with stable ids (`ip:<address>`),
   what each was found by (`icmp`, `tcp`, `dns`, `snmp`, `ssh`, `fingerprint`), open TCP services, SNMP system details,
   and from a host inventory its operating system, addresses, listening ports and established connections. Secrets
   masked on the probe. Since 2026-12-29 (a compatible extension: `collector.method` `fingerprint`, source
@@ -494,7 +494,10 @@ pinned here:
   itself before any sign-in: `banner`, `product`, `version`, and `ssh`, `tls` (certificate subject, issuer, validity,
   names, SHA-256, TLS 1.3/1.2), `http` (status, Server, X-Powered-By, title), `smb` (dialect, signing, Windows version
   and names from the NTLM challenge; no sign-in is attempted), `rdp` (selected security, NLA) and `mssql` (version,
-  encryption); an asset's `os` comes from SMB when it gave one.
+  encryption); an asset's `os` comes from SMB when it gave one. Since 2026-12-30 (compatible: `collector.method`
+  `route`, an optional `path`, and `tls.starttls`), a route trace's document has no assets and a `path` (state,
+  reached, the probe's source address and interface, hops with address, round-trip time and reached), and a TLS
+  certificate read after STARTTLS on a mail port says which protocol.
 - **`netflow-syslog.schema.json`**, `egradx-netflow-syslog/1`: the NetFlow and syslog pack's
   (`egradx.netflow-syslog`) `netflowSyslog.drain()`. Parsed syslog messages, flow summaries per minute, counters for
   everything received and dropped, and each listener's state (`setBy`: `app` once the probe holds the app's plan of
@@ -502,7 +505,9 @@ pinned here:
   with a hub that sends no plan).
 - **`firewall-rules.schema.json`**, `egradx-firewall-rules/1`: the firewall pack's (`egradx.firewall`)
   `firewall.read()`. One device's rules in the normalised model (objects expanded), a SHA-256 of them, the device's
-  change log, and the changes since the previous read.
+  change log, and the changes since the previous read. The same document for every vendor the pack reads (FortiGate,
+  and since 2026-12-30 PAN-OS, Cisco FMC, Check Point, Sophos and SonicWall; `device.vendor` says which); rules gained
+  two optional fields then, `section` and `applications`, so older documents stay valid.
 
 Their capabilities, `discovery`, `netflow`, `syslog` and `firewall`, are not yet in `capabilities.json` (names outside
 it are allowed); adding them, with the packs' entries, is an owner decision (docs/probe/packs-p2-decisions.md).
@@ -511,6 +516,15 @@ The HTTPS API pack (`egradx.http-api`, 2026-12-29) gives scripts `httpApi`, a re
 APIs; its answers are the APIs' own documents, so no schema pins them. Its capability, `http-api`, is not yet in
 `capabilities.json` (names outside it are allowed); adding it with the hub copies is an owner decision
 (docs/probe/packs-p2-decisions.md, "2026-12-29").
+
+The database pack (`egradx.jdbc`, 2026-12-30) gives scripts `jdbc`, read-only queries against PostgreSQL, MySQL,
+MariaDB and SQL Server: the pack's own catalogue of metadata queries by name, and SELECT or WITH queries of a script's
+own when an administrator allows them. **`jdbc-result.schema.json`**, `egradx-jdbc-result/1`, pins its answers: the
+target without credentials, the server's product and version, the query's name or text, columns, rows (whole numbers
+as numbers, decimals as exact text, dates as ISO 8601, bytes as `base64:`), `rowCount`, `truncated` and `truncatedBy`
+(`rows` or `bytes`), `elapsedMs` and `notes`. Its capability, `jdbc`, is not yet in `capabilities.json`, and its
+manifest declares the existing access id `network.scan`, as there is no database access id yet; both are owner
+decisions (docs/probe/packs-p2-decisions.md, "2026-12-30").
 
 ## BACnet, Modbus, LoRaWAN, video edge and fallback alerting results
 
@@ -594,3 +608,34 @@ every such port in the app, per probe (`PUT /egradx/probe/probes/{probeId}/liste
   can't pose as the hub. It sees envelope metadata (ids, kinds, sizes, timing), the probes' addresses, and the access
   tokens of the probes it carries (useless without the probe's keys, which sign every message). It can drop or delay
   traffic; the probes then reconnect as for any network fault.
+
+## Secret references (2026-12-30)
+
+A work can name a secret instead of carrying it: anywhere in `Work.parameters_json` or `Work.secrets_json`, at any
+depth, an object with the one key `$secretRef` ([secret-ref.schema.json](secret-ref.schema.json)):
+`{"$secretRef": {"source": "vault", "path": "omnitrace/db", "field": "password"}}`. Nothing in the protocol changes:
+the hub stores and sends it as any parameter, and holds no secret.
+
+- **The probe** resolves every reference as each run starts, through a pack that serves the source (the secret
+  sources pack, `egradx.secret-sources`, serves `cyberark`, `vault` and `laps`; capability `secret-sources`), and the
+  script sees the value in `serviceParameters`. Scripts also get `secrets` in every run: `secrets.get(ref)` (the object
+  or the text `source:path#field`), `secrets.sources()`.
+- **Values never leave the probe.** Every value resolved in a run (4 characters or more, as given and as it reads inside
+  a JSON string) is replaced by `******` in the run's `result_json`, each `RunPartial.data_json`, `RunFinished.error`
+  and its log lines (kept, live and in the probe's own log). Values a source marks as not secret (a LAPS account or
+  expiry, a CyberArk user name or address) are left as they are.
+- **A reference that can't be resolved** fails the run before the script starts: `RunFinished.status` `failed`,
+  `error_code` `secret_unavailable`, `error_detail` `<source>:<reason>` with the reason one of `not_configured`,
+  `not_allowed`, `not_found`, `unavailable`, `unsupported`, `no_source` (no pack here serves it), or `invalid` alone
+  (a malformed reference). `error` names the reference and what to do, never a value.
+- **The sources are the probe owner's**: addresses, credentials and an allow-list per source are set in the probe's
+  settings, never by the app (docs/probe/packs-p2-decisions.md, "2026-12-30").
+- [test-vectors/probe-secret-refs.json](../test-vectors/probe-secret-refs.json) pins parsing, what counts as a
+  reference, and masking.
+
+## OT capture results (2026-12-30)
+
+The OT capture pack (`egradx.ot-capture`, capability `ot-capture`) reads capture files of a SPAN or mirror port and
+returns `egradx-ot-capture/1` ([ot-capture.schema.json](ot-capture.schema.json)): the files read, the OT assets
+(addresses, MACs, VLANs, roles, identity) and flows (functions, `writes`) seen for Modbus/TCP, S7comm and S7comm-plus,
+EtherNet/IP, BACnet/IP and DNP3. It is a run result like any other; the protocol doesn't change.

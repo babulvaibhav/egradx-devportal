@@ -98,14 +98,18 @@
       "additionalProperties": { "$ref": "#/$defs/app" }
     },
     "app": {
-      "description": "active and trial allow the app (trial until trialEndsAt); hold and suspended refuse it, in every state, grace included.",
+      "description": "active and trial allow the app (trial until trialEndsAt); read_only allows reads and refuses writes; hold and suspended refuse it, in every state, grace included. A trial with readOnlyUntil (2026-12-30) is read-only from trialEndsAt until readOnlyUntil, then ended. An SDK that predates read_only and readOnlyUntil refuses a licence carrying them (reason schema), so the issuer uses them only once the services check with an SDK that knows them.",
       "type": "object", "additionalProperties": false, "required": ["state"],
       "properties": {
-        "state": { "enum": ["active", "trial", "hold", "suspended"] },
+        "state": { "enum": ["active", "trial", "read_only", "hold", "suspended"] },
         "plan": { "type": "string", "minLength": 1, "maxLength": 64 },
         "reason": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{1,63}$" },
         "invoice": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "trialEndsAt": { "$ref": "#/$defs/instant" }
+        "trialEndsAt": { "$ref": "#/$defs/instant" },
+        "readOnlyUntil": {
+          "description": "For a trial: after trialEndsAt the app stays readable (reads allowed, writes refused) until this instant, then the trial has ended. Ignored for other states and without trialEndsAt.",
+          "$ref": "#/$defs/instant"
+        }
       }
     },
     "organisationGrant": {

@@ -1,0 +1,73 @@
+---
+title: See OT devices passively
+description: The OT capture pack (egradx.ot-capture) — reads the pcap and pcapng files a capture tool on a SPAN or mirror port writes, and reports the OT assets and conversations in them (Modbus/TCP, S7comm, EtherNet/IP, BACnet/IP, DNP3), with every write flagged; the probe never sends a packet.
+---
+
+<Parity id="probe.ot-capture" />
+
+## What it is
+
+Plant networks often may not be scanned at all. The **OT capture pack** (`egradx.ot-capture`, module
+`egradx-pack-ot-capture` under `probes/packs`) lets a [probe](/docs/guides/probes) see the OT devices and who talks to
+them from **mirrored traffic only**: a capture tool on a SPAN or mirror port writes capture files into a folder, and
+`otCapture` reads them into assets and flows. The pack opens no socket: it never sends a packet.
+
+Built and tested in the SDK's repository on 2026-12-30 against capture files the tests write byte by byte, signed with
+the development key until a release; any OS, loaded at once (hot). It runs in the Java probe program, under a Java,
+Node or Python hub alike. It was added for OmniTrace.
+
+## Set it up
+
+1. Mirror the OT switch's ports (SPAN, RSPAN or a TAP) to a spare network port of the probe's machine.
+2. Run a capture tool there that writes rotating files into a folder:
+   - Windows, with Wireshark's `dumpcap` and Npcap: `dumpcap -i "Ethernet 2" -b duration:60 -b files:120 -w C:\ot-capture\ot.pcapng`
+   - Linux: `tcpdump -i eth1 -G 60 -W 120 -w /var/lib/ot-capture/ot-%Y%m%d%H%M%S.pcap`
+3. On the app's **Capabilities** page, **Assign…** **OT capture** to that probe and set **Capture folder**.
+4. Schedule a script (or the `ot-drain` sample) every few minutes, with `"needs": ["ot-capture"]`.
+
+| Setting | Default | What |
+|---|---|---|
+| Capture folder (`captureFolder`) | empty: off | the folder the capture tool writes into |
+| File names (`filePatterns`) | `*.pcap, *.pcapng, *.cap` | `.gz` files are read when listed (`*.pcap.gz`) |
+| Seconds a file must be left alone (`settleSeconds`) | 10 | a file still being written waits for the next drain |
+| Largest file (`maxFileMb`), Files per drain (`maxFilesPerDrain`) | 2048, 50 | |
+| Delete after reading (`deleteAfterRead`) | off | leave off when the capture tool rotates its own files |
+| Only these networks (`onlyNetworks`) | every address | IPv4 ranges reported |
+| Most assets, Most flows (`maxAssets`, `maxFlows`) | 10000, 50000 | a note says when a cap was reached |
+
+`egradx-probe doctor` shows an **OT capture** line: the folder and whether the probe's account can read it.
+
+## Use it in a script
+
+```js title="ot-inventory.js"
+// needs: ["ot-capture"]
+const doc = otCapture.drain();     // files not read before, oldest first
+doc;                               // egradx-ot-capture/1: capture, assets, flows, notes
+```
+
+`otCapture.readFile(name)` reads one file of the folder again; `otCapture.status()` shows the folder, the files
+waiting and those read. The result (`contracts/probe/ot-capture.schema.json`):
+
+- **assets**: each address that spoke or answered an OT protocol, with MAC addresses, VLANs, roles
+  (`modbus-server`, `s7comm-server`, `enip-client`, `bacnet-device`, `dnp3-outstation`, ...), what each protocol
+  showed, and an `identity` (vendor, model, revision or firmware, serial, name, order number) when the traffic carried
+  it;
+- **flows**: each conversation, with packets, bytes, the functions used and how often, and `writes: true` when any of
+  them changes a device;
+- **capture**: the files read, packets, OT packets per protocol and what was skipped.
+
+| Protocol | Port | What it reports |
+|---|---|---|
+| Modbus/TCP | TCP 502 | clients, servers, unit IDs, function codes; vendor, product code and revision from Read Device Identification answers |
+| S7comm, S7comm-plus | TCP 102 | rack/slot and connection type; job functions; order number, name, module, serial and model from read-SZL answers; S7-1200/1500 identified |
+| EtherNet/IP | TCP/UDP 44818, UDP 2222 | vendor, device type, product code, revision, serial and product name from List Identity; CIP services; implicit I/O |
+| BACnet/IP | UDP 47808 | device instance and vendor from I-Am; vendor, model, name and firmware from ReadProperty answers; routers, BBMDs; services |
+| DNP3 | TCP/UDP 20000 | masters and outstations with link addresses (CRCs checked); application functions |
+
+## Limits
+
+- **No live capture yet.** The probe's bundled Java can't capture from a network port by itself; that needs libpcap or
+  Npcap with a native binding, and Npcap can't be shipped inside the probe's installer without an OEM licence. Reading
+  the capture tool's files needs nothing native in the probe and works the same on Windows and Linux.
+- Each packet is read on its own (no TCP reassembly); IPv4 only; standard ports only. PROFINET, IEC 60870-5-104,
+  IEC 61850, OPC UA, FINS and MELSEC aren't identified yet.

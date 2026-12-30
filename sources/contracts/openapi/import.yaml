@@ -10,7 +10,9 @@ paths:
   /egradx/import/jobs:
     get:
       description: "The organization's imports of the kinds the caller may import\
-        \ (or of kind), newest first, at most limit (1 to 200, default 50)."
+        \ (or of kind), newest first, a page at a time: {items, nextCursor}. limit\
+        \ is 1 to 200 (default 50); send nextCursor back as cursor for the next page\
+        \ (null on the last)."
       operationId: list
       parameters:
       - in: query
@@ -24,20 +26,21 @@ paths:
         schema:
           type: string
       - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - in: query
         name: limit
         required: false
         schema:
-          type: integer
-          format: int32
-          default: 50
+          type: string
       responses:
         "200":
           content:
             '*/*':
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/EgradxImportJob"
+                $ref: "#/components/schemas/EgradxPageEgradxImportJob"
           description: OK
       summary: Imports
       tags:
@@ -511,6 +514,19 @@ components:
           - object
           - "null"
           additionalProperties: {}
+    EgradxPageEgradxImportJob:
+      type: object
+      properties:
+        items:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/EgradxImportJob"
+        nextCursor:
+          type:
+          - string
+          - "null"
     KindView:
       type: object
       properties:

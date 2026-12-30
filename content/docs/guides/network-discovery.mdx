@@ -10,7 +10,8 @@ description: The discovery pack (egradx.discovery) — sweeps of the network ran
 An app that maps a customer's estate needs to know what is on the network: which addresses answer, what they run, how they connect. The **discovery pack** (`egradx.discovery`, module `egradx-pack-discovery` under `probes/packs`) does it from a [probe](/docs/guides/probes) inside that network:
 
 - **Sweeps** a range: a ping and a TCP connect on each port (opened and closed at once, nothing sent), then each answering address's DNS name and, with the [SNMP pack](/docs/recipes/poll-an-snmp-device) and a community, its system details.
-- **Fingerprints** (2026-12-29): the same sweep can ask each open port what it is before any sign-in: SSH version, SMB dialect and Windows version, RDP security and certificate, SQL Server version, MySQL version, TLS certificate and versions, HTTP Server header and page title. No credential is sent.
+- **Fingerprints** (2026-12-29): the same sweep can ask each open port what it is before any sign-in: SSH version, SMB dialect and Windows version, RDP security and certificate, SQL Server version, MySQL version, TLS certificate and versions, HTTP Server header and page title. No credential is sent. Since 2026-12-30 the ports that get a TLS handshake are a setting (**TLS ports**, adding 587, 8444 and 10443 by default), and SMTP, POP3 and IMAP get theirs after STARTTLS.
+- **Routes** (2026-12-30): the path from the probe to an address, hop by hop, with the machine's own `tracert`, `traceroute` or `tracepath`, as an ordinary user.
 - **Host inventory** of Linux and Unix servers over SSH, with the [SSH pack](/docs/recipes/run-a-command-over-ssh): operating system, CPUs, memory, addresses, listening ports and established connections, from a fixed list of read-only commands.
 - **Safe by default:** nothing is scanned until an administrator sets **Allowed network ranges**, and every sweep and every host must lie inside them, checked before any packet is sent. The rate, the parallelism and the size of a sweep are capped by the settings; a script may go slower, never faster.
 - **Secrets masked on the probe**, before anything is sent: passwords, secrets, tokens, keys, SNMP communities, URL credentials, authorization headers and private key blocks.
@@ -33,6 +34,8 @@ On the app's **Capabilities** page, **Assign…** **Network discovery** to a clu
 | SNMP community (`snmpCommunity`, secret) | none | v2c, with the SNMP pack on the probe |
 | Host inventory over SSH (`hostInventory`) | on | lets scripts read hosts in the allowed ranges, with the SSH pack |
 | Fingerprint services (`fingerprinting`) | on | lets scripts use `discovery.fingerprint` (2026-12-29) |
+| TLS ports (`tlsPorts`) | 443, 465, 587, 636, 853, 993, 995, 3269, 4443, 5986, 8443, 8444, 9443, 10443 | open ports a fingerprint reads a TLS certificate on (at most 50); 25, 587, 2525, 110 and 143 after STARTTLS (2026-12-30) |
+| Trace routes (`routes`) | on | lets scripts use `discovery.route` (2026-12-30) |
 
 A change applies to the next call, without reinstalling. The probe's owner can set any of them on the machine too (`egradx.probe.client.packs.settings.egradx.discovery.allowedRanges=10.0.0.0/24`), and `egradx-probe doctor` shows a **Discovery** line: the ranges discovery may reach, or that it is off.
 
@@ -47,6 +50,7 @@ Scripts get `discovery`, bound into every run while the pack is active. Declare 
 | `discovery.sweep(range, options)` | pings and tries TCP ports across a range inside the allowed ones, at most the settings' rate; DNS names; SNMP details with the SNMP pack and a community |
 | `discovery.fingerprint(range, options)` | the same sweep, which also asks each open port what it is, without signing in ([fingerprints](#fingerprints)); or `fingerprint: true` on a sweep |
 | `discovery.host({host, user, password})` | reads a Linux or Unix host over SSH with the fixed commands below; `privateKey` and `passphrase` instead of a password; `hostKeyFingerprint` to pin the host key |
+| `discovery.route(address, options)` | the path from the probe to one address in the allowed ranges, hop by hop ([routes](#routes)) |
 | `discovery.mask(text)` | the text with secrets masked, as the pack masks what it reads |
 | `discovery.settings()` | the settings in effect (secrets left out), and whether the SNMP and SSH packs are on the probe |
 
@@ -73,7 +77,8 @@ The pack's samples become scripts when it is assigned: `pack.egradx.discovery.di
 | 445 | SMB2 NEGOTIATE (2.0.2 to 3.1.1), then an NTLM NEGOTIATE with no name or password. Its CHALLENGE carries the Windows version and names; the AUTHENTICATE message is never sent, so no sign-in is attempted and no failed logon is recorded | `smb`: `dialect`, `signingRequired`, `osVersion`, `osName`, `netbiosName`, `netbiosDomain`, `dnsName`, `dnsDomain` |
 | 3389 | X.224 connection request with RDP negotiation, then the TLS handshake only (no CredSSP) | `rdp`: `selectedProtocol`, `nla` or `failure`; `tls` |
 | 1433 | TDS PRELOGIN (no LOGIN7) | `mssql`: `version`, `release`, `encryption` |
-| 443, 465, 636, 853, 993, 995, 3269, 4443, 5986, 8443, 9443 | a TLS handshake (and one with TLS 1.2 only when the first gave 1.3); `GET /` on the HTTPS ones | `tls`: subject, issuer, `notBefore`, `notAfter`, `daysLeft`, `selfSigned`, `sans`, `sha256`, `protocols`; `http` |
+| **TLS ports** (443, 465, 587, 636, 853, 993, 995, 3269, 4443, 5986, 8443, 8444, 9443, 10443 by default) | a TLS handshake (and one with TLS 1.2 only when the first gave 1.3); `GET /` on 443, 4443, 5986, 8443, 8444, 9443 and 10443 | `tls`: subject, issuer, `notBefore`, `notAfter`, `daysLeft`, `selfSigned`, `sans`, `sha256`, `protocols`; `http` |
+| 25, 587, 2525 (SMTP), 110 (POP3), 143 (IMAP), when in **TLS ports** | the greeting, then only `EHLO` and `STARTTLS`, `STLS` or `a1 STARTTLS`, then the handshake as above; no sign-in, no mail command, nothing sent over TLS | `banner` (the greeting); `tls` with `starttls`: `smtp`, `pop3` or `imap` |
 | 80, 5985, 8000, 8008, 8080, 8081, 8888 | `GET /` | `http`: `status`, `server`, `poweredBy`, `title` |
 | any other | nothing: what the service sends first, within 2 seconds; an SSH version line or a MySQL greeting is recognised on any port | `banner`; `ssh` |
 
@@ -84,6 +89,29 @@ Every probe adds `product` and `version` where it can (`OpenSSH` `8.9p1`, `Apach
 const doc = discovery.fingerprint(String(serviceParameters.get('range')), { ports: '22,443,445,1433,3389' });
 doc   // egradx-discovery-assets/1, collector.method 'fingerprint'
 ```
+
+A port gets a TLS handshake only when it is both in **TLS ports** and among the sweep's ports: give `ports: '587,8444,10443'` (or add them to the pack's **Ports**) to read those.
+
+## Routes
+
+`discovery.route(address, options)` (2026-12-30) traces the path from the probe to one address, or a name that resolves to one, inside **Allowed network ranges**. Java can't set a unicast socket's TTL or read the routers' "time exceeded" answers, and raw sockets need administrator rights, so the pack runs the machine's own trace command, which works as an ordinary user:
+
+| System | Command |
+|---|---|
+| Windows | `%SystemRoot%\System32\tracert.exe -d -4 -h <maxHops> -w <timeoutMillis> <address>` |
+| Linux, macOS, BSD | `traceroute -n -q 1 -m <maxHops> -w <seconds> <address>` from a fixed system folder, else `tracepath -n -m <maxHops> <address>` |
+
+The command is started directly, never through a shell, with arguments built from whole numbers and the checked IPv4 address only; its output is read line by line in any language. At most 4 traces run at once on a probe, their starts spaced by **Addresses per second**, and each is stopped after its time limit (at most 2 minutes). Options: `maxHops` (15, 1 to 30), `timeoutMillis` (each probe's wait, 1000), `silentHops` (3: stop after that many silent hops in a row; 0 never).
+
+```js title="trace-route.js"
+// needs: ["discovery"]
+const doc = discovery.route(String(serviceParameters.get('address')), { maxHops: 8 });
+const path = doc.get('path');
+log.info(path.get('state') + ' in ' + path.get('hops').size() + ' hops, from ' + path.get('source'));
+doc   // egradx-discovery-assets/1, collector.method 'route', no assets, and path
+```
+
+`path` holds `target`, `address`, `tool` (`tracert`, `traceroute` or `tracepath`), `state` (`reached`, `unreachable` when a router said so, `incomplete`, `no_route` when the probe machine has no route, `unavailable` when it has no trace command), `reached`, the probe's own `source` address and `interface` toward the target (from a UDP socket connected to it, which sends nothing), `hops` (`hop`, `address` absent when silent, `rttMillis`, `reached`, `flag` such as `!H`), `maxHops` and `durationMillis`.
 
 ## The host inventory's commands
 
@@ -127,6 +155,7 @@ Pinned by `contracts/probe/discovery-assets.schema.json`. One document per call:
 - **What was found:** `hostName`, `answersPing`, `services` (`port`, `protocol`, `name`), `snmp`, `osGuess` (`windows`, `linux-unix` or `network-os`), and from a host inventory `os`, `cpus`, `memoryMb`, `addresses`, `listening` and `connections`: the observed sockets an app uses to infer dependencies between hosts.
 - **`sources`** says how the asset was found: `icmp`, `tcp`, `dns`, `snmp`, `ssh`, `fingerprint`.
 - **From a fingerprint sweep** (`collector.method` `fingerprint`), each service also carries `banner`, `product`, `version` and `ssh`, `tls`, `http`, `smb`, `rdp` or `mssql` as [above](#fingerprints). The schema change is compatible: older documents stay valid.
+- **From a route trace** (`collector.method` `route`, 2026-12-30), there are no assets and a `path` as [above](#routes); a certificate read after STARTTLS has `tls.starttls`. Also compatible.
 - **`kind`** (`server`, `network-device`, `unknown`) and **`osGuess`** are first guesses. Product identification is your app's job, on the server.
 - **`notes`** says in plain words what couldn't be read.
 
@@ -135,7 +164,7 @@ Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe
 ## Guarantees and limits
 
 - **Nothing outside the allowed ranges** is ever touched, and nothing is scanned until they are set.
-- **No raw sockets and no administrator rights:** the ping command and TCP connects; a sweep sends nothing on a connection, and a fingerprint sends only the protocol's own opening message, never a credential.
+- **No raw sockets and no administrator rights:** the ping and trace commands and TCP connects; a sweep sends nothing on a connection, and a fingerprint sends only the protocol's own opening message (or STARTTLS), never a credential.
 - **Read-only:** the host inventory's commands change nothing, and the pack has no other commands.
 - **Not in this pack yet:** WinRM inventory of Windows hosts (the [ITSM example pack](/docs/recipes/read-machines-with-the-itsm-pack) has one), vendor APIs (read them with the [HTTPS APIs pack](/docs/guides/https-apis)), cloud accounts and masked configuration-file collection.
 - **The capability name** `discovery` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.

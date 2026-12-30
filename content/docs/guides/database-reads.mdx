@@ -1,0 +1,135 @@
+---
+title: Read databases
+description: The databases pack (egradx.jdbc) — read-only queries against PostgreSQL, MySQL, MariaDB and SQL Server from a probe in the customer's network; a vetted catalogue of metadata queries, own SELECT queries only when an administrator allows them, allowed targets, read-only sessions, time limits and row and size caps.
+---
+
+<Parity id="probe.jdbc" />
+
+## What it is
+
+An app that maps what runs where wants to know which databases a server holds, how big they are, which tables they have and who connects to them, from servers it can't reach. The **databases pack** (`egradx.jdbc`, module `egradx-pack-jdbc` under `probes/packs`) gives a [probe](/docs/guides/probes) next to them `jdbc`, a database client that is safe to hand to scripts:
+
+- **Only allowed targets:** nothing is queried until an administrator sets **Allowed targets** (host names, `*.domain`, IPv4 ranges).
+- **Read-only:** PostgreSQL and MySQL/MariaDB sessions are made read-only on the server, so a write is refused by the database itself; every transaction is rolled back. SQL Server has no read-only session, so the login must have read rights only (each answer says so).
+- **A vetted catalogue:** scripts run the pack's own named queries (version, databases and their sizes, schemas, tables, columns, table sizes, connections, settings, replication). A script's own `SELECT` or `WITH` runs only when an administrator turns **Allow own SELECT queries** on, and is checked first.
+- **Bounded:** a time limit on every query, a connect time limit, a row cap and a size cap (a cut result says so), and a limit on connections at once.
+- **TLS checked by default**, with the pack's trusted certificates or a CA file; no JDBC URL or driver property can be given, so a script can't load classes or files through the driver.
+- **No secrets in results or logs:** results carry the target without its password.
+
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), built and tested in the SDK's repository on 2026-12-30 against a local PostgreSQL and the drivers themselves, signed with the development key until a release. It runs in the Java probe program, under a Java, Node or Python hub alike. It was added for OmniTrace, whose collector read databases itself.
+
+## Prepare a login
+
+| Database | Login | Driver (licence) |
+|---|---|---|
+| PostgreSQL | a role with `CONNECT` and `pg_read_all_stats` (for `connections`) and `USAGE` on the schemas to read | pgjdbc (BSD-2) |
+| MySQL, MariaDB | a user with `SELECT` and `PROCESS` (for `connections`) | MariaDB Connector/J (LGPL-2.1, bundled unmodified as its own jar) |
+| SQL Server | a login with `db_datareader`, plus `VIEW SERVER STATE` and `VIEW DATABASE STATE` for `connections` and `table-sizes`; nothing more | mssql-jdbc (MIT) |
+
+Oracle isn't included: Oracle's JDBC driver comes under Oracle's own licence, not an open-source licence the pack can bundle.
+
+## Assign it
+
+On the **Capabilities** page, **Assign…** **Databases** to the cluster or probe that can reach the servers:
+
+| Setting | Default | What |
+|---|---|---|
+| Allowed targets (`allowedTargets`) | none: pack off | `db1.corp.example, *.corp.example, 10.20.0.0/24` |
+| Weakest TLS allowed (`minimumTls`) | `verify` | `required` or `off` let scripts use weaker TLS; `doctor` warns at `off` |
+| Trusted certificates (`trustedCertificates`) | none | a PEM file of CA or server certificates on the probe's machine |
+| Time for each query (`statementSeconds`) | 30 (1 to 300) | |
+| Time to connect (`connectSeconds`) | 10 (1 to 60) | |
+| Most rows (`maxRows`) | 1000 | rows past it are left out and the result says `truncated` |
+| Largest result (`maxResultMb`) | 5 | |
+| Allow own SELECT queries (`allowSelect`) | off | |
+| Connections at once (`maxConnections`) | 4 | across the probe |
+
+`egradx-probe doctor` shows a **Databases** line.
+
+## Use it in a script
+
+Scripts get `jdbc`, bound into every run while the pack is active. Declare `"needs": ["jdbc"]`. Credentials go in the work's **secrets**.
+
+```js title="read-tables.js"
+// needs: ["jdbc"]
+const target = { type: 'postgresql', host: serviceParameters.get('host'), database: 'app',
+                 user: serviceParameters.get('user'), password: serviceParameters.get('password'), tls: 'verify' };
+const tables = jdbc.query(target, 'tables', { schema: 'public' });  // tables.rows: [{table_schema, table_name, table_type}, …]
+const who = jdbc.query(target, 'connections');                       // sessions counted by database, user, application, client, state
+({ tables: tables.rows, connections: who.rows })
+```
+
+| Call | What it does |
+|---|---|
+| `jdbc.query(target, name, params)` | runs one of the catalogue's queries by name |
+| `jdbc.select(target, sql, params)` | runs one `SELECT` or `WITH` of the script's own with positional `?` parameters; only with **Allow own SELECT queries** on |
+| `jdbc.catalogue(type)` | each query's name, what it gives and its parameters, for a database type |
+| `jdbc.types()` | `postgresql`, `mysql`, `mariadb`, `sqlserver` |
+| `jdbc.settings()` | the settings in effect |
+
+### The target
+
+| Key | Default | What |
+|---|---|---|
+| `type` | | `postgresql`, `mysql`, `mariadb` or `sqlserver` |
+| `host` | | in Allowed targets |
+| `port` | 5432, 3306, 1433 | |
+| `database` | the server's default | |
+| `instance` | none | SQL Server named instance |
+| `user`, `password` | | from the work's secrets |
+| `tls` | `verify` | `verify`, `required` (encrypted, not checked) or `off`; never weaker than **Weakest TLS allowed** |
+| `caFile` | the pack's trusted certificates | a PEM file on the probe |
+
+`url`, `jdbcUrl`, `properties` and `driver` are refused.
+
+### The catalogue
+
+| Name | PostgreSQL | MySQL, MariaDB | SQL Server | Parameters |
+|---|---|---|---|---|
+| `version` | yes | yes | yes | |
+| `databases` | yes | yes | yes | |
+| `database-sizes` | yes (slow on servers with many databases: pass `database`) | yes | yes | `database` |
+| `schemas` | yes | yes | yes | |
+| `tables` | yes | yes | yes | `schema` |
+| `columns` | yes | yes | yes | `schema`, `table` |
+| `table-sizes` | yes | yes | yes | |
+| `connections` | yes | yes | yes | |
+| `settings` | yes | yes | yes | |
+| `replication` | streaming replicas | | Always On replicas | |
+
+`connections` never reads sessions' queries.
+
+### Own queries
+
+`jdbc.select` takes one statement. Outside string literals, quoted names and comments it refuses words that write, lock, run code, reach files or other servers, wait or change state (`INSERT`, `INTO`, `FOR UPDATE`, `EXEC`, `xp_`, `COPY`, `pg_read_file`, `LOAD_FILE`, `dblink`, `OPENROWSET`, `pg_sleep`, `WAITFOR`, `nextval`, `set_config`, `:=` and more). The read-only session stays the real guard; the check gives a clear message first.
+
+## The result: `egradx-jdbc-result/1`
+
+Pinned by `contracts/probe/jdbc-result.schema.json`:
+
+```json
+{
+  "schema": "egradx-jdbc-result/1",
+  "target": { "type": "postgresql", "host": "db1.corp.example", "port": 5432, "database": "app", "user": "probe_ro", "tls": "verify" },
+  "server": { "product": "PostgreSQL", "version": "16.4" },
+  "query": { "name": "tables" },
+  "columns": [ { "name": "table_schema", "type": "name" }, { "name": "table_name", "type": "name" }, { "name": "table_type", "type": "varchar" } ],
+  "rows": [ { "table_schema": "public", "table_name": "orders", "table_type": "BASE TABLE" } ],
+  "rowCount": 1, "truncated": false, "truncatedBy": null, "elapsedMs": 12, "notes": []
+}
+```
+
+Whole numbers are numbers, decimals are text (exact), dates are ISO 8601, bytes are `base64:…`. Handle it as any probe result ([handle probe results](/docs/recipes/handle-probe-results)).
+
+## Guarantees and limits
+
+- **Nothing outside Allowed targets** is queried, and nothing at all until they are set.
+- **Read-only:** enforced by the server for PostgreSQL and MySQL/MariaDB; by the login's rights for SQL Server.
+- **Tested** against a local PostgreSQL and at driver level for MySQL/MariaDB and SQL Server; not yet against real MySQL, MariaDB or SQL Server servers.
+- **No Oracle**, for the driver's licence.
+- **The capability name** `jdbc` is not yet in `contracts/probe/capabilities.json`, so screens show the raw name until it is added.
+
+## See also
+
+- [Capability packs](/docs/guides/capability-packs) · [Read management APIs over HTTPS](/docs/guides/https-apis) · [Discover your network](/docs/guides/network-discovery)
+- [Send work to a cluster](/docs/recipes/send-work-to-a-cluster) · [Handle probe results](/docs/recipes/handle-probe-results)

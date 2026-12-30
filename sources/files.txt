@@ -249,11 +249,14 @@ contracts/probe/fallback-alerting.schema.json
 contracts/probe/firewall-rules.schema.json
 contracts/probe/itsm-check.schema.json
 contracts/probe/itsm-ci.schema.json
+contracts/probe/jdbc-result.schema.json
 contracts/probe/lorawan-uplinks.schema.json
 contracts/probe/modbus-points.schema.json
 contracts/probe/netflow-syslog.schema.json
+contracts/probe/ot-capture.schema.json
 contracts/probe/pack-manifest.schema.json
 contracts/probe/script-settings.schema.json
+contracts/probe/secret-ref.schema.json
 contracts/probe/video-edge.schema.json
 contracts/ratelimit/README.md
 contracts/realtime/README.md
@@ -323,6 +326,7 @@ contracts/test-vectors/probe-pack-signing.json
 contracts/test-vectors/probe-reattach.json
 contracts/test-vectors/probe-restart-overdue.json
 contracts/test-vectors/probe-script-files.json
+contracts/test-vectors/probe-secret-refs.json
 contracts/test-vectors/probe-service-request-order.json
 contracts/test-vectors/ratelimit-algorithms.json
 contracts/test-vectors/realtime-frames.json

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/jdbc-result.schema.json",
+  "title": "Database query result (egradx-jdbc-result/1)",
+  "description": "What the database pack's jdbc.query() (a catalogue query by name) and jdbc.select() (a script's own SELECT or WITH query, when allowed) give, and so the result of a run of its read-catalogue sample (probes/packs/egradx-pack-jdbc/src/pack/README.md): one read-only query against PostgreSQL, MySQL, MariaDB or SQL Server, its columns and rows up to the pack's row and size caps. Never holds a credential.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "target", "server", "query", "columns", "rows", "rowCount", "truncated", "truncatedBy", "elapsedMs", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-jdbc-result/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": { "type": "object", "required": ["pack", "version", "probeHost"] },
+    "target": {
+      "type": "object",
+      "required": ["type", "host", "port", "tls"],
+      "properties": {
+        "type": { "enum": ["postgresql", "mysql", "mariadb", "sqlserver"] },
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "database": { "type": ["string", "null"] },
+        "instance": { "type": "string" },
+        "tls": { "enum": ["verify", "required", "off"] }
+      },
+      "not": { "anyOf": [{ "required": ["password"] }, { "required": ["user"] }] }
+    },
+    "server": { "type": "object", "required": ["product", "version"], "properties": { "product": { "type": "string" }, "version": { "type": "string" } } },
+    "query": {
+      "type": "object",
+      "required": ["name", "sql"],
+      "description": "A catalogue query has its name and no sql; a script's own query has its sql (as checked and sent) and no name.",
+      "properties": { "name": { "type": ["string", "null"] }, "sql": { "type": ["string", "null"] } }
+    },
+    "columns": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name", "type"], "properties": { "name": { "type": "string" }, "type": { "type": ["string", "null"] } } }
+    },
+    "rows": {
+      "type": "array",
+      "description": "One object per row, keyed by column name (repeats get _2, _3). Whole numbers are numbers; decimals are text, exactly as the database has them; dates and times are ISO 8601 text; bytes are base64: text; arrays are arrays.",
+      "items": { "type": "object" }
+    },
+    "rowCount": { "type": "integer", "minimum": 0 },
+    "truncated": { "type": "boolean" },
+    "truncatedBy": { "enum": [null, "rows", "bytes"] },
+    "elapsedMs": { "type": "integer", "minimum": 0 },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}

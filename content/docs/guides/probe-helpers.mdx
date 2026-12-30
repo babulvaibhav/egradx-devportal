@@ -180,6 +180,7 @@ const results = ssh.execute(new ShellScript('cat /proc/loadavg | cut -d" " -f1',
 | `exitStatus` | The exit code, or -1 when the script didn't end |
 | `stderr` | What the script wrote there, only when it wrote anything |
 | `error` | Why the script couldn't run or end, only when that happened |
+| `hostKey` | The host key the server presented: `{algorithm, fingerprint}`, such as `{algorithm: 'ssh-ed25519', fingerprint: 'SHA256:…'}` (OpenSSH's form, as `ssh-keygen -lf` prints it). Not added when a script's result name is `hostKey` |
 
 How stdout is read:
 - **One line** is a number when it reads as one: whole numbers come back as Integer or Long, others as Double. Otherwise it is the trimmed text.
@@ -202,7 +203,11 @@ If the change is expected, either remove the host's line from the file, or pin t
 ssh.setExpectedHostKeyFingerprint('SHA256:…');   // as ssh-keygen -lf prints it
 ```
 
-With a fingerprint set, only that key is accepted, and it then replaces the saved one. `setKnownHostsFile(path)` uses another file.
+With a fingerprint set, only that key is accepted, and it then replaces the saved one. The key is compared during the key exchange, so a wrong key is refused before the sign-in is sent. `setKnownHostsFile(path)` uses another file.
+
+- **Older pins in hex.** `SHA256:` followed by the 64 hex digits of the same SHA-256 (colons allowed), as some older tools stored it, is accepted too and converted to OpenSSH's form: `SHA256:6f1c…e0` and `SHA256:bxw…` name the same key.
+- **The key seen.** Every result holds `hostKey`. When the session is refused, `ssh.getHostKey()` and the `ShellScriptException`'s `getHostKey()` still give `{algorithm, fingerprint}`, and the message says `The host key of … is SHA256:… (ssh-ed25519), not the expected …`.
+- **Reading a key before pinning it.** `ssh.observeHostKey()` connects, reads the key the server presents and stops after the key exchange: no sign-in, nothing saved in `known_hosts`. It returns `{algorithm, fingerprint}`, for an administrator to confirm before pinning.
 
 ### Limits and errors
 
@@ -223,7 +228,7 @@ WinRM listens on **HTTPS 5986** by default in the helpers. On each target:
 3. **A sign-in method:**
    - **NTLM**, the default, works with local and domain accounts. It is enabled on every target as part of `Negotiate`. Channel binding isn't sent, so the target's `CbtHardeningLevel` must stay `Relaxed` (its default). Kerberos isn't supported.
    - **Basic** works with local accounts only, and needs `winrm set winrm/config/service/auth @{Basic="true"}`.
-4. **The certificate.** A public CA needs nothing more. For a private CA or the host's own certificate, use `withTrustedCertificates('/path/ca.pem')`. `withInsecureTls()` accepts any certificate, and is for lab hosts only.
+4. **The certificate.** A public CA needs nothing more. For a private CA or the host's own certificate, use `withTrustedCertificates('/path/ca.pem')`, or pin it with `withExpectedCertificate(thumbprint)` ([below](#pinning-the-winrm-certificate)). `withInsecureTls()` accepts any certificate, and is for lab hosts only.
 
 **HTTP 5985** works only where the target allows unencrypted traffic (`winrm set winrm/config/service @{AllowUnencrypted="true"}`). The helpers don't encrypt messages themselves, so use it only on trusted networks, with `withHttps(false)`.
 
@@ -268,8 +273,32 @@ out.get(0);   // {services: [{Name: 'WinRM', Status: 'Running'}, ...], exitStatu
 | `withAuthentication('basic')` | `basic` or `ntlm` | `ntlm` |
 | `withTrustedCertificates(file)` | A PEM or DER file of certificates to trust, instead of Java's CAs | Java's CAs |
 | `withInsecureTls()` | Trusts any certificate and host name; lab hosts only | off |
+| `withExpectedCertificate(thumbprint)` | Accepts only this certificate, checked in the handshake that carries the sign-in ([below](#pinning-the-winrm-certificate)) | none |
 | `withOperationTimeout(seconds)` | How long the target may hold one request | 20 |
 | `withConnectTimeout(seconds)` | How long to wait to connect | 10 |
+
+### Pinning the WinRM certificate
+
+`withExpectedCertificate(thumbprint)` names the one certificate the target may present:
+- **The forms:** the 64 hex digits of its SHA-256 fingerprint (`discovery.fingerprint` reports it as `tls.sha256`), or the 40 of its SHA-1 thumbprint as Windows shows it (`Get-ChildItem Cert:\LocalMachine\My`, `winrm enumerate winrm/config/listener`). Either case, with or without colons or spaces, with or without a `sha256:` or `sha1:` prefix. The invisible mark Windows' certificate dialog puts in front of a copied thumbprint is dropped.
+- **Where it is checked:** in every TLS handshake the WinRM connection makes, the same connection that then carries the sign-in. On any other certificate the handshake is ended and nothing is sent, no sign-in either. There is no separate read first, so there is no window between a check and the connection.
+- **What it replaces:** with a pin, no CA or host name check is made (self-signed listener certificates work), and `withInsecureTls()` no longer accepts any certificate. It needs HTTPS.
+- **A mismatch:** `execute` throws a `WinRmException` whose `code()` is `"certificate-mismatch"`, and whose message holds `[certificate-mismatch]` and the SHA-256 and SHA-1 the target presented.
+- **What was presented:** over HTTPS each script result holds `certificate`: `{sha256, sha1, subject, notAfter}` (not added when a script's result name is `certificate`). `getPresentedCertificate()` on the executor or the WMI client gives the same after any call, also after a mismatch, and so does the exception's `presentedCertificate()`.
+
+```js title="Run a script only on the pinned server"
+var E = Java.type('com.egradx.probe.helpers.windows.WindowsScriptExecutorBuilder');
+var B = Java.type('com.egradx.probe.helpers.windows.WindowsScriptBuilder');
+var executor = new E().withRemoteHostDetails('srv1', serviceParameters.get('user'), serviceParameters.get('password'))
+    .withExpectedCertificate(serviceParameters.get('certSha256')).build();
+try {
+  var r = executor.execute(new B('$env:COMPUTERNAME', 'name').withScriptType('ps1').build()).get(0);
+  ({ ok: true, name: r.get('name'), presented: r.get('certificate').get('sha256') })
+} catch (e) {
+  var seen = executor.getPresentedCertificate();
+  ({ ok: false, mismatch: String(e.message).indexOf('[certificate-mismatch]') >= 0, presented: seen == null ? null : seen.get('sha256') })
+}
+```
 
 ### The WinRM client
 
@@ -286,7 +315,7 @@ try {
 }
 ```
 
-`run(command, args...)` runs a program; `openShell()` keeps one shell for several commands. A `WinRmException` says what went wrong: "WinRM at … refused the sign-in of …" (HTTP 401), "Could not reach WinRM at …", or the WS-Management fault.
+`run(command, args...)` runs a program; `openShell()` keeps one shell for several commands. A `WinRmException` says what went wrong: "WinRM at … refused the sign-in of …" (HTTP 401), "Could not reach WinRM at …", "WinRM at … presented the certificate with SHA-256 … not the expected … [certificate-mismatch]", or the WS-Management fault. The builder's `expectedCertificate(thumbprint)` pins the certificate, and `presentedCertificate()` gives what the target presented (`sha256()`, `sha1()`, `subject()`, `notAfter()`).
 
 ## Browsers
 

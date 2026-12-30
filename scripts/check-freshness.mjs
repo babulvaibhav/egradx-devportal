@@ -45,6 +45,7 @@ const NOT_PACKAGES = {
   'egradx-audit-chain': 'the audit chain check command of the Node and Python audit packages',
   'egradx-device': 'the remembered-device cookie',
   'egradx-discovery-assets': 'the schema id of the discovery pack\'s asset document (contracts/probe/discovery-assets.schema.json)',
+  'egradx-ot-capture': 'the schema id of the OT capture pack\'s result document (contracts/probe/ot-capture.schema.json)',
   'egradx-error-code': 'a gRPC trailer',
   'egradx-error-bin': 'a gRPC trailer',
   'egradx-probe': 'the probe\'s command, Linux user and systemd unit',

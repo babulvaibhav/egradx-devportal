@@ -18,7 +18,7 @@ CSV and XLSX imports of an application's own records: sites and assets (ione-dat
 
 ## 3. Work
 
-- **Check** (preview): every row is checked, in chunks of `chunk-size`, each in its own transaction, each row in a savepoint.
+- **Check** (preview): every row is checked, in chunks of `chunk-size`, each in its own transaction, each row in a savepoint (Java: the transaction manager's savepoint, else one on the JDBC connection the transaction holds for the DataSource, as with Spring's JPA transaction manager; without either the import fails rather than run a row unprotected).
 - **Dry run**: every row checked again and applied, in one transaction that is rolled back; the rows then show the outcome (errors the database raises included). `dryRunAt` is set.
 - **Commit** `VALID_ROWS`: chunks of `chunk-size` rows, each in its own transaction; each row checked again, applied when `new` or `update`, in a savepoint (a failure makes just that row `error`), and marked `committed`. A resumed commit skips committed rows; re-importing the same file finds `same` rows (idempotent re-run).
 - **Commit** `ALL_OR_NOTHING`: refused with `IMPORT_HAS_ERRORS` while the preview has errors; otherwise every row in one transaction; any row in error rolls everything back and the import is `PREVIEWED` with `failure`.
@@ -34,11 +34,11 @@ CSV and XLSX imports of an application's own records: sites and assets (ione-dat
 | GET | `/kinds/{kind}/template?format=csv\|xlsx` | the template file |
 | POST | `/kinds/{kind}/jobs` multipart `file` (+ `mapping` JSON text) | 201 import (`PREVIEWED` or `MAPPING`), 202 when `VALIDATING` |
 | POST | `/kinds/{kind}/jobs` JSON `{rows, mapping}` | as above; `IMPORT_COLUMNS_MISSING` instead of `MAPPING` |
-| GET | `/jobs?kind=&status=&limit=` | newest first, at most 200 |
+| GET | `/jobs?kind=&status=&cursor=&limit=` | newest first (`createdAt`, then `id`, descending), a page in the list envelope of [api/README.md](../api/README.md) section 1: `{"items": [...], "nextCursor": ...}`; `limit` 1 to 200 (default 50); the cursor is the last import's `[createdAt, id]`; a bad `cursor` or `limit` is 400 `INVALID_REQUEST` with `details.parameter` |
 | GET | `/jobs/{id}` | the import |
 | PUT | `/jobs/{id}/mapping` `{mapping}` | re-checks; 200 or 202 |
 | GET | `/jobs/{id}/rows?action=&after=&limit=` | rows by line |
-| GET | `/jobs/{id}/errors` | the errors CSV; `IMPORT_STATE` (details.errorsFileId) once the rows are removed |
+| GET | `/jobs/{id}/errors` | the errors CSV, built from the rows at any status while they are kept (the preview included); `IMPORT_STATE` (details.errorsFileId) once the rows are removed |
 | GET | `/jobs/{id}/events` | SSE: `progress` each second while working, then `done` |
 | POST | `/jobs/{id}/dry-run` | 200 or 202 |
 | POST | `/jobs/{id}/commit` `{mode}` | 200 or 202 |

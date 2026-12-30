@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://egradx.dev/contracts/probe/firewall-rules.schema.json",
   "title": "Firewall rules (egradx-firewall-rules/1)",
-  "description": "What the firewall pack's firewall.read() gives, and so the result of a run of its read-fortigate sample (probes/packs/egradx-pack-firewall/src/pack/README.md): one device's rules in policy order in the normalised model every vendor reader produces, objects expanded, with a SHA-256 of the rules and, from the second read of a device on one probe, the changes since the previous read. Never holds a credential.",
+  "description": "What the firewall pack's firewall.read() gives for every vendor it reads (fortigate, paloalto, cisco-fmc, checkpoint, sophos, sonicwall), and so the result of a run of its read-fortigate sample (probes/packs/egradx-pack-firewall/src/pack/README.md): one device's rules in policy order in the normalised model every vendor reader produces, objects expanded, with a SHA-256 of the rules and, from the second read of a device on one probe, the changes since the previous read. Never holds a credential.",
   "type": "object",
   "required": ["schema", "collectedAt", "collector", "device", "sha256", "rules", "objects", "changeLog", "changes", "notes"],
   "properties": {
@@ -63,7 +63,9 @@
         "schedule": { "type": ["string", "null"] }, "comment": { "type": ["string", "null"] },
         "srcObjects": { "type": "array", "items": { "type": "string" } },
         "dstObjects": { "type": "array", "items": { "type": "string" } },
-        "serviceObjects": { "type": "array", "items": { "type": "string" } }
+        "serviceObjects": { "type": "array", "items": { "type": "string" } },
+        "section": { "type": "string", "description": "Since 2026-12-30, only when the vendor has one: the rulebase section or category (Check Point access sections, FMC sections and categories)." },
+        "applications": { "type": "array", "items": { "type": "string" }, "description": "Since 2026-12-30, only when the rule names some: the applications it matches besides its services (PAN-OS App-ID)." }
       }
     }
   }

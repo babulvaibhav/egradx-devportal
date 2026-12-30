@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/ot-capture.schema.json",
+  "title": "Passive OT capture (egradx-ot-capture/1)",
+  "description": "What the OT capture pack's otCapture.drain() and readFile() give, and so the result of a run of its ot-drain sample (probes/packs/egradx-pack-ot-capture/src/pack/README.md): the OT assets and flows seen in capture files of a SPAN or mirror port, read passively. Never holds a payload or a credential.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "capture", "assets", "flows", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-ot-capture/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "probeHost", "method"],
+      "properties": { "pack": { "const": "egradx.ot-capture" }, "version": { "type": "string" }, "probeHost": { "type": "string" }, "method": { "enum": ["pcap-file"] } }
+    },
+    "capture": {
+      "type": "object",
+      "required": ["files", "packets", "otPackets", "protocols", "skipped", "from", "to"],
+      "properties": {
+        "files": { "type": "array", "items": { "type": "object", "required": ["name", "packets"], "properties": { "name": { "type": "string" }, "packets": { "type": "integer" }, "bytes": { "type": "integer" }, "error": { "type": "string" } } } },
+        "packets": { "type": "integer", "minimum": 0 },
+        "otPackets": { "type": "integer", "minimum": 0 },
+        "protocols": { "type": "object", "additionalProperties": { "type": "integer" } },
+        "skipped": { "type": "object", "description": "Packets not read, by reason: unknown_link, not_ipv4, not_tcp_udp, truncated, fragment.", "additionalProperties": { "type": "integer" } },
+        "from": { "type": ["string", "null"], "format": "date-time" },
+        "to": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "assets": { "type": "array", "items": { "$ref": "#/$defs/asset" } },
+    "flows": { "type": "array", "items": { "$ref": "#/$defs/flow" } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "protocol": { "enum": ["modbus", "s7comm", "s7comm-plus", "enip", "enip-io", "bacnet", "dnp3"] },
+    "asset": {
+      "type": "object",
+      "required": ["ip", "macs", "vlans", "roles", "identity", "protocols", "firstSeen", "lastSeen"],
+      "properties": {
+        "ip": { "type": "string", "format": "ipv4" },
+        "macs": { "type": "array", "items": { "type": "string", "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$" } },
+        "vlans": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 4095 } },
+        "roles": { "type": "array", "description": "<protocol>-<role>: modbus-client, modbus-server, s7comm-client, s7comm-server, enip-client, enip-server, enip-io-producer, enip-io-consumer, bacnet-client, bacnet-device, bacnet-router, bacnet-bbmd, dnp3-master, dnp3-outstation.", "items": { "type": "string" } },
+        "identity": { "type": "object", "description": "Every protocol's identity merged, the first protocol (alphabetically) winning a key: vendor, vendorId, product, productCode, model, revision, firmware, serial, name, orderNumber, module, plant, deviceType, deviceInstance, application, description, location, maxApdu.", "additionalProperties": { "type": ["string", "integer"] } },
+        "protocols": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["roles"],
+            "properties": {
+              "roles": { "type": "array", "items": { "type": "string" } },
+              "identity": { "type": "object", "additionalProperties": { "type": ["string", "integer"] } },
+              "unitIds": { "type": "array", "items": { "type": "integer" }, "description": "modbus" },
+              "functions": { "type": "array", "items": { "type": "integer" }, "description": "modbus: function codes asked of this server" },
+              "rackSlot": { "type": "array", "items": { "type": "string" }, "description": "s7comm: rack/slot from the called TSAP" },
+              "connectionTypes": { "type": "array", "items": { "type": "string" }, "description": "s7comm: pg, op, s7-basic" },
+              "cipServices": { "type": "array", "items": { "type": "string" }, "description": "enip: CIP service codes asked, 0x4c" },
+              "addresses": { "type": "array", "items": { "type": "integer" }, "description": "dnp3: link addresses" }
+            }
+          }
+        },
+        "firstSeen": { "type": ["string", "null"], "format": "date-time" },
+        "lastSeen": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "required": ["protocol", "transport", "client", "server", "serverPort", "packets", "bytes", "functions", "writes", "firstSeen", "lastSeen"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" },
+        "transport": { "enum": ["tcp", "udp"] },
+        "client": { "type": "string" },
+        "server": { "type": "string", "description": "An IPv4 address, or broadcast for BACnet broadcasts." },
+        "serverPort": { "type": "integer" },
+        "packets": { "type": "integer" },
+        "bytes": { "type": "integer" },
+        "functions": { "type": "object", "description": "Function or service name to how many times it was asked.", "additionalProperties": { "type": "integer" } },
+        "writes": { "type": "boolean", "description": "Any function that changes a device: Modbus writes, S7 write var/download/PLC control/stop, CIP set/write/start/stop/reset, BACnet write property/reinitialize/device communication control, DNP3 write/select/operate/restart/stop application." },
+        "firstSeen": { "type": ["string", "null"], "format": "date-time" },
+        "lastSeen": { "type": ["string", "null"], "format": "date-time" }
+      }
+    }
+  }
+}

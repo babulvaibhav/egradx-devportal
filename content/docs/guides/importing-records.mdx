@@ -46,6 +46,8 @@ egradx:
 
 Its tables (`egradx_import_job`, `egradx_import_row`) are migrated before yours, with the history table `egradx_import_schema_history`. It needs a `DataSource`; egradx-auth for the HTTP API and its permission; [egradx-file-storage](/docs/guides/files) to keep the uploaded file and the errors CSV; egradx-tenancy when your tables use [row-level security](/docs/guides/multi-tenancy#row-level-security-java) (the kind's work then runs inside `EgradxOrgScope.runAs`); egradx-scheduler for the sweep.
 
+Any Spring transaction manager works, JPA's included. Each row runs in a savepoint: the transaction manager's own (`DataSourceTransactionManager`, `JdbcTransactionManager`), or, when it has none (`JpaTransactionManager`, whose Hibernate dialect takes no savepoints), one taken on the JDBC connection the JPA transaction holds for the `DataSource`. So egradx-import joins the same transactions as your JPA repositories and egradx-file-storage, with no second transaction manager. The HTTP API's controller is the bean `egradxImportJobsController` (`EgradxImportController.BEAN_NAME`), so it starts beside egradx-auth, whose admin import controller is `egradxImportController`.
+
 </Tab>
 <Tab value="Node">
 
@@ -220,18 +222,20 @@ file=assets.xlsx
 |---|---|---|
 | `MAPPING` | a required column is unmapped (files only) | `PUT /jobs/{id}/mapping` `{"mapping": {"Asset No": "asset_code", "Notes": null}}` |
 | `VALIDATING` | over `background-above` rows: checking in the background (the upload answered 202) | follow `/jobs/{id}/events` |
-| `PREVIEWED` | every row checked; totals `rows`, `new`, `update`, `same`, `error` | `GET /jobs/{id}/rows?action=error`, `GET /jobs/{id}/errors` |
+| `PREVIEWED` | every row checked; totals `rows`, `new`, `update`, `same`, `error` | `GET /jobs/{id}/rows?action=error`, `GET /jobs/{id}/errors` (the errors CSV, already at the preview) |
 | `DRY_RUNNING` | applying and rolling back | back to `PREVIEWED`, with the database's errors on the rows |
 | `COMMITTING` → `COMMITTED` | applying | the errors CSV is kept when rows failed |
 | `DISCARDED`, `FAILED` | given up by a person or the sweep, or an unexpected error | upload again |
 
 - **Commit** with `POST /jobs/{id}/commit` `{"mode": "VALID_ROWS"}` or `{"mode": "ALL_OR_NOTHING"}`. Valid rows go in chunks of `chunk-size`, each its own transaction, each row in a savepoint, so one bad row never ends the chunk. All or nothing is refused while the preview has errors (`IMPORT_HAS_ERRORS`), and rolls everything back if any row fails.
+- **Listing:** `GET /jobs?kind=&status=&limit=&cursor=` answers a page, newest first, in the SDK's [list envelope](/docs/guides/public-api) `{"items": [...], "nextCursor": "..."}`: send `nextCursor` back as `cursor` for the next page (`null` on the last); `limit` is 1 to 200, default 50, and a bad `limit` or `cursor` is 400 `INVALID_REQUEST` with `details.parameter`. In code: Java `imports.page(caller, kind, status, EgradxPageRequest.parse(cursor, limit, 50, 200))`, Node `imports.page(...)`, Python `await imports.page(...)`; `list(...)` still gives the first page as a plain list.
+- **The errors CSV at the preview:** `GET /jobs/{id}/errors` (`errorsCsv`, `errors_csv`) builds the report from the rows at any time while they are kept, the preview included, so a screen can offer it before the commit. A copy is stored in egradx-file-storage (`errorsFileId`) only when the import finishes with rows in error, because that copy exists to outlive the rows; at the preview the report still changes with a new mapping, a dry run or the commit.
 - **Progress:** the job's `processed` of `rowCount`, and `GET /jobs/{id}/events`, a server-sent events stream: `progress` each second while working, then `done`. It reads the database, so it works on any replica.
 - **Scripts** send `{"rows": [...], "mapping": {...}}` as JSON to the same path with a service account: rows lacking a required column are refused with `IMPORT_COLUMNS_MISSING` instead of waiting in `MAPPING`.
 - **Reading rules:** a leading `'` before `= + - @` is removed, so an [egradx-render](/docs/guides/render) CSV export imports unchanged; written CSV (template, errors report) follows render's rules (BOM, CRLF, formula guard). Non-UTF-8 CSV is refused with a plain message rather than guessed.
 - **The sweep** (`egradx.import.sweep`, every `sweep-every`) takes over work nobody holds, discards imports left in `MAPPING` or `PREVIEWED` after `preview-ttl`, and removes the rows of imports finished `keep-rows-for` ago; the job record and the kept errors file stay.
 
-Every endpoint is on [HTTP: imports](/docs/reference/http/import). In Node the same work is on the service, with a caller `{ userId, organizationId, authorities }`: `imports.upload`, `uploadRows`, `remap`, `dryRun`, `commit`, `discard`, `get`, `list`, `rows`, `errorsCsv`, `template`; `currentImportCaller()` (from `/express`) reads the signed-in caller. In Python the same methods are async and snake case (`upload`, `upload_rows`, `remap`, `dry_run`, `commit`, `discard`, `get`, `list`, `rows`, `errors_csv`, `template`), with an `EgradxImportCaller(user_id, organization_id, authorities)`; `current_import_caller()` (from `egradx.imports.fastapi`) reads the signed-in caller.
+Every endpoint is on [HTTP: imports](/docs/reference/http/import). In Node the same work is on the service, with a caller `{ userId, organizationId, authorities }`: `imports.upload`, `uploadRows`, `remap`, `dryRun`, `commit`, `discard`, `get`, `list`, `page`, `rows`, `errorsCsv`, `template`; `currentImportCaller()` (from `/express`) reads the signed-in caller. In Python the same methods are async and snake case (`upload`, `upload_rows`, `remap`, `dry_run`, `commit`, `discard`, `get`, `list`, `page`, `rows`, `errors_csv`, `template`), with an `EgradxImportCaller(user_id, organization_id, authorities)`; `current_import_caller()` (from `egradx.imports.fastapi`) reads the signed-in caller.
 
 ## Who may do what
 
