@@ -1,0 +1,76 @@
+{
+  "description": "egradx-licensing: a limit as listed, telling not listed from 0 (contracts/licensing/README.md, 'Limits as listed'). For each case, the 'limits' object of a deployment licence or of an organisation grant and a limit name: limitValue (Java EgradxLicenseRules.limitValue / EgradxOrgLicenseRules.limitValue, Node limitValue, Python limit_value) gives listed, unlimited (listed as -1) and max (the listed finite limit; null when not listed or unlimited); 'limit' is what limit(name) reads, unchanged: 0 when not listed, null for unlimited. Hand-written; every SDK's licensing tests read it.",
+  "cases": [
+    {
+      "name": "listed",
+      "limits": {
+        "facilitq.endpoints": 5000,
+        "observalent.devices": -1,
+        "omniserve.sites": 0
+      },
+      "limit": "facilitq.endpoints",
+      "expect": {
+        "listed": true,
+        "unlimited": false,
+        "max": 5000,
+        "limit": 5000
+      }
+    },
+    {
+      "name": "unlimited (-1)",
+      "limits": {
+        "facilitq.endpoints": 5000,
+        "observalent.devices": -1,
+        "omniserve.sites": 0
+      },
+      "limit": "observalent.devices",
+      "expect": {
+        "listed": true,
+        "unlimited": true,
+        "max": null,
+        "limit": null
+      }
+    },
+    {
+      "name": "listed as 0",
+      "limits": {
+        "facilitq.endpoints": 5000,
+        "observalent.devices": -1,
+        "omniserve.sites": 0
+      },
+      "limit": "omniserve.sites",
+      "expect": {
+        "listed": true,
+        "unlimited": false,
+        "max": 0,
+        "limit": 0
+      }
+    },
+    {
+      "name": "not listed",
+      "limits": {
+        "facilitq.endpoints": 5000,
+        "observalent.devices": -1,
+        "omniserve.sites": 0
+      },
+      "limit": "facilitq.buildings",
+      "expect": {
+        "listed": false,
+        "unlimited": false,
+        "max": null,
+        "limit": 0
+      }
+    },
+    {
+      "name": "no limits at all",
+      "limits": {},
+      "limit": "facilitq.endpoints",
+      "expect": {
+        "listed": false,
+        "unlimited": false,
+        "max": null,
+        "limit": 0
+      }
+    }
+  ]
+}

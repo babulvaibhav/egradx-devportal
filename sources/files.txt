@@ -94,6 +94,7 @@ contracts/db/postgresql/import/V1__import.sql
 contracts/db/postgresql/licensing/V1__licensing.sql
 contracts/db/postgresql/licensing/V2__licensing_organisations.sql
 contracts/db/postgresql/mqtt/V1__mqtt.sql
+contracts/db/postgresql/notification/V10__email_options.sql
 contracts/db/postgresql/notification/V1__outbound_delivery.sql
 contracts/db/postgresql/notification/V2__templates.sql
 contracts/db/postgresql/notification/V3__in_app.sql
@@ -126,6 +127,7 @@ contracts/db/postgresql/secrets/V1__secrets.sql
 contracts/db/postgresql/tenancy/V1__tenancy.sql
 contracts/db/postgresql/tenancy/V2__public_tokens.sql
 contracts/db/postgresql/timeseries/V1__timeseries.sql
+contracts/db/postgresql/timeseries/V2__hourly_import.sql
 contracts/db/postgresql/webhooks/V1__webhooks.sql
 contracts/events/README.md
 contracts/events/asyncapi.yaml
@@ -311,6 +313,7 @@ contracts/test-vectors/files-cipher.json
 contracts/test-vectors/i18n-locales.json
 contracts/test-vectors/i18n-messages.json
 contracts/test-vectors/import-tabular.json
+contracts/test-vectors/licensing-limit-values.json
 contracts/test-vectors/licensing-organisations.json
 contracts/test-vectors/licensing-request-order.json
 contracts/test-vectors/licensing.json
@@ -318,6 +321,7 @@ contracts/test-vectors/mqtt-bridge.json
 contracts/test-vectors/mqtt-hooks.json
 contracts/test-vectors/mqtt-topics.json
 contracts/test-vectors/notification-delivery-timing.json
+contracts/test-vectors/notification-email-options.json
 contracts/test-vectors/notification-oncall-rotation.json
 contracts/test-vectors/notification-request-order.json
 contracts/test-vectors/notification-sms-dlt.json
@@ -350,6 +354,7 @@ contracts/test-vectors/secret-envelope.json
 contracts/test-vectors/secrets.json
 contracts/test-vectors/tenancy-public-tokens.json
 contracts/test-vectors/tenancy.json
+contracts/test-vectors/timeseries-hourly.json
 contracts/test-vectors/timeseries-messages.json
 contracts/test-vectors/timeseries-queries.json
 contracts/test-vectors/timeseries-rules.json

@@ -287,6 +287,83 @@ setup = await create_timeseries(engine, retention_raw="400d",
 - A rule names an organization, tags (all must match the series' registered tags) or both; `raw` or `hourly` unset or `0` leaves that table alone. None by default; with none, nothing runs.
 - Every hour (first run 90 seconds after start), one replica at a time under an advisory lock, each rule deletes readings older than its `raw`, 10,000 rows per statement, and on the plain engine hourly buckets older than its `hourly`. **TimescaleDB's hourly aggregate takes no deletes,** so there a rule's `hourly` is not applied (logged once) and `retention.hourly` holds. Deleting from compressed chunks needs TimescaleDB 2.11 or later.
 
+## Deleting data
+
+When a device is removed its history should go with it, and a bad range (a sensor fault, a wrong import) should be removable. Deletes name the organization and the series, and only ever touch that organization's rows:
+
+<Languages items={['Java', 'Node', 'Python']}>
+<Tab value="Java">
+
+```java
+EgradxDeleteResult d = ts.delete(orgId, List.of(pointId),
+    Instant.parse("2027-03-01T09:00:00Z"), Instant.parse("2027-03-01T11:00:00Z"));   // either end may be null
+EgradxDeleteResult gone = ts.deleteSeries(orgId, List.of(pointId));                  // everything, and the register entry
+// d.readings(), d.hourly(), d.imported(), d.series()
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const d = await ts.delete(orgId, [pointId], '2027-03-01T09:00:00Z', '2027-03-01T11:00:00Z');   // null for an open end
+const gone = await ts.deleteSeries(orgId, [pointId]);
+// d.readings, d.hourly, d.imported, d.series
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+d = await ts.delete(org_id, [point_id], "2027-03-01T09:00:00Z", "2027-03-01T11:00:00Z")   # None for an open end
+gone = await ts.delete_series(org_id, [point_id])
+# d.readings, d.hourly, d.imported, d.series
+```
+
+</Tab>
+</Languages>
+
+- The range is `[from, to)`; each end given is the **start of a UTC hour**, so no hourly bucket is cut in two (else 400 `INVALID_REQUEST` naming `from` or `to`). At most 1,000 series per call.
+- Readings, hourly rows and imported hours go in **one statement**, inside the surrounding transaction when there is one: all or nothing.
+- On **TimescaleDB** the hourly aggregate is refreshed over the range after the commit, only over hours your readings retention still keeps (older hours have no readings left to rebuild from). If that refresh fails it is logged with the `refreshRollup` call that finishes it.
+
+## Imported hourly history
+
+History brought over from an older system often exists only as hourly figures. Store it as imported hours; the hourly rollup shows them wherever a series has no readings for the hour:
+
+<Languages items={['Java', 'Node', 'Python']}>
+<Tab value="Java">
+
+```java
+EgradxWriteResult r = ts.writeHourly(orgId, List.of(
+    EgradxHourlyAggregate.of(pointId, Instant.parse("2026-06-01T10:00:00Z"), 21.4, 20.9, 22.0, 60)));   // avg, min, max, count
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+import { hourlyOf } from '@babulvaibhav/egradx-timeseries';
+
+const r = await ts.writeHourly(orgId, [hourlyOf(pointId, '2026-06-01T10:00:00Z', 21.4, 20.9, 22.0, 60)]);
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+from egradx.timeseries import EgradxHourlyAggregate
+
+r = await ts.write_hourly(org_id, [EgradxHourlyAggregate.of(point_id, "2026-06-01T10:00:00Z", 21.4, 20.9, 22.0, 60)])
+```
+
+</Tab>
+</Languages>
+
+- An hour is the start of a **finished** UTC hour with finite values, `min <= avg <= max` and a count of at least 1; a refused hour is counted and described in `problems`, as points are. Importing an hour again **replaces** it, so a re-run import is safe.
+- **Readings win:** an imported hour is used only where the series has no reading in that hour (and no rollup row). Raw queries and `last` read readings only.
+- Imported hours are kept for `retention.hourly` and each rule's `hourly`, on both engines.
+- Pinned by `contracts/test-vectors/timeseries-hourly.json`, the same in Java, Node and Python.
+
 ## From Kafka
 
 ```yaml title="application.yml"
@@ -338,7 +415,8 @@ A malformed query, key or tags is 400 `INVALID_REQUEST` with `details.parameter`
 
 - **Same answers on both engines and in every language:** `contracts/test-vectors/timeseries-queries.json` pins the buckets from readings and from the rollup, before and after a refresh, and as another organization; `timeseries-rules.json` pins series ids, alignment and the downsample ladder; `timeseries-messages.json` the Kafka messages.
 - **Retention per organization or tag only shortens** the deployment's retention; per-organization hourly retention on TimescaleDB is not done.
-- **Not yet:** an HTTP query API (on purpose: permissions are yours), deleting one series' data (retention removes it in time), calendar or local-time buckets.
+- **Not yet:** an HTTP query API (on purpose: permissions are yours), calendar or local-time buckets.
+- **The TimescaleDB refresh after a delete** runs the same call as `refreshRollup`; it is tested where the server offers TimescaleDB.
 
 ## Differences between languages
 

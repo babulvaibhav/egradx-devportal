@@ -225,6 +225,50 @@ In Node the same calls are `license.has`, `license.require` and `await license.r
 A module that may run without licensing asks for an `ObjectProvider<EgradxLicenseGuard>` (in Node and Python, takes an
 optional guard) and skips the check when there is none. Asking about a name nobody declared throws; a name in a licence that nothing declares is ignored with one warning.
 
+### Limits as listed
+
+A limit the licence does not list is **0**: nothing allowed, so a licence that forgot a limit fails closed. `limit(name)`
+and `requireWithin` read it that way. When your plan meters only some resources and "not listed" should mean "not
+metered", ask how the limit is listed instead:
+
+<Languages>
+<Tab value="Java">
+
+```java
+EgradxLimitValue buildings = license.forOrganisation(orgId).limitValue("facilitq.buildings");
+if (buildings.listed()) {                       // metered by this plan: refused at its limit
+    license.forOrganisation(orgId).requireWithin("facilitq.buildings", 1);
+}                                               // not listed: no cap for this organization
+// buildings.unlimited() (listed as -1), buildings.max() (OptionalLong: empty when not listed or unlimited)
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+const buildings = license.forOrganisation(orgId).limitValue('facilitq.buildings');
+if (buildings.listed) {
+  await license.forOrganisation(orgId).requireWithin('facilitq.buildings', 1);
+}
+// buildings.unlimited, buildings.max (null when not listed or unlimited), buildings.asLimit (what limit() reads)
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+buildings = license.for_organisation(org_id).limit_value("facilitq.buildings")
+if buildings.listed:
+    await license.for_organisation(org_id).require_within("facilitq.buildings", 1)
+# buildings.unlimited, buildings.max (None when not listed or unlimited), buildings.as_limit (what limit() reads)
+```
+
+</Tab>
+</Languages>
+
+`limitValue` (`limit_value`) is on the deployment licence too, and follows the same organization-then-deployment rule
+as `limit`. The cases are in `contracts/test-vectors/licensing-limit-values.json`.
+
 ### What the SDK modules declare
 
 | Module | Features | Limits (and where they are checked) |

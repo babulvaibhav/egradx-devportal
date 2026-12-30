@@ -126,6 +126,64 @@ A French version is `email.fr.body.html`. A person's language comes from their p
 
 <RecordedRun name="notifications" />
 
+### E-mail options: sender, threads, Auto-Submitted
+
+A desk reply or a ticket update needs more than a subject and a body: a sender of its own, headers that thread it in the customer's mail client, and often a file. Set them on the request, for the email channel only:
+
+<Languages>
+<Tab value="Java">
+
+```java
+messenger.send(EgradxMessageRequest.on(EgradxChannel.EMAIL).organization(orgId)
+        .content("desk.reply", EgradxMessageContent.of("Re: [T-9] Printer", body))
+        .toAddresses(customer)
+        .replyTo("t-9@inbound.acme.test")                       // replies come back to the ticket
+        .email(EgradxEmailOptions.builder()
+                .from("desk@acme.test").fromName("Acme Service Desk")
+                .messageId("<r-1@acme.test>").inReplyTo("<t-9@example.test>")
+                .references(List.of("<t-9@example.test>"))
+                .autoSubmitted("auto-replied")
+                .build())
+        .attach(EgradxAttachment.of("report.pdf", "application/pdf", pdf))
+        .build());
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts
+await notifications.messenger.send(EgradxMessageRequest.on('email').organization(orgId)
+  .content('desk.reply', EgradxMessageContent.of('Re: [T-9] Printer', body))
+  .toAddresses(customer)
+  .replyTo('t-9@inbound.acme.test')
+  .email({ from: 'desk@acme.test', fromName: 'Acme Service Desk', messageId: '<r-1@acme.test>',
+    inReplyTo: '<t-9@example.test>', references: ['<t-9@example.test>'], autoSubmitted: 'auto-replied' })
+  .build());
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+await notifications.messenger.send(EgradxMessageRequest.on("email").organization(org_id)
+    .content("desk.reply", EgradxMessageContent.of("Re: [T-9] Printer", body))
+    .to_addresses(customer)
+    .reply_to("t-9@inbound.acme.test")
+    .email(EgradxEmailOptions(from_="desk@acme.test", from_name="Acme Service Desk", message_id="<r-1@acme.test>",
+                              in_reply_to="<t-9@example.test>", references=("<t-9@example.test>",),
+                              auto_submitted="auto-replied"))
+    .build())
+```
+
+</Tab>
+</Languages>
+
+- **Sender:** used when its domain is the configured sender's, or a subdomain of it (so DMARC passes). Another domain is not used as From: the configured sender sends and the asked address becomes Reply-To, unless the message names one. `channel.sender(orgId)` tells you who sends for an organization.
+- **Threading:** `messageId`, `inReplyTo` and `references` (at most 30) take message ids such as `<id@example.com>`. A Message-ID you give is kept and is the delivery's `providerMessageId`.
+- **Auto-Submitted** (RFC 3834): `auto-generated`, `auto-replied` or `auto-notified`; `no` sends none. Without it, the channel's default applies (none unless you configure one, below).
+- A message with threading headers or attachments is a conversation: it is **never folded into a digest**. Options on a bulk send or another channel are refused with a 400.
+- The options are kept with the message, so a retry, or an instance in another language, sends the same headers. The rules are pinned by `contracts/test-vectors/notification-email-options.json`.
+
 ## Where messages go
 
 | Channel | Address | Set up by |
@@ -374,6 +432,7 @@ Recorded since 2026-12-23 (Java) and 2026-12-24 (Node and Python): `notification
 |---|---|---|---|---|
 | Your templates | `templates.locations: classpath:notification-templates/` | `templates: { directories }` | `template_directories` | none |
 | Sender, with your mail server | `email.from`, `email.from-name` | `builtInChannels.email.from`, `fromName` | `ApplicationEmail(sender=…, sender_name=…)` | — |
+| Auto-Submitted on every e-mail that sets none | `email.auto-submitted` | `builtInChannels.email.autoSubmitted` | `ApplicationEmail(auto_submitted=…)` | none |
 | Secrets passphrase | `secrets.passphrase` (else the keys passphrase) | `secrets: { passphrase }` (else `EGRADX_NOTIFICATION_SECRETS_PASSPHRASE`, `EGRADX_SECURITY_CRYPTO_PASSPHRASE`) | `secrets_passphrase` (same fallbacks) | — |
 | This instance delivers | `dispatcher.enabled` | `dispatcher: { enabled }` | `DispatcherSettings(enabled=…)` | true |
 | Attempts, backoff | `dispatcher.max-attempts`, `.backoff.*` | `dispatcher: {…}` | `DispatcherSettings`, `EgradxBackoffPolicy` | 8; 30 s doubling to 1 h |
@@ -399,7 +458,7 @@ Set `management.health.mail.enabled: false` in Java: a mail server outage delays
 - **Live push is per instance:** a notice published on one instance reaches the streams open on that instance. Nothing is lost — the others see it on their next load — and `egradx-redis` makes it live everywhere ([two instances](/docs/recipes/two-instances); all three OIM backends do, [in OIM](/docs/recipes/two-instances#in-oim)).
 - **Five streams per person per instance**, each reconnecting every five minutes.
 - **Slack, SMS, WhatsApp and webhooks** are tested against local stand-ins of those services, not the live ones.
-- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migration V9 (quiet hours, digests, on-call) is applied by all three.
+- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migrations V9 (quiet hours, digests, on-call) and V10 (e-mail options) are applied by all three.
 - **Not built in any language:** a voice keypad callback endpoint, a real voice provider, and retention for escalations and their notices.
 
 ## Differences between languages

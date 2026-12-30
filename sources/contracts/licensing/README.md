@@ -111,6 +111,12 @@ every 60 s) stops after step 11; if it no longer verifies (its `kid` was dropped
 A feature not listed is off; a limit not listed is 0; `-1` is unlimited and is written explicitly. A name in a licence
 that nothing declared is ignored with one warning; a name code asks about that nothing declared fails start-up.
 
+**Limits as listed.** `limit(name)` and `requireWithin` keep reading a limit that is not listed as 0, for deployment
+licences and organisation grants alike. An application that wants "not listed" to mean "not metered" (a plan that
+meters one resource of several) asks `limitValue(name)` (Python `limit_value`) on the licence or on the organisation's
+licence: `listed`, `unlimited` (listed as `-1`) and `max` (the listed finite limit; none when not listed or unlimited),
+then calls `requireWithin` only when the limit is listed. Vectors: [licensing-limit-values.json](../test-vectors/licensing-limit-values.json).
+
 ## States
 
 **The clock.** `now` is the later of the system clock and the **high-water mark**: the latest of every licence's

@@ -90,7 +90,7 @@ const egradx = createEgradx({
 });
 ```
 
-Without `egradx-sdk`: `migrateFiles(url)`, `createFiles({ prisma, auth })` before `auth.start()`, `app.use(fileRoutes(files))` from `@babulvaibhav/egradx-file-storage/express`, and `files.start()`.
+Without `egradx-sdk`: `migrateFiles(url)`, `createFiles({ prisma, auth })` before `auth.start()`, `app.use(fileRoutes(files))` from `@babulvaibhav/egradx-file-storage/express`, and `files.start()`. `@babulvaibhav/egradx-auth` is an optional peer: install it yourself (egradx-sdk brings it).
 
 </Tab>
 <Tab value="Python">
@@ -108,7 +108,7 @@ sdk = EgradxSdk(engine, SdkOptions(
 ))
 ```
 
-The SDK mounts the routes, starts and closes it, and `migrate_egradx` migrates its table whenever the package is installed. Without `egradx-sdk`: `migrate_files(url)`, `EgradxFiles(engine, auth, FilesOptions(...))` before `auth.start()`, `app.include_router(file_routes(files))` from `egradx.files.fastapi`, and `files.start()` / `close()` in the lifespan.
+The SDK mounts the routes, starts and closes it, and `migrate_egradx` migrates its table whenever the package is installed. Without `egradx-sdk`: `pip install "egradx-file-storage[auth]"` (egradx-auth is the `auth` extra), `migrate_files(url)`, `EgradxFiles(engine, auth, FilesOptions(...))` before `auth.start()`, `app.include_router(file_routes(files))` from `egradx.files.fastapi`, and `files.start()` / `close()` in the lifespan.
 
 </Tab>
 </Languages>
@@ -677,9 +677,9 @@ Events are published for every purpose, profile photos included; filter by purpo
 
 ## Without egradx-auth
 
-A [platform service](/docs/guides/app-services#platform-services-without-egradx-auth) that runs as its own process, with its callers read through client mode, may use file storage with egradx-auth left out:
+A [platform service](/docs/guides/app-services#platform-services-without-egradx-auth) that runs as its own process, with its callers read through client mode, may use file storage with egradx-auth left out. egradx-auth is **optional** in all three languages (since 2026-12-30): file storage no longer brings it, so there is nothing to exclude, and an application that signs people in has it already (directly or through egradx-sdk). If you used egradx-auth only through file storage, add it: `com.egradx:egradx-auth` in Java, `@babulvaibhav/egradx-auth` in Node, `egradx-file-storage[auth]` (or `egradx-auth[fastapi]`) in Python.
 
-- **Java:** exclude `com.egradx:egradx-auth` from egradx-file-storage. The REST API reads the caller from egradx-auth's principal or client mode's `EgradxClientCaller`; a refused token still answers 401 `SESSION_EXPIRED`. `EgradxPlatformFileEvents` is public, for a service that builds `EgradxFileService` by hand (`setFileEvents`).
+- **Java:** leave egradx-auth out. The REST API reads the caller from egradx-auth's principal or client mode's `EgradxClientCaller`; a refused token still answers 401 `SESSION_EXPIRED`. `EgradxPlatformFileEvents` is public, for a service that builds `EgradxFileService` by hand (`setFileEvents`).
 - **Node:** leave `auth` out of `createFiles`. **Python:** `EgradxFiles(engine, None, options)`. The endpoints read the caller from core's request context, so any sign-in that fills it works.
 
 In all three, the file permissions are then not contributed (the identity service lists them through its own catalogue), and **profile photos are not offered**: they live in egradx-auth's profile store.
@@ -788,7 +788,7 @@ The upload's audit record is written in the row's transaction. Uploads and downl
 - **Staging, encryption, locks, the system caller and file events** have Java's methods and rules in each language's naming (Node `stage`, `promote`, `discard`, `retain`, `legalHold`, `lockOf`, `deleteAsSystem`, `setFileEvents`; Python `stage`, `promote`, `discard`, `retain`, `legal_hold`, `lock_of`, `delete_as_system`, `set_file_events`); file keys come through `secretsFileKeys(secrets)` / `secrets_file_keys(secrets)`, so file storage takes no dependency on egradx-secrets.
 - **Encrypted uploads in Python** are spooled (in memory up to 8 MB, then a temporary file) before they are stored, because Python stores need a re-readable file; the plain bytes are still hashed as they pass. Node streams straight through, as Java.
 - **The clean-up as a scheduler job** is registered by Java itself; in Node and Python the application registers it (above).
-- **Without egradx-auth** is a Maven exclusion in Java and an omitted `auth` in Node and Python. Python's `files_authority_contributor` is built on first use, so importing file storage doesn't import egradx-auth.
+- **Without egradx-auth:** an optional Maven dependency in Java, an optional peer in Node and the `auth` extra in Python; leave out `auth` in Node and Python. Python's `files_authority_contributor` is built on first use, so importing file storage doesn't import egradx-auth.
 - **S3 Object Lock and moves** run the same calls in every language (Node `CopyObject`, `PutObjectRetention`, `PutObjectLegalHold`; Python `copy_object`, `put_object_retention`, `put_object_legal_hold`), and the same tests prove them on a real S3-compatible store in all three.
 
 ## In OIM

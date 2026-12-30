@@ -1,0 +1,512 @@
+{
+  "description": "egradx-notification: per-message e-mail options (docs/sdk-build/decisions-egradx-notification.md, 'Gap closed: per-message e-mail options'). 'options': what EgradxEmailOptions (Java), emailOptions (Node) and EgradxEmailOptions (Python) accept; a refused case names the field its error message starts with, and 'expect' gives the accepted values after trimming. 'compose': the sender, Reply-To and headers of the e-mail the e-mail channel builds, from the configured sender (the organization's stored configuration, the all-organizations one, or the application's), the message's replyTo, its options and the channel's default Auto-Submitted (egradx.notification.email.auto-submitted, null for none). 'headers' lists Message-ID, In-Reply-To, References and Auto-Submitted when set; one not listed is not set, except Message-ID, which the mail library makes when the options give none. References are compared unfolded, joined by one space. 'conversation': whether a message is never folded into a digest (threading headers or attachments). Hand-written; every SDK's notification tests read it.",
+  "options": [
+    {
+      "name": "every option",
+      "options": {
+        "from": "support@acme.example",
+        "fromName": "Acme Service Desk",
+        "messageId": "<reply-1@acme.example>",
+        "inReplyTo": "<ticket-9@customer.example>",
+        "references": [
+          "<ticket-9@customer.example>",
+          "<reply-0@acme.example>"
+        ],
+        "autoSubmitted": "auto-replied"
+      },
+      "valid": true
+    },
+    {
+      "name": "none at all",
+      "options": {},
+      "valid": true
+    },
+    {
+      "name": "a display name is trimmed",
+      "options": {
+        "fromName": "  Acme Desk  "
+      },
+      "valid": true,
+      "expect": {
+        "fromName": "Acme Desk"
+      }
+    },
+    {
+      "name": "thirty references",
+      "options": {
+        "references": [
+          "<r0@acme.example>",
+          "<r1@acme.example>",
+          "<r2@acme.example>",
+          "<r3@acme.example>",
+          "<r4@acme.example>",
+          "<r5@acme.example>",
+          "<r6@acme.example>",
+          "<r7@acme.example>",
+          "<r8@acme.example>",
+          "<r9@acme.example>",
+          "<r10@acme.example>",
+          "<r11@acme.example>",
+          "<r12@acme.example>",
+          "<r13@acme.example>",
+          "<r14@acme.example>",
+          "<r15@acme.example>",
+          "<r16@acme.example>",
+          "<r17@acme.example>",
+          "<r18@acme.example>",
+          "<r19@acme.example>",
+          "<r20@acme.example>",
+          "<r21@acme.example>",
+          "<r22@acme.example>",
+          "<r23@acme.example>",
+          "<r24@acme.example>",
+          "<r25@acme.example>",
+          "<r26@acme.example>",
+          "<r27@acme.example>",
+          "<r28@acme.example>",
+          "<r29@acme.example>"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "every Auto-Submitted value",
+      "options": {
+        "autoSubmitted": "auto-notified"
+      },
+      "valid": true
+    },
+    {
+      "name": "Auto-Submitted no",
+      "options": {
+        "autoSubmitted": "no"
+      },
+      "valid": true
+    },
+    {
+      "name": "a sender with a display name",
+      "options": {
+        "from": "Desk <desk@acme.example>"
+      },
+      "valid": false,
+      "field": "from"
+    },
+    {
+      "name": "a sender that is no address",
+      "options": {
+        "from": "desk"
+      },
+      "valid": false,
+      "field": "from"
+    },
+    {
+      "name": "a sender with a space",
+      "options": {
+        "from": "the desk@acme.example"
+      },
+      "valid": false,
+      "field": "from"
+    },
+    {
+      "name": "a blank display name",
+      "options": {
+        "fromName": "   "
+      },
+      "valid": false,
+      "field": "fromName"
+    },
+    {
+      "name": "a display name over 100 characters",
+      "options": {
+        "fromName": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "valid": false,
+      "field": "fromName"
+    },
+    {
+      "name": "a display name with a line break",
+      "options": {
+        "fromName": "Acme\nBcc: x@y.example"
+      },
+      "valid": false,
+      "field": "fromName"
+    },
+    {
+      "name": "a message id without brackets",
+      "options": {
+        "messageId": "reply-1@acme.example"
+      },
+      "valid": false,
+      "field": "messageId"
+    },
+    {
+      "name": "a message id without a domain",
+      "options": {
+        "messageId": "<reply-1>"
+      },
+      "valid": false,
+      "field": "messageId"
+    },
+    {
+      "name": "In-Reply-To with a space",
+      "options": {
+        "inReplyTo": "<a b@acme.example>"
+      },
+      "valid": false,
+      "field": "inReplyTo"
+    },
+    {
+      "name": "31 references",
+      "options": {
+        "references": [
+          "<r0@acme.example>",
+          "<r1@acme.example>",
+          "<r2@acme.example>",
+          "<r3@acme.example>",
+          "<r4@acme.example>",
+          "<r5@acme.example>",
+          "<r6@acme.example>",
+          "<r7@acme.example>",
+          "<r8@acme.example>",
+          "<r9@acme.example>",
+          "<r10@acme.example>",
+          "<r11@acme.example>",
+          "<r12@acme.example>",
+          "<r13@acme.example>",
+          "<r14@acme.example>",
+          "<r15@acme.example>",
+          "<r16@acme.example>",
+          "<r17@acme.example>",
+          "<r18@acme.example>",
+          "<r19@acme.example>",
+          "<r20@acme.example>",
+          "<r21@acme.example>",
+          "<r22@acme.example>",
+          "<r23@acme.example>",
+          "<r24@acme.example>",
+          "<r25@acme.example>",
+          "<r26@acme.example>",
+          "<r27@acme.example>",
+          "<r28@acme.example>",
+          "<r29@acme.example>",
+          "<r30@acme.example>"
+        ]
+      },
+      "valid": false,
+      "field": "references"
+    },
+    {
+      "name": "a reference that is no message id",
+      "options": {
+        "references": [
+          "<ok@acme.example>",
+          "nope"
+        ]
+      },
+      "valid": false,
+      "field": "references"
+    },
+    {
+      "name": "an Auto-Submitted value RFC 3834 does not know",
+      "options": {
+        "autoSubmitted": "yes"
+      },
+      "valid": false,
+      "field": "autoSubmitted"
+    }
+  ],
+  "compose": [
+    {
+      "name": "no options: the configured sender",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": "help@acme.example"
+      },
+      "replyTo": null,
+      "options": null,
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": "help@acme.example",
+        "headers": {}
+      }
+    },
+    {
+      "name": "no options, the channel's default Auto-Submitted",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": null,
+      "defaultAutoSubmitted": "auto-generated",
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null,
+        "headers": {
+          "Auto-Submitted": "auto-generated"
+        }
+      }
+    },
+    {
+      "name": "the message's replyTo beats the configured one",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": null,
+        "replyTo": "help@acme.example"
+      },
+      "replyTo": "agent.7@acme.example",
+      "options": null,
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": null,
+        "replyTo": "agent.7@acme.example",
+        "headers": {}
+      }
+    },
+    {
+      "name": "a sender in the configured domain, with a display name",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "from": "support@acme.example",
+        "fromName": "Acme Service Desk"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "support@acme.example",
+        "fromName": "Acme Service Desk",
+        "replyTo": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "a sender in a subdomain",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "from": "help@eu.acme.example"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "help@eu.acme.example",
+        "fromName": "Acme",
+        "replyTo": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "the domain compared without case",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "from": "Support@ACME.Example"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "Support@ACME.Example",
+        "fromName": "Acme",
+        "replyTo": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "a sender outside the domain becomes the reply address",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "from": "desk@other.example",
+        "fromName": "Other Desk"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Other Desk",
+        "replyTo": "desk@other.example",
+        "headers": {}
+      }
+    },
+    {
+      "name": "a look-alike domain is outside",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "from": "desk@notacme.example"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": "desk@notacme.example",
+        "headers": {}
+      }
+    },
+    {
+      "name": "a sender outside the domain with the message's replyTo",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": "inbox@acme.example",
+      "options": {
+        "from": "desk@other.example"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": "inbox@acme.example",
+        "headers": {}
+      }
+    },
+    {
+      "name": "a desk reply in a thread",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": "ticket-9@inbound.acme.example",
+      "options": {
+        "from": "support@acme.example",
+        "fromName": "Acme Service Desk",
+        "messageId": "<reply-1@acme.example>",
+        "inReplyTo": "<ticket-9@customer.example>",
+        "references": [
+          "<ticket-9@customer.example>",
+          "<reply-0@acme.example>"
+        ],
+        "autoSubmitted": "no"
+      },
+      "defaultAutoSubmitted": "auto-generated",
+      "expect": {
+        "from": "support@acme.example",
+        "fromName": "Acme Service Desk",
+        "replyTo": "ticket-9@inbound.acme.example",
+        "headers": {
+          "Message-ID": "<reply-1@acme.example>",
+          "In-Reply-To": "<ticket-9@customer.example>",
+          "References": "<ticket-9@customer.example> <reply-0@acme.example>"
+        }
+      }
+    },
+    {
+      "name": "Auto-Submitted from the options beats the default",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "autoSubmitted": "auto-replied"
+      },
+      "defaultAutoSubmitted": "auto-generated",
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null,
+        "headers": {
+          "Auto-Submitted": "auto-replied"
+        }
+      }
+    },
+    {
+      "name": "Auto-Submitted without a default",
+      "sender": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null
+      },
+      "replyTo": null,
+      "options": {
+        "autoSubmitted": "auto-notified"
+      },
+      "defaultAutoSubmitted": null,
+      "expect": {
+        "from": "desk@acme.example",
+        "fromName": "Acme",
+        "replyTo": null,
+        "headers": {
+          "Auto-Submitted": "auto-notified"
+        }
+      }
+    }
+  ],
+  "conversation": [
+    {
+      "name": "a message id",
+      "options": {
+        "messageId": "<reply-1@acme.example>"
+      },
+      "attachments": 0,
+      "expect": true
+    },
+    {
+      "name": "In-Reply-To",
+      "options": {
+        "inReplyTo": "<t@acme.example>"
+      },
+      "attachments": 0,
+      "expect": true
+    },
+    {
+      "name": "references",
+      "options": {
+        "references": [
+          "<t@acme.example>"
+        ]
+      },
+      "attachments": 0,
+      "expect": true
+    },
+    {
+      "name": "a file",
+      "options": null,
+      "attachments": 1,
+      "expect": true
+    },
+    {
+      "name": "only a sender",
+      "options": {
+        "from": "support@acme.example",
+        "fromName": "Desk",
+        "autoSubmitted": "no"
+      },
+      "attachments": 0,
+      "expect": false
+    },
+    {
+      "name": "nothing",
+      "options": null,
+      "attachments": 0,
+      "expect": false
+    }
+  ]
+}

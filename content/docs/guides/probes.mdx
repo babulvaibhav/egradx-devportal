@@ -247,7 +247,7 @@ The choice is made by what is there, not by a setting: with egradx-auth the hub 
 <Languages>
 <Tab value="Java">
 
-Exclude egradx-auth (`egradx-auth-api`, the principal and permission types with no dependencies, stays). Exclude it from `egradx-file-storage` and `egradx-grpc-service` too if they arrive another way:
+Exclude egradx-auth (`egradx-auth-api`, the principal and permission types with no dependencies, stays). Exclude it from `egradx-grpc-service` too if it arrives another way (`egradx-file-storage` has it as optional, so nothing to exclude there):
 
 ```xml title="pom.xml"
 <dependency>

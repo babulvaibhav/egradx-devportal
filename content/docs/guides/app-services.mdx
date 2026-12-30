@@ -179,7 +179,7 @@ The same `client_mode.authenticator` serves egradx-grpc's server. Without the ga
 A platform service that runs as its own process (an edge hub, an AI gateway, a document service beside the identity service) can use the SDK's modules with egradx-auth left out of the process, and its callers read through client mode (Java since 2026-12-24):
 
 - **egradx-auth-api** (`com.egradx:egradx-auth-api`, no dependencies) holds `EgradxAuthorityContributor`, `EgradxAuthorities`, `EgradxAuthenticatedPrincipal` and `EgradxProbeCallers`, in the same packages as before. A module that only declares authorities depends on it instead of egradx-auth.
-- Exclude `com.egradx:egradx-auth` from the modules that bring it, and turn client mode on. Then:
+- Exclude `com.egradx:egradx-auth` from the modules that bring it, and turn client mode on (egradx-file-storage no longer brings it: it is optional there since 2026-12-30). Then:
   - [file storage](/docs/guides/files#without-egradx-auth) reads client mode's caller (profile photos are not offered);
   - [live updates](/docs/guides/realtime) read client mode's caller with no resolver to write;
   - the [probe hub](/docs/guides/probes) signs its own probe tokens.
@@ -188,7 +188,7 @@ A platform service that runs as its own process (an edge hub, an AI gateway, a d
 ```xml title="pom.xml"
 <dependency>
   <groupId>com.egradx</groupId>
-  <artifactId>egradx-file-storage</artifactId>
+  <artifactId>egradx-probe-service</artifactId>
   <exclusions>
     <exclusion><groupId>com.egradx</groupId><artifactId>egradx-auth</artifactId></exclusion>
   </exclusions>
@@ -225,7 +225,7 @@ Every key, with its environment variable: [configuration](/docs/reference/config
 - **Timeouts:** Node's fetch has one timeout, so `connectTimeoutMs` and `readTimeoutMs` are added together; Python uses httpx's separate ones (`connect_timeout_seconds`, `read_timeout_seconds`). Durations are milliseconds in Node and seconds in Python.
 - **The manifest** for registration may be a file path in all three, and also an object (Node) or dict (Python) or JSON text.
 - **`/my/users/{userId}/app-roles`** in Node and Python need a session organization (`ORG_ACCESS_DENIED` without one), as their other `/my/` routes.
-- **Without egradx-auth** is a Maven exclusion in Java and an omitted `auth` argument in Node and Python.
+- **Without egradx-auth** is a Maven exclusion in Java (none needed for file storage, where it is optional) and an omitted `auth` argument in Node and Python.
 
 ## See also
 

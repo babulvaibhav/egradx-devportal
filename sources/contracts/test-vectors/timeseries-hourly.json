@@ -1,0 +1,421 @@
+{
+  "description": "egradx-timeseries hourly aggregates and deletes (contracts/timeseries/README.md, sections 5a and 6a). 'hours': why an hourly aggregate is refused at now (null: accepted). 'deleteRanges': whether a delete's optional from/to are accepted (error: INVALID_REQUEST with details.parameter). 'scenario': at now, write 'readings' ([seriesId, ts, value, quality]) for orgId, import 'imported' (in order; an hour imported again replaces the earlier one) for orgId and 'otherImported' for otherOrgId; then each query gives these buckets, with or without a refresh of the hourly rollup over the day first (imported hours are used only for hours with no reading and no hourly row of the series; compare numbers within 1e-9); then 'delete' removes these counts of readings and imported hours (hourly rollup rows are engine-dependent and not compared), and 'after' gives these buckets; 'deleteSeries' removes these counts and the register entry. Hand-written; every SDK's timeseries tests read it.",
+  "now": "2027-03-01T12:00:00Z",
+  "hours": [
+    {
+      "name": "good",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": null
+    },
+    {
+      "name": "the last finished hour",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T11:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": null
+    },
+    {
+      "name": "one value: min, avg and max equal",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T09:00:00Z",
+        "avg": 5,
+        "min": 5,
+        "max": 5,
+        "count": 1
+      },
+      "problem": null
+    },
+    {
+      "name": "the hour now running",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T12:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "hour is not finished"
+    },
+    {
+      "name": "not the start of an hour",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:30:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "hour is not the start of a UTC hour"
+    },
+    {
+      "name": "no series",
+      "aggregate": {
+        "seriesId": null,
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "no series"
+    },
+    {
+      "name": "no hour",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": null,
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "no hour"
+    },
+    {
+      "name": "no readings counted",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 0
+      },
+      "problem": "count is less than 1"
+    },
+    {
+      "name": "min above avg",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 2,
+        "min": 2.5,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "min, avg and max are not in order"
+    },
+    {
+      "name": "avg above max",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 4,
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "min, avg and max are not in order"
+    },
+    {
+      "name": "not finite",
+      "aggregate": {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": "NaN",
+        "min": 1,
+        "max": 3,
+        "count": 4
+      },
+      "problem": "a value is not a finite number"
+    }
+  ],
+  "deleteRanges": [
+    {
+      "name": "the whole history",
+      "from": null,
+      "to": null,
+      "parameter": null
+    },
+    {
+      "name": "whole hours",
+      "from": "2027-03-01T09:00:00Z",
+      "to": "2027-03-01T11:00:00Z",
+      "parameter": null
+    },
+    {
+      "name": "from only",
+      "from": "2027-03-01T09:00:00Z",
+      "to": null,
+      "parameter": null
+    },
+    {
+      "name": "to only",
+      "from": null,
+      "to": "2027-03-01T09:00:00Z",
+      "parameter": null
+    },
+    {
+      "name": "from inside an hour",
+      "from": "2027-03-01T09:30:00Z",
+      "to": null,
+      "parameter": "from"
+    },
+    {
+      "name": "to inside an hour",
+      "from": null,
+      "to": "2027-03-01T09:00:01Z",
+      "parameter": "to"
+    },
+    {
+      "name": "from not before to",
+      "from": "2027-03-01T10:00:00Z",
+      "to": "2027-03-01T10:00:00Z",
+      "parameter": "from"
+    }
+  ],
+  "scenario": {
+    "orgId": "3f2a9c1d-6b7e-4d2a-8c1f-9e8d7c6b5a40",
+    "otherOrgId": "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d10",
+    "readings": [
+      [
+        "33333333-3333-4333-8333-333333333333",
+        "2027-03-01T10:05:00Z",
+        1,
+        0
+      ],
+      [
+        "33333333-3333-4333-8333-333333333333",
+        "2027-03-01T10:35:00Z",
+        3,
+        0
+      ],
+      [
+        "33333333-3333-4333-8333-333333333333",
+        "2027-03-01T10:50:00Z",
+        null,
+        2
+      ]
+    ],
+    "imported": [
+      {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T09:00:00Z",
+        "avg": 5,
+        "min": 4,
+        "max": 6,
+        "count": 2
+      },
+      {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T10:00:00Z",
+        "avg": 100,
+        "min": 100,
+        "max": 100,
+        "count": 1
+      },
+      {
+        "seriesId": "44444444-4444-4444-8444-444444444444",
+        "hour": "2027-03-01T08:00:00Z",
+        "avg": 2,
+        "min": 1,
+        "max": 3,
+        "count": 3
+      },
+      {
+        "seriesId": "44444444-4444-4444-8444-444444444444",
+        "hour": "2027-03-01T09:00:00Z",
+        "avg": 4,
+        "min": 4,
+        "max": 4,
+        "count": 1
+      },
+      {
+        "seriesId": "44444444-4444-4444-8444-444444444444",
+        "hour": "2027-03-01T09:00:00Z",
+        "avg": 6,
+        "min": 5,
+        "max": 7,
+        "count": 2
+      }
+    ],
+    "otherImported": [
+      {
+        "seriesId": "33333333-3333-4333-8333-333333333333",
+        "hour": "2027-03-01T09:00:00Z",
+        "avg": 50,
+        "min": 50,
+        "max": 50,
+        "count": 1
+      }
+    ],
+    "queries": [
+      {
+        "name": "hourly: imported hours where there are no readings",
+        "series": [
+          "33333333-3333-4333-8333-333333333333",
+          "44444444-4444-4444-8444-444444444444"
+        ],
+        "from": "2027-03-01T08:00:00Z",
+        "to": "2027-03-01T11:00:00Z",
+        "bucketSeconds": 3600,
+        "source": "AUTO",
+        "buckets": {
+          "33333333-3333-4333-8333-333333333333": [
+            {
+              "start": "2027-03-01T09:00:00Z",
+              "avg": 5,
+              "min": 4,
+              "max": 6,
+              "sum": 10,
+              "count": 2
+            },
+            {
+              "start": "2027-03-01T10:00:00Z",
+              "avg": 2,
+              "min": 1,
+              "max": 3,
+              "sum": 4,
+              "count": 2
+            }
+          ],
+          "44444444-4444-4444-8444-444444444444": [
+            {
+              "start": "2027-03-01T08:00:00Z",
+              "avg": 2,
+              "min": 1,
+              "max": 3,
+              "sum": 6,
+              "count": 3
+            },
+            {
+              "start": "2027-03-01T09:00:00Z",
+              "avg": 6,
+              "min": 5,
+              "max": 7,
+              "sum": 12,
+              "count": 2
+            }
+          ]
+        }
+      },
+      {
+        "name": "three hours: imported and read hours gathered",
+        "series": [
+          "33333333-3333-4333-8333-333333333333",
+          "44444444-4444-4444-8444-444444444444"
+        ],
+        "from": "2027-03-01T08:00:00Z",
+        "to": "2027-03-01T11:00:00Z",
+        "bucketSeconds": 10800,
+        "source": "HOURLY",
+        "buckets": {
+          "33333333-3333-4333-8333-333333333333": [
+            {
+              "start": "2027-03-01T09:00:00Z",
+              "avg": 3.5,
+              "min": 1,
+              "max": 6,
+              "sum": 14,
+              "count": 4
+            }
+          ],
+          "44444444-4444-4444-8444-444444444444": [
+            {
+              "start": "2027-03-01T06:00:00Z",
+              "avg": 2,
+              "min": 1,
+              "max": 3,
+              "sum": 6,
+              "count": 3
+            },
+            {
+              "start": "2027-03-01T09:00:00Z",
+              "avg": 6,
+              "min": 5,
+              "max": 7,
+              "sum": 12,
+              "count": 2
+            }
+          ]
+        }
+      },
+      {
+        "name": "the raw source has readings only",
+        "series": [
+          "33333333-3333-4333-8333-333333333333",
+          "44444444-4444-4444-8444-444444444444"
+        ],
+        "from": "2027-03-01T08:00:00Z",
+        "to": "2027-03-01T11:00:00Z",
+        "bucketSeconds": 3600,
+        "source": "RAW",
+        "buckets": {
+          "33333333-3333-4333-8333-333333333333": [
+            {
+              "start": "2027-03-01T10:00:00Z",
+              "avg": 2,
+              "min": 1,
+              "max": 3,
+              "sum": 4,
+              "count": 2
+            }
+          ],
+          "44444444-4444-4444-8444-444444444444": []
+        }
+      }
+    ],
+    "delete": {
+      "series": [
+        "33333333-3333-4333-8333-333333333333"
+      ],
+      "from": "2027-03-01T09:00:00Z",
+      "to": "2027-03-01T11:00:00Z",
+      "readings": 3,
+      "imported": 2
+    },
+    "after": {
+      "series": [
+        "33333333-3333-4333-8333-333333333333",
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "from": "2027-03-01T08:00:00Z",
+      "to": "2027-03-01T11:00:00Z",
+      "bucketSeconds": 3600,
+      "source": "AUTO",
+      "buckets": {
+        "33333333-3333-4333-8333-333333333333": [],
+        "44444444-4444-4444-8444-444444444444": [
+          {
+            "start": "2027-03-01T08:00:00Z",
+            "avg": 2,
+            "min": 1,
+            "max": 3,
+            "sum": 6,
+            "count": 3
+          },
+          {
+            "start": "2027-03-01T09:00:00Z",
+            "avg": 6,
+            "min": 5,
+            "max": 7,
+            "sum": 12,
+            "count": 2
+          }
+        ]
+      }
+    },
+    "deleteSeries": {
+      "series": [
+        "44444444-4444-4444-8444-444444444444"
+      ],
+      "readings": 0,
+      "imported": 2
+    }
+  }
+}
