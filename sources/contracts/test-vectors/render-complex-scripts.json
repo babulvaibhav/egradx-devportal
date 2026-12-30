@@ -240,5 +240,28 @@
       "glyphs": ["sharadeva", "iivowelsigndeva"],
       "why": "shra conjunct"
     }
-  ]
+  ],
+  "extraction": {
+    "description": "Text read back from a PDF (section 12, 'Copying and searching'). Each case is stamped with the bundled font (regular) as one line, and also drawn by the built-in HTML engine as a paragraph (dir=\"rtl\" for Arabic). 'text' is what a reader that honours ActualText extracts (PDFBox 3, Acrobat, PDFium, Poppler, MuPDF): the source exactly. 'glyphOrder' is what a reader that uses only ToUnicode extracts (pdf.js, pypdf): every drawn glyph's ToUnicode value, in the order the glyphs are drawn (reversed for a right-to-left line), NFKC-normalised. Every drawn glyph has a ToUnicode value; where 'glyphOrder' differs from 'text', the glyphs are inside a marked-content span whose ActualText is the text. The HTML engine may leave a gap for a space instead of drawing a space glyph, so its glyph-only reading is compared without spaces. Mixed-direction lines are left out: readers order them by their own bidirectional pass.",
+    "cases": [
+      { "font": "arabic", "text": "سلام", "glyphOrder": "سلام", "why": "the lam-alef ligature reads as its presentation form U+FEFC, which NFKC folds back to lam and alef" },
+      { "font": "arabic", "text": "لا", "glyphOrder": "لا", "why": "an isolated lam-alef ligature (U+FEFB)" },
+      { "font": "arabic", "text": "مرحبا", "glyphOrder": "مرحبا", "why": "joined forms read as their letters" },
+      { "font": "arabic", "text": "لأن", "glyphOrder": "لأن", "why": "lam with hamza-alef (U+FEF7)" },
+      { "font": "arabic", "text": "تم الدفع", "glyphOrder": "تم الدفع", "why": "two words, right to left" },
+      { "font": "devanagari", "text": "नमस्ते", "glyphOrder": "नमस्ते", "why": "the half form reads as sa and virama" },
+      { "font": "devanagari", "text": "क्ष", "glyphOrder": "क्ष", "why": "one conjunct glyph reads as three characters" },
+      { "font": "devanagari", "text": "त्र", "glyphOrder": "त्र", "why": "tra conjunct" },
+      { "font": "devanagari", "text": "ज्ञान", "glyphOrder": "ज्ञान", "why": "gya conjunct" },
+      { "font": "devanagari", "text": "श्री", "glyphOrder": "श्री", "why": "shra conjunct and the long i" },
+      { "font": "devanagari", "text": "प्रश्न", "glyphOrder": "प्रश्न", "why": "pra and shna (or a half sha and na)" },
+      { "font": "devanagari", "text": "भारत", "glyphOrder": "भारत", "why": "plain letters" },
+      { "font": "devanagari", "text": "कि", "glyphOrder": "िक", "why": "the short i is drawn before its consonant: only ActualText gives the order back" },
+      { "font": "devanagari", "text": "किताब", "glyphOrder": "िकताब", "why": "short i at the start of a word" },
+      { "font": "devanagari", "text": "हिन्दी", "glyphOrder": "िहन्दी", "why": "short i before ha, half na, long i" },
+      { "font": "devanagari", "text": "धर्म", "glyphOrder": "धमर्", "why": "the reph is drawn after the consonant it sits on" },
+      { "font": "devanagari", "text": "नमस्ते दुनिया", "glyphOrder": "नमस्ते दुिनया", "why": "two words; the second has a short i inside it" },
+      { "font": "devanagari", "text": "धर्म और ज्ञान", "glyphOrder": "धमर् और ज्ञान", "why": "reph, plain word, conjunct" }
+    ]
+  }
 }

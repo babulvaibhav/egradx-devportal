@@ -202,6 +202,17 @@ stamped = EgradxPdfStamp.text(pdf, paid, 1, 400, 760, 16, EgradxRenderFonts.for_
 
 `EgradxComplexText.visualRuns(text, rtl)` (Python `visual_runs`) splits a line into its left-to-right and right-to-left runs in drawing order, if you draw text yourself. The rules are section 12 of `contracts/render/README.md`, pinned by `contracts/test-vectors/render-complex-scripts.json`.
 
+### Copying and searching
+
+Since 2026-12-31 shaped text reads back when someone copies it from the PDF or searches it, in all three languages, with nothing to configure. Every glyph maps to the characters it was drawn from: the conjunct क्ष reads as क, virama, ष, and the lam-alef ligature reads as lam and alef. A word whose glyphs are drawn out of reading order also carries its text in reading order (PDF ActualText). In Hindi that is a word with the short-i sign, drawn before its consonant (कि), or a reph, drawn after (धर्म).
+
+| PDF reader | What it gets |
+|---|---|
+| Acrobat, Chrome and Edge (PDFium), Poppler, PDFBox 3 | the text exactly |
+| Firefox (pdf.js), pypdf | every letter, but a short i or a reph in the order drawn (कि as िक) |
+
+Arabic reads back through the ligatures' Unicode presentation forms (U+FEFB for lam-alef). Readers that do not fold them back to letters themselves (pypdf) give those forms, so normalise extracted text with NFKC before you compare or index it. PDFs made by Gotenberg (`engine-url`) or WeasyPrint carry their own text layer.
+
 ## Branding
 
 ```java title="Branding.java"
