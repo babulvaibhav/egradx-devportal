@@ -1489,7 +1489,7 @@
       ],
       "optionalDependsOn": [],
       "role": "add-on",
-      "docs": "/docs/guides/multi-tenancy"
+      "docs": "/docs/guides/testing"
     },
     {
       "language": "node",

@@ -170,9 +170,62 @@ async def submit(pr: PurchaseRequest, org_id: str, user_id: str) -> None:
 - **The type** is `<app>.<record>`, lower case. The id is your record's id, as text.
 - **Bands:** `whenAmountAbove` is exclusive and `whenAmountAtMost` inclusive, matching "up to 50,000" and "above that". A step with a band needs an amount in the same currency, or `start` refuses: silently skipping a finance step is the dangerous failure. Converting currencies is yours.
 - **No step applies:** the request is `APPROVED` at once, with `isAutoApproved()` true, audited and evented. Add an unconditional step if you want a refusal instead.
+- **Approved by policy, with no step (since 2026-12-30):** when your policy approves a record outright (a purchase inside the "approve automatically" band), record it anyway with `approvedByPolicy(reason)` (Python `approved_by_policy(reason)`) and no steps: the request is `APPROVED` as it starts, `autoApproved` true, nobody as `completedBy`, the reason as its completion comment, with the started and completed audit records and the requested and completed events. A request with neither steps nor a reason is still refused, so a forgotten step never approves by accident.
 - **A second request for the same record** while one is pending is `APPROVAL_ALREADY_PENDING` (409).
 
 Other options on the request: `allowSelfApproval()` turns four-eyes off, `allowSameApproverForSeveralSteps()` lets one person approve two steps, `excludeApprovers(userIds)` keeps named people out (the purchase request's approver may not approve its invoice), `expiresIn(duration)` ends a request nobody decided. On a step: `allOf(...)`, `named("Finance")`, `dueIn(duration)` and `escalateTo(approvers...)`. Node uses the same names; Python the same in snake case (`allow_self_approval()`, `exclude_approvers(...)`, `expires_in(...)`, `all_of`, `due_in`, `escalate_to`). Durations in Node and Python are ISO-8601 text (`P2D`) or milliseconds, and in Python also a `timedelta`.
+
+```java title="Auto-approved purchase"
+approvals.start(EgradxApprovalRequest.of("omniserve.purchase", pr.getId(), orgId)
+    .requestedBy(userId).amount(EgradxMoney.of(pr.getTotal(), "INR"))
+    .approvedByPolicy("Within the auto-approval limit of 10 000 INR"));
+// Node: same names. Python: .approved_by_policy("Within the auto-approval limit of 10 000 INR")
+```
+
+## Approver directory
+
+ROLE approvers need to know who holds which role, and delegation needs to know who is a member. That is the **approver directory**.
+
+- **With egradx-auth in the process (identity mode):** Java uses egradx-auth's roles on its own: the organization role by name, and each app role as `app:role`. Node passes `authApproverDirectory(egradx.auth, prisma)`, Python `auth_approver_directory(sdk.auth)` (see [Add it](#add-it)).
+- **In client mode** (the app signs in through the identity service and has no egradx-auth services of its own), there are no roles to read: a caller's token carries permissions, not role names. Supply a directory over what your app knows, such as its member mirror. Without one, ROLE approvers never match, and the library warns once (Java at start-up or the first look-up; Node and Python when `createApprovals` / `create_approvals` gets no `directory`).
+- **No directory needed** for USER approvers (a person) and AUTHORITY approvers (a permission, which comes with the caller).
+
+<Languages>
+<Tab value="Java">
+
+```java title="ApproversConfig.java"
+@Bean
+EgradxApproverDirectory approvers(Members members) {
+  // roles held in the organization, and whether the person is a member
+  return EgradxApproverDirectory.of(members::roleKeys, members::isMember);
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="approvals.ts"
+import { approverDirectory, createApprovals } from '@babulvaibhav/egradx-approvals';
+
+export const approvals = createApprovals({
+  prisma,
+  directory: approverDirectory((userId, orgId) => members.roleKeys(userId, orgId), (userId, orgId) => members.isMember(userId, orgId)),
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="approvals.py"
+from egradx.approvals import approver_directory, create_approvals
+
+approvals = create_approvals(engine, directory=approver_directory(members.role_keys, members.is_member))
+```
+
+</Tab>
+</Languages>
+
+The functions may be async in Node and Python. Given only the roles function, a member is whoever holds a role in the organization.
 
 ## Reacting to decisions
 
@@ -302,7 +355,8 @@ Node and Python take them in code, with no environment variables:
 
 ## Differences between languages
 
-- **Wiring.** Java turns it on with `egradx.approvals.enabled` and finds handlers, events, egradx-auth and the scheduler by itself. Node and Python build it with `createApprovals` / `create_approvals`, pass handlers, the approver directory (`authApproverDirectory(auth, prisma)` / `auth_approver_directory(auth)`) and the events publisher, mount the routes, and give the sweep job to the scheduler. Without a directory, role approvers match no one.
+- **Wiring.** Java turns it on with `egradx.approvals.enabled` and finds handlers, events, egradx-auth and the scheduler by itself. Node and Python build it with `createApprovals` / `create_approvals`, pass handlers, the approver directory (`authApproverDirectory(auth, prisma)` / `auth_approver_directory(auth)`) and the events publisher, mount the routes, and give the sweep job to the scheduler. Without a directory, role approvers match no one, and `createApprovals` / `create_approvals` warn ([approver directory](#approver-directory)).
+- **Approver directory and approval by policy (2026-12-30)** are the same in all three: `EgradxApproverDirectory.of(...)` / `approverDirectory(...)` / `approver_directory(...)`, and `approvedByPolicy` / `approved_by_policy`. Java logs the missing-directory warning through SLF4J, Node through `warn` (default `console.warn`), Python to the `egradx.approvals` logger.
 - **App roles (`app:role`)** work in all three (Node and Python since 2026-12-24): egradx-auth's directory (`authApproverDirectory` / `auth_approver_directory`) adds `app:roleName` for each of a member's app grants (`auth.apps.listGrants` / `auth.apps.list_grants`) beside their organization role's name. With an older egradx-auth that has no `apps`, only organization roles match.
 - **Amounts** are exact everywhere: `BigDecimal` in Java, decimal text in Node, `Decimal` in Python. On the wire they are JSON numbers with the exact digits.
 - **Reading a request in Node** uses other names than the builder (`requester`, `titleText`, `money`, `values`, `expiresAtTime`), because a JavaScript method and getter can't share a name. Python keeps Java's names: `request.title()` reads, `request.title("x")` sets.

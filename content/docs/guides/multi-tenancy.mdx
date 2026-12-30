@@ -231,6 +231,77 @@ await tenancy.scope.for_each_org(lambda org_id, connection: sweep(connection))
 
 **With no organization**, touching a protected table fails with SQLSTATE `EGT01`, "no organisation is set for this work". With `egradx.tenancy.require-org: false` (Node `requireOrg: false`, Python `require_org=False`) it shows no rows and refuses writes instead. A write for another organization fails with PostgreSQL's `42501`, "new row violates row-level security policy".
 
+### Public links [#public-links]
+
+A share link, a signing link, a QR page or a vendor's push token arrives with **no signed-in caller**, so nothing says which organization to run as, and every protected table refuses to answer. Don't keep a lookup table of your own outside row-level security: egradx-tenancy has one, the public-token index (`egradx_public_token`, created by its own migration). It stores only the SHA-256 of each token, its kind, the organization and your reference.
+
+- **Register** a token as the organization, in the same transaction as your own row. Registering it again replaces the reference and expiry; another organization registering the same token of that kind is refused.
+- **Resolve** it on the public request, with no organization. Unknown, revoked and expired tokens resolve to nothing. Then run the rest of the request as the organization it names.
+- **Revoke** one token, or every token for a reference (`revokeRef`), as the organization; another organization's tokens are never touched. `purgeExpired` clears expired tokens of every organization, from a scheduled job.
+
+<Languages>
+<Tab value="Java">
+
+```java title="ShareLinks.java"
+// Issuing, inside the organization's work (EgradxPublicTokens is a bean with egradx.tenancy.enabled).
+String token = newRandomToken();                 // 32 random bytes, base64url
+links.save(link);
+publicTokens.register("dms.share-link", token, link.id().toString(), link.expiresAt());
+
+// The public page, with no caller.
+EgradxPublicToken found = publicTokens.resolve("dms.share-link", token)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+return scope.runAs(found.orgId(), () -> links.page(UUID.fromString(found.refId())));
+
+// Deleting the link.
+publicTokens.revokeRef("dms.share-link", link.id().toString());
+```
+
+Registering with no organization throws `EgradxNoOrganisationException`; a token another organization holds throws `EgradxPublicTokenTakenException`.
+
+</Tab>
+<Tab value="Node">
+
+```ts title="share-links.ts"
+// Issuing, inside the organization's transaction: give it the transaction client (or the tenancy pool).
+await tenancy.scope.runAs(orgId, () => prisma.$transaction(async (tx) => {
+  const link = await tx.shareLink.create({ data: { documentId, expiresAt } });
+  await tenancy.publicTokens(tx).register('dms.share-link', token, link.id, expiresAt);
+}));
+
+// The public page (an Express handler), with no caller.
+const found = await tenancy.publicTokens(pool).resolve('dms.share-link', token);
+if (!found) return res.status(404).end();
+res.json(await tenancy.scope.runAs(found.orgId, () => prisma.shareLink.findUnique({ where: { id: found.refId! } })));
+```
+
+`createPublicTokens(db, { settingName })` is the same without a tenancy object. Errors: `EgradxNoOrganisationException`, `EgradxPublicTokenTakenException`.
+
+</Tab>
+<Tab value="Python">
+
+```python title="share_links.py"
+# Issuing, inside the organization's transaction: give it the connection (or the tenancy engine).
+with tenancy.scope.run_as(org_id):
+    async with egradx_transaction(engine) as connection:
+        link_id = await save_link(connection, document_id, expires_at)
+        await tenancy.public_tokens(connection).register("dms.share-link", token, str(link_id), expires_at)
+
+# The public page (a FastAPI route), with no caller.
+found = await tenancy.public_tokens(engine).resolve("dms.share-link", token)
+if found is None:
+    raise HTTPException(status_code=404)
+with tenancy.scope.run_as(found.org_id):
+    return await link_page(found.ref_id)
+```
+
+`create_public_tokens(db, setting_name=...)` is the same without a tenancy object; `revoke_ref` and `purge_expired` are the snake_case names. Errors: `EgradxNoOrganisationException`, `EgradxPublicTokenTakenException`.
+
+</Tab>
+</Languages>
+
+A kind is lower case letters, digits and `. _ -` (up to 100), such as `dms.share-link`; a reference is up to 200 characters. Tokens must be random and long (the index stores only their hash and adds no rate limiting). The table has no row-level security on purpose and is left out of the start-up check and the test kit's check. All three languages run the same SQL, pinned by `contracts/test-vectors/tenancy-public-tokens.json`, so a link issued by a Java replica resolves on a Node or Python one.
+
 ### Prove it in a test
 
 The test kit is a package of its own in each language (`egradx-tenancy-test`, `@babulvaibhav/egradx-tenancy-test`). It checks the test database first: every table with `org_id` has its policy, and the role is held to it. Then it runs work as two made-up organizations:
@@ -304,6 +375,7 @@ The test's database role must not be a superuser, or every check passes for the 
 - **`run_as` in Python** is a `with` block (lead with it) or a callback; Node's is a callback only.
 - **Where the organization lives:** a thread-local in Java, `AsyncLocalStorage` in Node, a `ContextVar` in Python.
 - **The test kit.** Java has the `@EgradxRlsTest` annotation and an injected `EgradxRlsTester`; Node and Python call `assertRlsInPlace` / `assert_rls_in_place` themselves (in `beforeAll` or a fixture) and make the tester with `createRlsTester` / `create_rls_tester`, whose work receives the transaction.
+- **The public-token index.** Java's `EgradxPublicTokens` is a bean on the tenancy data source. Node and Python make one on the handle you pass (`tenancy.publicTokens(db)`, `tenancy.public_tokens(db)`), so pass the transaction client or connection to register inside your own transaction.
 - **No licence feature** and no HTTP routes in any language.
 
 ## Guarantees and limits

@@ -2,7 +2,8 @@
 
 What every SDK's rate limiter does, so the same rule gives the same answer in Java, Node and Python, in one process or
 shared through Redis. Java is the reference (`sdks/java/egradx-ratelimit`). Vectors:
-[test-vectors/ratelimit-algorithms.json](../test-vectors/ratelimit-algorithms.json). Quota table:
+[test-vectors/ratelimit-algorithms.json](../test-vectors/ratelimit-algorithms.json) and
+[test-vectors/ratelimit-weighted.json](../test-vectors/ratelimit-weighted.json) (weighted draws and peeks). Quota table:
 [db/postgresql/ratelimit](../db/postgresql/ratelimit).
 
 ## 1. Model
@@ -21,6 +22,23 @@ attempt limiter); header values are whole seconds rounded up, at least 1 when th
 | `fixed_window` | a count per window; windows are `period` long, aligned to the epoch | allowed when count + 1 ≤ limit; `reset` = end of the window; `retryAfter` = end of the window |
 | `sliding_window` | as fixed, plus the previous window weighted by how much of it still overlaps: `previous × (period − elapsed) / period + count` | allowed when estimate + 1 ≤ limit; `remaining` = floor(limit − estimate after); `reset` = end of the window; `retryAfter` = when the weight has fallen enough for one more, or the end of the window when this window alone is full |
 
+## 2a. Weighted draws and peeks
+
+**A weighted draw** takes `cost` units (a whole number, at least 1; default 1) from every limit, all-or-nothing, in one
+decision: Java `acquire(limits, cost)`, Node `acquire(limits, cost)`, Python `acquire(limits, cost)`. In the table
+above, every "one" becomes `cost`: a token bucket allows when at least `cost` tokens are left and `retryAfter` is the
+time until `cost` tokens; a window allows when count (or the estimate) + `cost` ≤ limit; a sliding window's
+`retryAfter` is when the previous window's weight has fallen enough for `cost` more:
+`period × (1 − (limit − cost − count) / previous) − elapsed`, or the end of the window when this window alone has no room.
+**A cost over a limit** (its replica share with the local store) can never be allowed: it is refused with `retryAfter`
+= that limit's period, so the caller splits the batch.
+
+**A peek** (`peek(limits[, cost])`) answers what a draw of `cost` would, charging nothing and writing nothing:
+`allowed` when every limit has `cost` units left; `remaining` = the units left now (also when refused, unlike a refused
+draw, whose `remaining` is 0); `reset` as the limit stands; `retryAfter` as a refused draw's. When refused, the first
+refusing limit (in the order given) answers, else the tightest. A peek of a limit never drawn from answers it full, and
+the local store keeps no state for it. A peek takes no lock: a draw right after it may still be refused.
+
 ## 3. Stores
 
 **Local** (default): state in the process (an LRU of `max-keys`, an entry dropped after two periods unused). With
@@ -35,8 +53,9 @@ the decision's `limit` is then the share.
 | `<prefix>ratelimit:<limit key>` (windows) | hash | `w` window start, `c` count, `p` previous window's count | 2 × period + 1 s |
 
 `<prefix>` is `egradx.redis.key-prefix` (`egradx:`). Script arguments: `ARGV[1]` = now (ms), then per limit
-`algorithm, limit, periodMs`; it answers `[refused index (1-based, 0 = allowed), then per limit: tokens, 0, 0 | window
-start, count, previous]`, the values after the decision. Redis counts the full limit (no replica share).
+`algorithm, limit, periodMs`, then optionally `cost` (default 1) and `1` for a peek (nothing written; sent only when
+the cost is not 1 or for a peek, so a one-unit draw sends exactly what it always did); it answers `[refused index (1-based, 0 = allowed), then per limit: tokens, 0, 0 | window
+start, count, previous]`, the values after the decision (as found, for a peek). Redis counts the full limit (no replica share).
 
 **Redis is never required.** When a call fails, the request is decided by the local store (with the replica share)
 and the failure is counted (`egradx.redis.failures`, `operation=ratelimit`) and logged at most once a minute. While

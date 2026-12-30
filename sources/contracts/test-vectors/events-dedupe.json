@@ -1,0 +1,33 @@
+{
+  "description": "Publishing once by key (contracts/events/README.md, 'Publishing once'): which dedupe keys a publisher takes, and what a sequence of publishOnce calls answers. A key is unique per publishing source while its row is in egradx_event_outbox (column dedupe_key, unique index on source and dedupe_key).",
+  "maxKeyLength": 400,
+  "keys": [
+    { "name": "a weekly forecast key", "key": "fq-fc-7f1c2c1e-2026-W53", "valid": true },
+    { "name": "one character", "key": "k", "valid": true },
+    { "name": "400 characters", "repeat": "x", "times": 400, "valid": true },
+    { "name": "401 characters", "repeat": "x", "times": 401, "valid": false },
+    { "name": "empty", "key": "", "valid": false },
+    { "name": "blank", "key": "   ", "valid": false },
+    { "name": "missing", "key": null, "valid": false }
+  ],
+  "sequences": [
+    {
+      "name": "the second call with a key stores nothing and answers the first id",
+      "calls": [
+        { "key": "a", "published": true, "sameIdAs": null },
+        { "key": "a", "published": false, "sameIdAs": 0 },
+        { "key": "b", "published": true, "sameIdAs": null },
+        { "key": "a", "published": false, "sameIdAs": 0 }
+      ],
+      "rows": 2
+    },
+    {
+      "name": "a key from a transaction that rolled back is free again",
+      "calls": [
+        { "key": "c", "published": true, "sameIdAs": null, "rolledBack": true },
+        { "key": "c", "published": true, "sameIdAs": null }
+      ],
+      "rows": 1
+    }
+  ]
+}

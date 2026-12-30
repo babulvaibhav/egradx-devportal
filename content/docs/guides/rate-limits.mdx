@@ -242,6 +242,54 @@ Periods are `"hour"`, `"day"`, `"week"`, `"month"` and `"year"` (or `EgradxQuota
 - **Quotas** count per calendar period (`HOUR`, `DAY`, `WEEK` from Monday, `MONTH`, `YEAR`) in `quota.zone`. A refused consumption changes nothing; with a database the count is exact across replicas and survives restarts.
 - **Old periods** are removed only when you call `quotas.purge(before)`, from a [scheduled job](/docs/guides/scheduler) of yours.
 
+## Weighted draws and peeks
+
+A batch of N events is one draw of N, not N draws; a usage figure is a peek, which charges nothing.
+
+<Languages items={['Java', 'Node', 'Python']}>
+<Tab value="Java">
+
+```java title="Ingest.java"
+List<EgradxRateLimiter.Limit> limits = List.of(EgradxRateLimiter.Limit.perMinute("ingest|org:" + orgId, 6000));
+
+EgradxRateLimiter.Decision d = limiter.acquire(limits, batch.size());   // all of the batch, or none of it
+if (!d.allowed()) {
+	throw EgradxRateLimitException.limited(d);   // or limiter.require(limits, batch.size())
+}
+
+long left = limiter.peek(limits).remaining();   // what is left now; nothing taken
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="ingest.ts"
+import { EgradxRateLimit, requireRateLimit } from '@babulvaibhav/egradx-ratelimit';
+
+const limit = EgradxRateLimit.perMinute(`ingest|org:${orgId}`, 6000);
+await requireRateLimit(rateLimits.limiter, limit, batch.length);   // throws RATE_LIMITED when not all of it fits
+const { remaining } = await rateLimits.limiter.peek(limit);       // nothing taken
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="ingest.py"
+from egradx.ratelimit import EgradxRateLimit, require_rate_limit
+
+limit = EgradxRateLimit.per_minute(f"ingest|org:{org_id}", 6000)
+await require_rate_limit(rate_limits.limiter, limit, len(batch))  # raises RATE_LIMITED when not all of it fits
+remaining = (await rate_limits.limiter.peek(limit)).remaining     # nothing taken
+```
+
+</Tab>
+</Languages>
+
+- **All or nothing:** a draw of `cost` takes `cost` from every limit, or nothing when any has fewer left. `Retry-After` is the time until `cost` units are back.
+- **A cost over the limit** can never fit (with the local store, over this replica's share): it is refused with `Retry-After` of the limit's period, so split the batch.
+- **A peek** answers what a draw of `cost` (default 1) would, and writes nothing, on Redis too. Its `remaining` is what is left now, also when it is refused. It takes no lock, so a draw right after it can still be refused.
+- The same arithmetic in all three languages and in the Redis script: `contracts/ratelimit/README.md`, section 2a, and `contracts/test-vectors/ratelimit-weighted.json`. Quotas already take an amount (`consume`/`require`) and read without consuming (`usage`).
+
 ## Errors
 
 | Code | Status | When |
@@ -282,7 +330,7 @@ All keys are on [configuration](/docs/reference/configuration#rate-limits-and-qu
 - **Plan tiers per organization:** in all three languages the organization's licence is read first (Node `forOrganisation`, Python `for_organisation`, since their egradx-licensing gained organization licences on 2026-12-24), then the deployment's. Node's `licenseRateLimitTiers(license)` and Python's `license_rate_limit_tiers(license)` work on anything with `limit(name)`.
 - **The 429 answer** is written by egradx-express's `errorHandler()` in Node; add `rateLimitErrors()` before it so 429s thrown by routes (quotas, `requireRateLimit`) carry `Retry-After`.
 - **The client address** is Express's `request.ip`, with `X-Forwarded-For` read only from `trustedProxies`, as Java; if the app sets Express's `trust proxy`, `request.ip` is already the client.
-- **Calls are async in Node and Python:** `limiter.acquire` and the quota calls return promises or coroutines (Python's local limiter also has a synchronous `acquire_now`).
+- **Calls are async in Node and Python:** `limiter.acquire` and the quota calls return promises or coroutines (the local limiters also have synchronous `acquireNow`/`peekNow` in Node and `acquire_now`/`peek_now` in Python). Node's `EgradxRateLimiter` interface now has `peek`, so an implementation of your own must add it; Java's has default methods.
 - **Python route rules** are FastAPI dependencies (`Depends(rate_limit(...))`), not annotations; a router's `dependencies=[...]` gives a class-level rule. Default names are Python qualified names (`reports`), which differ from Java's `<Controller>.<method>`: replicas of different languages share a route limit only when the rule names it. `filter-order` has no Python counterpart: `install_rate_limits` places the middleware inside egradx-fastapi's. The client address is written as a servlet container gives it, so `ip:` keys match Java replicas.
 
 ## See also

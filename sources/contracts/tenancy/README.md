@@ -1,6 +1,6 @@
 # egradx-tenancy contract
 
-Row-level security in PostgreSQL is how the SDK keeps one organisation's rows away from another's. Every SDK (Java now, Node and Python later) does the same four things, so a fleet that mixes languages isolates data the same way.
+Row-level security in PostgreSQL is how the SDK keeps one organisation's rows away from another's. Every SDK (Java, Node and Python) does the same four things, plus the public-token index of section 5, so a fleet that mixes languages isolates data the same way.
 
 ## 1. The function
 
@@ -31,6 +31,31 @@ SELECT set_config('app.org_id', '<org uuid or empty>', false),
 - Work across organisations (platform administration, a data migration) uses a separate role with `BYPASSRLS`, through its own data source and audited endpoints. It never switches the policy off.
 - A session can set `app.org_id` itself. Row-level security here protects against mistakes in the application (a query missing its `where org_id = ?`), not against SQL injection. Bound parameters are still required.
 
+## 5. The public-token index
+
+A public link (a share link, a signing link, a QR page, a webhook or push token) arrives with no signed-in caller, so the app cannot run as an organisation until it knows which one issued the token. [db/postgresql/tenancy/V2__public_tokens.sql](../db/postgresql/tenancy/V2__public_tokens.sql) creates one shared table for that, `egradx_public_token`, applied with the function (same history table):
+
+| Column | Meaning |
+|---|---|
+| `kind` | what the token is, chosen by the app, such as `dms.share-link`: `^[a-z0-9][a-z0-9._-]{0,99}$` |
+| `token_hash` | the lower-case hex SHA-256 of the token's UTF-8 bytes; the token itself is never stored |
+| `organization_id` | the organisation that registered it |
+| `ref_id` | the app's own reference (a link id, a signer id), up to 200 characters, or null |
+| `created_at`, `expires_at` | when it was registered; when it stops resolving (null: never) |
+
+`(kind, token_hash)` is the key. The table has **no row-level security on purpose**: a request with no organisation must read it, and it holds no business data. Its organisation column is `organization_id`, like the SDK's other tables, and every SDK's check leaves it out of the "table with the column but no policy" report in any case.
+
+Every SDK offers the same five calls and runs the same SQL:
+
+- **register** (kind, token, reference, expiry): inserts with `organization_id = egradx_org_id(<setting>)`, so the organisation comes from the connection and work with no organisation fails (`EGT01`, reported as the SDK's no-organisation error; with `egradx.org_required` off the null organisation fails the `NOT NULL`, reported the same). Registering again in the same organisation replaces the reference and expiry; a token of the same kind registered by another organisation is refused ("taken") and nothing changes.
+- **resolve** (kind, token): the organisation and reference, ignoring expired entries; works with or without an organisation set.
+- **revoke** (kind, token) and **revokeRef** (kind, reference): delete only rows whose `organization_id` is the current organisation's, and say how many went.
+- **purgeExpired**: deletes expired rows of every organisation, for a scheduled job.
+
+The app then runs the rest of the public request as the organisation found ("run as"). Tokens must be random and long enough to guess at no better than chance; the index adds no rate limiting.
+
 ## Test vectors
 
 [test-vectors/tenancy.json](../test-vectors/tenancy.json): two organisations' rows, then reads and writes under each value of the two settings, with the rows seen, rows changed or SQLSTATE expected.
+
+[test-vectors/tenancy-public-tokens.json](../test-vectors/tenancy-public-tokens.json): token hashes, then register, resolve, revoke and revokeRef steps run in order on one empty index, each as an organisation or none, with the outcome or error expected.

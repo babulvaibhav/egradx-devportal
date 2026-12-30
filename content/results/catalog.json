@@ -309,6 +309,12 @@
         "entityType": "user"
       },
       {
+        "action": "auth.profile.updated",
+        "category": "auth",
+        "description": "Changed a person's profile",
+        "entityType": "user"
+      },
+      {
         "action": "auth.role.created",
         "category": "auth",
         "description": "Created a role",

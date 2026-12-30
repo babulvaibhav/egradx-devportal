@@ -85,6 +85,7 @@ contracts/db/postgresql/auth/V9__auth_service_accounts.sql
 contracts/db/postgresql/connectors/V1__connectors.sql
 contracts/db/postgresql/events/V1__event_outbox_and_inbox.sql
 contracts/db/postgresql/events/V2__ordering_keys_and_replay.sql
+contracts/db/postgresql/events/V3__outbox_dedupe_key.sql
 contracts/db/postgresql/files/V1__files.sql
 contracts/db/postgresql/files/V2__files_uploads.sql
 contracts/db/postgresql/files/V3__files_staging_encryption_lock.sql
@@ -123,6 +124,7 @@ contracts/db/postgresql/scim/V1__scim.sql
 contracts/db/postgresql/search/V1__search.sql
 contracts/db/postgresql/secrets/V1__secrets.sql
 contracts/db/postgresql/tenancy/V1__tenancy.sql
+contracts/db/postgresql/tenancy/V2__public_tokens.sql
 contracts/db/postgresql/timeseries/V1__timeseries.sql
 contracts/db/postgresql/webhooks/V1__webhooks.sql
 contracts/events/README.md
@@ -301,6 +303,7 @@ contracts/test-vectors/auth-request-order.json
 contracts/test-vectors/connectors-http.json
 contracts/test-vectors/connectors-schedule.json
 contracts/test-vectors/core-utils.json
+contracts/test-vectors/events-dedupe.json
 contracts/test-vectors/events-ordering.json
 contracts/test-vectors/events.json
 contracts/test-vectors/file-storage-request-order.json
@@ -329,6 +332,7 @@ contracts/test-vectors/probe-script-files.json
 contracts/test-vectors/probe-secret-refs.json
 contracts/test-vectors/probe-service-request-order.json
 contracts/test-vectors/ratelimit-algorithms.json
+contracts/test-vectors/ratelimit-weighted.json
 contracts/test-vectors/realtime-frames.json
 contracts/test-vectors/realtime-resume.json
 contracts/test-vectors/realtime-topics.json
@@ -343,6 +347,7 @@ contracts/test-vectors/scim-filter.json
 contracts/test-vectors/search-query.json
 contracts/test-vectors/secret-envelope.json
 contracts/test-vectors/secrets.json
+contracts/test-vectors/tenancy-public-tokens.json
 contracts/test-vectors/tenancy.json
 contracts/test-vectors/timeseries-messages.json
 contracts/test-vectors/timeseries-queries.json

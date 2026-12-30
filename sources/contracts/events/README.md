@@ -140,8 +140,20 @@ Repeated `#`s count as one. So `acme.order.*.v1` is `^acme\.order\.[a-z0-9-]+\.v
 - **Replay** (section 5) finds a run-time handler by its name; for a pattern it selects stored events whose type matches the
   regular expression (`type ~ <regex>` in PostgreSQL), and `types` in the request narrows to those that match.
 
+## 8. Publishing once
+
+`publishOnce(dedupeKey, type, subject, organizationId[, orderingKey], data)` (Node `publishOnce(dedupeKey, type, data, options)`, Python `publish_once(dedupe_key, type_, data, ...)`) stores an event only when no row with the same `source` and `dedupe_key` is in `egradx_event_outbox` (migration `V3__outbox_dedupe_key.sql`: column `dedupe_key VARCHAR(400)`, unique index `egradx_event_outbox_dedupe` on `(source, dedupe_key) WHERE dedupe_key IS NOT NULL`). It answers `(id, published)`: the new event's id and `true`, or the stored event's id and `false`.
+
+- **One statement decides.** `INSERT ... ON CONFLICT (source, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING id`; when nothing comes back, `SELECT id ... WHERE source = ? AND dedupe_key = ?`. A concurrent insert of the same key waits for the other transaction: committed, the second call stores nothing; rolled back, it stores its own. The same in every language, so replicas in different languages share the guarantee.
+- **The key** is the application's, 1 to 400 characters, not blank (vectors: `test-vectors/events-dedupe.json`). It is unique per publishing service (`source`), not per organization; put the organization in the key when that matters.
+- **How long it holds:** while the row is in the outbox, that is until it is sent and then for `egradx.events.relay.keep-sent` (7 days; with replay on, at least the replay retention). A recurring "once" names its period in the key (`fq-fc-<asset>-2026-W53`).
+- Only the publish is deduplicated: the event itself is an ordinary event (its CloudEvents `id` is a new UUID v7; the key does not travel). Handlers keep deduplicating deliveries through the inbox (section 2).
+- `publish` (no key) leaves `dedupe_key` null, so older SDKs writing to the same outbox are unaffected.
+
 ## For the ports (Node, Python)
 
 Done 2026-12-24 (docs/sdk-build/decisions-egradx-platform-events.md, "Node and Python ports of later changes"): `partitionkey` read and written (vectors `events-ordering.json`), publish option `orderingKey` / `ordering_key`, the ordered relay, the `x-egradx-shard` header and RabbitMQ partitions, the Kafka record key and `content-type` header, the security settings, replay with `egradx_event_received`, the two endpoints, the permission and the licence feature.
 
 Kafka stores: Java reads JKS, PKCS12 and PEM. Node (librdkafka) takes a PEM trust store and a PKCS12 or PEM key store; Python (aiokafka over Python's `ssl`) takes PEM for both. A store a client cannot read stops startup with what to convert it to. `properties.*` take each client's own setting names (librdkafka's in Node, aiokafka's arguments in Python).
+
+Publishing once (section 8, 2026-12-30): built in Java, Node and Python at once, from `events-dedupe.json` and the V3 migration.

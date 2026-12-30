@@ -308,7 +308,7 @@
         "name": "@babulvaibhav/egradx-tenancy-test",
         "coordinate": "@babulvaibhav/egradx-tenancy-test",
         "description": "The test kit for egradx-tenancy.",
-        "docs": "/docs/guides/multi-tenancy"
+        "docs": "/docs/guides/testing"
       },
       {
         "name": "@babulvaibhav/egradx-timeseries",

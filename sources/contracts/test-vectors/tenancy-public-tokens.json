@@ -1,0 +1,39 @@
+{
+  "description": "egradx-tenancy's public-token index (contracts/tenancy/README.md, section 5; table from db/postgresql/tenancy/V2__public_tokens.sql). 'hashes': the stored token_hash is the lower-case hex SHA-256 of the token's UTF-8 bytes. 'steps': run in order against one empty egradx_public_token table, as the app role (neither a superuser nor BYPASSRLS), each step on its own connection with app.org_id set to the step's organisation ('org' null: no organisation, egradx.org_required 'on'). 'expiresInSeconds' is relative to now (negative: already past; absent or null: never expires). Expected errors: 'no-organisation' (the SDK's no-organisation error, from SQLSTATE EGT01), 'taken' (the token of this kind is already registered by another organisation), 'invalid' (an argument the SDK refuses before touching the database: kind not matching ^[a-z0-9][a-z0-9._-]{0,99}$, an empty token, or a reference longer than 200 characters).",
+  "orgs": {
+    "a": "1003e974-c21a-4633-a0eb-71f5ecf84885",
+    "b": "d7d34573-f025-4e32-a144-480299c14cae"
+  },
+  "hashes": [
+    { "token": "abc", "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+    { "token": "pl_7Qm2xK9vR4tL8nW3", "sha256": "476a451f7c792d3f56d8c1d200f630f66985746a47f434a34b7fd26c8448a06a" },
+    { "token": "sig-01HZX4Q9-\u00e9", "sha256": "ceeca5d0141476f5d86b24c09d375526289bb71bdca2dd678398df53922fa0f1" }
+  ],
+  "steps": [
+    { "name": "an organisation registers a share link", "org": "a", "op": "register", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "ref": "link-1", "expect": { "ok": true } },
+    { "name": "the link resolves with no organisation", "org": null, "op": "resolve", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": true, "org": "a", "ref": "link-1" } },
+    { "name": "the same token under another kind is not found", "org": null, "op": "resolve", "kind": "esign.signer", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": false } },
+    { "name": "an unknown token is not found", "org": null, "op": "resolve", "kind": "dms.share-link", "token": "abc", "expect": { "found": false } },
+    { "name": "registering again in the same organisation replaces the reference", "org": "a", "op": "register", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "ref": "link-2", "expect": { "ok": true } },
+    { "name": "the new reference resolves", "org": "b", "op": "resolve", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": true, "org": "a", "ref": "link-2" } },
+    { "name": "another organisation cannot take the token", "org": "b", "op": "register", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "ref": "x", "expect": { "error": "taken" } },
+    { "name": "another organisation cannot revoke it", "org": "b", "op": "revoke", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "revoked": 0 } },
+    { "name": "it still resolves to its organisation", "org": null, "op": "resolve", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": true, "org": "a", "ref": "link-2" } },
+    { "name": "registering with no organisation fails", "org": null, "op": "register", "kind": "dms.share-link", "token": "abc", "ref": "link-3", "expect": { "error": "no-organisation" } },
+    { "name": "a kind with capitals is refused", "org": "a", "op": "register", "kind": "DMS.Share", "token": "abc", "ref": null, "expect": { "error": "invalid" } },
+    { "name": "an empty token is refused", "org": "a", "op": "register", "kind": "dms.share-link", "token": "", "ref": null, "expect": { "error": "invalid" } },
+    { "name": "a token with no reference is registered", "org": "b", "op": "register", "kind": "observalent.push", "token": "sig-01HZX4Q9-\u00e9", "ref": null, "expect": { "ok": true } },
+    { "name": "it resolves with no reference", "org": null, "op": "resolve", "kind": "observalent.push", "token": "sig-01HZX4Q9-\u00e9", "expect": { "found": true, "org": "b", "ref": null } },
+    { "name": "an expired token is registered", "org": "a", "op": "register", "kind": "esign.signer", "token": "abc", "ref": "signer-9", "expiresInSeconds": -60, "expect": { "ok": true } },
+    { "name": "an expired token does not resolve", "org": null, "op": "resolve", "kind": "esign.signer", "token": "abc", "expect": { "found": false } },
+    { "name": "a token that expires later resolves", "org": "a", "op": "register", "kind": "esign.signer", "token": "pl_7Qm2xK9vR4tL8nW3", "ref": "signer-9", "expiresInSeconds": 3600, "expect": { "ok": true } },
+    { "name": "the later one resolves", "org": null, "op": "resolve", "kind": "esign.signer", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": true, "org": "a", "ref": "signer-9" } },
+    { "name": "another organisation revokes nothing by reference", "org": "b", "op": "revokeRef", "kind": "esign.signer", "ref": "signer-9", "expect": { "revoked": 0 } },
+    { "name": "revoking by reference removes every token of it", "org": "a", "op": "revokeRef", "kind": "esign.signer", "ref": "signer-9", "expect": { "revoked": 2 } },
+    { "name": "revoked by reference, it no longer resolves", "org": null, "op": "resolve", "kind": "esign.signer", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": false } },
+    { "name": "its organisation revokes the share link", "org": "a", "op": "revoke", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "revoked": 1 } },
+    { "name": "a revoked link is not found", "org": null, "op": "resolve", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": false } },
+    { "name": "once revoked, another organisation may register the token", "org": "b", "op": "register", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "ref": "b-link", "expect": { "ok": true } },
+    { "name": "it now resolves to that organisation", "org": null, "op": "resolve", "kind": "dms.share-link", "token": "pl_7Qm2xK9vR4tL8nW3", "expect": { "found": true, "org": "b", "ref": "b-link" } }
+  ]
+}

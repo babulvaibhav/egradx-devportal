@@ -147,6 +147,78 @@ Sessions as described here are in `egradx-auth` and `@babulvaibhav/egradx-next` 
 
 `@babulvaibhav/egradx-client` and `@babulvaibhav/egradx-next` handle rotation for you. A client of your own must keep only the newest refresh token, and share one refresh between requests that need it at once. People see where they are signed in, and end a session, with `GET` and `DELETE /egradx/auth/my/sessions[/{sessionId}]`: see [list and end sessions](/docs/recipes/list-and-end-sessions).
 
+## When a person or their profile changes
+
+egradx-auth tells your code, once the change has committed, when what a person may do changed, a session ended, or a profile changed, so an app that keeps its own copy of member names or roles refreshes it at once instead of re-reading on a timer (since 2026-12-30, in all three languages).
+
+- **Caller changes** say **what** changed in `changes`: `organization-role`, `app-role`, `membership` (left the organization), `active` (deactivated or reactivated), `password`, `sessions` (every session cut off), `session` (one ended) and `profile`. A password change says `password` and `sessions`.
+- **Profile updates** name the **fields** that changed (`displayName`, `username`, `email`, `firstName`, `lastName`, `jobTitle`, `photoUrl`, `locale`, `timeZone`, `address`, `attributes`), never their values: read the profile for those. They come from a profile save (the person's own, or an administrator's through the member-profile endpoints), the photo being set or cleared, and an administrator changing a username, e-mail or name. Only when something actually changed; saving the same form again says nothing. A caller change with `profile` goes with each.
+- **Audit:** a profile or photo save is recorded as `auth.profile.updated` with `details.fields`; an administrator's user edit keeps its `auth.user.updated` record.
+
+<Languages>
+<Tab value="Java">
+
+```java title="MemberNames.java"
+@Component
+class MemberNames {
+  // Spring events, published inside the transaction: listen after commit.
+  @TransactionalEventListener
+  void on(EgradxProfileUpdatedEvent update) {
+    if (update.fields().contains("displayName")) {
+      refreshName(update.userId());
+    }
+  }
+
+  @TransactionalEventListener
+  void on(EgradxCallerChangedEvent change) {
+    if (change.changed(EgradxCallerChangedEvent.ORGANIZATION_ROLE) || change.changed(EgradxCallerChangedEvent.MEMBERSHIP)) {
+      refreshRoles(change.userId(), change.organizationId());
+    }
+  }
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="member-names.ts"
+import { EgradxCallerChanges } from '@babulvaibhav/egradx-auth';
+
+// Called after commit; a listener's failure is ignored.
+egradx.auth.roles.onProfileUpdated((update) => {
+  if (update.fields.includes('displayName')) void refreshName(update.userId);
+});
+egradx.auth.roles.onCallerChanged((change) => {
+  if (change.changes?.includes(EgradxCallerChanges.ORGANIZATION_ROLE) || change.changes?.includes(EgradxCallerChanges.MEMBERSHIP)) {
+    void refreshRoles(change.userId!, change.organizationId ?? null);
+  }
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="member_names.py"
+from egradx.auth import EgradxCallerChanges
+
+# Called after commit; a listener may be a coroutine, and its failure is logged.
+async def on_profile(update) -> None:
+    if "displayName" in update.fields:
+        await refresh_name(update.user_id)
+
+async def on_caller(change) -> None:
+    if EgradxCallerChanges.ORGANIZATION_ROLE in change.changes or EgradxCallerChanges.MEMBERSHIP in change.changes:
+        await refresh_roles(change.user_id, change.organization_id)
+
+sdk.auth.roles.on_profile_updated(on_profile)
+sdk.auth.roles.on_caller_changed(on_caller)
+```
+
+</Tab>
+</Languages>
+
+`changes` is for listeners in the identity service's own process. Services in client mode hear caller changes through egradx-redis ([app services](/docs/guides/app-services)), whose message stays as it was (the person or the session, no `changes`): they evict whatever changed.
+
 ## Configuration
 
 | | Java (`egradx.auth.*`) | Node (`auth: {…}`) | Python (`AuthOptions(...)`) | Default |

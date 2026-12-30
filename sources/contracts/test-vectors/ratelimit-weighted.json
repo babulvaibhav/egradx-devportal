@@ -1,0 +1,338 @@
+{
+  "description": "egradx-ratelimit weighted draws and peeks (contracts/ratelimit/README.md, section 2a). As ratelimit-algorithms.json, and a step may add 'cost' (units drawn from every limit, default 1) and 'peek' (true: answer what the draw would, charging nothing). A refused draw reports remaining 0; a refused peek reports what is left. A cost over a limit is refused with retryAfter = that limit's period in seconds.",
+  "cases": [
+    {
+      "name": "token bucket: a draw of N takes N tokens; peeks charge nothing",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 10,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 10,
+            "reset": 0,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "cost": 4,
+          "expect": {
+            "allowed": true,
+            "remaining": 6,
+            "reset": 24,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "cost": 6,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 6,
+            "reset": 24,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 0,
+          "cost": 7,
+          "peek": true,
+          "expect": {
+            "allowed": false,
+            "remaining": 6,
+            "reset": 24,
+            "retryAfter": 6
+          }
+        },
+        {
+          "at": 0,
+          "cost": 7,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 24,
+            "retryAfter": 6
+          }
+        },
+        {
+          "at": 0,
+          "cost": 11,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 24,
+            "retryAfter": 60
+          }
+        },
+        {
+          "at": 6000,
+          "cost": 7,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 6000,
+          "peek": true,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "fixed window: a draw of N counts N",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "fixed_window",
+          "limit": 5,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 1000,
+          "cost": 3,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 59,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 2000,
+          "cost": 2,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 58,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 2000,
+          "cost": 3,
+          "peek": true,
+          "expect": {
+            "allowed": false,
+            "remaining": 2,
+            "reset": 58,
+            "retryAfter": 58
+          }
+        },
+        {
+          "at": 2000,
+          "cost": 3,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 58,
+            "retryAfter": 58
+          }
+        },
+        {
+          "at": 3000,
+          "cost": 2,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 57,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 60000,
+          "cost": 5,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 5,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "sliding window: retry-after waits until the previous window's weight leaves room for N",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "sliding_window",
+          "limit": 10,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "cost": 8,
+          "expect": {
+            "allowed": true,
+            "remaining": 2,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 60000,
+          "cost": 3,
+          "peek": true,
+          "expect": {
+            "allowed": false,
+            "remaining": 2,
+            "reset": 60,
+            "retryAfter": 8
+          }
+        },
+        {
+          "at": 60000,
+          "cost": 2,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 90000,
+          "cost": 4,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 4,
+            "reset": 30,
+            "retryAfter": 0
+          }
+        },
+        {
+          "at": 90000,
+          "cost": 5,
+          "peek": true,
+          "expect": {
+            "allowed": false,
+            "remaining": 4,
+            "reset": 30,
+            "retryAfter": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "a weighted draw is all-or-nothing across limits",
+      "replicas": 1,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 10,
+          "periodMs": 60000
+        },
+        {
+          "name": "b",
+          "algorithm": "fixed_window",
+          "limit": 3,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "cost": 3,
+          "expect": {
+            "allowed": true,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 0,
+            "limit": 3
+          }
+        },
+        {
+          "at": 0,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 60,
+            "retryAfter": 60,
+            "limit": 3
+          }
+        },
+        {
+          "at": 0,
+          "cost": 7,
+          "peek": true,
+          "limits": [
+            "a"
+          ],
+          "expect": {
+            "allowed": true,
+            "remaining": 7,
+            "reset": 18,
+            "retryAfter": 0,
+            "limit": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "a cost over the replica's share is refused with the period as retry-after",
+      "replicas": 2,
+      "limits": [
+        {
+          "name": "a",
+          "algorithm": "token_bucket",
+          "limit": 10,
+          "periodMs": 60000
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "cost": 6,
+          "expect": {
+            "allowed": false,
+            "remaining": 0,
+            "reset": 0,
+            "retryAfter": 60,
+            "limit": 5
+          }
+        },
+        {
+          "at": 0,
+          "cost": 5,
+          "peek": true,
+          "expect": {
+            "allowed": true,
+            "remaining": 5,
+            "reset": 0,
+            "retryAfter": 0,
+            "limit": 5
+          }
+        }
+      ]
+    }
+  ]
+}

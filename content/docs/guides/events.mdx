@@ -60,6 +60,47 @@ Events are a separate package from `egradx-sdk`: `egradx-platform-events` (Java)
 
 **Types** are `<area>.<entity>.<what-happened>.v<N>`, lower case: `notes.note.created.v1`. An incompatible change to `data` is a new version, published beside the old one until nothing handles the old. Publish facts ("created"), not commands ("create").
 
+## Publishing once
+
+For something that must be published only once — a weekly reminder per asset, a one-off notice — give the event a **dedupe key** of your own instead of keeping a marker column. A second publish with the same key stores nothing and answers the first event's id, from any instance and any language.
+
+<Languages>
+<Tab value="Java">
+
+```java title="Forecasts.java"
+String key = "fq-fc-" + equipmentId + "-" + isoWeek;   // e.g. fq-fc-7f1c…-2026-W53
+EgradxEventPublication sent = events.publishOnce(key, "facilitq.forecast.due.v1", equipmentId, organizationId, forecast);
+if (!sent.published()) {
+	return;   // this week's forecast went out already: sent.id() is that event
+}
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="forecasts.ts"
+const key = `fq-fc-${equipmentId}-${isoWeek}`;
+const { id, published } = await events.publishOnce(key, 'facilitq.forecast.due.v1', forecast, { subject: equipmentId, organizationId });
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="forecasts.py"
+key = f"fq-fc-{equipment_id}-{iso_week}"
+sent = await events.publish_once(key, "facilitq.forecast.due.v1", forecast, subject=equipment_id, organization_id=organization_id)
+if not sent.published:
+    return  # sent.id is the event already published
+```
+
+</Tab>
+</Languages>
+
+- **The key** is yours: 1 to 400 characters, unique per publishing service (`egradx.events.source`). Put the organization in it when the same key could come from two organizations.
+- **It holds while the event is in the outbox:** until sent, then for `egradx.events.relay.keep-sent` (7 days; with replay on, at least the replay retention). A recurring "once" names its period in the key, as above.
+- **Transactions:** like `publish`, it joins the caller's transaction. Two callers racing with one key store one event; if the first one's transaction rolls back, the key is free again.
+- Only the publish is deduplicated. The event is an ordinary event with its own id; handlers still see each event once through the inbox. The rules are in `contracts/events/README.md`, section 8.
+
 ## Handling
 
 <Languages>
