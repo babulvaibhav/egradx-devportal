@@ -146,7 +146,7 @@ return Response(invoice.bytes, media_type=invoice.content_type)
 - **The context** is your data, then `brand` and `generatedAt`. Your keys of the same name win.
 - **Template names** are lower-case words with folders (`invoices/standard`), found under `templates.locations` (`classpath:egradx/render/templates/`). Names with `..` or capitals are refused, so a name from a request cannot walk out. `{{> header}}` includes `header.html`.
 - **Resources:** only `data:` URIs and `classpath:` files under the template locations are loaded. A value in a template can never make the server fetch a URL or read a file.
-- **Fonts:** the PDF base fonts cover Latin only. For Hindi or Arabic, add `fonts.<family>` pointing at a `classpath:` TrueType file (Noto). Right-to-left shaping needs `openhtmltopdf-rtl-support`, or `engine-url`.
+- **Fonts:** the PDF base fonts cover Latin only. Add `fonts.<family>` pointing at a `classpath:` TrueType file for other designs; Arabic and Devanagari fonts are bundled (see [below](#arabic-devanagari-and-right-to-left-text)).
 - **Templates you keep elsewhere** (in your database, versioned): `pdfFromTemplateText(text, data, orgId, fileName)`. `pdfFromHtml` renders finished HTML; `html(...)` gives the HTML alone.
 
 Node and Python have the same calls: `pdfFromTemplateText` / `pdf_from_template_text`, `pdfFromHtml` / `pdf_from_html`, `html`.
@@ -154,6 +154,53 @@ Node and Python have the same calls: `pdfFromTemplateText` / `pdf_from_template_
 **Chromium instead:** set `engine-url` to a Gotenberg service and HTML is rendered by its Chromium (flex, grid, JavaScript charts). Assets must then be inline (`data:`).
 
 The result is an `EgradxRenderedDocument`: `fileName`, `contentType`, `bytes`, `pages`, `size()`, `sha256()`.
+
+## Arabic, Devanagari and right-to-left text
+
+Since 2026-12-30 the built-in engine and TrueType stamps draw Arabic and Hindi (Devanagari) correctly in all three languages, with nothing to configure: Arabic letters join (lam-alef included), Devanagari forms its conjuncts and puts the short-i sign first, and right-to-left text keeps numbers, Latin words and brackets the right way round.
+
+```html title="templates/invoices/arabic.html"
+<html dir="rtl">
+<body>
+  <h1>فاتورة رقم {{number}}</h1>
+  <p>المبلغ المستحق: {{amount}} ريال (INV-{{number}})</p>
+  <p dir="ltr">कुल राशि: {{amount}}</p>
+</body>
+</html>
+```
+
+- **Fonts are bundled:** Noto Sans Arabic and Noto Sans Devanagari, Regular and Bold (OFL 1.1, about 1 MB). They are used when no other font can draw the text, so your own `fonts.<family>` win and a Latin-only page embeds neither. Name them in CSS (`font-family: "Noto Sans Arabic"`) to use them first.
+- **Direction:** put `dir="rtl"` on `<html>` or a block. Text then aligns right and table columns run from the right.
+- **Stamps:** pass a TrueType font and the text is shaped. `EgradxRenderFonts.forText(text)` gives the bundled font that covers the text (none for Latin). Noto Sans Arabic has no brackets; stamp those with a font that has them.
+
+<Languages>
+<Tab value="Java">
+
+```java title="PaidStamp.java"
+String paid = "تم الدفع 2026";
+byte[] stamped = EgradxPdfStamp.text(pdf, paid, 1, 400, 760, 16, EgradxRenderFonts.forText(paid));
+```
+
+</Tab>
+<Tab value="Node">
+
+```ts title="paid-stamp.ts"
+const paid = 'تم الدفع 2026';
+const stamped = await EgradxPdfStamp.text(pdf, paid, 1, 400, 760, 16, EgradxRenderFonts.forText(paid));
+```
+
+</Tab>
+<Tab value="Python">
+
+```python title="paid_stamp.py"
+paid = "تم الدفع 2026"
+stamped = EgradxPdfStamp.text(pdf, paid, 1, 400, 760, 16, EgradxRenderFonts.for_text(paid))
+```
+
+</Tab>
+</Languages>
+
+`EgradxComplexText.visualRuns(text, rtl)` (Python `visual_runs`) splits a line into its left-to-right and right-to-left runs in drawing order, if you draw text yourself. The rules are section 12 of `contracts/render/README.md`, pinned by `contracts/test-vectors/render-complex-scripts.json`.
 
 ## Branding
 
@@ -262,7 +309,7 @@ They reach your code as an `EgradxRenderException`; a bad name, file name, PDF, 
 
 ## Guarantees and limits
 
-- **Same templates, CSV and manifests in every language,** pinned by `contracts/test-vectors/render-templates.json`, `render-csv.json` and `render-manifest.json`.
+- **Same templates, CSV and manifests in every language,** pinned by `contracts/test-vectors/render-templates.json`, `render-csv.json` and `render-manifest.json`; Arabic and Devanagari shaping and right-to-left order by `render-complex-scripts.json`.
 - **A timeout answers at once but cannot stop a layout already running;** `max-pages` bounds how long it can take.
 - **Not yet:** PDF/A output, merging PDFs, a template store with versions, asynchronous render jobs.
 
@@ -270,7 +317,7 @@ They reach your code as an `EgradxRenderException`; a bad name, file name, PDF, 
 
 - **Turning it on:** Java sets `egradx.render.enabled: true`; Node calls `createRenderer(...)`, Python `create_renderer(...)`. `renderOptionsFromEnv()` / `render_options_from_env()` read the same `EGRADX_RENDER_*` variables as Java.
 - **The built-in PDF engine differs,** so PDF bytes and layout differ. Java uses OpenHTMLtoPDF. Node uses pdfmake, a CSS subset: no floats, absolute positioning, flex or grid, running headers or `counter(page)`, and A4 with 40 pt margins when there is no `@page`. Python's optional engine is WeasyPrint (needs Pango); Gotenberg (`engine_url`) is its recommended engine. Set `@page` in every template, or use Gotenberg everywhere, when PDFs must look the same.
-- **Complex scripts:** Node does no Arabic or Devanagari shaping in process; use `engineUrl`.
+- **Complex scripts:** all three shape Arabic and Devanagari. Java does not fine-position Arabic vowel marks (harakat) and measures Devanagari lines unshaped, so a line may end a little short. Node's engine reverses right-to-left table columns but keeps the table and list bullets at the left. Python's WeasyPrint prefers a system font that covers the script over the bundled one.
 - **Timeout:** Java and Python answer `RENDER_TIMEOUT` at the deadline while the work finishes on its own thread; Node's in-process layout can't be cut short, so the caller gets `RENDER_TIMEOUT` when layout ends. Node's page limit is checked after layout. Timeouts are milliseconds in Node and seconds in Python when given as a number.
 - **Async:** rendering calls return promises in Node and are coroutines in Python; Node's stamp, CSV, XLSX and manifest functions are async too, Python's stamps, manifests and `export_zip` are plain functions.
 - **DOCX:** Node's docxtemplater treats `${#x}`, `${/x}` (sections) and `${@x}` (raw XML) specially and also fills footnotes; plain `${name}` behaves the same everywhere.

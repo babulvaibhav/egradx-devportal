@@ -1300,7 +1300,7 @@
       "coordinate": "@babulvaibhav/egradx-render",
       "version": "1.0.0",
       "private": false,
-      "description": "EGRADX server SDK for Node: documents for apps. Mustache templates with per-organisation branding, HTML to PDF in process or through Gotenberg, DOCX templates, Office to PDF, CSV and XLSX exports, PDF stamping and signed export manifests. The counterpart of the Java egradx-render.",
+      "description": "EGRADX server SDK for Node: documents for apps. Mustache templates with per-organisation branding, HTML to PDF in process or through Gotenberg, DOCX templates, Office to PDF, CSV and XLSX exports, PDF stamping and signed export manifests; Arabic and Devanagari shaped, with Noto fonts bundled. The counterpart of the Java egradx-render.",
       "nodeEngine": ">=22",
       "dependsOn": [
         "@babulvaibhav/egradx-core",
@@ -3066,6 +3066,7 @@
     "EGRADX_RENDER_MANIFEST_PRIVATEKEY",
     "EGRADX_RENDER_MAXCONCURRENT",
     "EGRADX_RENDER_MAXPAGES",
+    "EGRADX_RENDER_PREVIEW_DIR",
     "EGRADX_RENDER_TEMPLATES_CACHE",
     "EGRADX_RENDER_TEMPLATES_LOCATIONS",
     "EGRADX_RENDER_TIMEOUT",

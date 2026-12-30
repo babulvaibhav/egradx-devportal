@@ -337,6 +337,7 @@ contracts/test-vectors/realtime-frames.json
 contracts/test-vectors/realtime-resume.json
 contracts/test-vectors/realtime-topics.json
 contracts/test-vectors/refresh-token.json
+contracts/test-vectors/render-complex-scripts.json
 contracts/test-vectors/render-csv.json
 contracts/test-vectors/render-manifest.json
 contracts/test-vectors/render-templates.json

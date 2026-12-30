@@ -2,7 +2,7 @@
 
 Documents for apps: reports, invoices, certificates, exports. A library, not a service: it serves no HTTP route. ione-render (the shared render service in the suite) is built on it. Java is the reference (`sdks/java/egradx-render`); Node and Python follow this file and the vectors.
 
-Vectors: [test-vectors/render-templates.json](../test-vectors/render-templates.json) (Mustache and branding), [test-vectors/render-csv.json](../test-vectors/render-csv.json) (CSV byte for byte), [test-vectors/render-manifest.json](../test-vectors/render-manifest.json) (signed manifests).
+Vectors: [test-vectors/render-templates.json](../test-vectors/render-templates.json) (Mustache and branding), [test-vectors/render-csv.json](../test-vectors/render-csv.json) (CSV byte for byte), [test-vectors/render-manifest.json](../test-vectors/render-manifest.json) (signed manifests), [test-vectors/render-complex-scripts.json](../test-vectors/render-complex-scripts.json) (bundled fonts, right-to-left runs, shaped glyphs).
 
 ## 1. What it does
 
@@ -41,7 +41,7 @@ HTML templates read `{{brand.name}}` and so on. DOCX templates get `${brandName}
 - HTML5 is parsed as a browser would and laid out with CSS 2.1 and paged media (`@page` size and margins, `counter(page)`, running elements). No JavaScript.
 - **Resources:** only `data:` URIs and `classpath:` resources under the template locations are loaded. Nothing over the network, no local files: a template or a value in it can never make the server fetch a URL.
 - **SVG** inline (charts) is drawn when the SVG module is present, scripts and external references off.
-- **Fonts:** `fonts.<family>` = a `classpath:` TrueType file, for scripts the PDF base fonts lack (Devanagari, Arabic...).
+- **Fonts:** `fonts.<family>` = a `classpath:` TrueType file, for scripts the PDF base fonts lack. Noto Sans Arabic and Noto Sans Devanagari are bundled and used when no other font draws the text (section 12).
 - **Limits:** more than `max-pages` (500) pages: `RENDER_TOO_MANY_PAGES`. Each render within `timeout` (60 s) including waiting for one of `max-concurrent` slots (default: processors): `RENDER_TIMEOUT`.
 
 ## 5. Gotenberg
@@ -84,7 +84,7 @@ A table is a sheet name, column names, and rows of values in column order (fewer
 
 ## 9. PDF stamping
 
-Text (Helvetica, or a TrueType font given for other scripts), an image (PNG, JPEG) in a box, or a diagonal watermark (45°, grey, 15% opaque) on one page (1-based) or all (0). Coordinates are points from the lower-left corner. Stamping rewrites the file: stamp before signing.
+Text (Helvetica, or a TrueType font given for other scripts; with a TrueType font, Arabic and Devanagari are shaped and right-to-left text is reordered, section 12), an image (PNG, JPEG) in a box, or a diagonal watermark (45°, grey, 15% opaque) on one page (1-based) or all (0). Coordinates are points from the lower-left corner. Stamping rewrites the file: stamp before signing.
 
 ## 10. Signed export manifests
 
@@ -101,3 +101,13 @@ Text (Helvetica, or a TrueType font given for other scripts), an image (PNG, JPE
 ## 11. Storing output
 
 With egradx-file-storage, a rendered document is stored through the file service in the caller's organisation (S3 or local disk; its size, type, scanning and permission checks apply), optionally attached to an application record. Binaries never go into the application's own tables.
+
+## 12. Arabic, Devanagari and right-to-left text
+
+The built-in HTML engine and TrueType stamps draw Arabic and Devanagari shaped, in every SDK, with no setting.
+
+- **Fonts.** Each SDK bundles Noto Sans Arabic 2.005 and Noto Sans Devanagari 2.001, Regular and Bold, unmodified (SIL OFL 1.1, licence file beside them). The SHA-256 of each file is in the vector. CSS names them `Noto Sans Arabic` and `Noto Sans Devanagari`. They are the last fallback: a template's own fonts win, and a page with no Arabic or Devanagari embeds neither. `EgradxRenderFonts.forText(text)` returns the bundled font file for text that needs one (none for Latin), for stamps.
+- **Shaping.** Arabic letters take their joining forms and lam-alef its ligature; Devanagari forms conjuncts, half forms, reph and the reordered short-i sign. Discretionary ligatures are off. The vector lists the font's glyph names for each case; `a|b` accepts either glyph and `alsoAccepted` a whole alternative sequence, because engines pick between equivalent glyphs.
+- **Direction.** Text is laid out by the Unicode bidirectional algorithm (UAX #9): runs of one direction, numbers and Latin left to right inside Arabic, brackets mirrored in a right-to-left run. The base direction is the HTML `dir` (or CSS `direction`) for pages, and the first strong character for stamps and `visualRuns`. The vector lists the visual runs for each case.
+- **Pages.** `dir="rtl"` on `<html>` or a block makes it right to left: text aligned right by default and table columns from the right. Line widths and wrapping may differ slightly between engines.
+- **Stamps.** A character the TrueType font cannot draw is refused as before (Noto Sans Arabic has no brackets: stamp them with a font that has them).

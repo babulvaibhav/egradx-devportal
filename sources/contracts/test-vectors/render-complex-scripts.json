@@ -1,0 +1,244 @@
+{
+  "description": "egradx-render complex scripts (contracts/render/README.md, section 12). 'bidi': a line and its paragraph direction (rtl) split into runs of one direction, listed in the order they are drawn from left to right; each run's text is in logical order (the Unicode bidirectional algorithm, UAX #9). 'glyphs': the text shaped with the bundled font (regular face, checked by SHA-256) as one line whose direction is that of its first strong character, as glyph names (the font's post table) in the order drawn from left to right. A name 'a|b' accepts either glyph: the first is what HarfBuzz chooses (a contextual width of the i sign), the second the plain sign a simpler OpenType engine draws; both read correctly. 'alsoAccepted' lists whole other sequences that read the same (a half form and a full letter instead of their ligature).",
+  "fonts": {
+    "arabic": {
+      "family": "Noto Sans Arabic",
+      "regular": "NotoSansArabic-Regular.ttf",
+      "bold": "NotoSansArabic-Bold.ttf",
+      "sha256": {
+        "regular": "504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e",
+        "bold": "ded6fc7359ca36d15d7aab9ef0c066e21ce48b26a069994d6602fa2cb9a1b952"
+      }
+    },
+    "devanagari": {
+      "family": "Noto Sans Devanagari",
+      "regular": "NotoSansDevanagari-Regular.ttf",
+      "bold": "NotoSansDevanagari-Bold.ttf",
+      "sha256": {
+        "regular": "79a470365ccb210fa3c7d8d8ff2e005ef9d983cfd067f735a0caf7e15070ca9f",
+        "bold": "77ad688cfe1dc55185bf4edb4db3c614202c65dd23a1463ad0e23fc52bcc9a5c"
+      }
+    }
+  },
+  "bidi": [
+    {
+      "text": "مرحبا بالعالم",
+      "rtl": true,
+      "runs": [
+        { "text": "مرحبا بالعالم", "rtl": true }
+      ],
+      "why": "one right-to-left run"
+    },
+    {
+      "text": "المبلغ 1250 ريال",
+      "rtl": true,
+      "runs": [
+        { "text": " ريال", "rtl": true },
+        { "text": "1250", "rtl": false },
+        { "text": "المبلغ ", "rtl": true }
+      ],
+      "why": "a number inside Arabic keeps its digit order"
+    },
+    {
+      "text": "Invoice فاتورة 42",
+      "rtl": false,
+      "runs": [
+        { "text": "Invoice ", "rtl": false },
+        { "text": "42", "rtl": false },
+        { "text": "فاتورة ", "rtl": true }
+      ],
+      "why": "a number after Arabic belongs to the Arabic (rule W2: European digits after Arabic letters are Arabic numbers)"
+    },
+    {
+      "text": "الطابق (3)",
+      "rtl": true,
+      "runs": [
+        { "text": ")", "rtl": true },
+        { "text": "3", "rtl": false },
+        { "text": "الطابق (", "rtl": true }
+      ],
+      "why": "brackets take the paragraph direction; they are mirrored when the run is reversed"
+    },
+    {
+      "text": "رقم INV-1042 مدفوع",
+      "rtl": true,
+      "runs": [
+        { "text": " مدفوع", "rtl": true },
+        { "text": "INV-1042", "rtl": false },
+        { "text": "رقم ", "rtl": true }
+      ],
+      "why": "a Latin code with a hyphen and digits stays one left-to-right run"
+    },
+    {
+      "text": "Total: 15.5 دينار",
+      "rtl": false,
+      "runs": [
+        { "text": "Total: 15.5 ", "rtl": false },
+        { "text": "دينار", "rtl": true }
+      ],
+      "why": "Arabic at the end of a left-to-right line"
+    },
+    {
+      "text": "नमस्ते दुनिया",
+      "rtl": false,
+      "runs": [
+        { "text": "नमस्ते दुनिया", "rtl": false }
+      ],
+      "why": "Devanagari is left to right"
+    },
+    {
+      "text": "١٢٣ متر",
+      "rtl": true,
+      "runs": [
+        { "text": " متر", "rtl": true },
+        { "text": "١٢٣", "rtl": false }
+      ],
+      "why": "Arabic-Indic digits run left to right"
+    },
+    {
+      "text": "Ahmed أحمد",
+      "rtl": true,
+      "runs": [
+        { "text": " أحمد", "rtl": true },
+        { "text": "Ahmed", "rtl": false }
+      ],
+      "why": "a Latin name first in a right-to-left line is drawn at the right"
+    },
+    {
+      "text": "تم الدفع.",
+      "rtl": true,
+      "runs": [
+        { "text": "تم الدفع.", "rtl": true }
+      ],
+      "why": "a full stop at the end of a right-to-left line stays at its left end"
+    },
+    {
+      "text": "Paid: تم الدفع",
+      "rtl": false,
+      "runs": [
+        { "text": "Paid: ", "rtl": false },
+        { "text": "تم الدفع", "rtl": true }
+      ],
+      "why": "a label in a left-to-right line"
+    }
+  ],
+  "glyphs": [
+    {
+      "font": "arabic",
+      "text": "سلام",
+      "glyphs": ["uni0645", "uniFEFC", "uniFEB3"],
+      "why": "final meem stays isolated after lam-alef; lam-alef final ligature; initial seen"
+    },
+    {
+      "font": "arabic",
+      "text": "لا",
+      "glyphs": ["uniFEFB"],
+      "why": "lam-alef ligature, isolated"
+    },
+    {
+      "font": "arabic",
+      "text": "مرحبا",
+      "glyphs": ["uniFE8E", "uniFE92", "uniFEA3", "uniFEAE", "uniFEE3"],
+      "why": "initial, medial, final forms; reh does not join forward"
+    },
+    {
+      "font": "arabic",
+      "text": "العربية",
+      "glyphs": ["uniFE94", "uniFEF4", "uniFE91", "uniFEAE", "uniFECC", "uniFEDF", "uni0627"],
+      "why": "teh marbuta final; isolated alef"
+    },
+    {
+      "font": "arabic",
+      "text": "محمد",
+      "glyphs": ["uniFEAA", "uniFEE4", "uniFEA4", "uniFEE3"],
+      "why": "dal final"
+    },
+    {
+      "font": "arabic",
+      "text": "لأن",
+      "glyphs": ["uni0646", "uniFEF7"],
+      "why": "lam with hamza-alef ligature"
+    },
+    {
+      "font": "arabic",
+      "text": "شكرا",
+      "glyphs": ["uni0627", "uniFEAE", "uniFEDC", "uniFEB7"],
+      "why": "alef after reh is isolated"
+    },
+    {
+      "font": "arabic",
+      "text": "رقم 15",
+      "glyphs": ["one", "five", "space", "uniFEE2", "uniFED7", "uni0631"],
+      "why": "digits drawn left of the word, in their own order"
+    },
+    {
+      "font": "devanagari",
+      "text": "नमस्ते",
+      "glyphs": ["nadeva", "madeva", "saprehalfdeva", "tadeva", "evowelsigndeva"],
+      "why": "half form before ta"
+    },
+    {
+      "font": "devanagari",
+      "text": "क्ष",
+      "glyphs": ["kassadeva"],
+      "why": "ksha conjunct"
+    },
+    {
+      "font": "devanagari",
+      "text": "त्र",
+      "glyphs": ["taradeva"],
+      "why": "tra conjunct"
+    },
+    {
+      "font": "devanagari",
+      "text": "कि",
+      "glyphs": ["ivowelsign03deva|ivowelsigndeva", "kadeva"],
+      "why": "short i drawn before its consonant"
+    },
+    {
+      "font": "devanagari",
+      "text": "धर्म",
+      "glyphs": ["dhadeva", "madeva", "rephdeva"],
+      "why": "reph drawn after the consonant it sits on"
+    },
+    {
+      "font": "devanagari",
+      "text": "भारत",
+      "glyphs": ["bhadeva", "aavowelsigndeva", "radeva", "tadeva"],
+      "why": "plain letters and aa sign"
+    },
+    {
+      "font": "devanagari",
+      "text": "किताब",
+      "glyphs": ["ivowelsign03deva|ivowelsigndeva", "kadeva", "tadeva", "aavowelsigndeva", "badeva"],
+      "why": "short i first, then the word"
+    },
+    {
+      "font": "devanagari",
+      "text": "हिन्दी",
+      "glyphs": ["ivowelsign03deva|ivowelsigndeva", "hadeva", "naprehalfdeva", "dadeva", "iivowelsign1deva|iivowelsigndeva"],
+      "why": "short i before ha, half na, long i after"
+    },
+    {
+      "font": "devanagari",
+      "text": "प्रश्न",
+      "glyphs": ["paradeva", "shanadeva"],
+      "alsoAccepted": [
+        ["paradeva", "shaprehalfdeva", "nadeva"]
+      ],
+      "why": "pra conjunct, then the shna ligature"
+    },
+    {
+      "font": "devanagari",
+      "text": "ज्ञान",
+      "glyphs": ["janyadeva", "aavowelsigndeva", "nadeva"],
+      "why": "gya conjunct"
+    },
+    {
+      "font": "devanagari",
+      "text": "श्री",
+      "glyphs": ["sharadeva", "iivowelsigndeva"],
+      "why": "shra conjunct"
+    }
+  ]
+}
