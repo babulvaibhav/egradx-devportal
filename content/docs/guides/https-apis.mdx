@@ -31,6 +31,7 @@ On the app's **Capabilities** page, **Assign…** **HTTPS APIs** to the cluster 
 | Largest answer (`maxResponseMb`) | 10 (1 to 100) | a call may ask for less |
 | Redirects to follow (`maxRedirects`) | 3 (0 to 5) | same host, GET and HEAD only |
 | Allowed POST paths (`allowedPostPaths`) | none | read-only query or login paths added to the built-in list: `POST /api/search, DELETE /api/session` (`*` one segment, `**` anything) |
+| Readable answer headers (`readableHeaders`) | none | header names scripts may read besides the built-in `DELL-EMC-TOKEN` and `EMC-CSRF-TOKEN` (vendors' anti-forgery tokens); `Set-Cookie`, `Cookie`, `Authorization` and `Proxy-Authorization` are refused |
 | Allow plain HTTP (`allowPlainHttp`) | off | labs only |
 
 A change applies to the next session. The probe's owner can set them on the machine (`egradx.probe.client.packs.settings.egradx.http-api.allowedTargets=10.20.0.0/24`), and `egradx-probe doctor` shows an **HTTPS API** line: the targets it may call, or that it is off.
@@ -64,7 +65,9 @@ try {
 | `session.info()`, `session.close()` | how the session is trusted and signed in; sign out |
 | `httpApi.getJson(target, path)`, `httpApi.getXml(target, path)` | one GET in a session of its own |
 | `httpApi.parseJson(text)`, `httpApi.parseXml(text)`, `httpApi.xpath(text, expression)` | XML as maps (`@attribute`, `#text`, repeated children as lists); DOCTYPEs refused |
-| `httpApi.settings()` | the settings in effect and the POST allow-list |
+| `httpApi.settings()` | the settings in effect, the POST allow-list and the readable answer headers |
+
+Answers leave out cookies and every header naming a token, session, key, secret or auth, except the readable answer headers: PowerStore's `DELL-EMC-TOKEN` and Unity's `EMC-CSRF-TOKEN` are built in, and an administrator may add others.
 
 ### Sign-ins
 
@@ -78,7 +81,39 @@ try {
 | `netscaler` | `user`, `password` | NITRO session, logged out at close (NetScaler limits concurrent sessions) |
 | `vcenter` | `user`, `password` | `/api/session`, or `/rest/com/vmware/cis/session` before 7.0 U2; deleted at close |
 | `proxmox` | `user`, `password`, `realm` (`pam`) | ticket cookie |
-| `login` | `path`, `json` or `form`, `token` (`{json: '/key'}`, `{header}` or `{cookie}`), `send` (`{header, prefix}` or `{cookie}`), `logout` (`{method, path}` with `{token}`) | any other vendor whose login path is on the allow-list, such as HPE WSAPI's `/api/v1/credentials` |
+| `login` | `path`, `method`, `json` or `form`, `headers`, `basic`, `base64`, `token`, `send`, `keepCookies`, `error`, `logout` (below) | any other vendor whose login path is on the allow-list: HPE WSAPI, Nimble, Veeam, Commvault, PowerStore |
+
+#### The `login` sign-in
+
+| Field | What |
+|---|---|
+| `path`, `method` | the login path; `POST` (default, path on the allow-list) or `GET` (no body), such as PowerStore's `/api/rest/login_session` |
+| `json`, `form`, `headers`, `basic` | the login request's body and headers; `basic: {user, password}` adds `Authorization: Basic` to the login only |
+| `base64` | body fields sent base64-encoded, by name or JSON pointer (Commvault's `password`) |
+| `token`, `send` | where the session value is (`{json: '/pointer'}`, `{header}`, `{cookie}`) and how each call carries it (`{header, prefix}`, `{cookie}`) |
+| `keepCookies` | `true`: the login answer's cookies go on every call and the logout (PowerStore's `auth_cookie`); scripts never see them |
+| `error` | `{json: '/errList'}` for a vendor that refuses with a 2xx answer: a non-empty value there is a refused sign-in in the vendor's words (`message: '/0/text'` to pick the text), passwords in the body left out, at most 200 characters |
+| `logout` | `{method, path}` (DELETE by default) at `close()` and at the run's end, on the allow-list; the path may name `{token}` and `{json:/pointer}`, a field of the sign-in answer. A missing field skips the logout and `info()` says so |
+
+```js title="storage and backup sign-ins"
+// HPE Nimble: the logout deletes the token by its id
+{ type: 'login', path: '/v1/tokens', json: { data: { username: u, password: p } }, token: { json: '/data/session_token' },
+  send: { header: 'X-Auth-Token' }, logout: { method: 'DELETE', path: '/v1/tokens/{json:/data/id}' } }
+// Veeam Backup & Replication (put x-api-version in the target's headers)
+{ type: 'login', path: '/api/oauth2/token', form: { grant_type: 'password', username: u, password: p },
+  token: { json: '/access_token' }, send: { header: 'Authorization', prefix: 'Bearer ' },
+  logout: { method: 'POST', path: '/api/oauth2/logout' } }
+// Commvault: base64 password, refusals in errList
+{ type: 'login', path: '/webconsole/api/Login', json: { username: u, password: p }, base64: ['password'],
+  token: { json: '/token' }, send: { header: 'Authtoken' }, error: { json: '/errList' },
+  logout: { method: 'POST', path: '/webconsole/api/Logout' } }
+// Dell PowerStore: GET login; the token header and the session cookie on every call
+{ type: 'login', method: 'GET', path: '/api/rest/login_session', basic: { user: u, password: p },
+  token: { header: 'DELL-EMC-TOKEN' }, send: { header: 'DELL-EMC-TOKEN' }, keepCookies: true,
+  logout: { method: 'POST', path: '/api/rest/logout' } }
+```
+
+The pack's `vendor-login` sample signs in to each of these (and HPE WSAPI), reads one path and signs out.
 
 ### The built-in allow-list
 
@@ -91,8 +126,14 @@ GET and HEAD need no list. POST and DELETE go only to:
 | vCenter | `POST` and `DELETE /api/session`, `/rest/com/vmware/cis/session` |
 | Proxmox VE | `POST /api2/json/access/ticket` |
 | HPE 3PAR, Primera, Alletra | `POST /api/v1/credentials`, `DELETE /api/v1/credentials/*` |
-| Pure FlashArray | `POST /api/*/login`, `POST /api/*/auth/session` |
+| Pure FlashArray | `POST /api/*/login`, `POST /api/*/logout`, `POST /api/*/auth/session` |
 | Nutanix Prism v3 | `POST /api/nutanix/v3/*/list` (list calls that only read) |
+| Veeam Backup & Replication | `POST /api/oauth2/token`, `POST /api/oauth2/logout` |
+| Commvault | `POST /webconsole/api/Login`, `POST /webconsole/api/Logout`, `POST /api/Login`, `POST /api/Logout` |
+| HPE Nimble | `POST /v1/tokens`, `DELETE /v1/tokens/*` |
+| Dell PowerStore | `POST /api/rest/logout`, `POST /api/rest/metrics/generate` (a query that only reads) |
+
+Paths match with their case. A Commvault on another API path (such as `/SearchSvc/CVWebService.svc/Login`) is added in **Allowed POST paths**.
 
 ## Certificates
 
