@@ -174,6 +174,18 @@ The default name is the endpoint function's qualified name; give `name` when rep
 - **Several rules on one request:** the headers describe the tightest.
 - **Plan tiers:** with `license-limit`, a positive licence value replaces the rule's limit, unlimited skips the rule, 0 or not listed keeps the rule's. The organization's licence is read, else the deployment's ([licensing](/docs/guides/licensing)).
 
+## Service-key limits
+
+Since 2026-12-31 (arriving with the next republish), a [service key's `perMinute`](/docs/guides/service-accounts#changing-a-key-its-networks-and-its-request-limit) is counted by this module in Java, Node and Python. Nothing to write: turn rate limits on, and the path-rule filter (Node `rateLimitRules`, Python `install_rate_limits`) draws one unit per request from a token bucket of `perMinute` a minute, keyed `service-key|key:<keyId>`.
+
+- **Together with path rules:** the key's limit is drawn in the same all-or-nothing draw as the path rules the request matches, so a spent key charges them nothing.
+- **Who:** only callers with a service key that has `perMinute`. People, anonymous callers and keys without a limit are not counted. Each key counts on its own.
+- **Answer:** the usual `RateLimit-*` headers and 429 `RATE_LIMITED` with `Retry-After`; the metric tag is `rule=service-key`.
+- **Behind a gateway:** the ione gateway counts the same limit at the edge. Keep this on anyway: both agree, and the app stays protected when something reaches it without the gateway. Use `store: redis` so replicas count one limit.
+- **Turning it off:** `egradx.ratelimit.service-keys: false` (Node `serviceKeys: false`, Python `service_keys=False`).
+
+Pinned by `contracts/test-vectors/ratelimit-service-keys.json`.
+
 ## Algorithms
 
 | Algorithm | Counts | Good for |
@@ -309,6 +321,7 @@ Both are the [error envelope](/docs/reference/errors). The module adds no permis
 | `max-keys` | `100000` | keys the local store remembers |
 | `trusted-proxies` | none | proxies (addresses or CIDR ranges) whose `X-Forwarded-For` is believed |
 | `filter-order` | `-90` | the servlet filter's order, after Spring Security |
+| `service-keys` | `true` | count each service key's own `perMinute` ([service-key limits](#service-key-limits)) |
 | `rules.<name>.*` | none | the rules above |
 | `quota.store`, `quota.zone` | `auto`, `UTC` | `auto` (the database when there is one), `jdbc` or `memory`; the zone periods start in |
 | `schema.migrate` | `true` | apply the quota table at start |
@@ -320,7 +333,7 @@ All keys are on [configuration](/docs/reference/configuration#rate-limits-and-qu
 - **Same answer in every language:** algorithms, the replica share and all-or-nothing are pinned by `contracts/test-vectors/ratelimit-algorithms.json`.
 - **Client clock:** times are the instance's clock, with Redis too; keep replicas on NTP.
 - **While Redis is down** a client spread over n replicas gets about the limit with `replicas: n`, or up to n times it with `replicas: 1`.
-- Service accounts are limited only by rules that count them (`api-key`, or `user` by their id); exempting them is a rule choice.
+- Service accounts are limited by their key's own `perMinute`, and otherwise only by rules that count them (`api-key`, or `user` by their id); exempting them is a rule choice.
 - **Not yet:** a PostgreSQL fallback for rate limits; an automatic quota purge.
 
 ## Differences between languages

@@ -54,7 +54,10 @@ Other attributes (title, phone numbers, addresses, the enterprise extension) are
 - **Create.** A new account is made without a password, holding the default role (`egradx.scim.default-role`,
   `Member`, made without permissions if the organisation lacks it). If an account with the email exists: when it is a
   member of the organisation it is linked (`adopted`); when it is not, the request is refused with 409 `uniqueness`
-  unless `egradx.scim.adopt-other-accounts=true`, which adds it to the organisation.
+  unless `egradx.scim.adopt-other-accounts=true` and the email's domain is one of the organisation's verified SSO
+  domains (egradx-auth's `egradx_sso_domain`, `verified_at` set; since 2026-12-31), which adds it to the organisation.
+  Outside those domains the request is refused with 409 `uniqueness` even with the setting on, so one tenant's provider
+  cannot take over another tenant's user.
 - **Profile changes** (user name, email, display name) reach the account only while the organisation is the account's
   only one, so one provider never renames a person other organisations also see. The SCIM view keeps the provider's
   values either way.

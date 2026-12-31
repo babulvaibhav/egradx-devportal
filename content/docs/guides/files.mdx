@@ -654,6 +654,8 @@ For retention by policy (delete after a time, per organization) and legal holds 
 
 Expose locking on your own records' endpoints, behind `egradx.file.lock`; there is no lock endpoint of the SDK's.
 
+**The S3 bucket is checked at start** (since 2026-12-31): the store reads the bucket's Object Lock configuration (Java at start-up, Node in `files.start()`, Python in `await files.ready()`, which egradx-sdk calls). With `egradx.files.object-lock.require-storage=true`, a bucket without Object Lock, or one that cannot be checked, stops the start with a plain message (the credentials need `s3:GetBucketObjectLockConfiguration`). Without it, a bucket without Object Lock behaves like local disk: locks are kept by the library with `storageEnforced: false`. Only S3's "no Object Lock configuration" answers mean `FILE_LOCK_UNSUPPORTED`; any other error on a lock call, a 400 included, is `FILE_STORAGE_UNAVAILABLE`. Pinned by `contracts/test-vectors/files-s3-object-lock.json`.
+
 ## System caller
 
 Your own jobs (a retention purge, a scripted import) act on files without a person. Give them the **system caller**: `EgradxFileService.Caller.system(organizationId, name)` in Java, `systemFileCaller(organizationId, name)` in Node, `system_caller(organization_id, name)` in Python. To delete, `deleteAsSystem(organizationId, fileId, name)` (Python `delete_as_system`).

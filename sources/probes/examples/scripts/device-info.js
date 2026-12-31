@@ -7,8 +7,10 @@
  * and sends three parts as it goes (system, memory, disks), with a log line for each step.
  *
  * Every item is read on its own: one that can't be read is null, with the reason in `errors`, and the rest still comes
- * back. Uses the probe's default host access (`full`): Java classes, and three read-only commands where Java has no
- * answer (the CPU's name on Windows and macOS, and the machine's uptime on Windows and macOS).
+ * back. NEEDS FULL HOST ACCESS: it uses Java classes, and three read-only commands where Java has no answer (the CPU's
+ * name on Windows and macOS, and the machine's uptime on Windows and macOS). The probe's default is
+ * `scripts.host-access=helpers`, which refuses them; the machine's owner sets
+ * egradx.probe.client.scripts.host-access=full in the probe's settings file to run it (probes/examples/README.md).
  *
  * Parameters (all optional, in the work's Parameters JSON):
  *   { "commandTimeoutSeconds": 10 }   how long each of those commands may take

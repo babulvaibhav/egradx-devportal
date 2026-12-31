@@ -63,6 +63,7 @@
     "modbus",
     "lorawan",
     "video-edge",
+    "video-detect",
     "fallback-alerting",
     "assistant",
     "assistant-knowledge",

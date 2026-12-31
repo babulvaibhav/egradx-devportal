@@ -117,7 +117,7 @@ The discovery endpoints (`/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`)
 | `groups` | read-only, from the groups' members |
 
 - **Create:** a new account has **no password**; the person signs in through the organization's provider or an emailed code. It holds the **default role** (`default-role`, `Member`, made without permissions if missing).
-- **An account with that email exists:** a member of the organization is linked; anyone else is refused (409 `uniqueness`) unless `adopt-other-accounts` is on, so one organization's provider cannot pull another organization's people in by asserting their email.
+- **An account with that email exists:** a member of the organization is linked; anyone else is refused (409 `uniqueness`), so one organization's provider cannot pull another organization's people in by asserting their email. With `adopt-other-accounts` on, such an account is adopted only when its email's domain is one of this organization's verified [SSO domains](/docs/guides/single-sign-on#domains) (since 2026-12-31).
 - **Profile changes** reach the account only while this organization is its only one; the SCIM view keeps the provider's values either way.
 - **Deprovisioning** (`active: false`, or `DELETE`): when this organization is the account's only one, the account is deactivated and every session ends on its next request; otherwise only the membership here is removed. `active: true` undoes it. After `DELETE` the user is gone from SCIM (404) and a later `POST` with the same email links the account again.
 - **People invited by hand** are outside SCIM until the provider creates them, then linked by email.

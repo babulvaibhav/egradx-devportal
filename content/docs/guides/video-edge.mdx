@@ -15,7 +15,7 @@ Security and operations apps need to know which cameras a site has, whether thei
 - **Camera events** (motion, analytics, tamper, inputs) through an ONVIF pull point, outbound only, or pushed by the camera to an optional port; a snapshot is taken when an event starts.
 - **Safe by default:** nothing is reached until an administrator sets **Allowed networks**, and every address the pack calls (a camera, the addresses it gives back, a stream) must lie in them.
 
-It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only, built and tested in the SDK's repository on 2026-12-23 against simulated cameras, signed with the development key until a release. It runs in the Java probe program under a Java, Node or Python hub alike. Detection (YOLOX, tracking, zones), live view and RTSP recording are not in it: they plug in through SPIs (below).
+It is an EGRADX pack: signed with the EGRADX key, any OS, loaded at once (hot), JDK only, built and tested in the SDK's repository on 2026-12-23 against simulated cameras, signed with the development key until a release. It runs in the Java probe program under a Java, Node or Python hub alike. Detection, live view and RTSP recording are not in it: they plug in through SPIs (below). Detection is the [video detection pack](/docs/guides/video-detect).
 
 ## Set it up
 
@@ -72,7 +72,7 @@ In `com.egradx.probe.helpers.videoedge.spi`, registered with `META-INF/services`
 - **`ClipRecorder`**: records `seconds` of an RTSP stream, for `clip({source: 'rtsp'})`; the stream's address is checked against the allowed networks first, and what it writes lands in the bounded evidence folder with its SHA-256.
 - **`StreamRelay`**: live view (WebRTC or HLS); the pack only reports its `health()` in `status()` and `doctor`.
 
-See [write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics).
+Detection is built: the [video detection pack](/docs/guides/video-detect) (`egradx.video-detect`) is an `EdgeAnalytics` with YOLOX-Tiny. Add it to the same probes and `analyse` runs it. See [write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics) to bring your own.
 
 ## The result: `egradx-video-edge/1`
 
@@ -82,7 +82,7 @@ Pinned by `contracts/probe/video-edge.schema.json`: `collectedAt`, `collector`, 
 
 - **Nothing outside the allowed networks** is called; nothing is changed on a camera.
 - **No video leaves the site** except the snapshots and clips your scripts ask for.
-- **Not in this pack yet:** detection models, live view and RTSP recording (SPIs only); per-camera passwords encrypted at rest; camera clock reports.
+- **Not in this pack:** detection, which is the [video detection pack](/docs/guides/video-detect); live view and RTSP recording (SPIs only); per-camera passwords encrypted at rest; camera clock reports.
 - **The capability name** `video-edge` is not yet in `contracts/probe/capabilities.json`.
 
 ## See also

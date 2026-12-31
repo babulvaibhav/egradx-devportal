@@ -130,7 +130,7 @@ The set-password step also needs `egradx.auth.links.base-url` (Node `links.baseU
 ## Audit, licensing and data
 
 - **Audit:** each created or changed organization, user and grant is audited as the single-record API audits it. On top, `auth.import.run` once per real run, with the source and the summary, and `auth.import.set_password_sent` per email sent. A dry run records nothing.
-- **Licensing:** with egradx-licensing, `POST /egradx/auth/import` counts against the `users` and `organizations` limits like the single-record create routes, and both routes sit under the `ADMIN` feature: no licence, no import. The check is that one more fits, not the whole batch, so a large import can go past a limit by its own size.
+- **Licensing:** with egradx-licensing, `POST /egradx/auth/import` counts against the `users` and `organizations` limits like the single-record create routes, and both routes sit under the `ADMIN` feature: no licence, no import. Since 2026-12-31 the import counts the users and organizations it would create (repeats, existing accounts and inactive users not counted) and checks the whole batch against each limit **before any row runs**, dry runs too, so a large file cannot go past a limit by its own size. In Node and Python pass the licence as the auth option `license`; Java finds it itself.
 - **Data:** `egradx_import_ref` (auth migration V14): `source`, `kind` (`organization` or `user`), `external_id`, `target_id`, unique on `(source, kind, external_id)`. Roles are matched by name and need no reference. See [database](/docs/reference/database#sign-in--identity).
 
 ## Errors

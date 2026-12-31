@@ -1,7 +1,9 @@
 {
-  "description": "Two-factor recovery codes (docs/auth/two-factor.md), alike in every SDK. A code is 16 characters of Crockford's base32 alphabet (80 random bits), shown as four groups of four joined by hyphens. What a person types is normalized before comparing: upper-cased, hyphens and whitespace removed, O read as 0 and I and L as 1; anything that is not then exactly 16 characters of the alphabet is no code (normalized and hash null). Stored is the lower-case hex SHA-256 of the normalized code's ASCII bytes. A set has 10 codes by default; generating a new set deletes the old one; each is used once. At a two-factor challenge a recovery code is sent as methodId \"recovery\" with the code, counts as a wrong code (attempts) when it does not match an unused code of the person, is offered among the challenge's methods (last, id and type \"recovery\") while the person has an unused one, and the session's second factor is \"recovery\". Its hint is the one given here.",
+  "description": "Two-factor recovery codes (docs/auth/two-factor.md), alike in every SDK. A new code is 24 characters of Crockford's base32 alphabet (120 random bits), shown as six groups of four joined by hyphens. Codes of an older set are 16 characters (80 bits, four groups of four) and keep working until the person makes a new set, so both lengths are read. What a person types is normalized before comparing: upper-cased, hyphens and whitespace removed, O read as 0 and I and L as 1; anything that is not then exactly 24 or 16 characters of the alphabet is no code (normalized and hash null). Stored is the lower-case hex SHA-256 of the normalized code's ASCII bytes (NIST SP 800-63B allows a plain hash for look-up secrets of at least 112 bits). A set has 10 codes by default; generating a new set deletes the old one; each is used once. At a two-factor challenge a recovery code is sent as methodId \"recovery\" with the code, counts as a wrong code (attempts) when it does not match an unused code of the person, is offered among the challenge's methods (last, id and type \"recovery\") while the person has an unused one, and the session's second factor is \"recovery\". Its hint is the one given here.",
   "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
-  "shownFormat": "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$",
+  "length": 24,
+  "olderLength": 16,
+  "shownFormat": "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$",
   "methodId": "recovery",
   "hint": {
     "type": "recovery",
@@ -9,6 +11,31 @@
     "hint": "Recovery code"
   },
   "normalize": [
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW-H3NC-8VZB",
+      "normalized": "7KQ2M9XD4TPAE0RWH3NC8VZB",
+      "hash": "fc61168e9a7b77cec6a09e654a82b09662f1926f5de36c2e481004561072d876"
+    },
+    {
+      "typed": "7kq2m9xd4tpae0rwh3nc8vzb",
+      "normalized": "7KQ2M9XD4TPAE0RWH3NC8VZB",
+      "hash": "fc61168e9a7b77cec6a09e654a82b09662f1926f5de36c2e481004561072d876"
+    },
+    {
+      "typed": " 7KQ2 M9XD 4TPA E0RW H3NC 8VZB ",
+      "normalized": "7KQ2M9XD4TPAE0RWH3NC8VZB",
+      "hash": "fc61168e9a7b77cec6a09e654a82b09662f1926f5de36c2e481004561072d876"
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-EORW-H3NC-8VZB",
+      "normalized": "7KQ2M9XD4TPAE0RWH3NC8VZB",
+      "hash": "fc61168e9a7b77cec6a09e654a82b09662f1926f5de36c2e481004561072d876"
+    },
+    {
+      "typed": "1111-iiii-LLLL-llll-1111-IiLl",
+      "normalized": "111111111111111111111111",
+      "hash": "c3e2cd1fb8e4da77d1d236f372ea83ca7af23b2607c6e03d9644575914def0a4"
+    },
     {
       "typed": "7KQ2-M9XD-4TPA-E0RW",
       "normalized": "7KQ2M9XD4TPAE0RW",
@@ -33,6 +60,26 @@
       "typed": "1111-iiii-LLLL-llll",
       "normalized": "1111111111111111",
       "hash": "807ae5f38db47bff8b09b37ad803cb10ef5147567a89a33a66bb3282df4ad966"
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW-H3NC-8VZ",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW-H3NC-8VZBX",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW-H3NC-8VZU",
+      "normalized": null,
+      "hash": null
+    },
+    {
+      "typed": "7KQ2-M9XD-4TPA-E0RW-H3NC",
+      "normalized": null,
+      "hash": null
     },
     {
       "typed": "7KQ2-M9XD-4TPA-E0R",

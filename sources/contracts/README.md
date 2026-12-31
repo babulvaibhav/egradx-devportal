@@ -79,6 +79,7 @@ contracts/
 ├── approvals/            approval requests: model, rules, API, events and sweep (approvals/README.md)
 ├── i18n/                 bundles, locale resolution, lookup chain and the bundles API (i18n/README.md)
 ├── webhooks/             outbound webhooks: signatures, delivery and retries, SSRF guard, inbound verification (webhooks/README.md)
+├── net/                  the outbound network guard (SSRF): address rules, cloud metadata, allow-lists, pinning, redirects (net/README.md)
 ├── connectors/           connectors: SPI, connections and secrets, syncs, calls, mapping, the http connector (connectors/README.md)
 ├── realtime/             topics, authorisation, SSE frames, Last-Event-ID resume, fan-out (realtime/README.md)
 ├── render/               templates, branding, PDF, DOCX, CSV/XLSX, stamping, signed manifests (render/README.md)
@@ -96,6 +97,7 @@ contracts/
 │   ├── refresh-token.json     how a refresh token is stored: its SHA-256
 │   ├── probe-envelope.json    probe envelopes to seal byte for byte, open, and refuse once altered
 │   ├── files-cipher.json      file encryption at rest (segmented AES-256-GCM): stored bytes byte for byte, refusals
+│   ├── files-s3-object-lock.json  which S3 errors mean "no Object Lock", and the start-up bucket check
 │   ├── assistant-*.json       the assistant's guards, tool schema, filter, confirmation, call marker, resolution,
 │   │                          budgets, SSE, chunker and retrieval gate (assistant/README.md, section 13); call-marker mcpCases are Java-only until MCP is ported
 │   ├── licensing.json         licences, states, routes, commands, check-ins and answers, each with its outcome
@@ -136,6 +138,7 @@ contracts/
 | `test-vectors/notification-delivery-timing.json`, `notification-oncall-rotation.json`, `notification-sms-dlt.json` | `egradx-notification`'s quiet hours, digests, rotations and DLT checks | the notification vector tests |
 | `test-vectors/assistant-chunker.json`, `assistant-retrieval-gate.json` | `egradx-assistant` and `egradx-assistant-knowledge`'s `EgradxKnowledgeContractTest` | phase 2 reference code in each SDK's tests |
 | `test-vectors/files-cipher.json` | `EgradxFileCipher` in `egradx-file-storage`; `EgradxFileCipherContractTest` writes the stored bytes with `-Degradx.contracts.write=true` and checks them | Node file-storage `cipher.test.ts`, Python egradx-file-storage `test_cipher_contract.py` |
+| `test-vectors/files-s3-object-lock.json` | `EgradxS3BlobStore.meansNoObjectLock` and `bucketCheck` in `egradx-file-storage`; `EgradxS3ObjectLockCheckTest` | Node file-storage `s3-lock-check.test.ts`, Python egradx-file-storage `test_s3_lock_check.py` |
 | `test-vectors/probe-listeners.json` | `EgradxProbeListenerRules` in `egradx-probe-protocol` (port, source and limit checks for probe listener ports) | `EgradxProbeListenerRulesContractTest` |
 | `schemas/` | written from the code: see the `description` in each file for the Java classes it mirrors | review |
 

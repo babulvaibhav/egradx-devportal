@@ -5,7 +5,7 @@ description: "Add detection or RTSP recording to the video edge pack — impleme
 
 <Parity id="probe.video-edge" />
 
-The [video edge pack](/docs/guides/video-edge#detection-live-view-and-recording-the-spis) takes snapshots and snapshot-burst clips, and carries no model and no media stack: they are tens to hundreds of megabytes of native code. Detection and recording plug in through two interfaces in `com.egradx.probe.helpers.videoedge.spi`, implemented by a pack (a restart pack, for native code) or a specialised probe that brings the runtime.
+The [video edge pack](/docs/guides/video-edge#detection-live-view-and-recording-the-spis) takes snapshots and snapshot-burst clips, and carries no model and no media stack: they are tens to hundreds of megabytes of native code. Detection and recording plug in through two interfaces in `com.egradx.probe.helpers.videoedge.spi`, implemented by a pack (a restart pack, for native code) or a specialised probe that brings the runtime. For people, vehicles and animals you need not write one: the [video detection pack](/docs/guides/video-detect) is an `EdgeAnalytics` with YOLOX-Tiny on ONNX Runtime, and its source (`probes/packs/egradx-pack-video-detect`) is a worked example of this recipe.
 
 ## 1. Implement `EdgeAnalytics`
 

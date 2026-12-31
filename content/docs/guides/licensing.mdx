@@ -535,6 +535,15 @@ reaches the service in three ways, and each instance keeps the newest (`seq`) in
   finds none (that call waits at most 3 seconds).
 - **From code:** `license.organisations().install(jws, EgradxOrgLicenses.SOURCE_CODE)` (Node `license.organisations.install(jws)`, Python `await license.organisations.install(jws)`).
 
+**When the issuer rotates its key** (since 2026-12-31, in all three languages). An issuer that rotates its signing key
+serves the new public key beside the old one. Trust the new key while the service runs, with no restart:
+`license.organisations().trustKey(new EgradxLicenseKeys.Key(kid, "organisation", publicKey, false))` (Node
+`await license.organisations.trustKey({ kid, purpose: 'organisation', publicKey })`, Python
+`await license.organisations.trust_key(key)`). It answers `true` for a key it did not trust before, and checks the
+licences it holds again at once, so a licence refused with `unknown_key` is taken. A key of another purpose, or one
+already trusted, answers `false`. Keys are only added this way; removing one is a settings change. Infranova One's
+ione-app-starter calls it for you when its key list changes.
+
 **Self-hosted installs** need no subscription service: the deployment licence may carry an `organisations` list, an entry
 per organization or `*` for all. It applies whenever an organization has no licence of its own.
 

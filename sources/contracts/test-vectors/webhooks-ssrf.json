@@ -1,5 +1,5 @@
 {
-  "description": "egradx-webhooks SSRF guard (contracts/webhooks/README.md, section 5), with allow-private-targets false. 'addresses': each address's class, null when public and allowed. 'urls': the form check before any lookup (allowHttp as given); 'refused' is the reason word, null when the form is fine. 'allowedNetworks': with allowed-networks [10.20.0.0/16, fd00:1::/32], the listed addresses are allowed (null) or keep their class.",
+  "description": "egradx-webhooks SSRF guard (contracts/webhooks/README.md, section 5), with allow-private-targets false. 'addresses': each address's refusal: its class, METADATA for a cloud metadata address (contracts/net/README.md), null when public and allowed. 'urls': the form check before any lookup (allowHttp as given); 'refused' is the reason word, null when the form is fine. 'allowedNetworks': with allowed-networks [10.20.0.0/16, fd00:1::/32], the listed addresses are allowed (null) or keep their class; cloud metadata stays refused (METADATA).",
   "addresses": [
     { "address": "8.8.8.8", "class": null },
     { "address": "1.1.1.1", "class": null },
@@ -14,7 +14,7 @@
     { "address": "192.168.1.1", "class": "PRIVATE" },
     { "address": "fc00::1", "class": "PRIVATE" },
     { "address": "fd12:3456::1", "class": "PRIVATE" },
-    { "address": "169.254.169.254", "class": "LINK_LOCAL" },
+    { "address": "169.254.169.254", "class": "METADATA" },
     { "address": "fe80::1", "class": "LINK_LOCAL" },
     { "address": "0.0.0.0", "class": "UNSPECIFIED" },
     { "address": "::", "class": "UNSPECIFIED" },
@@ -33,10 +33,10 @@
     { "address": "192.0.0.8", "class": "RESERVED" },
     { "address": "2001:db8::1", "class": "RESERVED" },
     { "address": "::ffff:127.0.0.1", "class": "LOOPBACK" },
-    { "address": "::ffff:169.254.169.254", "class": "LINK_LOCAL" },
+    { "address": "::ffff:169.254.169.254", "class": "METADATA" },
     { "address": "::ffff:8.8.8.8", "class": null },
     { "address": "64:ff9b::a00:1", "class": "PRIVATE" },
-    { "address": "2002:a9fe:a9fe::1", "class": "LINK_LOCAL" },
+    { "address": "2002:a9fe:a9fe::1", "class": "METADATA" },
     { "address": "2002:808:808::1", "class": null }
   ],
   "urls": [
@@ -58,7 +58,7 @@
       { "address": "10.21.0.1", "class": "PRIVATE" },
       { "address": "fd00:1:ffff::1", "class": null },
       { "address": "fd00:2::1", "class": "PRIVATE" },
-      { "address": "169.254.169.254", "class": "LINK_LOCAL" }
+      { "address": "169.254.169.254", "class": "METADATA" }
     ]
   }
 }

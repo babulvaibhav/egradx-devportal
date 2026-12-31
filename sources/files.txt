@@ -163,6 +163,7 @@ contracts/licensing/organisation-license.schema.json
 contracts/licensing/organisation-messages.json
 contracts/licensing/stats.schema.json
 contracts/mqtt/README.md
+contracts/net/README.md
 contracts/notification-templates/egradx-notification-auth/egradx.auth.contact-verification/email.body.html
 contracts/notification-templates/egradx-notification-auth/egradx.auth.contact-verification/email.subject.txt
 contracts/notification-templates/egradx-notification-auth/egradx.auth.contact-verification/log.body.txt
@@ -265,6 +266,7 @@ contracts/probe/ot-capture.schema.json
 contracts/probe/pack-manifest.schema.json
 contracts/probe/script-settings.schema.json
 contracts/probe/secret-ref.schema.json
+contracts/probe/video-detect.schema.json
 contracts/probe/video-edge.schema.json
 contracts/ratelimit/README.md
 contracts/realtime/README.md
@@ -316,6 +318,7 @@ contracts/test-vectors/events-ordering.json
 contracts/test-vectors/events.json
 contracts/test-vectors/file-storage-request-order.json
 contracts/test-vectors/files-cipher.json
+contracts/test-vectors/files-s3-object-lock.json
 contracts/test-vectors/i18n-locales.json
 contracts/test-vectors/i18n-messages.json
 contracts/test-vectors/import-tabular.json
@@ -327,6 +330,7 @@ contracts/test-vectors/mqtt-bridge.json
 contracts/test-vectors/mqtt-command-format.json
 contracts/test-vectors/mqtt-hooks.json
 contracts/test-vectors/mqtt-topics.json
+contracts/test-vectors/net-ssrf.json
 contracts/test-vectors/notification-delivery-timing.json
 contracts/test-vectors/notification-email-options.json
 contracts/test-vectors/notification-oncall-rotation.json
@@ -344,6 +348,7 @@ contracts/test-vectors/probe-script-files.json
 contracts/test-vectors/probe-secret-refs.json
 contracts/test-vectors/probe-service-request-order.json
 contracts/test-vectors/ratelimit-algorithms.json
+contracts/test-vectors/ratelimit-service-keys.json
 contracts/test-vectors/ratelimit-weighted.json
 contracts/test-vectors/realtime-frames.json
 contracts/test-vectors/realtime-resume.json

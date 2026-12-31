@@ -1,0 +1,82 @@
+---
+title: Video detection
+description: The video detection pack (egradx.video-detect) finds people, vehicles and animals in camera pictures on the probe with YOLOX-Tiny on ONNX Runtime, so pictures never leave the site to be analysed. It has a thread limit, a bounded queue, per-call classes and zones, and annotated evidence, and it plugs into the video edge pack's EdgeAnalytics.
+---
+
+<Parity id="probe.video-detect" />
+
+## What it is
+
+Security and operations apps want to know when a person, a vehicle or an animal is in front of a camera. They should not stream video to a server to find out. The **video detection pack** (`egradx.video-detect`, module `egradx-pack-video-detect` under `probes/packs`) finds them on the [probe](/docs/guides/probes) itself, in the pictures the [video edge pack](/docs/guides/video-edge) takes:
+
+- **The model:** YOLOX-Tiny (Megvii, Apache-2.0), trained on COCO's 80 classes, with an input of 416 x 416. It is inside the pack, so detection works offline. It is checked against its pinned SHA-256 each time it loads.
+- **The runtime:** ONNX Runtime for Java 1.20.0 (Microsoft, MIT), on the processor. No GPU and no Python are needed.
+- **Bounded:** one worker uses at most **Threads** cores. A queue holds at most **Pictures waiting** pictures, and when it is full a new picture is refused at once with a reason.
+- **Least privilege:** the pack reads files only from the probe's data folder.
+
+It is an EGRADX pack: signed with the EGRADX key, and a **restart pack**, because ONNX Runtime brings native libraries. It runs on Windows x64, Linux x64 and ARM64, and macOS (Intel and Apple silicon). It needs the video edge pack (`requires egradx.video-edge`). It was built and tested in the SDK's repository on 2026-12-31 and is signed with the development key until a release. It runs in the Java probe program under a Java, Node or Python hub alike.
+
+## Set it up
+
+1. Add the **Video edge** pack to the probes near the cameras and set it up (Allowed networks, a camera account).
+2. Add **Video detection** to the same probes. They restart by themselves to install it, after their running work finishes.
+3. Check it: `egradx-probe doctor` shows a **Video detection** line with the model, its SHA-256 and the threads. A FAIL there means the runtime or the model could not load, and the line says why.
+4. Leave the settings as they are unless the probe is busy with other work.
+
+| Setting | Default | What it does |
+|---|---|---|
+| What to find (`classes`) | `person,vehicle,animal` | Kinds (`person`, `vehicle`, `animal`, `item`) or COCO labels (`car`, `dog`, …) |
+| Minimum score (`minConfidence`) | 0.35 | The lowest score kept |
+| Overlap (`nmsThreshold`) | 0.45 | Boxes of one label overlapping more than this are merged (non-maximum suppression) |
+| Threads (`threads`) | 2 | Processor cores detection may use |
+| Pictures waiting (`queueSize`) | 8 | Pictures that may wait for the detector |
+| Wait (`waitSeconds`) | 30 | How long a script waits for its picture before it gives up |
+| Model file, Model SHA-256 | — | Another YOLOX model trained on COCO (YOLOX-S, for example), only with its SHA-256 |
+
+**Sizing:** with 2 threads, a picture takes about 30 to 80 ms on a current processor. One probe keeps up with about 10 cameras sampled once a second. Watch `refused` and `timedOut` in `videoDetect.status()` and on the doctor line. When they grow, sample less often, move cameras to another probe, or raise Threads.
+
+## What scripts call
+
+Scripts declare `"needs": ["video-edge", "video-detect"]` and get `videoDetect`:
+
+| Call | What it does |
+|---|---|
+| `videoDetect.detect({file, classes, minConfidence, zones, onlyInZones, annotate, cameraId})` | Finds what is in one picture. Each detection has a `label` (COCO), a `kind` (`person`, `vehicle`, `animal`, `item` or `other`), a `score` (0 to 1) and a `box` (`x`, `y`, `width`, `height`, as fractions of the picture), highest score first |
+| `videoDetect.status()` | The model, the detector's state (`loading`, `ready`, or `failed` with the reason), the platform, and counters: pictures, detections, `refused`, `timedOut`, `failed`, the average inference time and the queue |
+| `videoEdge.analyse(evidenceId)` | The video edge pack's call. With this pack installed, it runs YOLOX on a kept snapshot. The camera's `classes` and `minConfidence` in the video edge camera list apply |
+
+The picture is a `file` in the probe's data folder (the `file` of a `videoEdge.snapshot(...)` evidence record), a `jpeg` in base64, or `bytes`. Pictures larger than 40 million pixels or 32 MB are refused.
+
+`zones` are `[{id, polygon: [[x, y], ...]}]`, in fractions of the picture. Each detection lists the zones its anchor is in. The anchor is a person's feet (the bottom centre of the box), or the centre of anything else. `onlyInZones: true` keeps only detections in a zone. `annotate: true` adds `annotatedJpeg`, the picture with the boxes drawn, for evidence.
+
+```js
+// needs: ["video-edge", "video-detect"]
+const taken = videoEdge.snapshot({ cameraId: 'gate-1', snapshotUri, user, password });
+const file = taken.get('evidence').get(0).get('file');
+const found = videoDetect.detect({ file, classes: 'person,vehicle', annotate: true, cameraId: 'gate-1' });
+variableMap.uploadFile = file;
+found
+```
+
+The pack's sample `detect-in-snapshot` does the same, with the camera in the work's parameters.
+
+## The result: `egradx-video-detect/1`
+
+The result is pinned by `contracts/probe/video-detect.schema.json`. It has `schema`, `collectedAt`, `collector`, `notes`, `cameraId`, `model`, `picture` (width and height), `millis` (decode, inference, total), `detections`, `classes`, `minConfidence` and, when asked, `annotatedJpeg`. `status()` returns `state`, `model`, `platform`, `counters` and `defaults`.
+
+## Tracking and events stay in the app's script
+
+The pack finds things in one picture. Tracking across pictures, line crossing, dwell and when to raise an event depend on the app's rules, so the script that samples the cameras keeps them. Observalent's detection script, for example, samples each camera through the video edge pack, calls `videoDetect.detect`, tracks with IoU and sends events with an annotated snapshot through the normal result path. Its server sends that work only to a probe that has this pack.
+
+## Guarantees and limits
+
+- **No picture leaves the site** to be analysed. Only the results and the evidence your scripts upload leave it.
+- **Bounded:** detection never takes more than **Threads** cores, whatever the number of cameras and runs.
+- **No video decoding:** pictures come from the cameras' snapshot addresses (ONVIF) through the video edge pack, so the pack brings no FFmpeg.
+- **ONNX Runtime is pinned at 1.20.0.** Later versions need a newer Microsoft C++ runtime than the one in the probe's bundled Java on Windows. It moves forward when the probe's Java is updated.
+- **Size:** the pack is large (the ONNX Runtime natives for five platforms and the 20 MB model), so add it only to probes that watch cameras.
+
+## See also
+
+- [Video at the edge](/docs/guides/video-edge) · [Capability packs](/docs/guides/capability-packs) · [Probe results](/docs/guides/probe-results)
+- [Write an EdgeAnalytics or a ClipRecorder](/docs/recipes/write-an-edge-analytics)

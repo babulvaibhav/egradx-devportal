@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://egradx.dev/contracts/probe/video-detect.schema.json",
+  "title": "Video detection document (egradx-video-detect/1)",
+  "description": "What the video detection pack's videoDetect calls give (probes/packs/egradx-pack-video-detect/src/pack/README.md): detect() gives model, picture, millis, detections, classes and minConfidence (and annotatedJpeg when asked, cameraId when given); status() gives state, model, platform, defaults and counters. Boxes are fractions of the picture, x and y its top left. Counters count since the engine was built.",
+  "type": "object",
+  "required": ["schema", "collectedAt", "collector", "notes"],
+  "properties": {
+    "schema": { "const": "egradx-video-detect/1" },
+    "collectedAt": { "type": "string", "format": "date-time" },
+    "collector": {
+      "type": "object",
+      "required": ["pack", "version", "probeHost"],
+      "properties": { "pack": { "type": "string" }, "version": { "type": "string" }, "probeHost": { "type": "string" } }
+    },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "Plain words: why something is off or failed, and what to do." },
+    "cameraId": { "type": "string", "description": "Echoed from detect()'s options." },
+    "model": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Such as yolox-tiny." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "inputSize": { "type": "integer", "description": "The square input's side, such as 416." },
+        "classes": { "type": "integer", "description": "How many classes the model scores (80 for COCO)." }
+      }
+    },
+    "picture": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": { "width": { "type": "integer" }, "height": { "type": "integer" } },
+      "description": "The picture's full size in pixels."
+    },
+    "millis": {
+      "type": "object",
+      "properties": { "decode": { "type": "integer" }, "inference": { "type": "integer" }, "total": { "type": "integer" } }
+    },
+    "detections": {
+      "type": "array",
+      "description": "Highest score first.",
+      "items": { "$ref": "#/$defs/detection" }
+    },
+    "classes": { "type": "array", "items": { "type": "string" }, "description": "The kinds and COCO labels asked for." },
+    "minConfidence": { "type": "number" },
+    "annotatedJpeg": { "type": "string", "contentEncoding": "base64", "contentMediaType": "image/jpeg", "description": "The picture with the boxes drawn, when detect() was asked to annotate." },
+    "state": { "enum": ["loading", "ready", "failed", "stopped"] },
+    "error": { "type": "string", "description": "Why the detector didn't load." },
+    "platform": { "type": "string", "description": "ONNX Runtime's name for the machine, such as win-x64 or linux-aarch64." },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "classes": { "type": "array", "items": { "type": "string" } },
+        "minConfidence": { "type": "number" },
+        "nmsThreshold": { "type": "number" },
+        "waitSeconds": { "type": "integer" }
+      }
+    },
+    "counters": {
+      "type": "object",
+      "properties": {
+        "pictures": { "type": "integer" },
+        "detections": { "type": "integer" },
+        "refused": { "type": "integer", "description": "Pictures refused because the queue was full." },
+        "failed": { "type": "integer" },
+        "timedOut": { "type": "integer", "description": "Pictures given up after waiting longer than Longest wait." },
+        "averageInferenceMillis": { "type": ["integer", "null"] },
+        "waiting": { "type": "integer" },
+        "queueSize": { "type": "integer" },
+        "threads": { "type": "integer" }
+      }
+    }
+  },
+  "$defs": {
+    "detection": {
+      "type": "object",
+      "required": ["label", "kind", "score", "box"],
+      "properties": {
+        "label": { "type": "string", "description": "The COCO label, such as person, car, dog." },
+        "kind": { "enum": ["person", "vehicle", "animal", "item", "other"] },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "box": {
+          "type": "object",
+          "required": ["x", "y", "width", "height"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 },
+            "width": { "type": "number", "minimum": 0, "maximum": 1 },
+            "height": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "zones": { "type": "array", "items": { "type": "string" }, "description": "Present when zones were given: the ids of the zones the anchor is in (a person's feet, anything else's centre)." }
+      }
+    }
+  }
+}

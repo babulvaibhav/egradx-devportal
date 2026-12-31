@@ -55,6 +55,7 @@ Each is a module under `probes/packs` in the SDK's repository, built and signed 
 | `egradx.modbus` | Modbus | `egradx-pack-modbus` | `modbus`, `modbus.write` | Reads and writes the Modbus devices on the networks you allow; keeps the points it holds and the values to put back in its data folder | at once | — |
 | `egradx.lorawan` | LoRaWAN | `egradx-pack-lorawan` | `lorawan` | Connects to your LoRaWAN network server's MQTT broker, or opens the HTTP port you set for it; keeps device profiles' codecs in its data folder | at once | — |
 | `egradx.video-edge` | Video edge | `egradx-pack-video-edge` | `video-edge` | Calls the ONVIF cameras on the networks you allow; opens the event port you set; keeps snapshots and clips in its data folder until they are sent | at once | — |
+| `egradx.video-detect` | Video detection | `egradx-pack-video-detect` | `video-detect` | Runs the YOLOX-Tiny model on ONNX Runtime on this machine's processor, with at most the threads you set, to find people, vehicles and animals in the video edge pack's pictures; reads files only from its data folder; needs the video edge pack | with a restart (native libraries) | 107 MB |
 | `egradx.fallback-alerting` | Fallback alerting | `egradx-pack-fallback-alerting` | `fallback-alerting` | Sends email, SMS and a siren signal through the channels you set while the probe can't reach the app; keeps what it sent in its data folder | at once | — |
 | `egradx.http-api` | HTTPS APIs | `egradx-pack-http-api` | `http-api` | Calls the management APIs of the hosts you allow over HTTPS: GET and HEAD, and POST only to sign in and to read-only query paths | at once | 0.1 MB |
 | `egradx.jdbc` | Databases | `egradx-pack-jdbc` | `jdbc` | Connects to the PostgreSQL, MySQL, MariaDB and SQL Server servers you allow, in read-only sessions, and runs its own catalogue queries (your SELECTs only when you allow them) | at once | 3.9 MB |
@@ -87,6 +88,7 @@ What a script needs and a pack provides are names from `contracts/probe/capabili
 | `modbus` | read Modbus devices | `egradx.modbus` |
 | `modbus.write` | write to Modbus devices | `egradx.modbus` |
 | `lorawan`, `video-edge`, `fallback-alerting` | as their packs | their packs |
+| `video-detect` | find people, vehicles and animals in camera pictures | `egradx.video-detect` |
 | `http-api` | call device and platform APIs over HTTPS (read-only) | `egradx.http-api`; not yet in `capabilities.json` (2026-12-29), so screens show the name as it is |
 | `jdbc` | read databases (read-only) | `egradx.jdbc`; not yet in `capabilities.json` (2026-12-30) |
 | `secret-sources` | fetch secrets from CyberArk, Vault or LAPS on the probe | `egradx.secret-sources`; not yet in `capabilities.json` (2026-12-30) |

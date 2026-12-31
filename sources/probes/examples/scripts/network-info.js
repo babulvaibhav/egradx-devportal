@@ -14,6 +14,11 @@
  *
  * Every item is checked on its own: one that fails is reported with its error, and the rest still comes back.
  *
+ * NEEDS FULL HOST ACCESS: it uses java.net, java.nio.file and ProcessBuilder. The probe's default is
+ * `scripts.host-access=helpers`, which refuses them; the machine's owner sets
+ * egradx.probe.client.scripts.host-access=full in the probe's settings file to run it (probes/examples/README.md). Under
+ * helpers, com.egradx.probe.helpers.net.NetCheck (tcp, dns) and ImUtil (ping) do its DNS, ping and TCP checks.
+ *
  * Parameters (all optional, in the work's Parameters JSON; a list may also be one comma-separated string):
  *   {
  *     "dnsHosts":   ["localhost", "example.com"],          default: this machine's name and localhost

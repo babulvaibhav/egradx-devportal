@@ -44,7 +44,8 @@
       "dependsOn": [],
       "optionalDependsOn": [],
       "version": "1.0.0",
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/webhooks"
     },
     {
       "language": "java",
@@ -225,6 +226,7 @@
       "description": "Embeddable login/user-management library: register, login, and validate users directly from an app via egradx-sdk, without running a separate auth microservice.",
       "dependsOn": [
         "egradx-core",
+        "egradx-net",
         "egradx-auth-api",
         "egradx-web-security",
         "egradx-tls-provider",
@@ -295,10 +297,11 @@
       "packaging": "jar",
       "description": "Makes several instances of an application on egradx-sdk act as one, through Redis: sign-in attempt limits counted together, role changes evicted from every instance's cache, in-app notifications pushed live on every instance, the probe hub's nudges and live events carried between its instances, and the application's own in-process caches evicted on every instance. Fails open: without Redis, each instance carries on alone.",
       "dependsOn": [
-        "egradx-auth",
-        "egradx-notification"
+        "egradx-web-security"
       ],
       "optionalDependsOn": [
+        "egradx-auth",
+        "egradx-notification",
         "egradx-probe-service",
         "egradx-licensing"
       ],
@@ -527,6 +530,19 @@
     },
     {
       "language": "java",
+      "name": "egradx-net",
+      "dir": "sdks/java/egradx-net",
+      "coordinate": "com.egradx:egradx-net",
+      "packaging": "jar",
+      "description": "EGRADX outbound network guard: one SSRF rule set for every call to a target an organisation chose (webhooks, connectors, SSO discovery, JWKS and token calls). Resolves DNS and refuses private, loopback, link-local, carrier-grade NAT, unique-local, multicast, reserved and cloud metadata addresses (also inside IPv4-mapped forms), connects only to the checked addresses (DNS pinning), checks every redirect hop, and allows listed networks and hosts (contracts/net).",
+      "dependsOn": [],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "included",
+      "docs": "/docs/guides/webhooks"
+    },
+    {
+      "language": "java",
       "name": "egradx-approvals",
       "dir": "sdks/java/egradx-approvals",
       "coordinate": "com.egradx:egradx-approvals",
@@ -571,7 +587,8 @@
       "dependsOn": [
         "egradx-core",
         "egradx-platform-events",
-        "egradx-secrets"
+        "egradx-secrets",
+        "egradx-net"
       ],
       "optionalDependsOn": [
         "egradx-tenancy",
@@ -978,7 +995,7 @@
       "coordinate": "@babulvaibhav/egradx-core",
       "version": "1.0.0",
       "private": false,
-      "description": "EGRADX server SDK for Node: exceptions with the contract's error codes, the error envelope, shared enums, request ids and the per-request context.",
+      "description": "EGRADX server SDK for Node: exceptions with the contract's error codes, the error envelope, shared enums, request ids, the per-request context, and the outbound network guard (SSRF rules and a pinned HTTP client, ./net).",
       "nodeEngine": ">=20",
       "dependsOn": [],
       "optionalDependsOn": [],
@@ -1760,15 +1777,18 @@
       "dir": "sdks/python/packages/egradx-core",
       "coordinate": "egradx-core",
       "version": "1.0.0",
-      "description": "EGRADX server SDK for Python: the contract's errors and envelope, the request context, enums, audit events, secret envelopes and transactions.",
+      "description": "EGRADX server SDK for Python: the contract's errors and envelope, the request context, enums, audit events, secret envelopes, transactions, and the outbound network guard (egradx.core.net).",
       "requiresPython": ">=3.12",
-      "extras": [],
+      "extras": [
+        "net"
+      ],
       "modules": [
         "egradx.core"
       ],
       "dependsOn": [],
       "optionalDependsOn": [],
-      "role": "included"
+      "role": "included",
+      "docs": "/docs/guides/webhooks"
     },
     {
       "language": "python",
@@ -2515,7 +2535,7 @@
       "dir": "probes/packs",
       "coordinate": "com.egradx:egradx-probe-packs",
       "packaging": "pom",
-      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, firewall rules, BACnet, Modbus, LoRaWAN, video at the edge, fallback alerting, HTTPS APIs and databases, each a jar and a signed .egpack.",
+      "description": "The EGRADX capability packs: SSH, Windows remote, SNMP, browsers, extension servers, desktop automation, Python, network discovery, NetFlow and syslog, firewall rules, BACnet, Modbus, LoRaWAN, video at the edge, fallback alerting, HTTPS APIs, databases and video detection, each a jar and a signed .egpack.",
       "dependsOn": [
         "egradx-probe-core"
       ],
@@ -2718,6 +2738,21 @@
       "version": "1.0.0",
       "role": "probe",
       "docs": "/docs/guides/video-edge"
+    },
+    {
+      "language": "probe",
+      "name": "egradx-pack-video-detect",
+      "dir": "probes/packs/egradx-pack-video-detect",
+      "coordinate": "com.egradx:egradx-pack-video-detect",
+      "packaging": "jar",
+      "description": "The video detection pack, egradx.video-detect (provides video-detect): object detection in camera pictures on the probe, with ONNX Runtime (MIT) and the YOLOX-Tiny model (Apache-2.0, COCO's 80 classes) inside the pack, pinned by SHA-256. Scripts get videoDetect.detect({file or jpeg, classes, minConfidence, zones}) for the snapshots the video edge pack takes, and the pack is the video edge pack's EdgeAnalytics, so videoEdge.analyse works too. A bounded queue and a thread limit keep it from taking the machine. A restart pack (native libraries). A Maven dependency builds it into a specialised probe; target/egradx.video-detect-1.0.0.egpack is the signed pack.",
+      "dependsOn": [
+        "egradx-pack-video-edge"
+      ],
+      "optionalDependsOn": [],
+      "version": "1.0.0",
+      "role": "probe",
+      "docs": "/docs/guides/video-detect"
     },
     {
       "language": "probe",

@@ -348,6 +348,7 @@ Reads a JSON list from a REST endpoint, page by page, and emits each item: `base
 | `history-days` | `30` | runs kept |
 | `allow-private-targets`, `allow-http` | `false`, `false` | development and on-premises systems |
 | `allowed-networks` | none | CIDRs allowed although not public |
+| `allowed-hosts` | none | host names allowed whatever their addresses (`erp.corp.example`, `*.corp.example`); cloud metadata stays refused ([the shared guard](/docs/guides/webhooks#the-address-guard)) |
 | `instance-name` | the host name | this replica's name in claims |
 | `http.enabled` | `true` | offer the `http` connector |
 | `schema.migrate` | `true` | apply the tables at start |

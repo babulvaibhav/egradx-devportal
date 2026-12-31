@@ -92,6 +92,39 @@ HashiCorp Vault's Transit engine. Settings: `uri`, `token`, `namespace` (optiona
 - A 400 to decrypt is `SECRET_PROVIDER_MISMATCH` (altered, or another key). Any other non-2xx, a timeout or no connection is `SECRET_PROVIDER_UNAVAILABLE`. Messages name the status, never the token.
 - Vault's own key rotation is Vault's business: its ciphertexts carry their version.
 
+### 3.2.1 Signing in to Vault
+
+`egradx.secrets.vault.auth.method` picks where the `X-Vault-Token` comes from. Production should use `approle` or
+`kubernetes`, so no long-lived token sits in the settings (HashiCorp production hardening).
+
+| Method | Sign-in request | Settings |
+|---|---|---|
+| `token` (default) | none: `egradx.secrets.vault.token` is sent as is, never renewed | `token` |
+| `approle` | `POST <uri>/v1/auth/<mount>/login` body `{"role_id": "...", "secret_id": "..."}` | `auth.mount` (default `approle`), `auth.role-id`, `auth.secret-id` or `auth.secret-id-file` |
+| `kubernetes` | `POST <uri>/v1/auth/<mount>/login` body `{"role": "...", "jwt": "<service-account token>"}` | `auth.mount` (default `kubernetes`), `auth.role`, `auth.jwt-file` (default `/var/run/secrets/kubernetes.io/serviceaccount/token`) |
+
+- The sign-in sends `X-Vault-Namespace` when set, and no token. A leading `auth/` or slashes in `auth.mount` are dropped.
+- The answer's `auth.client_token` is the token; `auth.lease_duration` (seconds) and `auth.renewable` drive renewal.
+  A lease of 0 never expires.
+- The first sign-in happens at the first Transit call, not at start-up (the static token is not checked at start either).
+- Files (`auth.secret-id-file`, `auth.jwt-file`) are read again at each sign-in, so a rotated file is picked up.
+  Secrets are never logged and never appear in a message.
+- **Renewal:** before a Transit call, once two thirds of the lease have passed, a renewable token is renewed with
+  `POST <uri>/v1/auth/token/renew-self` (body `{}`, the token in `X-Vault-Token`); the answer's `auth.lease_duration`
+  starts a new lease. The SDK signs in again instead when the token is not renewable, when Vault refuses the renewal
+  (any 4xx), or when the renewed lease is a third of the sign-in lease or less (the token is near its max TTL). If Vault
+  cannot be reached for a renewal, the current token is used while its lease lasts.
+- **Expiry:** at or after the end of the lease, the SDK signs in again.
+- **403 to a Transit call** with a signed-in token: sign in again once and repeat the call; a second refusal is
+  `SECRET_PROVIDER_UNAVAILABLE`.
+- A refused sign-in (any non-2xx) or no connection is `SECRET_PROVIDER_UNAVAILABLE` (503); the message names the method,
+  the path and the status, e.g. `Vault at <uri> refused the approle sign-in at auth/approle/login (400). Check
+  egradx.secrets.vault.auth.role-id and the secret id.`
+- Missing settings fail at start-up: `egradx-secrets: the vault key provider needs egradx.secrets.vault.auth.role-id.`
+  (`auth.role` for kubernetes); an approle without a secret id or file; an unknown method
+  (`... Use token, approle or kubernetes.`). An unreadable or empty file fails at sign-in with a plain message naming
+  the setting.
+
 ## 4. Data keys
 
 `egradx_secret_data_key (organization_id, version, wrapped_key, key_provider, key_ref, created_at)`, primary key `(organization_id, version)`.
@@ -146,6 +179,10 @@ The error envelope ([schemas/error.json](../schemas/error.json)). Messages never
 | `egradx.secrets.local.key-file` | | An explicit master-key file |
 | `egradx.security.crypto.passphrase` | | Seals the local master key (shared with the rest of the SDK) |
 | `egradx.secrets.vault.uri`, `.token`, `.namespace`, `.mount`, `.key-name`, `.timeout` | `transit`, `egradx`, `10s` | Vault Transit |
+| `egradx.secrets.vault.auth.method` | `token` | `token`, `approle` or `kubernetes` (section 3.2.1) |
+| `egradx.secrets.vault.auth.mount` | the method's name | The auth method's path in Vault |
+| `egradx.secrets.vault.auth.role-id`, `.secret-id`, `.secret-id-file` | | AppRole sign-in |
+| `egradx.secrets.vault.auth.role`, `.jwt-file` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Kubernetes sign-in |
 | `egradx.secrets.aws-kms.key-id`, `.region` | | Reserved |
 | `egradx.secrets.azure-kv.vault-url`, `.key-name` | | Reserved |
 | `egradx.secrets.gcp-kms.key-name` | | Reserved |

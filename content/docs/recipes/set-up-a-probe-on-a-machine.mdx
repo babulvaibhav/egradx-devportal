@@ -38,7 +38,7 @@ What it puts where:
 | | Where |
 |---|---|
 | The probe, its Java, its tray app | `C:\Program Files\EGRADX\Probe` (`egradx-probe` is on every new command prompt's `PATH`) |
-| The service | **EGRADX probe** (`EgradxProbe`) in Services: automatic, delayed start, Local System |
+| The service | **EGRADX probe** (`EgradxProbe`) in Services: automatic, delayed start, running as the virtual account `NT SERVICE\EgradxProbe` (a member of Event Log Readers and Performance Monitor Users). Install with `PROBE_ACCOUNT=LocalSystem` only when scripts must change the machine; `doctor` then warns |
 | Settings | `C:\ProgramData\EGRADX\Probe\probe.properties` (any [probe setting](/docs/guides/probe-program#settings) as `egradx.probe.client.*`; restart after a change; never a secret, every user can read it) |
 | Enrolment, keys, work | `C:\ProgramData\EGRADX\Probe\data`, Administrators only |
 | Status file | `C:\ProgramData\EGRADX\Probe\status\status.json`, which every user can read (the tray reads it) |

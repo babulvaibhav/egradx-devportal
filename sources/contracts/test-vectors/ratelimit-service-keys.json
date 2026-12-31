@@ -1,0 +1,59 @@
+{
+  "description": "egradx-ratelimit service-key limits (contracts/ratelimit/README.md, section 4a). A caller holding an egradx-auth service key with a request limit (perMinute) draws one unit from a token bucket of perMinute a minute keyed 'service-key|key:<keyId>', in the same all-or-nothing draw as the path rules matching the request. Each case starts empty with replicas 1. Each step at 'at' milliseconds has a caller (keyId and perMinute; null keyId is a person or anonymous) and optionally a path 'rule' (name, limit, periodMs, token bucket, keyed by the rule name alone here) drawn with it. 'expect.key' is the service-key limit's key, or null when none applies (no key, no perMinute, or serviceKeys off). 'expect.drawn' false means nothing was drawn and no RateLimit headers are set; otherwise allowed, remaining, reset and retryAfter are the decision of the whole draw (the tightest limit), as in ratelimit-algorithms.json.",
+  "cases": [
+    {
+      "name": "a key's perMinute is counted as a token bucket",
+      "serviceKeys": true,
+      "steps": [
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 2 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": true, "remaining": 1, "reset": 30, "retryAfter": 0 } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 2 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": true, "remaining": 0, "reset": 60, "retryAfter": 0 } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 2 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": false, "remaining": 0, "reset": 60, "retryAfter": 30 } },
+        { "at": 30000, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 2 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": true, "remaining": 0, "reset": 60, "retryAfter": 0 } }
+      ]
+    },
+    {
+      "name": "each key counts apart, also two keys of one account",
+      "serviceKeys": true,
+      "steps": [
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": true, "remaining": 0, "reset": 60, "retryAfter": 0 } },
+        { "at": 0, "caller": { "keyId": "22222222-2222-4222-8222-222222222222", "perMinute": 1 },
+          "expect": { "key": "service-key|key:22222222-2222-4222-8222-222222222222", "drawn": true, "allowed": true, "remaining": 0, "reset": 60, "retryAfter": 0 } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": false, "remaining": 0, "reset": 60, "retryAfter": 60 } }
+      ]
+    },
+    {
+      "name": "no limit without a key, without perMinute, or with serviceKeys off",
+      "serviceKeys": true,
+      "steps": [
+        { "at": 0, "caller": { "keyId": null, "perMinute": null }, "expect": { "key": null, "drawn": false } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": null }, "expect": { "key": null, "drawn": false } }
+      ]
+    },
+    {
+      "name": "serviceKeys off counts nothing",
+      "serviceKeys": false,
+      "steps": [
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 }, "expect": { "key": null, "drawn": false } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 }, "expect": { "key": null, "drawn": false } }
+      ]
+    },
+    {
+      "name": "drawn with a path rule, all-or-nothing: a spent key charges the rule nothing",
+      "serviceKeys": true,
+      "steps": [
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 }, "rule": { "name": "partner", "limit": 3, "periodMs": 60000 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": true, "remaining": 0, "reset": 60, "retryAfter": 0 } },
+        { "at": 0, "caller": { "keyId": "11111111-1111-4111-8111-111111111111", "perMinute": 1 }, "rule": { "name": "partner", "limit": 3, "periodMs": 60000 },
+          "expect": { "key": "service-key|key:11111111-1111-4111-8111-111111111111", "drawn": true, "allowed": false, "remaining": 0, "reset": 60, "retryAfter": 60 } },
+        { "at": 0, "caller": { "keyId": null, "perMinute": null }, "rule": { "name": "partner", "limit": 3, "periodMs": 60000 },
+          "expect": { "key": null, "drawn": true, "allowed": true, "remaining": 1, "reset": 40, "retryAfter": 0 } }
+      ]
+    }
+  ]
+}

@@ -159,7 +159,7 @@ Problems found. 10 checks: 5 OK, 1 warning, 1 failed. Fix the FAIL lines above, 
 
 ### As a user who can't read the probe's data
 
-An installed probe runs as a service, and its data directory is the service's: `C:\ProgramData\EGRADX\Probe\data` for Administrators and Local System on Windows, `/var/lib/egradx-probe` for the `egradx-probe` user on Linux. Anyone else, such as the signed-in user whose tray runs **Check connection**, can still run `status` and `doctor`, and gets the truth:
+An installed probe runs as a service, and its data directory is the service's: `C:\ProgramData\EGRADX\Probe\data` for the service account (`NT SERVICE\EgradxProbe` by default since 2026-12-31) and Administrators on Windows, `/var/lib/egradx-probe` for the `egradx-probe` user on Linux. Anyone else, such as the signed-in user whose tray runs **Check connection**, can still run `status` and `doctor`, and gets the truth:
 
 - The data directory is reported as the service's, never as empty or "not enrolled". Who the probe is and its hub come from the status file (on Windows `C:\ProgramData\EGRADX\Probe\status\status.json`, readable by every user), marked "reported by the running probe".
 - Whether it runs comes from the service: `sc query EgradxProbe` on Windows, `systemctl is-active egradx-probe` on Linux. That user can't see the service's process. `--service <name>` names another service.

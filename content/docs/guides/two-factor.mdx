@@ -106,7 +106,7 @@ A person who loses their phone signs in with a recovery code instead of waiting 
 | `POST` | **201** `{ codes, generatedAt }`: a new set of 10, shown this once; any older set stops working |
 
 - **A person needs a confirmed method first,** else `TWO_FACTOR_METHOD_UNAVAILABLE`.
-- **The codes** are 16 characters shown as `XXXX-XXXX-XXXX-XXXX`. They may be typed in any case, with or without hyphens and spaces; O reads as 0, and I or L as 1. Only their SHA-256 is kept.
+- **The codes** are 24 characters shown as `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX` (120 bits; since 2026-12-31, as NIST SP 800-63B asks at least 112 bits for codes kept as a plain hash). Codes of an older 16-character set keep working until the person makes a new set. They may be typed in any case, with or without hyphens and spaces; O reads as 0, and I or L as 1. Only their SHA-256 is kept.
 - **At the second step,** while codes remain, the options end with `{ id: "recovery", hint: "Recovery code" }`. Verifying with `methodId: "recovery"` and a code uses that code; each works once. A recovery code never sets up a method.
 - **Removing the last method,** or an administrator's reset, deletes the codes. The status (`GET /egradx/auth/my/two-factor`) shows `recoveryCodes`.
 - **Audit:** `auth.two_factor.recovery_codes_generated`, `auth.two_factor.recovery_code_used`.

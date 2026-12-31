@@ -188,6 +188,8 @@ stop_audit = sdk.auditor.start()   # the chainer, the anchors and the SIEM expor
 
 The rules every language follows (canonical JSON, hashes, anchors, the checks) are `contracts/audit/README.md`, pinned by `contracts/test-vectors/audit-chain.json`, which all three SDKs pass; links and anchors are in audit migration `V3__audit_chain_and_siem.sql`, applied by all three. See the recipe [prove your audit trail to an auditor](/docs/recipes/prove-your-audit-trail-to-an-auditor).
 
+**Anchors need a key.** Since 2026-12-31 an instance that writes anchors (chain and anchors on, `worker` true) refuses to start without a signing key: set `egradx.audit.chain.anchor.private-key` (or `credential`). For development and tests only, `egradx.audit.chain.anchor.allow-unsigned: true` (Node `anchor.allowUnsigned`, Python `AnchorSettings(allow_unsigned=True)`) starts with unsigned anchors and a warning.
+
 ## SIEM export
 
 <Parity id="audit.siem" />

@@ -577,6 +577,12 @@ pinned here:
   Discovered ONVIF cameras, a camera's details and profiles, a stream's health, evidence (snapshots and snapshot-burst
   clips with SHA-256, uploaded as run files), camera events (motion, analytics, tamper, io) with their subscriptions,
   the push port, and counters for everything dropped. No credentials appear.
+- **`video-detect.schema.json`**, `egradx-video-detect/1` (2026-12-31): the video detection pack's
+  (`egradx.video-detect`) `videoDetect.detect()` and `status()`. The things found in one picture (COCO label, kind,
+  score, box in fractions of the picture, the zones each is in), the model with its SHA-256, the picture's size, the
+  times taken, the evidence picture on request; status adds the detector's state and counters for pictures refused
+  (queue full), given up (waited too long) and failed. Its capability `video-detect` and the pack are in
+  `capabilities.json`.
 - **`fallback-alerting.schema.json`**, `egradx-fallback-alerting/1`: the fallback alerting pack's
   (`egradx.fallback-alerting`) `fallbackAlerting.drain()` and `status()`. The alerts the probe sent on its own through
   its local channels (email, SMS, a siren), each with kind (`raised`, `repeat`, `cleared`, `test`),

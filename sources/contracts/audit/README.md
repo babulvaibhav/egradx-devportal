@@ -67,7 +67,7 @@ The **payload** is canonical JSON of:
 {"anchoredAt":"<time>","chainHash":"<hex>","chainKey":"<uuid>","day":"YYYY-MM-DD","keyId":"<id>","position":<n>,"type":"egradx.audit.anchor","v":1}
 ```
 
-with `keyId` left out when unsigned. The signature is Ed25519 over the payload's UTF-8 bytes, standard base64, stored with `algorithm = 'Ed25519'` and the key id. With no key configured, `algorithm = 'none'` and no signature.
+with `keyId` left out when unsigned. The signature is Ed25519 over the payload's UTF-8 bytes, standard base64, stored with `algorithm = 'Ed25519'` and the key id. With no key configured, `algorithm = 'none'` and no signature. An instance that writes anchors (chain and anchors on, `worker` true) refuses to start without a key unless `anchor.allow-unsigned` is true (Java `egradx.audit.chain.anchor.allow-unsigned`, Node `anchor.allowUnsigned`, Python `AnchorSettings.allow_unsigned`); unsigned anchors are for development and tests only (2026-12-31).
 
 **Where anchors go.** Each anchor is stored in `egradx_audit_anchor`, listed by `GET .../chain/anchors`, and recorded as an `audit.chain.anchored` record whose details carry the day, position, chain hash, algorithm, key id and signature. That record is chained and sent to every SIEM destination that takes the `audit` category, so a copy of each day's anchor leaves the database the day it is made. Someone who can rewrite the database can rebuild a chain, but not the anchors already held by the SIEM, nor sign new ones without the key.
 

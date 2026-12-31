@@ -157,7 +157,9 @@ An organization has at most `max-subscriptions-per-org` (20) subscriptions; more
 
 A target must be `https`, with no user name or password in it. Every address its host resolves to must be public: loopback, private, link-local (cloud metadata included), carrier NAT, multicast and reserved ranges are refused, and so is an IPv4 address hidden inside an IPv6 one. The check runs when a subscription is saved and **again at every connection**, which connects only to the addresses it checked, so a name that later resolves inside your network is still refused. No proxy is used.
 
-For a Compact install whose customers' endpoints are on the LAN, list those networks in `allowed-networks` (`10.20.0.0/16`). `allow-private-targets` and `allow-http` are for development only.
+The rules live in one place for every outbound call an organization chooses (webhooks, connectors, SSO providers): Java `egradx-net` (`EgradxSsrfGuard`, `EgradxGuardedHttp`), Node `@babulvaibhav/egradx-core/net`, Python `egradx.core.net` (`egradx-core[net]`), pinned by `contracts/net/README.md` and `contracts/test-vectors/net-ssrf.json`. Cloud metadata addresses and names (169.254.169.254, `metadata.google.internal` and the like) are refused always, even when an allow-list would allow the address.
+
+For a Compact install whose customers' endpoints are on the LAN, list those networks in `allowed-networks` (`10.20.0.0/16`), or name on-premises hosts in `allowed-hosts` (`erp.corp.example`, `*.corp.example`). `allow-private-targets` and `allow-http` are for development only.
 
 ## Receiving signed webhooks
 

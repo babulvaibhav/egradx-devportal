@@ -84,6 +84,24 @@ proxies the header is never read.
 (the deployment's when the request has no organisation): a positive value replaces the rule's limit, unlimited skips
 the rule, 0 or not listed keeps the rule's limit.
 
+## 4a. Service-key limits
+
+An egradx-auth service key may carry a request limit, `perMinute` (1 to 100000, or none). egradx-auth stores it and
+puts it on the authenticated caller with the key id (an API key, or the key a client-credentials token was issued
+from). egradx-ratelimit counts it:
+
+- **Limit:** a token bucket of `perMinute` a minute, key `service-key|key:<keyId>`. Each key counts on its own, also
+  two keys of one account.
+- **When:** in the path-rule filter or middleware, once per request, in the same all-or-nothing draw as the path rules
+  the request matches. A spent key charges those rules nothing. Route rules (annotations) draw separately, as before.
+- **Answer:** the headers and 429 `RATE_LIMITED` of section 5. The metric tag is `rule=service-key`.
+- **No limit:** a person, an anonymous caller, a key without `perMinute`, or `service-keys` off.
+- **With a gateway:** the ione gateway counts the same limit at the edge. Leave `service-keys` on behind it: the two
+  agree, and the application stays protected when it is reached without the gateway. Use `store = redis` (or the
+  replica share) so replicas count one limit.
+
+Test vectors: [`test-vectors/ratelimit-service-keys.json`](../test-vectors/ratelimit-service-keys.json).
+
 ## 5. HTTP answer
 
 Every response a rule applied to carries, for the tightest decision on the request:
@@ -129,6 +147,7 @@ are deleted only when the application calls `purge(before)`.
 | `max-keys` | `100000` | keys the local store remembers |
 | `trusted-proxies` | empty | proxies whose `X-Forwarded-For` is believed |
 | `filter-order` | `-90` | servlet filter order (after Spring Security) |
+| `service-keys` | `true` | count each service key's own `perMinute` (section 4a) |
 | `rules.<name>.paths` | empty | path patterns; without paths the rule overrides the annotation of that name |
 | `rules.<name>.methods` | all | HTTP methods |
 | `rules.<name>.key` | `user` | key kinds, `+`-joined |

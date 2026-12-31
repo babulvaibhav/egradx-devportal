@@ -107,17 +107,18 @@ A script version may have a **stop script**. It runs when the work is cancelled,
 
 ## What the probe's owner decides
 
-Scripts get **full host access by default**, as before: Java classes through `Java.type`, files and processes. Every script comes signed by the probe's own hub, so a probe runs only what its hub sent. The person who runs the probe can lower that in its settings:
+Since 2026-12-31 scripts get **`helpers` host access by default**: the objects bound into the script, the [helper classes](/docs/guides/probe-helpers#host-access) and a fixed list of JDK value classes, with reflection closed. Every script comes signed by the probe's own hub, so a probe runs only what its hub sent. Only the person who runs the probe can widen or narrow this, in its own settings; the app cannot:
 
 | Setting | Values | Default |
 |---|---|---|
-| `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS` | `full`: Java classes, files and processes, as before. `helpers`: only the objects bound into the script and the [helper classes](/docs/guides/probe-helpers#host-access), with no other class lookup, files, processes, threads or native access | `full` |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS` | `full`: Java classes, files and processes, as before. `helpers`: only the objects bound into the script and the [helper classes](/docs/guides/probe-helpers#host-access), with no other class lookup, files, processes, threads, environment or native access | `helpers` |
+| `EGRADX_PROBE_CLIENT_SCRIPTS_MAXRUNTIME` (`scripts.max-run-time`) | The longest any run or stop script may take on this probe; a run gets the smaller of this and the hub's `run_timeout_ms` | `24h` |
 | `EGRADX_PROBE_CLIENT_SCRIPTS_LANGUAGES` | The languages this probe may run, such as `JavaScript` | empty: every installed language |
 | `EGRADX_PROBE_CLIENT_SCRIPTS_LIBRARIES` | `false` refuses scripts that come with libraries (jars) | `true` |
 
 Under `helpers`, a script can load the helper classes (`com.egradx.probe.helpers.*`) and the few library types their methods take, and nothing else by name. So SNMP, SSH and WMI scripts still run there.
 
-A script refused by these settings fails its run, with the reason in `error` ([troubleshooting](/docs/operate/troubleshooting#probe-work)). See [keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach).
+A class refused under `helpers` fails the run with `error_code` `host_access_refused` and the class in `error_detail`; the message names the class and the setting. `doctor` warns while host access is `full`. A script refused by these settings fails its run, with the reason in `error` ([troubleshooting](/docs/operate/troubleshooting#probe-work)). See [keep a probe from running Java code](/docs/recipes/limit-what-probe-scripts-reach).
 
 Libraries go on a class loader of the run's own. With the version's `retainClassloader`, the class loader is kept between runs of that version.
 

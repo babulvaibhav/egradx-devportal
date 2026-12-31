@@ -136,7 +136,9 @@ With an enabled connection marked `enforced: true`, people whose email is in one
 
 - holders of the organization's Admin role while `egradx.auth.sso.admin-bypass` is on (the default), so a broken provider cannot lock everybody out;
 - people outside the verified domains (guests, contractors);
-- sessions already open, which are not ended when enforcement is turned on.
+Turning enforcement on (a connection created or updated with `enforced: true`) **ends the organization's open sessions** of people in its verified domains that were not signed in through one of its connections, and revokes their refresh tokens (reason `SSO_ENFORCED`; the audit record carries `sessionsEnded`). Admins keep theirs while `admin-bypass` is on. Since 2026-12-31 in all three languages.
+
+**Sign-in never needs the licence feature.** The public sign-in routes (`/egradx/auth/sso/discover`, `/{id}/start`, `/{id}/oidc/callback`, `/{id}/saml/acs`, `/{id}/saml/metadata`) are essentials, open in every licence state, so an organization that requires SSO is never locked out when its licence lapses; the administration routes keep the feature `egradx.auth.sso`.
 
 ## Endpoints
 
@@ -193,6 +195,10 @@ Redirect failures are the existing `OIDC_CANCELLED`, `OIDC_STATE_INVALID` and `O
 | `max-connections`, `max-domains` | `maxConnections`, `maxDomains` | `max_connections`, `max_domains` | `5`, `20` | per organization |
 | `allow-http` | `allowHttp` | `allow_http` | `false` | `http://` issuers (tests and local providers only) |
 | `allow-private-networks` | `allowPrivateNetworks` | `allow_private_networks` | `false` | issuers on private, loopback and link-local addresses |
+| `allowed-networks` | `allowedNetworks` | `allowed_networks` | none | CIDRs where providers may be although not public, e.g. a LAN `10.20.0.0/16` |
+| `allowed-hosts` | `allowedHosts` | `allowed_hosts` | none | provider host names allowed whatever their addresses (`adfs.corp.example`, `*.corp.example`) |
+
+Discovery, JWKS and token calls use the shared [outbound guard](/docs/guides/webhooks#the-address-guard): every address is checked when the connection opens and only those are used (no DNS rebinding), redirects are not followed, and cloud metadata addresses are always refused.
 
 Reused: `egradx.auth.oidc.callback-base-url`, `egradx.auth.oidc.frontend-callback-path`, `egradx.auth.oidc.flow-ttl` and `egradx.auth.links.base-url`. Every key is on [configuration](/docs/reference/configuration).
 

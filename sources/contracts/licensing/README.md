@@ -176,6 +176,10 @@ contacts and preferences (`/egradx/auth/my/profile/**`, every method), `GET /egr
 switching organization; `/egradx/license/**`; `GET /actuator/health/**`, `/actuator/info`, `/actuator/prometheus`,
 `/healthz`, `/readyz`, `/metrics`. Sign-up, another member's profile and every administration route are not essentials;
 every other actuator endpoint belongs to the platform feature `egradx.actuator` (declared by the licensing library).
+egradx-auth adds the single sign-on routes as extra essentials (2026-12-31): `POST /egradx/auth/sso/discover`, `GET
+/egradx/auth/sso/{connectionId}/start`, `GET /egradx/auth/sso/{connectionId}/oidc/callback`, `POST
+/egradx/auth/sso/{connectionId}/saml/acs` and `GET /egradx/auth/sso/{connectionId}/saml/metadata`, so an organization
+that enforces SSO can still sign in in every licence state; administering SSO needs `egradx.auth.sso`.
 Static files the backend serves, and an app's own health or landing routes, are added by the app as extra essentials
 (method and pattern), declared in its catalogue and shown in the portal's product view. The app's own calls to the
 portal are outbound and not gated.
@@ -191,7 +195,7 @@ modules they have. Kept in step with the code by hand (2026-12-23).
 |---|---|---|---|
 | egradx-auth | `egradx.auth.admin` | Users, roles and organizations | `/egradx/auth/**` (beyond the essentials) |
 | egradx-auth | `egradx.auth.oidc` | Sign-in with Google, Zoho and other OpenID Connect providers | none (checked in code) |
-| egradx-auth (P3) | `egradx.auth.sso` | Single sign-on with each organization's own identity provider | `/egradx/auth/sso/**`, `/egradx/auth/my/sso/**`, `/egradx/auth/organizations/{organizationId}/sso/**` |
+| egradx-auth (P3) | `egradx.auth.sso` | Single sign-on with each organization's own identity provider | `/egradx/auth/my/sso/**`, `/egradx/auth/organizations/{organizationId}/sso/**` (the sign-in routes under `/egradx/auth/sso/` are essentials, below) |
 | egradx-audit | `egradx.audit` | Audit trail | `/egradx/audit/**` |
 | egradx-audit | `egradx.audit.export` | Audit export | `/egradx/audit/events/export`, `/egradx/audit/platform/events/export` |
 | egradx-file-storage | `egradx.files` | File storage | `/egradx/files/**` |
@@ -373,6 +377,13 @@ is signed by the subscription service (ione-commerce) with its own key, trusted 
 deployment's settings (`egradx.license.organisations.keys`: kid and raw Ed25519 public key; in Java also an
 `EgradxLicenseExtraKeys` key of that purpose). Deployment licence keys never sign organisation licences and the other way
 round.
+
+**A rotated issuer key** (added 2026-12-31): a service may trust a further `organisation` key while it runs (Java
+`EgradxOrgLicenses.trustKey(key)`, Node `organisations.trustKey(key)`, Python `organisations.trust_key(key)`), for an
+issuer that rotated its key and serves the new one beside the old. A key of another purpose, or a kid already trusted,
+changes nothing (answer false); a new key is added to the trusted set (answer true) and the stored licences are checked
+again at once, so one refused for `unknown_key` is taken without a restart. Keys are only ever added this way: removing
+one is a settings change and a restart, so a compromised fetch cannot take trust away.
 
 **Checking one** (vectors `checks`): steps 1 to 4 of "Signed files" with `typ` above (`malformed`, `alg`, `typ`,
 `header`); the kid trusted (`unknown_key`) for `organisation` (`wrong_purpose`); the signature (`signature`); the schema

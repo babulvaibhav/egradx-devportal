@@ -59,11 +59,11 @@ RETURNING d.id, d.organization_id, d.subscription_id, d.message_id, d.event_type
 
 ## 5. SSRF guard
 
-A target URL must be `https` (`http` only with `allow-http`), have a host, no user info, and at most 2,000 characters. Every address the host resolves to must be public; one refused address refuses the host. Refused classes: `LOOPBACK` (127/8, ::1), `PRIVATE` (10/8, 172.16/12, 192.168/16, fc00::/7, fec0::/10), `LINK_LOCAL` (169.254/16 including cloud metadata, fe80::/10), `UNSPECIFIED` (0.0.0.0, ::), `CARRIER_NAT` (100.64/10), `MULTICAST`, `RESERVED` (0/8, 192.0.0/24, 192.0.2/24, 192.88.99/24, 198.18/15, 198.51.100/24, 203.0.113/24, 240/4, 255.255.255.255, 2001:db8::/32, 100::/64, anything outside 2000::/3). An IPv4 address inside an IPv4-mapped, IPv4-compatible, NAT64 (64:ff9b::/96) or 6to4 (2002::/16) IPv6 address is judged as that IPv4 address.
+A target URL must be `https` (`http` only with `allow-http`), have a host, no user info, and at most 2,000 characters. Every address the host resolves to must be public; one refused address refuses the host. Refused classes: `LOOPBACK` (127/8, ::1), `PRIVATE` (10/8, 172.16/12, 192.168/16, fc00::/7, fec0::/10), `LINK_LOCAL` (169.254/16, fe80::/10), `UNSPECIFIED` (0.0.0.0, ::), `CARRIER_NAT` (100.64/10), `MULTICAST`, `RESERVED` (0/8, 192.0.0/24, 192.0.2/24, 192.88.99/24, 198.18/15, 198.51.100/24, 203.0.113/24, 240/4, 255.255.255.255, 2001:db8::/32, 100::/64, anything outside 2000::/3). An IPv4 address inside an IPv4-mapped, IPv4-compatible, NAT64 (64:ff9b::/96) or 6to4 (2002::/16) IPv6 address is judged as that IPv4 address.
 
 The check runs when a subscription is saved and again **at every connection**: the HTTP client's resolver checks the addresses and connects only to those (DNS pinning), so a name that later resolves to a private address is refused. Redirects are not followed; no proxy is used.
 
-`allow-private-targets` (false) turns the address check off; `allowed-networks` lists CIDRs allowed although not public (a Compact install's LAN). Vectors: [test-vectors/webhooks-ssrf.json](../test-vectors/webhooks-ssrf.json).
+`allow-private-targets` (false) turns the address check off, except for cloud metadata; `allowed-networks` lists CIDRs allowed although not public (a Compact install's LAN); `allowed-hosts` lists host names allowed whatever their addresses. The rules are the shared outbound guard of [net/README.md](../net/README.md), which also refuses cloud metadata addresses and names (`METADATA`) in every case. Vectors: [test-vectors/webhooks-ssrf.json](../test-vectors/webhooks-ssrf.json) and [test-vectors/net-ssrf.json](../test-vectors/net-ssrf.json).
 
 ## 6. Inbound webhooks
 

@@ -48,6 +48,10 @@ A probe with `EGRADX_PROBE_CLIENT_SCRIPTS_HOSTACCESS=helpers` can still load the
 - `com.egradx.probe.helpers.*`;
 - the library types their methods take and return: `org.snmp4j.smi.*` (values for `executeSet`) and Selenium's `org.openqa.selenium.*` (options, `By`, `Keys`, `OutputType`).
 
+`Java.type` also loads a fixed list of JDK value classes: `java.util.*` (not its sub-packages), `java.util.regex`, `java.time`, `java.math`, `java.text`, `java.nio.charset.StandardCharsets`, `String`, `StringBuilder`, `Integer`, `Long`, `Double`, `Boolean`, `Character`, `Math` and the common exceptions. Members of `Class`, `ClassLoader`, `Thread`, `Runtime`, `System`, `ProcessBuilder`, `java.lang.reflect` and `java.lang.invoke` are denied, so `helper.getClass().getClassLoader()` is refused. Never `java.io`, `java.nio.file`, `java.net` or `javax.naming`.
+
+**Network checks without JDK classes** (since 2026-12-31): `NetCheck` (`com.egradx.probe.helpers.net.NetCheck`) has `tcp(host, port, ms)`, `dns(name, type, server, ms)` and `ldapBind(url, dn, password, ms)`, each answering `{ok, kind, ms, message, …}`, in place of `java.net.Socket` and JNDI.
+
 Files, processes, threads and other Java classes stay closed to the script itself ([what the probe's owner decides](/docs/guides/probe-scripts#what-the-probes-owner-decides)).
 
 ### Settings

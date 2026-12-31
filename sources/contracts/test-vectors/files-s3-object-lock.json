@@ -1,0 +1,24 @@
+{
+  "description": "egradx-file-storage on S3: how an S3 error on a lock call, and the answer to GetObjectLockConfiguration at start-up, are read (docs/files/design.md, 'Locking records'). lockErrors: an error from PutObjectRetention or PutObjectLegalHold; noObjectLock true means FILE_LOCK_UNSUPPORTED (the bucket has no Object Lock), false means a storage failure (FILE_STORAGE_UNAVAILABLE). The rule: the code ObjectLockConfigurationNotFoundError, or the code InvalidRequest with a message that, lower-cased and without spaces, contains 'objectlockconfiguration'. The status alone decides nothing. bucketCheck: the start-up GetObjectLockConfiguration; enabled is the answer's ObjectLockConfiguration.ObjectLockEnabled (null when absent), or the error's status and code. state enabled: the store locks objects; absent: the bucket has no Object Lock; unknown: the check could not tell.",
+  "lockErrors": [
+    { "name": "AWS, bucket without Object Lock", "status": 400, "code": "InvalidRequest", "message": "Bucket is missing Object Lock Configuration", "noObjectLock": true },
+    { "name": "MinIO, bucket without Object Lock", "status": 400, "code": "InvalidRequest", "message": "Bucket is missing ObjectLockConfiguration", "noObjectLock": true },
+    { "name": "no configuration", "status": 404, "code": "ObjectLockConfigurationNotFoundError", "message": "Object Lock configuration does not exist for this bucket", "noObjectLock": true },
+    { "name": "no configuration, any status", "status": 400, "code": "ObjectLockConfigurationNotFoundError", "message": "", "noObjectLock": true },
+    { "name": "missing checksum", "status": 400, "code": "InvalidRequest", "message": "Content-MD5 OR x-amz-checksum- HTTP header is required for Put Object requests with Object Lock parameters", "noObjectLock": false },
+    { "name": "bad retain-until date", "status": 400, "code": "InvalidArgument", "message": "The retain until date must be in the future!", "noObjectLock": false },
+    { "name": "malformed request", "status": 400, "code": "MalformedXML", "message": "The XML you provided was not well-formed", "noObjectLock": false },
+    { "name": "access denied", "status": 403, "code": "AccessDenied", "message": "Access Denied", "noObjectLock": false },
+    { "name": "no such key", "status": 404, "code": "NoSuchKey", "message": "The specified key does not exist.", "noObjectLock": false },
+    { "name": "server error", "status": 500, "code": "InternalError", "message": "We encountered an internal error. Please try again.", "noObjectLock": false }
+  ],
+  "bucketCheck": [
+    { "name": "enabled", "enabled": "Enabled", "state": "enabled" },
+    { "name": "configuration without Enabled", "enabled": null, "state": "absent" },
+    { "name": "no configuration", "status": 404, "code": "ObjectLockConfigurationNotFoundError", "state": "absent" },
+    { "name": "store without Object Lock", "status": 501, "code": "NotImplemented", "state": "absent" },
+    { "name": "no permission to read it", "status": 403, "code": "AccessDenied", "state": "unknown" },
+    { "name": "no such bucket", "status": 404, "code": "NoSuchBucket", "state": "unknown" },
+    { "name": "server error", "status": 500, "code": "InternalError", "state": "unknown" }
+  ]
+}

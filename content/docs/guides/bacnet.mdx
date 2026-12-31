@@ -74,7 +74,7 @@ The pack's samples become scripts when it is assigned: `pack.egradx.bacnet.disco
 
 ## Write: the command path
 
-There is no `write()` for scripts. Writes go through `bacnet.command(command)`, with the command your app sends (its own guard, such as anti-short-cycle, rate of change and approvals, has already passed it):
+There is no `write()` for scripts. Writes go through `bacnet.command(command)`, and only in a run whose needs include `bacnet.write` (since 2026-12-31: otherwise the probe refuses the command with `write_not_declared`, whatever the hub sent), with the command your app sends (its own guard, such as anti-short-cycle, rate of change and approvals, has already passed it):
 
 ```js
 bacnet.command({ commandId: 'c-123', action: 'write',
