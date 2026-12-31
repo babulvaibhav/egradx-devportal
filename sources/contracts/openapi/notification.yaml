@@ -2107,6 +2107,10 @@ components:
           - string
           - "null"
           format: date-time
+        handedOverBy:
+          type:
+          - string
+          - "null"
         id:
           type:
           - string

@@ -444,12 +444,18 @@ Node: `webPush: { enabled: true, subject, credentials }` in the notification opt
 | Endpoint | Answer |
 |---|---|
 | `GET /egradx/notifications/web-push` | `{ available, publicKey, reason }`: pass `publicKey` as `applicationServerKey` to `pushManager.subscribe` |
-| `GET /egradx/notifications/web-push/subscriptions` | their browsers: `{ id, pushService, userAgent, createdAt, lastSuccessAt, lastFailure }`, never the keys or the full endpoint |
+| `GET /egradx/notifications/web-push/subscriptions` | their browsers: `{ id, pushService, userAgent, createdAt, lastSuccessAt, lastFailure, handedOverBy }`, never the keys or the full endpoint |
 | `POST /egradx/notifications/web-push/subscriptions` | `PushSubscription.toJSON()`, plus an optional `userAgent`. **201** new, **200** when the same endpoint is subscribed again |
 | `DELETE /egradx/notifications/web-push/subscriptions/{id}` | **204**; another person's or unknown: 404 |
 
 - **Only known push services are called:** endpoints must be `https`, without user info, on `allowed-hosts`. The default list is `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`. Any other endpoint is refused with 400 `INVALID_REQUEST`, both when subscribing and again when sending, so a typed URL can't make your server call an address of someone's choosing.
-- **A person keeps up to 20 browsers** per organization (`max-per-person`). When they add another, the oldest is removed. Code can hand existing subscriptions over with `subscribe(org, user, subscription, userAgent)` on the subscriptions service.
+- **A person keeps up to 20 browsers** per organization (`max-per-person`). When they add another, the oldest is removed.
+
+<Parity id="notifications.web-push-handover" />
+
+**Handing browsers over from another app.** An app that kept its own browser subscriptions (ione-notify, for one) moves them with `handOver(org, user, subscription, userAgent, appKey)` on the subscriptions service (Python `hand_over`). The row records `handedOverBy` = the app's key (1 to 100 characters). That app then sees and removes only its own: `handedOver(org, appKey, userId?, endpoint?)` lists at most 500, oldest first, and `removeHandedOver(org, appKey, id)` / `removeHandedOverEndpoint(org, appKey, endpoint)` answer whether one went. Another app's, a person's own, or another organization's are left alone. When the person subscribes that browser themselves, it becomes theirs and `handedOverBy` is cleared. The person's list shows `handedOverBy`. These are code only, with no endpoint of their own: the app guards them with its own routes. Migration `V12__web_push_handover.sql` adds the column.
+
+**Your own routes instead.** `egradx.notification.web-push.web.enabled=false` (Node `webPush: { web: { enabled: false } }`, Python `WebPushSettings(web_enabled=False)`) keeps the channel and the subscriptions service but leaves out the four endpoints above, for an app that serves its own.
 
 **Sending** works like any channel. The payload the service worker gets is `{"title","body","link"?,"topic"?}`:
 
@@ -484,7 +490,7 @@ Recorded since 2026-12-23 (Java) and 2026-12-24 (Node and Python): `notification
 | Bulk send cap | `bulk.max-recipients` | `bulk: { maxRecipients }` | `bulk_max_recipients` | 1000 |
 | Keep sent / dead / in-app | `retention.sent`, `.dead`, `.in-app` | `retention: {…}` | `RetentionSettings(…)` | 30 d / 90 d / 365 d |
 | The logging channel | `channels.log.enabled` | `builtInChannels.log` | `BuiltInChannels(log=True)` | off |
-| Web Push | `web-push.enabled`, `.subject`, `.public-key`, `.private-key`, `.allowed-hosts`, `.ttl`, `.timeout`, `.max-per-person`, `.max-retry-after` | `webPush: { enabled, subject, publicKey, privateKey, allowedHosts, ttlMs, timeoutMs, maxPerPerson, maxRetryAfterMs, credentials }` | `web_push=WebPushSettings(enabled, subject, public_key, private_key, allowed_hosts, ttl_seconds, timeout_seconds, max_per_person, max_retry_after_seconds, credentials)` | off; the four vendors; 24 h, 10 s, 20, 1 h |
+| Web Push | `web-push.enabled`, `.web.enabled`, `.subject`, `.public-key`, `.private-key`, `.allowed-hosts`, `.ttl`, `.timeout`, `.max-per-person`, `.max-retry-after` | `webPush: { enabled, web: { enabled }, subject, publicKey, privateKey, allowedHosts, ttlMs, timeoutMs, maxPerPerson, maxRetryAfterMs, credentials }` | `web_push=WebPushSettings(enabled, web_enabled, subject, public_key, private_key, allowed_hosts, ttl_seconds, timeout_seconds, max_per_person, max_retry_after_seconds, credentials)` | off; web paths on; the four vendors; 24 h, 10 s, 20, 1 h |
 
 Quiet hours, on-call, DLT and voice, in Java: `delivery-timing.enabled` (false), `.default-time-zone` (UTC), `.daily-digest-at` (08:00), `.release-batch-size` (200); `oncall.enabled` (false), `.batch-size` (100); `channels.sms.require-dlt` (false); `channels.voice.enabled` (false), `.logging-provider` (false). The jobs `egradx.notification.digests` and `egradx.notification.escalations` can be retimed under `egradx.scheduler.jobs.<name>.*`.
 
@@ -504,7 +510,7 @@ Set `management.health.mail.enabled: false` in Java: a mail server outage delays
 - **Live push is per instance:** a notice published on one instance reaches the streams open on that instance. Nothing is lost — the others see it on their next load — and `egradx-redis` makes it live everywhere ([two instances](/docs/recipes/two-instances); all three OIM backends do, [in OIM](/docs/recipes/two-instances#in-oim)).
 - **Five streams per person per instance**, each reconnecting every five minutes.
 - **Slack, SMS, WhatsApp and webhooks** are tested against local stand-ins of those services, not the live ones.
-- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migrations V9 (quiet hours, digests, on-call), V10 (e-mail options) and V11 (Web Push subscriptions, the message's priority) are applied by all three.
+- **One outbox for every language:** a message queued by Java can be delivered by a Node instance, and the other way round. Migrations V9 (quiet hours, digests, on-call), V10 (e-mail options) V11 (Web Push subscriptions, the message's priority) and V12 (who handed a subscription over) are applied by all three.
 - **Not built in any language:** a voice keypad callback endpoint, a real voice provider, and retention for escalations and their notices.
 
 ## Differences between languages

@@ -219,6 +219,17 @@ sdk.auth.roles.on_caller_changed(on_caller)
 
 `changes` is for listeners in the identity service's own process. Services in client mode hear caller changes through egradx-redis ([app services](/docs/guides/app-services)), whose message stays as it was (the person or the session, no `changes`): they evict whatever changed.
 
+## Personal-data requests
+
+<Parity id="identity.user-data" />
+
+Since 2026-12-31 (next republish), `EgradxUserDataService` answers a person's request to see or remove what an organization keeps about them. It is the Java bean `EgradxUserDataService`, Node `auth.userData` and Python `auth.user_data`. It is code only: your app decides who may ask and how the answer reaches them.
+
+- **`export(organizationId, userId)`** returns a map, format `egradx-auth-user-data/1`. It covers the account, membership and app roles, the profile, contacts, preferences, sessions, two-factor methods, recovery codes, trusted devices, linked identities, invitations, and the service accounts and keys they made. No secret or hash is ever included. Non-members get `NOT_FOUND`. It is audited as `auth.user_data.exported`.
+- **`erase(organizationId, userId)`** ends their sessions there (end reason `ERASED`), then deletes their membership, app roles, this organization's contacts and preferences, and pending invitations. Rows that only point at them are unlinked.
+- **The last membership:** when it was their last one, the account is erased too. All sessions end; two-factor, devices, identities, the profile, contacts and preferences go; and the user row becomes `erased-<id>`, inactive, with no password. It answers `{ membershipRemoved, accountErased, removed }`, is audited as `auth.user_data.erased` with counts only, and running it again changes nothing.
+- **The audit trail stays as it is.** It records people by id only, so their name simply stops resolving. All three languages pass `contracts/test-vectors/auth-user-data.json`.
+
 ## Configuration
 
 | | Java (`egradx.auth.*`) | Node (`auth: {…}`) | Python (`AuthOptions(...)`) | Default |

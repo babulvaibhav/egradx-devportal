@@ -135,7 +135,7 @@ function AlarmList() {
 }
 ```
 
-- **One stream per tab.** Every `useTopic` of a client shares one `GET /egradx/realtime/stream`, whatever the number of components, and so does every micro-frontend using the shell's client. That keeps within the browser's six connections per host and the server's 10 streams per person.
+- **One stream per app per tab.** Every `useTopic` of a client shares one `GET /egradx/realtime/stream` per app (topics `org/<org>/<app>/…` are grouped by `<app>`; any other topic shares one), whatever the number of components, and so does every micro-frontend using the shell's client. A gateway in front of several apps never sees one stream mixing them. That keeps within the browser's six connections per host and the server's 10 streams per person.
 - **Topic changes are handled for you.** When components mount and unmount, the client collects the changes for 50 ms (`debounceMs`), opens a new stream with the last id received, and closes the old one once the new one is ready: nothing is missed, and an event both streams carry is handled once.
 - **Resume and reset.** A reconnect resumes from the last id; when the server no longer holds it, `onReset` runs for each subscriber.
 - **Refusals.** A `revoked` frame, or `REALTIME_TOPIC_DENIED` for one topic when the stream opens, drops that topic (`onRevoked`) and the stream carries on with the others. A malformed topic throws at once, as does a 33rd topic.

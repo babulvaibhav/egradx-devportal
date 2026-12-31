@@ -1,5 +1,5 @@
 {
-  "description": "egradx-notification Web Push (docs/notification/channels/web-push.md), alike in every SDK. encrypt: RFC 8291 aes128gcm with the given one-time key pair (asPrivate, asPublic) and salt, for the browser key uaPublic and secret auth, gives exactly body (all base64url without padding); the first case is RFC 8291 appendix A. A message is one record of size recordSize, so its plaintext is at most maxPlaintext bytes (4096 less the 86-byte header, the delimiter and the 16-byte tag). A test browser holding uaPrivate opens each body to its plaintext. vapid: the Authorization header is 'vapid t=<JWT>, k=<public key>'; the JWT's header is exactly header and its claims exactly claims ({\"aud\",\"exp\",\"sub\"} in that order, only backslash and double quote escaped); signingInput is header.claims; the signature is ES256 as JWS wants it (r||s, 64 bytes, base64url). ECDSA signatures differ each time, so each SDK signs signingInput itself and verifies its own token with publicKey, and checks the verify cases (the first made by another SDK, the second carrying the signature of another input). A token expires expiresAfterSeconds after it is made. endpoints: a subscription's endpoint is trimmed, at most 1000 characters, https (http only with allowHttp, which is for tests), names a host and no user info, and its host (lower-cased) is one of allowedHosts (the given list, else the default here: the browser vendors' push services), where '*.domain' is any subdomain of domain but not domain itself. error is which check refused it: invalid (empty, too long, not a URL), scheme, user, host. origin is the VAPID audience: scheme://host, with :port only when a port is given that is not the scheme's default. keys: a subscription's keys.p256dh is a P-256 point, 65 bytes uncompressed (0x04, x, y) and on the curve; keys.auth is 16 bytes; both base64url, with or without padding, the standard alphabet's + and / read as - and _. statuses: how a push service's answer is taken: 2xx sent (the Location header, when given, as the provider message id); 404 and 410 gone (the subscription is deleted and the delivery fails permanently); 429 and 5xx retryable; anything else permanent. retryAfterSeconds is the Retry-After header (delta-seconds digits, or an IMF-fixdate counted from now, a past date being 0) clamped to at most maxRetryAfterSeconds; anything else is none. A retryable delivery's next attempt is the later of the usual backoff and the Retry-After. urgency: the RFC 8030 Urgency header from the message's priority (none is normal). topics: the optional Topic header comes from the payload's topic field: 1 to 32 characters of the base64url alphabet; a payload with another topic is refused when sent. payload: the service worker's JSON, {\"title\",\"body\",\"link\"?,\"topic\"?} in that order with no spaces, written with only double quote, backslash, \\n, \\r and \\t escaped as such and other characters below U+0020 as \\u00xx (lower-case hex), nothing else escaped; a blank title is refused (refused: true); when the UTF-8 JSON is over maxPlaintext bytes the body is cut to its longest prefix of whole characters that, with U+2026 appended, fits. fromContent: a rendered message's content as the payload: a body that is a JSON object (after trimming) is sent as it is (sentAsIs); otherwise the subject (trimmed) is the title and the body the body, and with no subject the body's first line (trimmed) is the title and the rest (trimmed) the body.",
+  "description": "egradx-notification Web Push (docs/notification/channels/web-push.md), alike in every SDK. encrypt: RFC 8291 aes128gcm with the given one-time key pair (asPrivate, asPublic) and salt, for the browser key uaPublic and secret auth, gives exactly body (all base64url without padding); the first case is RFC 8291 appendix A. A message is one record of size recordSize, so its plaintext is at most maxPlaintext bytes (4096 less the 86-byte header, the delimiter and the 16-byte tag). A test browser holding uaPrivate opens each body to its plaintext. vapid: the Authorization header is 'vapid t=<JWT>, k=<public key>'; the JWT's header is exactly header and its claims exactly claims ({\"aud\",\"exp\",\"sub\"} in that order, only backslash and double quote escaped); signingInput is header.claims; the signature is ES256 as JWS wants it (r||s, 64 bytes, base64url). ECDSA signatures differ each time, so each SDK signs signingInput itself and verifies its own token with publicKey, and checks the verify cases (the first made by another SDK, the second carrying the signature of another input). A token expires expiresAfterSeconds after it is made. endpoints: a subscription's endpoint is trimmed, at most 1000 characters, https (http only with allowHttp, which is for tests), names a host and no user info, and its host (lower-cased) is one of allowedHosts (the given list, else the default here: the browser vendors' push services), where '*.domain' is any subdomain of domain but not domain itself. error is which check refused it: invalid (empty, too long, not a URL), scheme, user, host. origin is the VAPID audience: scheme://host, with :port only when a port is given that is not the scheme's default. keys: a subscription's keys.p256dh is a P-256 point, 65 bytes uncompressed (0x04, x, y) and on the curve; keys.auth is 16 bytes; both base64url, with or without padding, the standard alphabet's + and / read as - and _. statuses: how a push service's answer is taken: 2xx sent (the Location header, when given, as the provider message id); 404 and 410 gone (the subscription is deleted and the delivery fails permanently); 429 and 5xx retryable; anything else permanent. retryAfterSeconds is the Retry-After header (delta-seconds digits, or an IMF-fixdate counted from now, a past date being 0) clamped to at most maxRetryAfterSeconds; anything else is none. A retryable delivery's next attempt is the later of the usual backoff and the Retry-After. urgency: the RFC 8030 Urgency header from the message's priority (none is normal). topics: the optional Topic header comes from the payload's topic field: 1 to 32 characters of the base64url alphabet; a payload with another topic is refused when sent. payload: the service worker's JSON, {\"title\",\"body\",\"link\"?,\"topic\"?} in that order with no spaces, written with only double quote, backslash, \\n, \\r and \\t escaped as such and other characters below U+0020 as \\u00xx (lower-case hex), nothing else escaped; a blank title is refused (refused: true); when the UTF-8 JSON is over maxPlaintext bytes the body is cut to its longest prefix of whole characters that, with U+2026 appended, fits. fromContent: a rendered message's content as the payload: a body that is a JSON object (after trimming) is sent as it is (sentAsIs); otherwise the subject (trimmed) is the title and the body the body, and with no subject the body's first line (trimmed) is the title and the rest (trimmed) the body. handOver: a scenario run in order against one organization's subscriptions (another organization where a step names organization: other), browsers by name at the given endpoints with keys[0]'s key and secret: handOver by app keeps handedOverBy, subscribe (the person's own) clears it; list answers the browsers the app handed over, oldest first (steps run a second apart), filtered by user and browser (endpoint) when given; remove by id or by endpoint answers whether one of the app's own was removed; an app key blank or over 100 characters after trimming is invalid.",
   "recordSize": 4096,
   "maxPlaintext": 3993,
   "encrypt": [
@@ -477,5 +477,219 @@
       "expected": "{\"title\":\"[1,2]\",\"body\":\"\"}",
       "sentAsIs": false
     }
-  ]
+  ],
+  "handOver": {
+    "browsers": {
+      "laptop": "https://fcm.googleapis.com/fcm/send/laptop",
+      "phone": "https://updates.push.services.mozilla.com/wpush/v2/phone",
+      "tablet": "https://web.push.apple.com/tablet",
+      "desktop": "https://wns2-par02p.notify.windows.com/w/?token=desktop"
+    },
+    "steps": [
+      {
+        "do": "handOver",
+        "app": "observalent",
+        "user": "asha",
+        "browser": "laptop",
+        "created": true,
+        "handedOverBy": "observalent"
+      },
+      {
+        "do": "handOver",
+        "app": " observalent ",
+        "user": "ben",
+        "browser": "phone",
+        "created": true,
+        "handedOverBy": "observalent"
+      },
+      {
+        "do": "handOver",
+        "app": "facilitq",
+        "user": "asha",
+        "browser": "tablet",
+        "created": true,
+        "handedOverBy": "facilitq"
+      },
+      {
+        "do": "subscribe",
+        "user": "asha",
+        "browser": "desktop",
+        "created": true,
+        "handedOverBy": null
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "expected": [
+          "laptop",
+          "phone"
+        ]
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "user": "asha",
+        "expected": [
+          "laptop"
+        ]
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "browser": "phone",
+        "expected": [
+          "phone"
+        ]
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "user": "asha",
+        "browser": "phone",
+        "expected": []
+      },
+      {
+        "do": "list",
+        "app": "facilitq",
+        "expected": [
+          "tablet"
+        ]
+      },
+      {
+        "do": "list",
+        "app": "omniserve",
+        "expected": []
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "organization": "other",
+        "expected": []
+      },
+      {
+        "do": "remove",
+        "app": "facilitq",
+        "browser": "laptop",
+        "by": "id",
+        "removed": false
+      },
+      {
+        "do": "remove",
+        "app": "observalent",
+        "browser": "desktop",
+        "by": "id",
+        "removed": false
+      },
+      {
+        "do": "remove",
+        "app": "observalent",
+        "browser": "laptop",
+        "by": "id",
+        "organization": "other",
+        "removed": false
+      },
+      {
+        "do": "subscribe",
+        "user": "asha",
+        "browser": "laptop",
+        "created": false,
+        "handedOverBy": null
+      },
+      {
+        "do": "list",
+        "app": "observalent",
+        "expected": [
+          "phone"
+        ]
+      },
+      {
+        "do": "remove",
+        "app": "observalent",
+        "browser": "laptop",
+        "by": "endpoint",
+        "removed": false
+      },
+      {
+        "do": "remove",
+        "app": "observalent",
+        "browser": "phone",
+        "by": "endpoint",
+        "removed": true
+      },
+      {
+        "do": "remove",
+        "app": "observalent",
+        "browser": "phone",
+        "by": "endpoint",
+        "removed": false
+      },
+      {
+        "do": "handOver",
+        "app": "facilitq",
+        "user": "ben",
+        "browser": "desktop",
+        "created": false,
+        "handedOverBy": "facilitq"
+      },
+      {
+        "do": "list",
+        "app": "facilitq",
+        "expected": [
+          "tablet",
+          "desktop"
+        ]
+      },
+      {
+        "do": "list",
+        "app": "facilitq",
+        "user": "ben",
+        "expected": [
+          "desktop"
+        ]
+      },
+      {
+        "do": "remove",
+        "app": "facilitq",
+        "browser": "desktop",
+        "by": "id",
+        "removed": true
+      },
+      {
+        "do": "remove",
+        "app": "facilitq",
+        "browser": "desktop",
+        "by": "id",
+        "removed": false
+      },
+      {
+        "do": "list",
+        "app": "facilitq",
+        "expected": [
+          "tablet"
+        ]
+      },
+      {
+        "do": "handOver",
+        "app": "   ",
+        "user": "ben",
+        "browser": "phone",
+        "invalid": true
+      },
+      {
+        "do": "handOver",
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "user": "ben",
+        "browser": "phone",
+        "invalid": true
+      },
+      {
+        "do": "handOver",
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "user": "ben",
+        "browser": "phone",
+        "created": true,
+        "handedOverBy": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  }
 }

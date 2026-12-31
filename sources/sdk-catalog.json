@@ -372,6 +372,7 @@
       ],
       "optionalDependsOn": [
         "egradx-web-security",
+        "egradx-secrets",
         "egradx-file-storage",
         "egradx-platform-events"
       ],

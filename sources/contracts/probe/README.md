@@ -262,6 +262,29 @@ caller.
 - **Audited** as `probe.work.sent` or `probe.script.registered` by the system actor `application`. That is the
   `SYSTEM` actor of egradx-core, as egradx-auth's `runAs` system callers are recorded. `created_by` is null.
 
+## Secrets kept sealed until the work is sent
+
+An application that accepts a request now and sends its work later (a playbook whose later steps log in, for example)
+keeps the work's secrets sealed with egradx-secrets meanwhile, and names the credential instead of carrying the values:
+
+| | Java | Node | Python |
+|---|---|---|---|
+| Name it | `WorkRequest.withSecretsRef(name)` (or the `SecretsRef` component) | `secretsRef: { name }` | `secrets_ref=SecretsRef(name=...)` |
+| Store it | `EgradxCredentials.put(org, name, kind, secret, metadata)` | `credentials.put(...)` | `await credentials.put(...)` |
+
+- **Opened at send.** `send` opens the credential of that name in the work's organization, uses its values as the
+  work's `secrets` (sealed again for the probe, as any work's), and **deletes the credential whether the send worked
+  or not**. The application never holds the values between accepting the request and sending the work.
+- **A credential that is gone** refuses the send ("Not sent: the sealed secrets ... are no longer there",
+  `INVALID_REQUEST`): nothing is sent without its secrets.
+- **Not with `secrets`:** a work carries one or the other (`INVALID_REQUEST`). The credential is deleted all the same.
+- **The application's API only.** REST takes no `secretsRef`: a caller of the REST path could otherwise have any
+  credential of the organization opened and sent to a script of its choosing.
+- **egradx-secrets must be running** (Java `egradx.secrets.enabled=true`; Node and Python: the service is given a
+  credential store). Otherwise a work naming one is refused, saying so.
+- **Not the probe's `$secretRef`** (see "Secret references"): that one is resolved on the probe from a vault as each
+  run starts; `secretsRef` is opened by the service, once, from the application's own sealed credentials.
+
 ## Token lifetimes
 
 - **The range:** an enrolment token's, cluster token's or activation key's lifetime is at least 5 minutes, and at most

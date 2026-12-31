@@ -1302,6 +1302,84 @@ paths:
       summary: Revoke a key
       tags:
       - Service accounts
+    patch:
+      description: "Its scopes (1 to 200 authorities the account holds; `null`: all\
+        \ of the account's), networks (CIDRs on top of the account's; `null` or empty:\
+        \ the account's alone) and request limit (`perMinute` 1 to 100000, kept for\
+        \ whoever counts requests; `null`: none). A field left out stays. Its secret\
+        \ stays; its next request acts with the change. Refuses with `SERVICE_KEY_SCOPE_INVALID`\
+        \ (400), also for a revoked key, and `INVALID_REQUEST` (400) for a network\
+        \ or limit out of range. Refuses with `PERMISSION_NOT_HELD` (403, the missing\
+        \ permissions in `details.missing`) when the caller is not within the permissions\
+        \ involved (docs/auth/access-control.md)."
+      operationId: updateKey
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: keyId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxUpdateServiceKeyRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxServiceKeyDto"
+          description: OK
+      summary: Change a key
+      tags:
+      - Service accounts
+  /egradx/auth/my/service-accounts/{accountId}/keys/{keyId}/scopes:
+    put:
+      description: "The authorities the key is limited to from now on: 1 to 200 the\
+        \ account holds, or `scopes: null` for all of the account's. Its secret stays;\
+        \ its next request acts with the new scopes. Refuses with `SERVICE_KEY_SCOPE_INVALID`\
+        \ (400), also for a revoked key. Refuses with `PERMISSION_NOT_HELD` (403,\
+        \ the missing permissions in `details.missing`) when the caller is not within\
+        \ the permissions involved (docs/auth/access-control.md)."
+      operationId: updateKeyScopes
+      parameters:
+      - in: path
+        name: accountId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: keyId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EgradxUpdateServiceKeyScopesRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EgradxServiceKeyDto"
+          description: OK
+      summary: Change a key's scopes
+      tags:
+      - Service accounts
   /egradx/auth/my/sessions:
     get:
       description: "Where the signed-in person is signed in: every session still going,\
@@ -4585,6 +4663,12 @@ components:
     EgradxCreateServiceKeyRequest:
       type: object
       properties:
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
         expiresAt:
           type:
           - string
@@ -4594,6 +4678,11 @@ components:
           type: string
           maxLength: 100
           minLength: 0
+        perMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
         readOnly:
           type:
           - boolean
@@ -5261,6 +5350,12 @@ components:
     EgradxServiceKeyDto:
       type: object
       properties:
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
         createdAt:
           type:
           - string
@@ -5285,6 +5380,11 @@ components:
           type:
           - string
           - "null"
+        perMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
         prefix:
           type:
           - string
@@ -6130,6 +6230,35 @@ components:
           - string
           - "null"
           format: uuid
+    EgradxUpdateServiceKeyRequest:
+      type: object
+      properties:
+        allowedNetworks:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        perMinute:
+          type:
+          - integer
+          - "null"
+          format: int32
+        scopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+    EgradxUpdateServiceKeyScopesRequest:
+      type: object
+      properties:
+        scopes:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
     EgradxUpdateSsoDomainRequest:
       type: object
       properties:

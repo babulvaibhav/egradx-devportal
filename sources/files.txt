@@ -74,6 +74,7 @@ contracts/db/postgresql/auth/V14__auth_import_refs.sql
 contracts/db/postgresql/auth/V15__auth_sso.sql
 contracts/db/postgresql/auth/V16__auth_service_account_app.sql
 contracts/db/postgresql/auth/V17__auth_service_account_app_roles.sql
+contracts/db/postgresql/auth/V18__auth_service_key_limits.sql
 contracts/db/postgresql/auth/V1__auth_schema.sql
 contracts/db/postgresql/auth/V2__auth_platform_organization.sql
 contracts/db/postgresql/auth/V3__auth_profiles.sql
@@ -97,6 +98,7 @@ contracts/db/postgresql/licensing/V2__licensing_organisations.sql
 contracts/db/postgresql/mqtt/V1__mqtt.sql
 contracts/db/postgresql/notification/V10__email_options.sql
 contracts/db/postgresql/notification/V11__web_push.sql
+contracts/db/postgresql/notification/V12__web_push_handover.sql
 contracts/db/postgresql/notification/V1__outbound_delivery.sql
 contracts/db/postgresql/notification/V2__templates.sql
 contracts/db/postgresql/notification/V3__in_app.sql
@@ -305,6 +307,7 @@ contracts/test-vectors/auth-ip-allow-list.json
 contracts/test-vectors/auth-recovery-codes.json
 contracts/test-vectors/auth-request-order.json
 contracts/test-vectors/auth-service-account-authorities.json
+contracts/test-vectors/auth-user-data.json
 contracts/test-vectors/connectors-http.json
 contracts/test-vectors/connectors-schedule.json
 contracts/test-vectors/core-utils.json

@@ -1,0 +1,271 @@
+{
+  "description": "A person's side of a personal-data request (docs/auth/accounts.md, 'Personal-data requests'), alike in every SDK: EgradxUserDataService.export(organizationId, userId) and erase(organizationId, userId), and their Node and Python counterparts. export answers an object whose keys are exportKeys, in that order, each section's entries holding exactly the fields of sections (an object section may be null: membership for nobody, profile when none was saved); format is format; no value anywhere in it is a secret of neverExported (each test plants such values and looks for them); an unknown person, or one who is not a member of the organization, is not found. erase answers {organizationId, userId, membershipRemoved, accountErased, removed} where removed counts rows by the names of removedKeys (counts, never values); the scenario is run in order for one person who is a member of organizations a and b, with a session in each, a two-factor method and a recovery code: after each step the person's account is as accountAfter says; sessions ended by an erase have endReason sessionEndReason; an erased account's username is erasedPrefix + id and its email erasedPrefix + id + erasedEmailDomain, with no display name and no password, inactive. A step's exportFound says whether an export in that step's organization is then found.",
+  "format": "egradx-auth-user-data/1",
+  "sessionEndReason": "ERASED",
+  "erasedPrefix": "erased-",
+  "erasedEmailDomain": "@erased.invalid",
+  "exportKeys": [
+    "format",
+    "exportedAt",
+    "organizationId",
+    "userId",
+    "account",
+    "membership",
+    "appRoles",
+    "profile",
+    "contacts",
+    "communicationPreferences",
+    "sessions",
+    "twoFactorMethods",
+    "recoveryCodes",
+    "trustedDevices",
+    "linkedIdentities",
+    "invitations",
+    "serviceAccountsCreated",
+    "serviceKeysCreated"
+  ],
+  "sections": {
+    "account": [
+      "id",
+      "username",
+      "email",
+      "displayName",
+      "hasPassword",
+      "active",
+      "createdAt",
+      "updatedAt"
+    ],
+    "membership": [
+      "organizationId",
+      "roleId",
+      "roleName",
+      "joinedAt"
+    ],
+    "appRoles": [
+      "appKey",
+      "roleId",
+      "roleName",
+      "grantedAt"
+    ],
+    "profile": [
+      "firstName",
+      "lastName",
+      "jobTitle",
+      "photoUrl",
+      "locale",
+      "timeZone",
+      "address",
+      "attributes",
+      "createdAt",
+      "updatedAt"
+    ],
+    "profile.address": [
+      "line1",
+      "line2",
+      "city",
+      "region",
+      "postalCode",
+      "country"
+    ],
+    "contacts": [
+      "id",
+      "organizationId",
+      "channel",
+      "address",
+      "label",
+      "primary",
+      "verifiedAt",
+      "createdAt"
+    ],
+    "communicationPreferences": [
+      "organizationId",
+      "channel",
+      "notificationKey",
+      "enabled",
+      "updatedAt"
+    ],
+    "sessions": [
+      "id",
+      "organizationId",
+      "createdAt",
+      "lastUsedAt",
+      "expiresAt",
+      "endedAt",
+      "endReason",
+      "userAgent",
+      "ipAddress",
+      "secondFactor"
+    ],
+    "twoFactorMethods": [
+      "id",
+      "type",
+      "confirmedAt",
+      "createdAt",
+      "lastUsedAt"
+    ],
+    "recoveryCodes": [
+      "total",
+      "unused"
+    ],
+    "trustedDevices": [
+      "id",
+      "createdAt",
+      "expiresAt",
+      "lastUsedAt",
+      "userAgent",
+      "ipAddress"
+    ],
+    "linkedIdentities": [
+      "id",
+      "provider",
+      "issuer",
+      "subject",
+      "email",
+      "createdAt",
+      "lastUsedAt"
+    ],
+    "invitations": [
+      "id",
+      "email",
+      "status",
+      "roleId",
+      "createdAt",
+      "acceptedAt"
+    ],
+    "serviceAccountsCreated": [
+      "id",
+      "name",
+      "createdAt"
+    ],
+    "serviceKeysCreated": [
+      "id",
+      "serviceAccountId",
+      "name",
+      "prefix",
+      "createdAt",
+      "revokedAt"
+    ]
+  },
+  "neverExported": [
+    "password_hash",
+    "secret_sealed",
+    "code_hash",
+    "token_hash",
+    "secret_hash",
+    "verifier_hash"
+  ],
+  "removedKeys": [
+    "sessions",
+    "appRoles",
+    "membership",
+    "invitations",
+    "profile",
+    "contacts",
+    "communicationPreferences",
+    "twoFactorMethods",
+    "recoveryCodes",
+    "trustedDevices",
+    "linkedIdentities"
+  ],
+  "scenario": [
+    {
+      "do": "export",
+      "organization": "a",
+      "exportFound": true,
+      "expect": {
+        "sessions": 1,
+        "twoFactorMethods": 1,
+        "recoveryCodes": {
+          "total": 1,
+          "unused": 1
+        }
+      }
+    },
+    {
+      "do": "erase",
+      "organization": "a",
+      "membershipRemoved": true,
+      "accountErased": false,
+      "removed": {
+        "sessions": 1,
+        "membership": 1,
+        "twoFactorMethods": 0,
+        "recoveryCodes": 0
+      },
+      "accountAfter": {
+        "erased": false,
+        "active": true,
+        "liveSessions": [
+          "b"
+        ]
+      },
+      "exportFound": false
+    },
+    {
+      "do": "export",
+      "organization": "b",
+      "exportFound": true,
+      "expect": {
+        "sessions": 1,
+        "twoFactorMethods": 1,
+        "recoveryCodes": {
+          "total": 1,
+          "unused": 1
+        }
+      }
+    },
+    {
+      "do": "erase",
+      "organization": "a",
+      "membershipRemoved": false,
+      "accountErased": false,
+      "removed": {
+        "sessions": 0,
+        "membership": 0
+      },
+      "accountAfter": {
+        "erased": false,
+        "active": true,
+        "liveSessions": [
+          "b"
+        ]
+      },
+      "exportFound": false
+    },
+    {
+      "do": "erase",
+      "organization": "b",
+      "membershipRemoved": true,
+      "accountErased": true,
+      "removed": {
+        "sessions": 1,
+        "membership": 1,
+        "twoFactorMethods": 1,
+        "recoveryCodes": 1
+      },
+      "accountAfter": {
+        "erased": true,
+        "active": false,
+        "liveSessions": []
+      },
+      "exportFound": false
+    },
+    {
+      "do": "erase",
+      "organization": "b",
+      "membershipRemoved": false,
+      "accountErased": false,
+      "removed": {
+        "sessions": 0,
+        "membership": 0,
+        "twoFactorMethods": 0
+      },
+      "accountAfter": {
+        "erased": true,
+        "active": false,
+        "liveSessions": []
+      },
+      "exportFound": false
+    }
+  ]
+}

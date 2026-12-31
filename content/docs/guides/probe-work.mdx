@@ -329,6 +329,16 @@ In Java, `new ScheduleSpec(type, interval, intervalUnit, repeatCount, cron, time
 
 Never put a credential in `parameters`.
 
+<Parity id="probe.secrets-ref" />
+
+**Secrets kept sealed until the work is sent.** Since 2026-12-31 (next republish), code can seal a credential with [egradx-secrets](/docs/guides/secrets) ahead of time, for work sent later by a schedule or another service, and send only its name. Use `WorkRequest.withSecretsRef(name)` in Java, `secretsRef: { name }` in Node, or `request.with_secrets_ref(name)` (`secrets_ref=SecretsRef(name)`) in Python. The probe service opens the organization's credential when the work is sent, sends its values as the work's `secrets`, and **deletes the credential whether or not the send worked**, so each one is used once.
+- **The credential is gone:** `INVALID_REQUEST` "Not sent: the sealed secrets … are no longer there".
+- **Not both:** a request carries `secrets` or a `secretsRef`, never both.
+- **Code only:** there is no REST field for it, so a person can't point work at a credential they could not read.
+- **Needs egradx-secrets running:** Java finds it on the classpath; Node takes `createProbeService({ secretsRefs: probeSecretsRefsOf(credentials) })`; Python takes `EgradxProbeService(..., secrets_refs=probe_secrets_refs_of(credentials))` over egradx-secrets' `EgradxCredentials` (or `probes.work.set_secrets_refs(...)` later). Without it, the work is refused with a message saying what to wire.
+
+This is not the probe's own `$secretRef` (a secret on the probe machine, [secret sources](/docs/guides/probe-secret-sources)). Rules: `contracts/probe/README.md`.
+
 ## Correlation
 
 `correlation` is your own text, up to 255 characters: an order number, a ticket, a request id. It is stored with the work, returned with it, and recorded in the audit trail. Use it to find the work again from your own records. (It replaces the old process fields.)

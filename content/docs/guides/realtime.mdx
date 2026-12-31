@@ -1,6 +1,6 @@
 ---
 title: Live updates
-description: Java, Node and Python. egradx-realtime pushes small JSON events to browsers over server-sent events — topics with declared rules, one stream per tab, fan-out to every instance through Redis or PostgreSQL, and resume after a reconnect with Last-Event-ID.
+description: Java, Node and Python. egradx-realtime pushes small JSON events to browsers over server-sent events — topics with declared rules, one stream per app per tab, fan-out to every instance through Redis or PostgreSQL, and resume after a reconnect with Last-Event-ID.
 ---
 
 <Parity id="blocks.realtime" />
@@ -223,7 +223,7 @@ function AlarmList({ reload }: { reload: () => void }) {
 
 Without React, `subscribeTopic(client, topic, { onEvent, onReset, onRevoked })` from `@babulvaibhav/egradx-client` does the same and returns the function that stops it. Either way the client does the protocol for you:
 
-- **One stream per tab,** shared by every subscriber of the client, the shell's micro-frontends included: repeated `topic=` on one `GET /egradx/realtime/stream`, at most 32 topics (a 33rd throws).
+- **One stream per app per tab,** shared by every subscriber of the client, the shell's micro-frontends included: repeated `topic=` on one `GET /egradx/realtime/stream`, at most 32 topics in all (a 33rd throws). Topics of the form `org/<org>/<app>/…` are grouped by `<app>` into a stream each, and every other topic shares one, so a gateway in front of several apps never gets a stream mixing them (it refuses that with 400 `GATEWAY_REALTIME_TOPICS_MIXED`). `realtimeStreamKey(topic)` tells which stream a topic goes on. The API is the same; `realtimeOf(client).snapshot()` sums the streams up (worst status, first error, every topic). Since 2026-12-31, with the next republish of `@babulvaibhav/egradx-client`.
 - **Changing topics** opens a new stream with `lastEventId` set to the last id received, then closes the old one when the new one is `ready`, as the contract asks; changes within 50 ms are collected into one, and an event both streams carry is handled once.
 - **Resume:** reconnects send the last id; `reset` runs each subscriber's `onReset`, to reload what it shows.
 - **Refusals:** `revoked`, or `REALTIME_TOPIC_DENIED` for one topic when the stream opens, drops that topic (`onRevoked`) and the others carry on. A malformed topic throws at once, checked with the contract's grammar.
